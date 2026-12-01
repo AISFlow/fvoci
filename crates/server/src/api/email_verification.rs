@@ -9,11 +9,12 @@ use serde::{Deserialize, Serialize};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 use super::auth::{address_of, user_agent, with_session_cookie};
+use super::contract::params::DeviceTimeZone;
 use super::contract::tag;
 use super::recovery::RecoveryResponse;
 use super::signup_cookie::{marker_of, without_marker};
-use super::{ApiResult, decode_object, json_response};
-use crate::app::{App, Registrant};
+use super::{ApiResult, decode_object, json_response, time_zone};
+use crate::app::{App, Device, Registrant};
 use crate::client_address::ClientAddress;
 
 /// Where a confirmed registration's account was let in.
@@ -141,10 +142,12 @@ async fn request(
 ///
 /// An account that a link for members lets in so is given its welcome board in the
 /// workspace, unless it has one (`onboard` says more): written in the `language` of
-/// the acceptance if that was English or Korean, or else in English.
+/// the acceptance if that was English or Korean, or else in English, with the dates of
+/// the day it is in the time zone `X-Fvoci-Time-Zone` says where the account's settings
+/// leave it to the device.
 #[utoipa::path(
     post, path = "/email-verification/complete", operation_id = "completeEmailVerification",
-    tag = tag::AUTH, security(()), request_body = CompleteEmailVerification,
+    tag = tag::AUTH, security(()), params(DeviceTimeZone), request_body = CompleteEmailVerification,
     responses(
         (
             status = 200,
@@ -179,6 +182,9 @@ async fn complete(
             registrant,
             &user_agent(&headers),
             address_of(client),
+            // The registration holds the language it was made in; the device that
+            // confirms it says its time zone.
+            &Device::default().in_time_zone(time_zone(&headers)),
         )
         .await?;
     let organization_started = signed_in.started_organization();

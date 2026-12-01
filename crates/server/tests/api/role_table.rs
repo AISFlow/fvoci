@@ -121,6 +121,8 @@ enum Prepare {
     DeleteView,
     /// The attachment of the board's card is in the trash.
     DeleteAttachment,
+    /// The board's card is in the trash.
+    DeleteCard,
 }
 
 const fn op(row: &'static str, method: Method, path: &'static str, body: Body) -> Op {
@@ -345,6 +347,35 @@ fn holding_ops() -> Vec<Op> {
 /// The reaction 👍 to the container's card, page or unit.
 const REACTION: &str = "/containers/{c}/blocks/{p}/reactions/%F0%9F%91%8D";
 
+/// What the AI assistant is asked about the card or the page: it answers who reads it,
+/// with the assistant turned on.
+fn ai_op() -> Op {
+    op(
+        "ai: assist",
+        Method::POST,
+        "/ai/assist",
+        Body::Json(|things, _| {
+            let (container, block) = (&things.container, &things.block);
+            json!({"containerId": container, "blockId": block, "action": "summarize"})
+        }),
+    )
+}
+
+/// A server for the tables, with the organization's AI assistant on and pointed at a
+/// fake of the provider.
+async fn table_server() -> (TestServer, crate::fake_anthropic::FakeAnthropic) {
+    let fake = crate::fake_anthropic::FakeAnthropic::start().await;
+    let ts = Setup::local_mode()
+        .ai(fake.settings())
+        .start()
+        .await
+        .init_basic()
+        .await;
+    let org_id = crate::oidc::org_of(&ts).await;
+    crate::ai::set(&ts.client, &org_id, &json!({"enabled": true})).await;
+    (ts, fake)
+}
+
 /// The operations of what a board holds.
 #[expect(
     clippy::too_many_lines,
@@ -353,6 +384,7 @@ const REACTION: &str = "/containers/{c}/blocks/{p}/reactions/%F0%9F%91%8D";
 fn board_ops() -> Vec<Op> {
     use Body::{Json, None};
     vec![
+        ai_op(),
         op("cards: list", Method::GET, "/boards/{c}/cards", None),
         op("cards: get", Method::GET, "/cards/{p}", None),
         op(
@@ -376,12 +408,81 @@ fn board_ops() -> Vec<Op> {
             ),
         ),
         op(
+            "cards: duplicate",
+            Method::POST,
+            "/boards/{c}/cards/{p}/duplicate",
+            None,
+        ),
+        op(
+            "cards: move in view",
+            Method::POST,
+            "/boards/{c}/views/{second}/card-moves",
+            Json(|things, _| json!({"cardIds": [things.block]})),
+        ),
+        op(
+            "cards: batch revert",
+            Method::POST,
+            "/boards/{c}/cards/batch-revert",
+            Json(|things, _| json!({"cards": [{"cardId": things.block}]})),
+        ),
+        op(
+            "cards: previews",
+            Method::GET,
+            "/boards/{c}/card-previews",
+            None,
+        ),
+        op(
+            "cards: batch delete",
+            Method::POST,
+            "/boards/{c}/cards/batch-delete",
+            Json(|things, _| json!({"cardIds": [things.block]})),
+        ),
+        Op {
+            prepare: Prepare::DeleteCard,
+            ..op(
+                "cards: batch restore",
+                Method::POST,
+                "/boards/{c}/cards/batch-restore",
+                Json(|things, _| json!({"cardIds": [things.block]})),
+            )
+        },
+        op(
+            "cards: append Markdown",
+            Method::POST,
+            "/cards/{p}/body/markdown",
+            Json(|_, _| json!({"markdown": "added"})),
+        ),
+        op(
+            "attachments: create",
+            Method::POST,
+            "/boards/{c}/cards/{p}/attachments",
+            Json(|things, _| json!({"fileId": things.file})),
+        ),
+        op(
             "attachments: list",
             Method::GET,
             "/boards/{c}/cards/{p}/attachments",
             None,
         ),
         op("views: list", Method::GET, "/boards/{c}/views", None),
+        op(
+            "views: create",
+            Method::POST,
+            "/boards/{c}/views",
+            Json(|_, _| json!({"title": "made", "viewType": "table"})),
+        ),
+        op(
+            "views: move",
+            Method::POST,
+            "/boards/{c}/views/{second}/move",
+            Json(|_, _| json!({"after": ""})),
+        ),
+        op(
+            "views: duplicate",
+            Method::POST,
+            "/boards/{c}/views/{second}/duplicate",
+            Json(|_, _| json!({})),
+        ),
         op(
             "views: patch",
             Method::PATCH,
@@ -463,6 +564,7 @@ fn board_ops() -> Vec<Op> {
 fn wiki_ops() -> Vec<Op> {
     use Body::{Json, None};
     vec![
+        ai_op(),
         op("pages: tree", Method::GET, "/wikis/{c}/pages", None),
         op("pages: get", Method::GET, "/wikis/{c}/pages/{p}", None),
         op(
@@ -923,6 +1025,14 @@ async fn prepare(people: &People, op: &Op, things: &Things) {
             );
             done(&owner.delete(&attachment).await);
         }
+        Prepare::DeleteCard => {
+            let deleted = format!("{TEST_WS}/boards/{}/cards/batch-delete", things.container);
+            done(
+                &owner
+                    .post(&deleted, &json!({"cardIds": [things.block]}))
+                    .await,
+            );
+        }
     }
 }
 
@@ -1038,6 +1148,12 @@ fn course_ops() -> Vec<Op> {
             Method::PATCH,
             "/courses/{c}/units/{p}",
             Json(|_, _| json!({"title": "changed"})),
+        ),
+        op(
+            "units: move",
+            Method::POST,
+            "/courses/{c}/units/{p}/move",
+            Json(|things, _| json!({"after": things.second})),
         ),
         op(
             "units: comments",
@@ -1194,7 +1310,7 @@ fn column(name: &str) -> usize {
 #[tokio::test]
 async fn the_wiki_differs_from_the_board_only_where_an_open_wiki_is_read() {
     // PublicLink is on, as it is by default on a server: its links are among what is asked.
-    let ts = Setup::local_mode().start().await.init_basic().await;
+    let (ts, fake) = table_server().await;
     let people = People::of(&ts).await;
     let board = table(&people, Kind::Board).await;
     let wiki = table(&people, Kind::Wiki).await;
@@ -1226,6 +1342,8 @@ async fn the_wiki_differs_from_the_board_only_where_an_open_wiki_is_read() {
         "pages: versions",
         "pages: comment versions",
         "pages: version",
+        // A suggestion of the assistant changes nothing of the page.
+        "ai: assist",
     ];
     let viewer = column("viewer");
     for row in reads {
@@ -1292,6 +1410,7 @@ async fn the_wiki_differs_from_the_board_only_where_an_open_wiki_is_read() {
         }
     }
     ts.teardown().await;
+    fake.stop();
 }
 
 fn assert_open_unjoined_board_rows(board: &[(&str, Vec<String>)], unjoined: usize, viewer: usize) {
@@ -1302,10 +1421,12 @@ fn assert_open_unjoined_board_rows(board: &[(&str, Vec<String>)], unjoined: usiz
         "references: to",
         "cards: list",
         "cards: get",
+        "cards: previews",
         "views: list",
         "views: get",
         "attachments: list",
         "cards: body versions",
+        "ai: assist",
     ] {
         let cells = row_of(board, row);
         assert_eq!(
@@ -1665,7 +1786,7 @@ async fn check_diary_role_matrix(ts: &TestServer, people: &People) {
 /// `unjoined` callers.
 #[tokio::test]
 async fn course_template_and_diary_routes_match_the_role_matrix() {
-    let ts = Setup::local_mode().start().await.init_basic().await;
+    let (ts, fake) = table_server().await;
     let people = People::of(&ts).await;
     let board = table(&people, Kind::Board).await;
     let wiki = table(&people, Kind::Wiki).await;
@@ -1686,6 +1807,7 @@ async fn course_template_and_diary_routes_match_the_role_matrix() {
         ("units: get", "pages: get"),
         ("units: create", "pages: create"),
         ("units: patch", "pages: patch"),
+        ("units: move", "pages: move"),
         ("units: comments", "pages: comments"),
         ("units: comment", "pages: comment"),
     ] {
@@ -1771,4 +1893,5 @@ async fn course_template_and_diary_routes_match_the_role_matrix() {
 
     check_diary_role_matrix(&ts, &people).await;
     ts.teardown().await;
+    fake.stop();
 }

@@ -1,6 +1,6 @@
 //! The versions documents are written to the search server with
-//! (`version_type=external_gte`), so that a write that lands late never undoes a later
-//! one: a `_bulk` that ran out of its time may still be done by the search server after
+//! (`version_type=external_gte`, where the search server orders writes by them), so that
+//! a write that lands late never undoes a later one: a `_bulk` that ran out of its time may still be done by the search server after
 //! the next one, and would put back a card that was removed meanwhile.
 //!
 //! A version is the time, in microseconds, at which what is sent was read from the
@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// The version a document is written with: not the version of the definition of the
-/// index ([`super::index::VERSION`]).
+/// index ([`super::backend::SearchEngineBackend::definition_version`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct DocumentVersion(i64);
 

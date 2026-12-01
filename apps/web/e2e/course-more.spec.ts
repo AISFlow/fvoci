@@ -68,6 +68,16 @@ async function showTree(page: Page): Promise<void> {
   await expect(unitTree(page)).toBeVisible();
 }
 
+async function hideTree(page: Page): Promise<void> {
+  const opener = page.getByTestId('open-unit-tree');
+  if (!(await opener.isVisible()) || (await opener.getAttribute('aria-expanded')) !== 'true') {
+    return;
+  }
+  await page.getByTestId('unit-tree-panel').press('Escape');
+  await expect(opener).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByTestId('unit-tree-panel')).toBeHidden();
+}
+
 async function newCourse(
   page: Page,
   title: string,
@@ -126,7 +136,8 @@ test('unit comments CRUD, edit history, undo delete, live arrival, and watch tog
   await expect(watch).toHaveAttribute('aria-pressed', 'true');
 
   // Write, edit, inspect history diff, delete, and undo.
-  await expect(comments(page)).toContainText('No comments yet.');
+  await expect(comments(page)).toContainText('Comments 0');
+  await expect(commentRows(page)).toHaveCount(0);
   await composer(page).getByTestId('comment-field').fill('A first question');
   await composer(page).getByTestId('comment-send').click();
   const row = commentRows(page).first();
@@ -252,9 +263,9 @@ test('public link dialog works on a course and SharedCourse reads a shared cours
   const courseId = await newCourse(page, 'Public Course');
   await createFirstUnit(page, 'Intro Unit');
 
-  // Enable public link from course header Share button.
-  await showTree(page);
-  await page.getByTestId('share-course').click();
+  // Enable public link from TopBar Share button.
+  await hideTree(page);
+  await pressInBar(page, 'share-course');
   const dialog = page.getByTestId('share-dialog');
   await expect(dialog).toBeVisible();
   await dialog.getByTestId('share-public').click();

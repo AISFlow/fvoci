@@ -3,6 +3,9 @@
 #[path = "api/common.rs"]
 mod common;
 
+#[path = "api/fake_anthropic.rs"]
+mod fake_anthropic;
+
 #[path = "api/fake_oidc.rs"]
 mod fake_oidc;
 

@@ -26,6 +26,7 @@ use crate::notifications::{
 use crate::own_space::own_workspace;
 use crate::search_pages::{new_page, new_wiki, stored_wiki};
 use crate::workspaces::another_organization;
+use fvoci_store::testing::time_sql;
 
 /// How many notifications the user has, read past the API: of somebody who never
 /// signs in, too.
@@ -61,7 +62,8 @@ async fn erase(th: &TestServer, user_id: &str) {
     th.app
         .store()
         .execute_unchecked(&format!(
-            "UPDATE users SET deleted_at = 1, delete_after = 1 WHERE id = '{user_id}'"
+            "UPDATE users SET deleted_at = {at}, delete_after = {at} WHERE id = '{user_id}'",
+            at = time_sql(1)
         ))
         .await
         .expect("the account waits to be deleted");

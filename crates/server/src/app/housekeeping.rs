@@ -10,7 +10,7 @@ use fvoci_model::{ContainerKinds, TimeZone, add_days, day_at};
 use fvoci_store::{DueSoonCardCandidate, Tenant};
 use tokio::fs;
 
-use super::App;
+use super::{App, Device};
 use crate::auth::now_millis;
 use crate::error::AppError;
 use crate::storage::WRITING_DIR;
@@ -221,7 +221,10 @@ impl App {
                 let user_today = if let Some(day) = user_days.get(&candidate.user_id) {
                     day.as_str()
                 } else {
-                    let computed = app.user_today(&candidate.user_id, now).await?;
+                    // No device: the day of the zone of the settings, UTC for auto.
+                    let computed = app
+                        .user_today(&candidate.user_id, now, &Device::default())
+                        .await?;
                     user_days
                         .entry(candidate.user_id.clone())
                         .or_insert(computed)
@@ -295,7 +298,7 @@ impl App {
         app.require_server_lock()?;
         let utc_day = day_at(now, &TimeZone::default())
             .ok_or_else(|| AppError::internal("current timestamp is outside supported years"))?;
-        let max_due_at = add_days(&utc_day, 2).unwrap_or(utc_day);
+        let max_due_date = add_days(&utc_day, 2).unwrap_or(utc_day);
 
         let mut cursor: Option<(String, String, String)> = None;
         let mut sent = 0_u64;
@@ -303,10 +306,10 @@ impl App {
         for _ in 0..REVIEW_NOTIFY_MAX_ROUNDS {
             let after = cursor
                 .as_ref()
-                .map(|(due_at, card, user)| (due_at.as_str(), card.as_str(), user.as_str()));
+                .map(|(due_date, card, user)| (due_date.as_str(), card.as_str(), user.as_str()));
             let batch = app
                 .store()
-                .due_soon_card_candidates(&max_due_at, after, REVIEW_NOTIFY_ROUND)
+                .due_soon_card_candidates(&max_due_date, after, REVIEW_NOTIFY_ROUND)
                 .await?;
             let Some(last) = batch.last() else {
                 break;
@@ -314,7 +317,7 @@ impl App {
             // The next round starts after the last one asked of: who is passed over now
             // (not yet due in their own day, or not reading the board) holds up no one.
             cursor = Some((
-                last.due_at.clone(),
+                last.due_date.clone(),
                 last.card_id.clone(),
                 last.user_id.clone(),
             ));
@@ -345,13 +348,13 @@ impl App {
             .or_else(|| day_at(now, &TimeZone::default()))
             .ok_or_else(|| AppError::internal("current timestamp is outside supported years"))?;
         let soon_day = add_days(&today, 1).unwrap_or(today);
-        let effective_due = match candidate.due_millis {
+        let due_day = match candidate.due_millis {
             Some(ms) => day_at(ms, &tz)
                 .or_else(|| day_at(ms, &TimeZone::default()))
-                .unwrap_or_else(|| candidate.due_at.clone()),
-            None => candidate.due_at.clone(),
+                .unwrap_or_else(|| candidate.due_date.clone()),
+            None => candidate.due_date.clone(),
         };
-        if effective_due > soon_day {
+        if due_day > soon_day {
             return Ok(false);
         }
         let readable = self

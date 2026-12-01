@@ -2,6 +2,7 @@
 //! board's readers are given them and as its editors write a new one: from an uploaded
 //! file, or by going back to an older one.
 
+use fvoci_model::{ATTACHMENT_FILE_FIELD, ATTACHMENT_SIZE_FIELD};
 use fvoci_model::{BlockPatch, BlockType, FileVersion, JsonMap};
 use fvoci_store::{
     BlockFilter, KeptFileVersion, RestoredCopy, UnusableUpload, VersionAdded, VersionRestored,
@@ -87,12 +88,12 @@ impl App {
         };
         let stale = blocks.iter().filter(|block| {
             let fields = &block.fields;
-            fields.get("fileId").and_then(Value::as_str) == Some(file_id)
-                && fields.get("size").and_then(Value::as_i64) != Some(size)
+            fields.get(ATTACHMENT_FILE_FIELD).and_then(Value::as_str) == Some(file_id)
+                && fields.get(ATTACHMENT_SIZE_FIELD).and_then(Value::as_i64) != Some(size)
         });
         for block in stale {
             let mut updated_fields = JsonMap::new();
-            updated_fields.insert("size".to_owned(), Value::from(size));
+            updated_fields.insert(ATTACHMENT_SIZE_FIELD.to_owned(), Value::from(size));
             let patch = BlockPatch {
                 updated_fields,
                 ..BlockPatch::default()

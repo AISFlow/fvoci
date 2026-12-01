@@ -602,6 +602,7 @@ mod tests {
             text: text.to_owned(),
             params: Vec::new(),
             invalid_id: None,
+            invalid_time: None,
             changes_no_access: false,
             may_lock: false,
         }

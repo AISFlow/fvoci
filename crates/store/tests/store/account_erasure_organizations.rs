@@ -10,6 +10,7 @@ use crate::account_erasure::{
     rows_of, rows_of_every_table, work_on,
 };
 use crate::common::{self, TestStore};
+use fvoci_store::testing::time_sql;
 
 fn file_of(board_id: &str) -> FileRecord {
     FileRecord {
@@ -163,9 +164,13 @@ async fn begin_alone(test: &TestStore, leaver: &str, org: &str, now: i64) {
     for statement in [
         format!(
             "UPDATE users SET deleted_at = {now}, delete_after = {now}, \
-             erase_started_at = {now} WHERE id = '{leaver}'"
+             erase_started_at = {now} WHERE id = '{leaver}'",
+            now = time_sql(now)
         ),
-        format!("UPDATE organizations SET deleted_at = {now} WHERE id = '{org}'"),
+        format!(
+            "UPDATE organizations SET deleted_at = {} WHERE id = '{org}'",
+            time_sql(now)
+        ),
     ] {
         test.system()
             .execute_unchecked(&statement)
@@ -205,7 +210,8 @@ async fn fill(alone_store: &Store, alone: &str, alone_workspace: &str, leaver: &
     board_of(alone_store, &trashed, leaver).await;
     alone_store
         .execute_unchecked(&format!(
-            "UPDATE workspaces SET deleted_at = {T0} WHERE id = '{trashed}'"
+            "UPDATE workspaces SET deleted_at = {} WHERE id = '{trashed}'",
+            time_sql(T0)
         ))
         .await
         .expect("the workspace is in the trash");
@@ -214,8 +220,9 @@ async fn fill(alone_store: &Store, alone: &str, alone_workspace: &str, leaver: &
         .execute_unchecked(&format!(
             "INSERT INTO oidc_providers (id, org_id, issuer, client_id, client_secret, \
              auto_join, enabled, created_at, updated_at) VALUES ('{}', '{alone}', \
-             'https://provider.example', 'client', '', true, true, {T0}, {T0})",
-            new_id()
+             'https://provider.example', 'client', '', true, true, {t0}, {t0})",
+            new_id(),
+            t0 = time_sql(T0)
         ))
         .await
         .expect("a provider");
@@ -223,8 +230,9 @@ async fn fill(alone_store: &Store, alone: &str, alone_workspace: &str, leaver: &
         .execute_unchecked(&format!(
             "INSERT INTO audit_log (id, org_id, actor_id, actor_kind, action, target_id, \
              created_at) VALUES ('{}', '{alone}', '{leaver}', 'person', \
-             'oidc_provider_configured', '{alone}', {T0})",
-            new_id()
+             'oidc_provider_configured', '{alone}', {})",
+            new_id(),
+            time_sql(T0)
         ))
         .await
         .expect("a record");
@@ -497,7 +505,8 @@ async fn an_organization_somebody_came_into_past_the_mark_is_in_use_again() {
     system
         .execute_unchecked(&format!(
             "INSERT INTO organization_members (org_id, user_id, role, created_at) \
-             VALUES ('{org}', '{newcomer}', 'member', {T0}) ON CONFLICT DO NOTHING"
+             VALUES ('{org}', '{newcomer}', 'member', {}) ON CONFLICT DO NOTHING",
+            time_sql(T0)
         ))
         .await
         .expect("somebody comes in");

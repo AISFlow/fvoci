@@ -10,6 +10,7 @@
     2. Searchable picker (`eligibleSubcardsFor`) to attach an existing card as a sub-card.
 -->
 <script lang="ts">
+  import { untrack } from 'svelte';
   import CheckIcon from '@lucide/svelte/icons/check';
   import Link2Icon from '@lucide/svelte/icons/link-2';
   import ListTreeIcon from '@lucide/svelte/icons/list-tree';
@@ -48,29 +49,36 @@
     board: BoardStore;
     card: CardSummary;
     onOpenCard?: (cardId: string) => void;
+    expanded?: boolean;
   }
 
-  let { board, card, onOpenCard }: Props = $props();
+  let { board, card, onOpenCard, expanded = $bindable(false) }: Props = $props();
 
   const uid = $props.id();
   let newTitle = $state('');
   let creating = $state(false);
   let linkOpen = $state(false);
   let linkSearch = $state('');
+  let latchedForCard: string | undefined;
 
   const editable = $derived(board.canEdit);
   const presentation = $derived(overlayPresentation(page.stage));
   const untitled = $derived(m['KanbanCard.untitled']());
   const properties = $derived(board.board?.cardProperties ?? []);
   const statusProp = $derived(board.statusProperty);
+  const doneWhen = $derived(board.board?.doneWhen);
 
   const hierarchy = $derived(board.hierarchy);
   const children = $derived(directChildrenOf(card.id, hierarchy.childrenMap));
   const progress = $derived(
-    subcardProgress(card.id, hierarchy.childrenMap, properties, statusProp),
+    subcardProgress(card.id, hierarchy.childrenMap, properties, statusProp, doneWhen),
   );
   const canAdd = $derived(editable && canAddSubcard(card.id, hierarchy.byId));
   const visible = $derived(children.length > 0 || canAdd);
+  const shownExpanded = $derived.by(() => {
+    if (expanded || children.length > 0) latchedForCard = card.id;
+    return latchedForCard === card.id;
+  });
 
   const sortedLinkCandidates = $derived.by(() =>
     linkOpen
@@ -123,7 +131,20 @@
   }
 </script>
 
-{#if visible}
+{#if visible && !shownExpanded}
+  <Button
+    variant="ghost"
+    size="sm"
+    class="text-muted-foreground roomy:min-h-touch"
+    data-testid="card-subcards-add"
+    onclick={() => {
+      expanded = true;
+    }}
+  >
+    <PlusIcon class="size-3.5" aria-hidden="true" />
+    {m.card_subcards()}
+  </Button>
+{:else if visible}
   <section
     aria-labelledby="{uid}-heading"
     class="flex flex-col gap-3 border-t pt-5"
@@ -212,9 +233,15 @@
       <ul class="flex flex-col gap-1.5" data-testid="subcards-list">
         {#each children as child (child.id)}
           {@const childTitle = child.title || untitled}
-          {@const done = isCardCompleted(child, properties, statusProp)}
+          {@const done = isCardCompleted(child, properties, statusProp, doneWhen)}
           {@const statusOpt = statusOptionOf(child, statusProp)}
-          {@const nested = subcardProgress(child.id, hierarchy.childrenMap, properties, statusProp)}
+          {@const nested = subcardProgress(
+            child.id,
+            hierarchy.childrenMap,
+            properties,
+            statusProp,
+            doneWhen,
+          )}
           <li
             data-subcard={child.id}
             data-completed={done ? '' : undefined}
@@ -301,6 +328,9 @@
           data-testid="subcard-new-input"
           class="min-w-0 flex-1 roomy:h-touch"
           onkeydown={onNewKeyDown}
+          {@attach (node: HTMLInputElement) => {
+            if (untrack(() => expanded && children.length === 0)) node.focus();
+          }}
         />
         <Button
           variant="secondary"

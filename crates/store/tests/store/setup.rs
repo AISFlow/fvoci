@@ -10,6 +10,7 @@ use fvoci_store::{DbType, Store, StoreError};
 use tokio::task::JoinSet;
 
 use crate::common;
+use fvoci_store::testing::time_sql;
 
 #[tokio::test]
 async fn connect_creates_the_schema_once_and_reopens_it() {
@@ -356,8 +357,9 @@ async fn the_schema_refuses_a_board_visibility_that_is_none() {
             "INSERT INTO containers (id, workspace_id, visibility, title, description, icon, \
              show_description, is_template, properties, card_properties, created_at, \
              updated_at) VALUES ('{}', '{workspace_id}', '{vis}', '', '', '', FALSE, FALSE, \
-             '{{}}', '[]', 1, 1)",
-            new_id()
+             '{{}}', '[]', {at}, {at})",
+            new_id(),
+            at = time_sql(1)
         )
     };
     let error = common::try_execute_raw(&test.database_connection(), &new_board("O"))
@@ -432,8 +434,9 @@ async fn the_schema_refuses_a_category_type_that_is_none() {
     let new_category = |category_type: &str| {
         format!(
             "INSERT INTO categories (id, name, user_id, workspace_id, created_at, updated_at, type) \
-             VALUES ('{}', 'New', '{user_id}', '{workspace_id}', 1, 1, '{category_type}')",
-            new_id()
+             VALUES ('{}', 'New', '{user_id}', '{workspace_id}', {at}, {at}, '{category_type}')",
+            new_id(),
+            at = time_sql(1)
         )
     };
     let error = common::try_execute_raw(&test.database_connection(), &new_category("odd"))
@@ -450,7 +453,7 @@ async fn the_schema_refuses_a_category_type_that_is_none() {
 
 /// The column types that only PostgreSQL has. Where its baseline names one of them,
 /// SQLite's says `TEXT`.
-const POSTGRES_ONLY_TYPES: [&str; 3] = ["uuid", "jsonb", "json"];
+const POSTGRES_ONLY_TYPES: [&str; 2] = ["uuid", "jsonb"];
 
 /// Reads the baseline schema of a database kind.
 fn baseline_schema(directory: &str) -> String {
@@ -482,6 +485,14 @@ fn statement_lines(schema: &str) -> Vec<(usize, &str)> {
             (!statement.is_empty()).then_some((index + 1, statement))
         })
         .collect()
+}
+
+/// A line of a `CREATE TABLE` that begins one of its entries, a column, a key or a
+/// check, without its indentation: one indented by four spaces. A line indented more
+/// goes on with the entry above it, as the values of a long check do.
+fn entry_of_a_table(line: &str) -> Option<&str> {
+    line.strip_prefix("    ")
+        .filter(|entry| !entry.starts_with(char::is_whitespace))
 }
 
 /// The words of a line: its runs of letters, digits and underscores.
@@ -529,8 +540,8 @@ fn shape_of(schema: &str) -> Shape {
             continue;
         }
         if let Some(columns) = table.as_ref().and_then(|name| shape.tables.get_mut(name))
-            && let Some(column) = words(line).next()
-            && !["PRIMARY", "UNIQUE", "CHECK", "FOREIGN", "CONSTRAINT"].contains(&column)
+            && let Some(column) = entry_of_a_table(line).and_then(|entry| words(entry).next())
+            && !NOT_COLUMNS.contains(&column)
         {
             columns.insert(column.to_owned());
         }
@@ -575,8 +586,13 @@ fn the_two_baselines_make_the_same_tables_columns_and_indexes() {
     );
 
     // Each of the types is in the PostgreSQL baseline, and none of them is in SQLite's.
+    // JSON is `jsonb` there, which compares, indexes and takes its operators unparsed.
     let postgres_types = column_types(&postgres);
     let sqlite_types = column_types(&sqlite);
+    assert!(
+        !postgres_types.contains("json"),
+        "a PostgreSQL column of JSON is jsonb: {postgres_types:?}"
+    );
     for postgres_type in POSTGRES_ONLY_TYPES {
         assert!(
             postgres_types.contains(postgres_type),
@@ -592,35 +608,104 @@ fn the_two_baselines_make_the_same_tables_columns_and_indexes() {
 /// The types of the columns of a schema file, in lowercase: the word after the name of
 /// each column of a `CREATE TABLE`.
 fn column_types(schema: &str) -> BTreeSet<String> {
-    let mut types = BTreeSet::new();
-    let mut in_table = false;
+    columns_of(schema)
+        .values()
+        .filter_map(|entry| words(entry).nth(1))
+        .map(str::to_ascii_lowercase)
+        .collect()
+}
+
+/// The first words of the entries of a `CREATE TABLE` that are no column.
+const NOT_COLUMNS: [&str; 5] = ["PRIMARY", "UNIQUE", "CHECK", "FOREIGN", "CONSTRAINT"];
+
+/// The columns of the tables of a schema file, by table and name, each with its text:
+/// its line, and the lines it goes on over joined to it.
+fn columns_of(schema: &str) -> BTreeMap<(String, String), String> {
+    let mut columns = BTreeMap::new();
+    let mut table = None;
+    let mut last: Option<(String, String)> = None;
     for (_, line) in statement_lines(schema) {
-        if line.starts_with("CREATE TABLE ") {
-            in_table = true;
+        if let Some(name) = line.strip_prefix("CREATE TABLE ") {
+            table = Some(name.trim_end_matches(" (").to_owned());
+            last = None;
         } else if line.starts_with(')') {
-            in_table = false;
-        } else if in_table {
-            let mut words = words(line);
-            if let (Some(column), Some(kind)) = (words.next(), words.next())
-                && !["PRIMARY", "UNIQUE", "CHECK", "FOREIGN", "CONSTRAINT"].contains(&column)
-            {
-                types.insert(kind.to_ascii_lowercase());
+            table = None;
+        } else if let Some(table) = &table {
+            if let Some(entry) = entry_of_a_table(line) {
+                last = words(entry)
+                    .next()
+                    .filter(|column| !NOT_COLUMNS.contains(column))
+                    .map(|column| (table.clone(), column.to_owned()));
+                if let Some(key) = &last {
+                    columns.insert(key.clone(), entry.to_owned());
+                }
+            } else if let Some(text) = last.as_ref().and_then(|key| columns.get_mut(key)) {
+                text.push(' ');
+                text.push_str(line.trim());
             }
         }
     }
-    types
+    columns
+}
+
+/// SQLite keeps what a column is given as it is given, unless its table is STRICT:
+/// every table of SQLite's baseline is, of the four kinds such a table takes. A truth,
+/// a `boolean` of PostgreSQL's, is an INTEGER there that a check holds to 0 or 1.
+#[test]
+fn the_sqlite_tables_are_strict_and_hold_a_truth_to_0_or_1() {
+    let sqlite = baseline_schema("sqlite");
+    let lines = statement_lines(&sqlite);
+    let tables = lines
+        .iter()
+        .filter(|(_, line)| line.starts_with("CREATE TABLE "))
+        .count();
+    let strict = lines
+        .iter()
+        .filter(|(_, line)| *line == ") STRICT;")
+        .count();
+    assert!(
+        tables > 50 && strict == tables,
+        "{strict} of the {tables} tables are STRICT"
+    );
+
+    let sqlite_columns = columns_of(&sqlite);
+    for ((table, column), entry) in &sqlite_columns {
+        let kind = words(entry).nth(1).unwrap_or_default();
+        assert!(
+            ["INTEGER", "REAL", "TEXT", "BLOB"].contains(&kind),
+            "{table}.{column} is of a kind a STRICT table takes: {entry}"
+        );
+    }
+    let mut truths = 0;
+    for ((table, column), entry) in columns_of(&baseline_schema("postgres")) {
+        if words(&entry).nth(1) != Some("boolean") {
+            continue;
+        }
+        let on_sqlite = &sqlite_columns[&(table.clone(), column.clone())];
+        assert!(
+            on_sqlite.starts_with(&format!("{column} INTEGER "))
+                && on_sqlite.contains(&format!("CHECK ({column} IN (0, 1))")),
+            "{table}.{column} is an INTEGER held to 0 or 1 on SQLite: {on_sqlite}"
+        );
+        truths += 1;
+    }
+    assert!(truths > 25, "the truths are found: {truths}");
 }
 
 /// The shape of a schema is read as the test above needs it: the columns of a table
-/// but not its keys or checks, and every index, also one written over two lines.
+/// but not its keys or checks, nor the lines a long check goes on over, and every
+/// index, also one written over two lines.
 #[test]
 fn the_shape_of_a_schema_is_its_tables_columns_and_indexes() {
     let schema = "-- A table.\n\
                   CREATE TABLE t (\n    \
                       id UUID NOT NULL, -- an identifier\n    \
                       parent_id UUID,\n    \
+                      kind TEXT NOT NULL CHECK (kind IN (\n        \
+                          'one', 'other')),\n    \
                       PRIMARY KEY (id),\n    \
-                      CHECK (parent_id <> id)\n\
+                      CHECK (parent_id <> id\n        \
+                          OR kind = 'one')\n\
                   );\n\
                   CREATE INDEX t_parent_id_idx ON t (parent_id);\n\
                   CREATE UNIQUE INDEX t_id_key\n    ON t (id);\n";
@@ -630,7 +715,7 @@ fn the_shape_of_a_schema_is_its_tables_columns_and_indexes() {
     assert_eq!(
         shape_of(schema),
         Shape {
-            tables: BTreeMap::from([("t".to_owned(), names(&["id", "parent_id"]))]),
+            tables: BTreeMap::from([("t".to_owned(), names(&["id", "kind", "parent_id"]))]),
             indexes: names(&["t_id_key", "t_parent_id_idx"]),
         }
     );

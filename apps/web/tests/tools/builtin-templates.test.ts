@@ -16,6 +16,7 @@ import { describe, expect, it } from 'vitest';
 import { MARK_SPECS, NODE_SPECS, validateDoc, type DocNode } from '$lib/editor/schema.ts';
 import { ADDABLE_VIEW_TYPES } from '$lib/features/view-header/view-fields.ts';
 import { CALCULATION_IDS } from '$lib/logic/calculations.ts';
+import { spreadOrders } from '$lib/logic/card-places.ts';
 import { PROPERTY_BEHAVIORS } from '$lib/logic/properties.ts';
 import { parseDateValue, parseRelationValue, type BoardView } from '$lib/logic/wire.ts';
 import { orderViews } from '$lib/state/order.ts';
@@ -336,9 +337,22 @@ describe('the built-in templates', () => {
       );
       const optionsOf = (id: unknown): string[] =>
         (properties.get(String(id))?.options ?? []).map((option) => option.id);
+      // Each card that is no template has its place, as the server spreads them in the
+      // order of the file (`spread_view_orders`); a template has none.
+      const places = template.cards.map((card) => card.fields.order);
+      expect(
+        places.filter((_, index) => !cardTemplates.has(template.cards[index]?.id ?? '')),
+        where,
+      ).toEqual(spreadOrders(template.cards.length - cardTemplates.size));
+      expect(
+        template.cards
+          .filter((card) => cardTemplates.has(card.id))
+          .map((card) => card.fields.order),
+        where,
+      ).toEqual([...cardTemplates].map(() => undefined));
       for (const view of template.views) {
         const fields = view.fields as Record<string, unknown> & {
-          cardOrder: string[];
+          cardOrder?: unknown;
           shownProperties: string[];
           hiddenGroups: string[];
           visibleGroups: string[];
@@ -348,10 +362,8 @@ describe('the built-in templates', () => {
           columnCalculations: Record<string, string>;
           columnWidths: Record<string, number>;
         };
-        // The order names every card that is no card template, once.
-        expect([...fields.cardOrder].sort(), `${where}, ${view.title}`).toEqual(
-          [...cardIds].filter((id) => !cardTemplates.has(id)).sort(),
-        );
+        // No view keeps an order of the cards: the cards have their places.
+        expect(fields.cardOrder, `${where}, ${view.title}`).toBeUndefined();
         const named = [
           ...fields.shownProperties,
           ...fields.sort.map((sort) => sort.propertyId),

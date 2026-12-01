@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use crate::common::{Client, Setup, TestServer};
 use crate::fake_oidc::{CLIENT_ID, CLIENT_SECRET, FakeProvider};
 use crate::oidc::{org_of, set_provider, with_key_and_private_addresses};
+use fvoci_store::testing::time_sql;
 
 /// Thirty days, in milliseconds: the default of `oidc_former_provider_days`.
 const THIRTY_DAYS: i64 = 30 * 24 * 60 * 60 * 1000;
@@ -130,7 +131,10 @@ async fn one_whose_time_ran_out_is_gone_and_recorded_as_the_servers() {
     ts.app
         .store()
         .system()
-        .execute_unchecked("UPDATE oidc_former_providers SET expires_at = 1")
+        .execute_unchecked(&format!(
+            "UPDATE oidc_former_providers SET expires_at = {}",
+            time_sql(1)
+        ))
         .await
         .expect("its time ran out");
 

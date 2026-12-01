@@ -132,6 +132,17 @@ Every list comes in an order, and the description of each operation says which. 
 says nothing else, the order is that of creation, oldest first, and by identifier among \
 what was created in the same millisecond.
 
+## Cards of a board
+
+A board has at most 10000 cards that are no templates, sub-cards among them; those in the \
+trash are not counted. Every write that would add one more (`createCard`, a template made a \
+card, `duplicateCard`, the next card of a completed card that repeats, \
+`batchRestoreCards`, `importArchive`) is refused with 400, the reason `too_many_cards` and \
+the `limit`; a template is not counted. The board's manual order is the cards' own: each \
+card has its place (`order`), which the server gives it (last, for a new card), and which \
+only `moveViewCards`, `duplicateCard` and `revertCards` change. Cards are listed in it by \
+`order` and identifier, and those without one after them, oldest first.
+
 ## The user's own space
 
 Every account has a space of its own from the moment it is made, however it was made: \
@@ -280,7 +291,9 @@ const SCHEMAS: &[(&str, Members)] = &[
     ("DoneWhen", Members::Only(&["propertyId"])),
     ("ContainerPermissions", Members::All),
     ("BoardViewWrite", Members::All),
-    ("CardMovesResult", Members::All),
+    ("CardMovesResult", Members::AllBut(&["companionCards"])),
+    ("RevertedCards", Members::All),
+    ("CardPreviewEntry", Members::All),
     ("RestoredCards", Members::All),
     ("CopiedContainerResult", Members::All),
     ("AccountToday", Members::All),
@@ -315,6 +328,7 @@ const SCHEMAS: &[(&str, Members)] = &[
             "complexBlocks",
             "recurrence",
             "recurredTo",
+            "recurredToNumber",
         ]),
     ),
     ("Recurrence", Members::AllBut(&["from"])),
@@ -367,7 +381,7 @@ const SCHEMAS: &[(&str, Members)] = &[
     ),
     (
         "InvitationPreview",
-        Members::AllBut(&["containerTitle", "containerKind"]),
+        Members::AllBut(&["containerTitle", "containerKind", "organizationId"]),
     ),
     ("LoginOptions", Members::All),
     ("OidcStart", Members::All),
@@ -426,6 +440,13 @@ const SCHEMAS: &[(&str, Members)] = &[
     ("IssuedApiToken", Members::All),
     ("OrgMember", Members::All),
     ("OrgWorkspace", Members::AllBut(&["deletedAt"])),
+    ("OrgAiSettingsView", Members::All),
+    ("OrgAiTestResult", Members::All),
+    ("AiKeySource", Members::AsWritten),
+    ("AiTestOutcome", Members::AsWritten),
+    ("AiStatus", Members::All),
+    ("AiAssistResult", Members::All),
+    ("AiUsage", Members::All),
     ("UploadOpened", Members::All),
     ("UploadState", Members::All),
     ("ReceivedPart", Members::All),
@@ -551,6 +572,9 @@ const SCHEMAS: &[(&str, Members)] = &[
     ("CardMovesRequest", Members::Only(&["cardIds"])),
     ("CardBatchIds", Members::All),
     ("CardBatchPatch", Members::Only(&["cardIds"])),
+    ("CardRevertBatch", Members::All),
+    ("CardRevertItem", Members::Only(&["cardId"])),
+    ("TakeBackNext", Members::All),
     ("NewCardAttachment", Members::All),
     ("CategoryPatch", Members::Only(&[])),
     ("CategoryContainerUpdate", Members::Only(&[])),
@@ -580,6 +604,13 @@ const SCHEMAS: &[(&str, Members)] = &[
         Members::Only(&["issuer", "clientId"]),
     ),
     ("OidcStartRequest", Members::Only(&[])),
+    ("OrgAiSettingsChange", Members::Only(&["enabled"])),
+    ("OrgAiTestRequest", Members::Only(&[])),
+    (
+        "AiAssistRequest",
+        Members::Only(&["containerId", "blockId", "action"]),
+    ),
+    ("AiAction", Members::AsWritten),
     ("DeleteAccountRequest", Members::Only(&["username"])),
     (
         "RegisterRequest",

@@ -1,36 +1,25 @@
 /**
  * One open course: the course container itself, its members, its outline of
- * chapters and units (`pageTree`), and the open `UnitStore`. Optimistic
- * hierarchy writes are handled by `HierarchyWriteQueue`.
+ * chapters and units (`pageTree`), and the open `UnitStore`, built on
+ * `TreeContainer` (`joinsByWrite: false` so learners enroll explicitly).
  */
 import { isEmptyDoc } from '../editor/schema.ts';
 import type { PagePlace } from '../logic/page-moves.ts';
-import { pageTree } from '../logic/page-tree.ts';
-import type { Container, ContainerMember, MemberRole } from '../logic/wire.ts';
+import type { Container } from '../logic/wire.ts';
 
-import {
-  isBackendError,
-  READ_ONLY_PERMISSIONS,
-  type ContainerPermissions,
-  type ContainerRole,
-  type Courses,
-  type CourseUnit,
-  type CourseUnitDetail,
-  type DeletedItem,
-  type Paging,
-  type UnitDraft,
+import type {
+  Courses,
+  CourseUnit,
+  CourseUnitDetail,
+  DeletedItem,
+  Paging,
+  UnitDraft,
 } from './backend.ts';
-import { containerOfWorkspace, roleOf } from './board-parts.ts';
-import { ContainerPresence } from './board-presence.svelte.ts';
+import { containerOfWorkspace } from './board-parts.ts';
 import { CourseMeetingsState } from './course-meetings.svelte.ts';
 import { CourseProgress } from './course-progress.svelte.ts';
 import { CourseScheduleState } from './course-schedule.svelte.ts';
-import {
-  applyCourseChange,
-  changeCourseContainer,
-  refreshCourse,
-  type CourseSyncHost,
-} from './course-sync.ts';
+import { applyCourseChange, refreshCourse, type CourseSyncHost } from './course-sync.ts';
 import type {
   CourseLooks,
   CourseProgressSummary,
@@ -38,89 +27,47 @@ import type {
   UnitProgress,
 } from './course-types.ts';
 export type { CourseLooks };
-import { HierarchyWriteQueue } from './hierarchy-writes.ts';
-import { MemberWrites } from './member-writes.ts';
-import { noteMembership } from './memberships.svelte.ts';
-import { orderMembers } from './order.ts';
+import { TreeContainer } from './tree-container.svelte.ts';
 import type { TreeSource } from './tree-source.ts';
 import { UnitStore } from './unit.svelte.ts';
-import { memberId } from './user-names.ts';
-import type { LoadStatus, Workspace } from './workspace.svelte.ts';
+import type { Workspace } from './workspace.svelte.ts';
 import { take } from './write.ts';
 
 export type CourseStoreTab = 'units' | 'meetings' | 'exams';
 
-export class CourseStore implements TreeSource<CourseUnit> {
+export class CourseStore
+  extends TreeContainer<CourseUnit, CourseUnitDetail, UnitDraft, UnitStore>
+  implements TreeSource<CourseUnit>
+{
   readonly kind = 'course' as const;
-  readonly workspace: Workspace;
   readonly courseId: string;
 
-  status = $state<LoadStatus>('idle');
-  missing = $state(false);
-  joining = $state(false);
-  course = $state.raw<Container | undefined>(undefined);
-  units = $state.raw<CourseUnit[]>([]);
-  #members = $state.raw<ContainerMember[]>([]);
-  /** Its members as read; whether the reader is one is told to the sidebar (`noteMembership`). */
-  get members(): ContainerMember[] {
-    return this.#members;
-  }
-  set members(members: ContainerMember[]) {
-    this.#members = members;
-    noteMembership(this.workspace, this.courseId, members);
-  }
-  permissions = $state.raw<ContainerPermissions>({ ...READ_ONLY_PERMISSIONS });
-  openUnit = $state.raw<UnitStore | undefined>(undefined);
-
-  readonly tree = $derived(pageTree(this.units));
-  readonly orderedMembers = $derived.by(() =>
-    orderMembers(
-      this.members,
-      (userId) => this.workspace.userName(userId) ?? '',
-      this.workspace.locale,
-    ),
-  );
-  readonly role = $derived<MemberRole>(
-    roleOf(this.members.find((member) => member.userId === this.workspace.me?.id)),
-  );
-  readonly canEdit = $derived(this.permissions.canEdit);
-  readonly canManage = $derived(
-    this.permissions.canManageVisibility || this.permissions.canManageRoles,
-  );
-  readonly canDelete = $derived(this.permissions.canDelete);
-  readonly canShare = $derived(this.permissions.canShare);
-  readonly joinable = $derived(
-    this.status === 'ready' && this.course?.visibility === 'open' && this.role === '',
-  );
   readonly canTrackProgress = $derived(this.status === 'ready' && this.role !== '');
 
-  #stopWatching: (() => void) | undefined;
-  #closed = false;
-  #readings = 0;
   #activeTab: CourseStoreTab = 'units';
-  #speculativeUnitId: string | undefined;
   #watchingIds: Set<string> | undefined;
   #watchingLoad: Promise<Set<string> | undefined> | undefined;
 
-  readonly presence: ContainerPresence;
   readonly progress: CourseProgress;
   readonly schedule: CourseScheduleState;
   readonly events: CourseMeetingsState;
-  readonly #writes: HierarchyWriteQueue<CourseUnit, CourseUnitDetail, UnitDraft>;
-  readonly #people = new MemberWrites(this);
   readonly #sync: CourseSyncHost;
 
   constructor(workspace: Workspace, courseId: string) {
-    this.workspace = workspace;
+    super({
+      workspace,
+      containerId: courseId,
+      joinsByWrite: false,
+      changeStep: 'changeCourse',
+    });
     this.courseId = courseId;
     const base = {
       courseId,
       workspace,
       courses: () => this.#courses,
       canTrack: () => this.canTrackProgress,
-      isClosed: () => this.#closed,
+      isClosed: () => this.isClosed(),
     };
-    this.presence = new ContainerPresence({ workspace, containerId: courseId });
     this.progress = new CourseProgress({
       ...base,
       units: () => this.units,
@@ -147,57 +94,62 @@ export class CourseStore implements TreeSource<CourseUnit> {
       canEdit: () => this.canEdit,
       canManageRoles: () => this.permissions.canManageRoles,
     });
-    this.#writes = new HierarchyWriteQueue({
-      workspace,
-      nodes: () => this.units,
-      setNodes: (units) => {
-        this.units = units;
-      },
-      openNode: () => this.openUnit,
-      takeNode: (unit) => {
-        this.#takeUnit(unit);
-      },
-      reread: () => void refreshCourse(this.#sync),
-      create: (draft) => this.#courses.createUnit(courseId, draft),
-      hasBody: async (unitId) => {
-        const { kind, body } = await this.#courses.unit(courseId, unitId);
-        return kind === 'unit' && body !== null && !isEmptyDoc(body);
-      },
-      remove: (unitId) => this.#courses.deleteUnit(courseId, unitId),
-      restore: (unitId) => this.#courses.restoreUnit(courseId, unitId),
-      move: (unitId, to) => this.#courses.moveUnit(courseId, unitId, to),
-      patchTitle: (unitId, title) => this.#courses.patchUnit(courseId, unitId, { title }),
-    });
     this.#sync = {
       store: this,
       courses: () => this.#courses,
-      writes: this.#writes,
-      people: this.#people,
+      writes: this.writes,
+      people: this.people,
+      permGate: this.permGate,
       activeTab: () => this.#activeTab,
-      isClosed: () => this.#closed,
-      nextReading: () => ++this.#readings,
-      currentReading: () => this.#readings,
+      isClosed: () => this.isClosed(),
+      nextReading: () => this.nextReading(),
+      currentReading: () => this.currentReading(),
       clearWatchingCache: () => {
         this.#watchingIds = undefined;
       },
       takeCourse: (course) => {
-        this.#takeCourse(course);
+        this.takeContainer(course);
       },
-      refreshPermissions: () => this.#refreshPermissions(),
+      applyCommonChange: (change, reload, onMembersChanged) =>
+        this.applyCommonChange(change, { reload, onMembersChanged }),
+      applyRefreshedUnits: (units, before, mark) => {
+        this.applyRefreshedItems(units, before, mark);
+      },
+      handleRefreshFailure: (error, reading, reload) => {
+        this.handleRefreshFailure(error, reading, reload);
+      },
       refreshActiveTab: () => {
         this.#refreshActiveTab();
       },
     };
   }
 
-  async #refreshPermissions(): Promise<void> {
-    const reading = this.#readings;
-    try {
-      const permissions = await this.workspace.backend.myPermissions(this.courseId);
-      if (!this.#closed && reading === this.#readings) this.permissions = permissions;
-    } catch {
-      // Handled on next load/refresh if access ended.
-    }
+  get course(): Container | undefined {
+    return this.container;
+  }
+
+  set course(course: Container | undefined) {
+    this.container = course;
+  }
+
+  get units(): CourseUnit[] {
+    return this.items;
+  }
+
+  set units(units: CourseUnit[]) {
+    this.items = units;
+  }
+
+  get pages(): readonly CourseUnit[] {
+    return this.items;
+  }
+
+  get openUnit(): UnitStore | undefined {
+    return this.openItem;
+  }
+
+  set openUnit(unit: UnitStore | undefined) {
+    this.openItem = unit;
   }
 
   get #courses(): Courses {
@@ -206,16 +158,41 @@ export class CourseStore implements TreeSource<CourseUnit> {
     return courses;
   }
 
-  get pages(): readonly CourseUnit[] {
-    return this.units;
-  }
-
   page(id: string | undefined): CourseUnit | undefined {
-    return this.unit(id);
+    return this.findItem(id);
   }
 
   unit(unitId: string | undefined): CourseUnit | undefined {
-    return this.units.find((unit) => unit.id === unitId);
+    return this.findItem(unitId);
+  }
+
+  protected override sendCreateItem(draft: UnitDraft): Promise<CourseUnitDetail> {
+    return this.#courses.createUnit(this.courseId, draft);
+  }
+
+  protected override async itemHasBody(unitId: string): Promise<boolean> {
+    const { kind, body } = await this.#courses.unit(this.courseId, unitId);
+    return kind === 'unit' && body !== null && !isEmptyDoc(body);
+  }
+
+  protected override sendDeleteItem(unitId: string): Promise<void> {
+    return this.#courses.deleteUnit(this.courseId, unitId);
+  }
+
+  protected override sendRestoreItem(unitId: string): Promise<CourseUnitDetail> {
+    return this.#courses.restoreUnit(this.courseId, unitId);
+  }
+
+  protected override sendMoveItem(unitId: string, to: PagePlace): Promise<CourseUnitDetail> {
+    return this.#courses.moveUnit(this.courseId, unitId, to);
+  }
+
+  protected override sendPatchItemTitle(unitId: string, title: string): Promise<CourseUnitDetail> {
+    return this.#courses.patchUnit(this.courseId, unitId, { title });
+  }
+
+  protected override rereadContainer(): void {
+    void refreshCourse(this.#sync);
   }
 
   async isWatchingUnit(unitId: string): Promise<boolean | undefined> {
@@ -245,13 +222,12 @@ export class CourseStore implements TreeSource<CourseUnit> {
     else this.#watchingIds.delete(unitId);
   }
 
+  isSpeculativeUnit(unitId: string): boolean {
+    return this.speculativeItemId === unitId;
+  }
+
   clearSpeculativeUnit(unitId: string): void {
-    if (this.#speculativeUnitId !== unitId) return;
-    this.#speculativeUnitId = undefined;
-    if (this.openUnit?.unitId === unitId) {
-      this.openUnit.close();
-      this.openUnit = undefined;
-    }
+    this.clearSpeculativeItem(unitId);
   }
 
   setActiveTab(tab: CourseStoreTab): void {
@@ -268,20 +244,22 @@ export class CourseStore implements TreeSource<CourseUnit> {
   async load(options: { unitId?: string; activeTab?: CourseStoreTab } = {}): Promise<void> {
     this.status = 'loading';
     this.missing = false;
-    this.#readings += 1;
-    const reading = this.#readings;
-    const membersTold = this.#people.told;
+    const reading = this.nextReading();
+    const before = this.units.map((unit) => unit.id);
+    const beforeTitle = (this.openUnit && this.unit(this.openUnit.unitId)?.title) ?? '';
+    const membersTold = this.people.told;
+    const mark = this.writes.forgettings;
     const progressMark = this.progress.writeVersion;
     const scheduleMark = this.schedule.writeVersion;
     if (options.activeTab) this.#activeTab = options.activeTab;
     const initialUnitId = this.#activeTab === 'units' ? options.unitId : undefined;
     try {
-      this.#stopWatching?.();
-      this.#stopWatching = this.workspace.backend.watchContainer(this.courseId, (change) => {
+      this.beginWatch((change) => {
         applyCourseChange(this.#sync, change);
       });
       const backend = this.workspace.backend;
       const workspaceId = this.workspace.info?.id;
+      const permSeq = this.permGate.nextSeq();
       const reads = Promise.all([
         containerOfWorkspace(backend, this.courseId, workspaceId, 'course'),
         this.#courses.units(this.courseId),
@@ -291,99 +269,58 @@ export class CourseStore implements TreeSource<CourseUnit> {
         this.#courses.progressSummary(this.courseId, workspaceId),
         this.#courses.schedule(this.courseId, workspaceId),
       ]);
-      if (initialUnitId) {
-        this.#speculativeUnitId = initialUnitId;
-        this.showUnit(initialUnitId, { speculative: true });
-      } else {
-        this.#speculativeUnitId = undefined;
-      }
+      if (initialUnitId) this.showUnit(initialUnitId, { speculative: true });
+      else this.speculativeItemId = undefined;
+
       const [course, units, members, permissions, progress, summary, schedule] = await reads;
-      if (this.#closed || reading !== this.#readings) return;
-      void this.workspace.learnUsers(members.map(memberId), { members: true });
-      this.#takeCourse(course);
-      this.permissions = permissions;
-      this.units = units;
-      this.#writes.remember(this.units);
-      if (membersTold === this.#people.told) this.members = members;
+      if (this.isClosed() || reading !== this.currentReading()) return;
+      this.applyLoadedContainer(course, members, permissions, membersTold, permSeq);
+      const pendingPermissions = this.permGate.pendingAfter(permSeq);
+      if (pendingPermissions) {
+        await pendingPermissions;
+        if (this.isClosed() || reading !== this.currentReading()) return;
+      }
+      this.applyLoadedItems(units, before, mark);
       this.progress.take(progress, summary, progressMark);
       this.schedule.take(schedule, scheduleMark);
-      if (this.#speculativeUnitId) {
-        const node = this.unit(this.#speculativeUnitId);
-        if (node?.kind === 'chapter') this.clearSpeculativeUnit(this.#speculativeUnitId);
-        this.#speculativeUnitId = undefined;
+      if (this.speculativeItemId) {
+        const node = this.unit(this.speculativeItemId);
+        if (!node || node.kind === 'chapter') this.clearSpeculativeUnit(this.speculativeItemId);
+        this.speculativeItemId = undefined;
+      } else if (this.openUnit?.status === 'ready' && !this.unit(this.openUnit.unitId)) {
+        this.openUnit.gone('others', beforeTitle);
       }
       this.status = 'ready';
       // Both, not the tab shown alone: a tab of meetings or exams shows once it holds one.
       void this.events.refreshAll();
     } catch (error) {
-      if (this.#closed || reading !== this.#readings) return;
-      this.#speculativeUnitId = undefined;
-      this.openUnit?.close();
-      this.openUnit = undefined;
-      if (isBackendError(error) && (error.status === 403 || error.status === 404)) {
-        this.workspace.evictContainer(this.courseId);
-        this.missing = true;
-      } else this.workspace.report('load', error);
-      this.status = 'failed';
+      this.handleLoadFailure(error, reading);
     }
   }
 
-  async join(): Promise<boolean> {
-    if (this.joining) return false;
-    this.joining = true;
-    try {
-      await this.workspace.backend.joinContainer(this.courseId);
-    } catch (error) {
-      if (isBackendError(error) && error.status === 404) {
-        this.openUnit?.close();
-        this.openUnit = undefined;
-        this.workspace.evictContainer(this.courseId);
-        [this.missing, this.status] = [true, 'failed'];
-      } else this.workspace.report('save', error);
-      return false;
-    } finally {
-      this.joining = false;
-    }
-    if (this.#closed) return false;
-    await this.load({ activeTab: this.#activeTab, unitId: this.openUnit?.unitId });
-    return this.status === 'ready';
-  }
-
-  settleBody(): Promise<void> {
-    return this.openUnit?.settleBody() ?? Promise.resolve();
-  }
-
-  close(): void {
-    this.#closed = true;
-    this.#stopWatching?.();
-    this.#stopWatching = undefined;
-    this.openUnit?.close();
-    this.openUnit = undefined;
+  join(): Promise<boolean> {
+    return this.joinContainer(() =>
+      this.load({ activeTab: this.#activeTab, unitId: this.openUnit?.unitId }),
+    );
   }
 
   showUnit(
     unitId: string | undefined,
     options: { speculative?: boolean } = {},
   ): UnitStore | undefined {
-    if (!options.speculative) this.#speculativeUnitId = undefined;
-    const open = this.openUnit;
-    if (open && open.unitId === unitId && !open.missing) return open;
-    this.openUnit?.close();
-    this.openUnit = unitId === undefined ? undefined : new UnitStore(this, unitId, options);
-    void this.openUnit?.load();
-    return this.openUnit;
-  }
-
-  #takeCourse(course: Container): void {
-    if (!this.course || this.course.updatedAt <= course.updatedAt) this.course = course;
+    return this.showItem(
+      unitId,
+      Boolean(options.speculative),
+      (id, speculative) => new UnitStore(this, id, { speculative }),
+    );
   }
 
   receiveUnit(unit: CourseUnit): void {
-    if (this.#writes.receive(unit)) this.#takeUnit(unit);
+    if (this.writes.receive(unit)) this.takeItem(unit);
   }
 
-  #takeUnit(unit: CourseUnit): void {
-    if (unit.courseId !== this.courseId || !this.#writes.admits(unit)) return;
+  protected override takeItem(unit: CourseUnit): void {
+    if (unit.courseId !== this.courseId || !this.writes.admits(unit)) return;
     const isNew = unit.kind === 'unit' && !this.units.some((existing) => existing.id === unit.id);
     this.units = take(this.units, unit);
     if (isNew && this.canTrackProgress) void this.progress.refreshMine();
@@ -394,76 +331,35 @@ export class CourseStore implements TreeSource<CourseUnit> {
   }
 
   createUnit(draft: UnitDraft): Promise<CourseUnitDetail | undefined> {
-    return this.#writes.create(draft, 'createUnit');
+    return this.writes.create(draft, 'createUnit');
   }
 
-  moving = $state(0);
-  readonly settling = $derived.by(() => this.moving > 0 || this.workspace.undoBusy);
-
-  async moveUnit(unitId: string, to: PagePlace): Promise<boolean> {
-    this.moving += 1;
-    try {
-      return await this.#writes.move(unitId, to, 'moveUnit');
-    } finally {
-      this.moving -= 1;
-    }
+  moveUnit(unitId: string, to: PagePlace): Promise<boolean> {
+    return this.moveItem(unitId, to, 'moveUnit');
   }
 
   deleteUnit(unitId: string): Promise<boolean> {
-    return this.#writes.remove(unitId, 'deleteUnit');
+    return this.writes.remove(unitId, 'deleteUnit');
   }
 
   async deletedUnits(paging?: Paging): Promise<DeletedItem[]> {
-    await this.#writes.deletionsAnswered();
+    await this.writes.deletionsAnswered();
     return this.#courses.deletedUnits(this.courseId, paging);
   }
 
   restoreUnit(unitId: string): Promise<void> {
-    return this.#writes.restore(unitId);
+    return this.writes.restore(unitId);
   }
 
   changeUnitTitle(unitId: string, title: string): Promise<void> {
-    return this.#writes.changeTitle(unitId, title, 'changeUnitTitle');
+    return this.writes.changeTitle(unitId, title, 'changeUnitTitle');
   }
 
   changeCourse(
     looks: CourseLooks,
     step: 'changeCourse' | 'changeVisibility' | 'changeMinimumRole' = 'changeCourse',
   ): Promise<void> {
-    return changeCourseContainer(
-      this,
-      (course) => {
-        this.#takeCourse(course);
-      },
-      looks,
-      step,
-    );
-  }
-
-  get containerId(): string {
-    return this.courseId;
-  }
-  get container(): Container | undefined {
-    return this.course;
-  }
-  set container(course: Container | undefined) {
-    this.course = course;
-  }
-
-  setOpen(open: boolean): Promise<void> {
-    return this.changeCourse({ visibility: open ? 'open' : 'private' }, 'changeVisibility');
-  }
-  setMinimumRole(role: ContainerRole): Promise<void> {
-    return this.changeCourse({ minimumRole: role }, 'changeMinimumRole');
-  }
-  addMember(userId: string, role: ContainerRole): Promise<void> {
-    return this.#people.add(userId, role);
-  }
-  setMemberRole(userId: string, role: ContainerRole): Promise<void> {
-    return this.#people.setRole(userId, role);
-  }
-  removeMember(userId: string): Promise<void> {
-    return this.#people.remove(userId);
+    return this.changeContainer(looks, step);
   }
 
   #syncUnitDates(scheduled: readonly ScheduledUnit[]): void {
@@ -479,15 +375,19 @@ export class CourseStore implements TreeSource<CourseUnit> {
   get myProgress(): ReadonlyMap<string, UnitProgress> {
     return this.progress.myProgress;
   }
+
   get progressSummary(): CourseProgressSummary | null {
     return this.progress.progressSummary;
   }
+
   toggleUnitComplete(unitId: string): Promise<boolean> {
     return this.progress.toggleComplete(unitId);
   }
+
   setUnitLastPosition(unitId: string, position: string | null): Promise<boolean> {
     return this.progress.setLastPosition(unitId, position);
   }
+
   refreshProgressSummary(): Promise<void> {
     return this.progress.refreshSummary();
   }

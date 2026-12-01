@@ -8,12 +8,7 @@
  */
 import type { DocNode } from '../editor/schema.ts';
 import type { Container } from '../logic/wire.ts';
-import {
-  BackendError,
-  type BodyWrite,
-  type Comment,
-  type CommentVersion,
-} from '../state/backend.ts';
+import type { BodyWrite, Comment, CommentVersion } from '../state/backend.ts';
 import type {
   CourseDraft,
   CourseExamsApi,
@@ -38,15 +33,9 @@ import type { DeletedItem, Paging } from '../state/trash-reads.ts';
 import { BlockTurns } from '../state/write.ts';
 
 import { ServerUnitVersions } from './body-versions.ts';
-import {
-  bodyOf,
-  commentOf,
-  commentVersionOf,
-  containerOf,
-  wireBody,
-  type Schemas,
-} from './convert.ts';
+import { bodyOf, containerOf, wireBody, type Schemas } from './convert.ts';
 import { serverCourseExams, serverCourseMeetings } from './course-meetings.ts';
+import { ServerItemComments } from './item-comments.ts';
 import { withReactions } from './reactions.ts';
 import {
   deleteCourseSchedule,
@@ -160,6 +149,7 @@ export class ServerCourses implements Courses {
   readonly #request: WikiRequest;
   readonly #learn: (courses: readonly Schemas['Container'][]) => void;
   readonly #turns = new BlockTurns();
+  readonly #comments: ServerItemComments;
 
   readonly bodyVersions: ServerUnitVersions<CourseUnitDetail>;
   readonly meetings: CourseMeetingsApi;
@@ -170,6 +160,14 @@ export class ServerCourses implements Courses {
     this.#request = request;
     this.#learn = learn;
     this.bodyVersions = new ServerUnitVersions(request, unitDetailOf);
+    this.#comments = new ServerItemComments(request, this.#turns, {
+      list: '/courses/{courseId}/units/{unitId}/comments',
+      one: '/courses/{courseId}/units/{unitId}/comments/{commentId}',
+      restore: '/courses/{courseId}/units/{unitId}/comments/{commentId}/restore',
+      versions: '/courses/{courseId}/units/{unitId}/comments/{commentId}/versions',
+      containerKey: 'courseId',
+      itemKey: 'unitId',
+    });
     this.meetings = serverCourseMeetings(request);
     this.exams = serverCourseExams(request);
     this.reviews = new ServerUnitReviews(request);
@@ -279,23 +277,12 @@ export class ServerCourses implements Courses {
     );
   }
 
-  async comments(courseId: string, unitId: string): Promise<WithReactions<Comment>[]> {
-    const blocks = await this.#request<Schemas['CommentWithReactions'][]>(
-      '/courses/{courseId}/units/{unitId}/comments',
-      { courseId, unitId },
-    );
-    return blocks.map((block) => withReactions(commentOf(block), block));
+  comments(courseId: string, unitId: string): Promise<WithReactions<Comment>[]> {
+    return this.#comments.comments(courseId, unitId);
   }
 
-  async createComment(courseId: string, unitId: string, body: DocNode): Promise<Comment> {
-    const request: Schemas['NewUnitComment'] = { body: wireBody(body) };
-    return commentOf(
-      await this.#request<Schemas['Block']>(
-        '/courses/{courseId}/units/{unitId}/comments',
-        { courseId, unitId },
-        { method: 'POST', json: request },
-      ),
-    );
+  createComment(courseId: string, unitId: string, body: DocNode): Promise<Comment> {
+    return this.#comments.createComment(courseId, unitId, body);
   }
 
   patchComment(
@@ -304,52 +291,19 @@ export class ServerCourses implements Courses {
     commentId: string,
     write: BodyWrite,
   ): Promise<Comment> {
-    if (!write.body) {
-      return Promise.reject(new BackendError(400, { detail: 'a comment has a text' }));
-    }
-    const request: Schemas['UnitCommentPatch'] = {
-      body: wireBody(write.body),
-      readAt: write.readAt,
-    };
-    return this.#turns.run(commentId, async () =>
-      commentOf(
-        await this.#request<Schemas['Block']>(
-          '/courses/{courseId}/units/{unitId}/comments/{commentId}',
-          { courseId, unitId, commentId },
-          { method: 'PATCH', json: request },
-        ),
-      ),
-    );
+    return this.#comments.patchComment(courseId, unitId, commentId, write);
   }
 
-  async deleteComment(courseId: string, unitId: string, commentId: string): Promise<void> {
-    await this.#request(
-      '/courses/{courseId}/units/{unitId}/comments/{commentId}',
-      { courseId, unitId, commentId },
-      { method: 'DELETE' },
-    );
+  deleteComment(courseId: string, unitId: string, commentId: string): Promise<void> {
+    return this.#comments.deleteComment(courseId, unitId, commentId);
   }
 
-  async restoreComment(courseId: string, unitId: string, commentId: string): Promise<Comment> {
-    return commentOf(
-      await this.#request<Schemas['Block']>(
-        '/courses/{courseId}/units/{unitId}/comments/{commentId}/restore',
-        { courseId, unitId, commentId },
-        { method: 'POST' },
-      ),
-    );
+  restoreComment(courseId: string, unitId: string, commentId: string): Promise<Comment> {
+    return this.#comments.restoreComment(courseId, unitId, commentId);
   }
 
-  async commentVersions(
-    courseId: string,
-    unitId: string,
-    commentId: string,
-  ): Promise<CommentVersion[]> {
-    const versions = await this.#request<Schemas['CommentVersion'][]>(
-      '/courses/{courseId}/units/{unitId}/comments/{commentId}/versions',
-      { courseId, unitId, commentId },
-    );
-    return versions.map(commentVersionOf);
+  commentVersions(courseId: string, unitId: string, commentId: string): Promise<CommentVersion[]> {
+    return this.#comments.commentVersions(courseId, unitId, commentId);
   }
 
   async watching(workspaceId: string, userId: string): Promise<string[]> {

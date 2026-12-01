@@ -16,7 +16,7 @@ use fvoci_model::{
 use crate::Store;
 use crate::accounts::{self, Which};
 use crate::audit::{self, AuditActor, AuditEntry};
-use crate::db::{FromRow, Id, LockRank, OrganizationHeld, Row, RowLock, Scope};
+use crate::db::{FromRow, Id, LockRank, OrganizationHeld, Row, RowLock, Scope, Time};
 use crate::error::StoreError;
 use crate::oidc_former::{self, Keeping};
 use crate::sessions::{self, ProviderPut, SessionsEnded};
@@ -263,10 +263,10 @@ impl Store {
                 return Ok(None);
             };
             // Another state of the provider, with a later time, as every change is.
-            let now = scope.now_millis().max(row.int(0)?.saturating_add(1));
+            let now = scope.now_millis().max(row.time(0)?.saturating_add(1));
             let mut sql = scope.sql("UPDATE oidc_providers SET sso_required = ");
             sql.bind(false)
-                .push_bind(", updated_at = ", now)
+                .push_bind(", updated_at = ", Time(now))
                 .push_bind(" WHERE org_id = ", scope.org()?)
                 .push([" RETURNING ", PROVIDER_COLUMNS]);
             let row = scope.fetch_optional(sql).await?.ok_or(StoreError::NoRows)?;
@@ -299,7 +299,7 @@ impl Store {
                 scope.sql("SELECT user_id FROM user_identities AS i JOIN users AS u ON u.id = i.user_id WHERE i.issuer = ");
             sql.bind(identity.issuer)
                 .push_bind(" AND i.subject = ", identity.subject)
-                .push(" AND (u.deleted_at IS NULL OR (u.delete_after > 0 AND u.erase_started_at = 0))");
+                .push(" AND (u.deleted_at IS NULL OR (u.delete_after IS NOT NULL AND u.erase_started_at IS NULL))");
             let Some(user_id) = scope.first::<String>(sql).await? else {
                 return Ok(None);
             };
@@ -520,8 +520,8 @@ pub(crate) async fn write_provider<'c>(
         .push_bind(", ", &provider.sealed_client_secret)
         .push_bind(", ", provider.auto_join)
         .push_bind(", ", provider.enabled)
-        .push_bind(", ", now)
-        .push_bind(", ", now)
+        .push_bind(", ", Time(now))
+        .push_bind(", ", Time(now))
         .push_bind(", ", provider.sso_required)
         .push_bind(", ", revision)
         .push(
@@ -840,8 +840,8 @@ impl FromRow for StoredProvider {
             sealed_client_secret: row.text(4)?,
             auto_join: row.bool(5)?,
             enabled: row.bool(6)?,
-            created_at: row.int(7)?,
-            updated_at: row.int(8)?,
+            created_at: row.time(7)?,
+            updated_at: row.time(8)?,
             sso_required: row.bool(9)?,
             revision: row.int(10)?,
         })

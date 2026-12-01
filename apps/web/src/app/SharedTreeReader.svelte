@@ -260,7 +260,7 @@
         {#if treeOpen}{@render tree()}{/if}
       </div>
     {:else}
-      <div class="w-64 shrink-0 overflow-y-auto border-r">{@render tree()}</div>
+      <div class="w-72 shrink-0 overflow-y-auto border-r">{@render tree()}</div>
     {/if}
     <article
       class="min-w-0 flex-1 overflow-y-auto px-4"

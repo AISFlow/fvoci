@@ -6,7 +6,8 @@
 //! What is written in the write's transaction (its audit, its search outbox, whom it
 //! notifies) is not here: that is stored with the write, or not at all.
 
-use fvoci_model::{Block, Container, ContainerMember};
+use fvoci_model::{Block, CardPreview, Container, ContainerMember};
+use fvoci_store::ListedBlock;
 
 use super::App;
 
@@ -32,6 +33,10 @@ enum Told {
     Reread(String),
     /// A block deleted: its listeners are told that it went.
     Deleted(Block),
+    /// A card, a page or an entry whose body was written, read without the body: its
+    /// listeners are told of it with the summary worked out when the body was stored,
+    /// and the webhooks, which post the body, of the block read again whole.
+    Summarized(ListedBlock),
 }
 
 /// Whether the operator's webhooks are told of a block its listeners are told of.
@@ -78,6 +83,14 @@ impl Changes {
     /// read ends the telling of blocks.
     pub(crate) fn reread(mut self, block_ids: impl IntoIterator<Item = String>) -> Self {
         self.blocks.extend(block_ids.into_iter().map(Told::Reread));
+        self
+    }
+
+    /// The block whose body was written, as a list reads it (without the body): told to
+    /// the listeners with its summary, and to the webhooks read again with its body, which
+    /// is read only if a webhook is to post it.
+    pub(crate) fn summarized(mut self, listed: ListedBlock) -> Self {
+        self.blocks.push(Told::Summarized(listed));
         self
     }
 
@@ -141,6 +154,12 @@ impl App {
                         break;
                     }
                 },
+                Told::Summarized(listed) => {
+                    // On the heap: the block and the reads of this arm would make every
+                    // write that tells before it answers the larger.
+                    Box::pin(self.tell_summarized(&workspace_id, listed)).await;
+                    continue;
+                }
                 Told::Deleted(block) => {
                     hub.broadcast_block_delete(
                         &workspace_id,
@@ -160,6 +179,34 @@ impl App {
         for member in &members {
             hub.broadcast_member_change(&workspace_id, &member.container_id, member)
                 .await;
+        }
+    }
+
+    /// Tells the listeners of `workspace_id` of a block read without its body, with the
+    /// summary of the body worked out when it was stored ([`Told::Summarized`]), and
+    /// posts it to the webhooks read again whole, if a webhook is to post it.
+    async fn tell_summarized(&self, workspace_id: &str, listed: ListedBlock) {
+        let ListedBlock {
+            block,
+            summary,
+            preview,
+            ..
+        } = listed;
+        let preview = preview.map_or_default(|preview| {
+            CardPreview::new(preview.first_image.unwrap_or_default(), &preview.text)
+        });
+        self.ws()
+            .broadcast_summarized_block_change(workspace_id, &block, summary, preview)
+            .await;
+        if !self.webhooks_may_hear() {
+            return;
+        }
+        match self.store().get_block(&block.id).await {
+            Ok(whole) => self.tell_webhooks(&whole),
+            Err(error) if error.is_not_found() => {}
+            Err(error) => {
+                tracing::error!(%error, block_id = block.id, "cannot read a changed block to post it");
+            }
         }
     }
 }

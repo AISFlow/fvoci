@@ -16,6 +16,7 @@ use tokio::task::JoinSet;
 
 use crate::boards::{new_board, object};
 use crate::common::{self, TestStore};
+use fvoci_store::testing::time_sql;
 
 /// A diary to make in the workspace.
 pub(crate) fn new_diary(workspace_id: &str) -> Container {
@@ -358,8 +359,9 @@ async fn an_empty_entry_goes_for_good_with_what_is_kept_beside_it() {
     let kept = own
         .execute_unchecked(&format!(
             "INSERT INTO card_events (id, container_id, card_id, kind, created_at, updated_at) \
-             VALUES ('{line}', '{diary_id}', '{}', 'created', 1, 1)",
-            entry.id
+             VALUES ('{line}', '{diary_id}', '{}', 'created', {at}, {at})",
+            entry.id,
+            at = time_sql(1)
         ))
         .await
         .expect("a line is kept");
@@ -554,8 +556,10 @@ async fn a_diary_has_no_link() {
     let linked = system
         .execute_unchecked(&format!(
             "INSERT INTO public_links ({}container_id, enabled, token, updated_at) \
-             VALUES ({}'{diary_id}', true, 'token', 1)",
-            org.0, org.1
+             VALUES ({}'{diary_id}', true, 'token', {})",
+            org.0,
+            org.1,
+            time_sql(1)
         ))
         .await;
     assert!(linked.is_err(), "a diary is given a link past the store");

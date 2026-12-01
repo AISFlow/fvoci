@@ -242,36 +242,18 @@ fn generate_block_ids_updates_default_template_id() {
     assert_eq!(blocks[1].fields["defaultTemplateId"], json!(blocks[0].id));
 }
 
-/// `cardOrder` is rewritten like `contentOrder`.
+/// A card's place among the cards of its board is its own `order`, which names no block:
+/// renewing identifiers keeps it as it is, and a view names no cards to rename.
 #[test]
-fn generate_block_ids_updates_card_order() {
+fn generate_block_ids_keeps_a_cards_order() {
     let (card_id, view_id, board_id) = (id(), id(), id());
     let mut blocks = vec![
-        block(&card_id, &board_id, &board_id),
         Block {
-            fields: fields(json!({ "cardOrder": [card_id, "not-in-this-set"] })),
-            ..block(&view_id, &board_id, &card_id)
+            fields: fields(json!({ "order": "V" })),
+            ..block(&card_id, &board_id, &board_id)
         },
-    ];
-
-    generate_block_ids(&mut blocks);
-
-    assert_eq!(
-        blocks[1].fields["cardOrder"],
-        json!([blocks[0].id, "not-in-this-set"])
-    );
-}
-
-/// A card that only a view's `cardOrder` names, as a card whose content is its body is,
-/// keeps its place in the order. The view is on the board, as views are, so nothing else
-/// refers to the card.
-#[test]
-fn generate_block_ids_follows_a_card_only_the_card_order_names() {
-    let (card_id, view_id, board_id) = (id(), id(), id());
-    let mut blocks = vec![
-        block(&card_id, &board_id, &board_id),
         Block {
-            fields: fields(json!({ "cardOrder": [card_id] })),
+            fields: fields(json!({ "viewType": "board" })),
             ..block(&view_id, &board_id, &board_id)
         },
     ];
@@ -279,17 +261,14 @@ fn generate_block_ids_follows_a_card_only_the_card_order_names() {
     generate_block_ids(&mut blocks);
 
     assert_ne!(blocks[0].id, card_id, "the card has a new identifier");
-    assert_eq!(
-        blocks[1].fields["cardOrder"],
-        json!([blocks[0].id]),
-        "and the view's order names it"
-    );
+    assert_eq!(blocks[0].fields["order"], json!("V"), "and keeps its place");
+    assert_eq!(blocks[1].fields, fields(json!({ "viewType": "board" })));
 }
 
 /// Fields of an unexpected type are left unchanged during ID rewriting.
 #[test]
 fn generate_block_ids_leaves_fields_of_unexpected_type() {
-    let weird = json!({ "contentOrder": "not a list", "cardOrder": 7, "defaultTemplateId": [] });
+    let weird = json!({ "contentOrder": "not a list", "defaultTemplateId": [] });
     let mut blocks = vec![Block {
         fields: fields(weird.clone()),
         ..block(&id(), "", "")

@@ -11,6 +11,8 @@
  */
 import { expect, test, type APIRequestContext, type Browser, type Page } from '@playwright/test';
 
+import { pressInBar } from '../e2e/shell.support.ts';
+
 import {
   person,
   register,
@@ -142,7 +144,7 @@ test('isolates personal progress & lastPosition between members, shows only aggr
     await expect(boraPage.getByTestId('course-screen')).not.toContainText('12:30');
 
     // Bora opens Members dialog: sees Ada's aggregate rate (50%) and own (0%), never Ada's unit or position.
-    await boraPage.getByTestId('share-course').click();
+    await pressInBar(boraPage, 'share-course');
     const boraDialog = boraPage.getByTestId('share-dialog');
     await expect(boraDialog).toBeVisible();
     await expect(
@@ -177,7 +179,7 @@ test('isolates personal progress & lastPosition between members, shows only aggr
     await expect(boraPage.getByTestId('unit-last-position-value')).toHaveText('p.42');
 
     // Ada opens Share dialog: sees Bora's refreshed aggregate rate (50%) without unit or position.
-    await adaPage.getByTestId('share-course').click();
+    await pressInBar(adaPage, 'share-course');
     const adaDialog = adaPage.getByTestId('share-dialog');
     await expect(
       adaDialog.locator(`[data-member="${bora.username}"]`).getByTestId('member-course-progress'),

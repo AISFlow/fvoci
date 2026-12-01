@@ -391,6 +391,13 @@ impl BodyDoc {
         self.doc.transact().state_vector().len()
     }
 
+    /// The block cache the document carries, `None` where it carries none: what this
+    /// crate's tests hold against a fresh projection.
+    #[cfg(feature = "test-util")]
+    pub(crate) fn blocks(&self) -> Option<&crate::block_cache::BlockCache> {
+        self.cache.as_deref().map(|cache| &cache.blocks)
+    }
+
     /// The state vector of the document: what it has of each client.
     pub(crate) fn state_vector_of_doc(&self) -> StateVector {
         self.doc.transact().state_vector()
@@ -423,13 +430,21 @@ impl BodyDoc {
     }
 
     /// The stored file names referenced by `image` and `file` blocks in the document,
-    /// deduplicated in exact document order (matching [`Body::file_ids`]).
+    /// deduplicated in exact document order (matching [`Body::file_ids`]). Each call
+    /// returns new copies of the names.
     ///
-    /// When the incremental block cache is populated (after [`BodyDoc::new`],
-    /// [`BodyDoc::from_body`], [`BodyDoc::from_body_counted`], [`BodyDoc::from_state`],
-    /// [`BodyDoc::take_in_place`], or an unchanged [`BodyDoc::settle`]), reads from the
-    /// cache in `O(1)` when zero or one block holds files without projecting the whole
-    /// document; otherwise falls back to full projection.
+    /// With the block cache (after [`BodyDoc::new`], [`BodyDoc::from_body`],
+    /// [`BodyDoc::from_body_counted`], [`BodyDoc::from_state`],
+    /// [`BodyDoc::take_in_place`], or an unchanged [`BodyDoc::settle`]) nothing is
+    /// projected. The names are copied from the cache, in `O(files)`, when at most one
+    /// top-level block holds files, and when two or more do and their order is kept.
+    /// [`BodyDoc::take_in_place`] keeps that order after every change it takes, also an
+    /// incremental one that touched only some blocks. Where it is not kept (a cache
+    /// filled from a stored body, or one refreshed after a repair in place), the
+    /// top-level blocks of the root are walked once, in `O(blocks)`, to order the cached
+    /// names. Without the cache (the document a [`BodyDoc::take`] gives back, or one of
+    /// [`BodyDoc::rebuild`] or [`BodyDoc::replay_checkpoint`]) the whole document is
+    /// projected.
     #[must_use]
     pub fn file_ids(&self) -> Vec<String> {
         if let Some(cache) = &self.cache {

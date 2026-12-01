@@ -762,6 +762,228 @@ async fn delete_schedule_is_idempotent_and_shared_auto_assign_broadcasts_updates
     ts.teardown().await;
 }
 
+/// Where the settings leave the time zone to the device (`auto`), today is the day in
+/// the zone its `X-Fvoci-Time-Zone` names: at 15:30 UTC it is already the next day in
+/// Seoul, for the schedule, its redistributions and the learning of today. Without the
+/// header, or with one that names no zone, it is the day in UTC, and the request is not
+/// refused; a zone of the settings counts before the header.
+#[tokio::test]
+async fn an_auto_time_zone_is_the_one_the_device_says() {
+    use reqwest::Method;
+
+    fn unit_date<'a>(view: &'a CourseScheduleView, unit_id: &str) -> Option<&'a str> {
+        view.units
+            .iter()
+            .find(|shared| shared.unit_id == unit_id)
+            .expect("the unit keeps its place in the schedule")
+            .scheduled_date
+            .as_deref()
+    }
+
+    let ts = Setup::local_mode().start().await.init_basic().await;
+    ts.app
+        .set_schedule_now_millis(Some(utc_millis("2026-11-24T15:30:00Z")));
+    let alice = &ts.client;
+    alice
+        .patch("/users/me/settings", &json!({"timeZone": "auto"}))
+        .await
+        .check_ok();
+    let course = create_course(alice, TEST_WS, "private", "Korean").await;
+    let unit = create_unit(
+        alice,
+        TEST_WS,
+        &course,
+        &json!({"title": "Nov 25 unit", "scheduledDate": "2026-11-25"}),
+    )
+    .await;
+    let schedule = format!("{TEST_WS}/courses/{course}/schedule");
+    let asked = async |method: Method, path: &str, zone: Option<&str>, body: Option<Value>| {
+        in_zone(alice, method, path, zone, body).await
+    };
+    let today = async |zone: Option<&str>| -> String {
+        let view: CourseScheduleView = asked(Method::GET, &schedule, zone, None).await.ok_json();
+        view.today
+    };
+
+    assert_eq!(today(Some("Asia/Seoul")).await, "2026-11-25");
+    assert_eq!(today(None).await, "2026-11-24", "UTC without the header");
+    assert_eq!(
+        today(Some("Mars/Olympus")).await,
+        "2026-11-24",
+        "not a zone"
+    );
+    assert_eq!(today(Some("auto")).await, "2026-11-24", "says nothing");
+
+    let learning = format!("{TEST_WS}/learning/today");
+    let seoul: WorkspaceLearningToday = asked(Method::GET, &learning, Some("Asia/Seoul"), None)
+        .await
+        .ok_json();
+    assert_eq!(seoul.today, "2026-11-25");
+    assert_eq!(seoul.today_units.len(), 1, "the unit is today's in Seoul");
+    let utc: WorkspaceLearningToday = asked(Method::GET, &learning, None, None).await.ok_json();
+    assert_eq!(
+        (utc.today.as_str(), utc.today_units.len()),
+        ("2026-11-24", 0)
+    );
+
+    for path in [
+        format!("{schedule}/redistribute"),
+        format!("{TEST_WS}/courses/{course}/my-schedule/redistribute"),
+    ] {
+        let view: CourseScheduleView = asked(
+            Method::POST,
+            &path,
+            Some("Asia/Seoul"),
+            Some(json!({"targetDate": "2026-11-30", "studyDays": STUDY_DAYS_ALL})),
+        )
+        .await
+        .ok_json();
+        assert_eq!(view.today, "2026-11-25", "{path}");
+    }
+    let saved: CourseScheduleView = asked(
+        Method::PUT,
+        &schedule,
+        Some("Asia/Seoul"),
+        Some(json!({
+            "startDate": "2026-11-25", "targetDate": "2026-11-30",
+            "studyDays": STUDY_DAYS_ALL, "autoAssign": false,
+        })),
+    )
+    .await
+    .ok_json();
+    assert_eq!(saved.today, "2026-11-25", "putCourseSchedule");
+    assert_eq!(
+        unit_date(&saved, &unit.id),
+        Some("2026-11-25"),
+        "the unit's shared date in the saved schedule"
+    );
+
+    // Kiritimati (UTC+14) is on the 25th, Baker Island (UTC-12) on the 24th.
+    alice
+        .patch(
+            "/users/me/settings",
+            &json!({"timeZone": "Pacific/Kiritimati"}),
+        )
+        .await
+        .check_ok();
+    let refetched: CourseScheduleView = asked(Method::GET, &schedule, Some("Etc/GMT+12"), None)
+        .await
+        .ok_json();
+    assert_eq!(refetched.today, "2026-11-25", "the settings' zone");
+    // The save was made in Seoul, and the shared date it gave the unit stays the same
+    // when re-fetched after changing the timezone settings and under another device zone:
+    // the device's day moves nothing of what is stored.
+    assert_eq!(
+        unit_date(&refetched, &unit.id),
+        Some("2026-11-25"),
+        "the unit's shared date stays as saved after changing timezone settings"
+    );
+    ts.teardown().await;
+}
+
+/// `client`'s request `method` of `path`, from a device in `zone` (`X-Fvoci-Time-Zone`)
+/// where it says one, with `body` as JSON where there is one.
+async fn in_zone(
+    client: &Client,
+    method: reqwest::Method,
+    path: &str,
+    zone: Option<&str>,
+    body: Option<Value>,
+) -> ApiResponse {
+    let mut request = client.request(method, path);
+    if let Some(zone) = zone {
+        request = request.header("X-Fvoci-Time-Zone", zone);
+    }
+    if let Some(body) = body {
+        request = request.json(&body);
+    }
+    Client::send(request).await
+}
+
+/// Where the settings say `auto`, a learner's reviews count today as the device's day,
+/// as the course schedule does: at 2026-11-24T15:30Z a review a day ahead is on the 26th
+/// in Seoul and on the 25th in UTC, and the reviews of today are those of the 25th in
+/// Seoul and none in UTC. The Today hub counts in the device's zone too: Kiritimati
+/// (UTC+14) is always a day or two past Baker Island (UTC-12), and a zone of the
+/// settings counts before the device's.
+#[tokio::test]
+async fn reviews_and_the_today_hub_count_the_devices_day_where_auto() {
+    use reqwest::Method;
+
+    let ts = Setup::local_mode().start().await.init_basic().await;
+    ts.app
+        .set_schedule_now_millis(Some(utc_millis("2026-11-24T15:30:00Z")));
+    let alice = &ts.client;
+    alice
+        .patch("/users/me/settings", &json!({"timeZone": "auto"}))
+        .await
+        .check_ok();
+    let course = create_course(alice, TEST_WS, "private", "Korean").await;
+    let unit = create_unit(alice, TEST_WS, &course, &json!({"title": "reviewed"})).await;
+    let reviews = format!("{TEST_WS}/courses/{course}/units/{}/reviews", unit.id);
+    let mut scheduled = Vec::new();
+    for (zone, day) in [(Some("Asia/Seoul"), "2026-11-26"), (None, "2026-11-25")] {
+        let ahead = Some(json!({"intervalDays": 1}));
+        let review: Value = in_zone(alice, Method::POST, &reviews, zone, ahead)
+            .await
+            .created_json();
+        assert_eq!(
+            review["scheduledDate"], day,
+            "scheduleUnitReview in {zone:?}"
+        );
+        scheduled.push(review);
+    }
+    let of_today = format!("{TEST_WS}/learning/reviews/today");
+    let due = async |zone: Option<&str>| -> Vec<Value> {
+        in_zone(alice, Method::GET, &of_today, zone, None)
+            .await
+            .ok_json()
+    };
+    let seoul = due(Some("Asia/Seoul")).await;
+    assert_eq!(
+        seoul.iter().map(|item| &item["id"]).collect::<Vec<_>>(),
+        [&scheduled[1]["id"]],
+        "the review of the 25th is today's in Seoul"
+    );
+    assert_eq!(due(None).await, Vec::<Value>::new(), "none today in UTC");
+    let done = format!(
+        "{TEST_WS}/courses/{course}/reviews/{}/complete",
+        scheduled[1]["id"].as_str().expect("an identifier")
+    );
+    let next = Some(json!({"scheduleNextIntervalDays": 1}));
+    let completed: Value = in_zone(alice, Method::POST, &done, Some("Asia/Seoul"), next)
+        .await
+        .ok_json();
+    assert_eq!(
+        completed["nextReview"]["scheduledDate"], "2026-11-26",
+        "completeUnitReview counts from the 25th in Seoul"
+    );
+
+    let hub_today = async |path: &str, zone: &str| -> String {
+        let hub: Value = in_zone(alice, Method::GET, path, Some(zone), None)
+            .await
+            .ok_json();
+        hub["today"].as_str().expect("a day").to_owned()
+    };
+    for path in ["/users/me/today".to_owned(), format!("{TEST_WS}/today")] {
+        let (east, west) = (
+            hub_today(&path, "Pacific/Kiritimati").await,
+            hub_today(&path, "Etc/GMT+12").await,
+        );
+        assert!(east > west, "{path}: the device's day, {east} past {west}");
+    }
+    alice
+        .patch("/users/me/settings", &json!({"timeZone": "Asia/Seoul"}))
+        .await
+        .check_ok();
+    assert_eq!(
+        hub_today("/users/me/today", "Pacific/Kiritimati").await,
+        hub_today("/users/me/today", "Etc/GMT+12").await,
+        "the settings' zone counts before the device's"
+    );
+    ts.teardown().await;
+}
+
 /// `getWorkspaceLearningToday` orders `todayUnits` by course creation then outline order,
 /// orders `overdueUnits` by `effectiveDate` ascending then course/outline order, and
 /// excludes trashed courses and trashed units.

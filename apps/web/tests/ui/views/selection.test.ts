@@ -33,6 +33,32 @@ describe('the selection of a board', () => {
     selection.toggle('b');
     selection.extendTo('d');
     expect(selection.ids).toEqual(['a', 'c', 'b', 'd']);
+
+    // Once toggling empties the selection completely, the anchor resets as well.
+    const single = new Selection(() => ORDER);
+    single.toggle('a');
+    single.toggle('a');
+    expect(single.ids).toEqual([]);
+    single.extendTo('d');
+    expect(selection.full).toBe(false);
+    expect(single.ids).toEqual(['d']);
+
+    // If the remaining selected card leaves the view while the last-pressed anchor card stays,
+    // the now-empty selection also drops its stale anchor instead of jumping across a huge range.
+    const many = Array.from({ length: CARD_BATCH_LIMIT + 10 }, (_, at) => `c-${at}`);
+    const visible = new SvelteSet(many);
+    const filtered = new Selection(() => [...visible]);
+    filtered.toggle('c-0');
+    filtered.toggle('c-1');
+    // Unselecting `c-0` leaves `c-1` selected while `#anchor` was `c-0`.
+    filtered.toggle('c-0');
+    expect(filtered.ids).toEqual(['c-1']);
+    // Now `c-1` leaves the view (e.g. deleted or filtered out), making `ids` empty while `c-0` stays.
+    visible.delete('c-1');
+    expect(filtered.ids).toEqual([]);
+    filtered.extendTo(`c-${CARD_BATCH_LIMIT + 5}`);
+    expect(filtered.ids).toEqual([`c-${CARD_BATCH_LIMIT + 5}`]);
+    expect(filtered.full).toBe(false);
   });
 
   it('from the menu of a card makes a plain press select, until nothing is selected', () => {

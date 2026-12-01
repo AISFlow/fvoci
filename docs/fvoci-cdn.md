@@ -138,7 +138,41 @@ Allowed HTTP methods에서 고를 수 있는 조합은 `GET, HEAD` / `GET, HEAD,
 
 - `Limit`의 최솟값은 10이다. `EvaluationWindowSec`는 60, 120, 300, 600 중 하나이고 기본값은 300이다([출처](https://docs.aws.amazon.com/waf/latest/developerguide/waf-rule-statement-type-rate-based-high-level-settings.html), 2026-11-10 확인).
 - 한도는 정확히 지켜지지 않는다. 초과를 감지해 동작을 적용하기까지의 지연은 보통 30초 미만이고, 몇 분이 걸릴 수도 있다([출처](https://docs.aws.amazon.com/waf/latest/developerguide/waf-rule-statement-type-rate-based-caveats.html), 2026-11-10 확인).
-- `AWSManagedRulesCommonRuleSet`을 같이 쓰면 `SizeRestrictions_BODY` 규칙이 8 KB(8,192바이트)를 넘는 요청 본문을 차단한다([출처](https://docs.aws.amazon.com/waf/latest/developerguide/aws-managed-rule-groups-baseline.html), 2026-11-10 확인). 파일 업로드와 아카이브 가져오기 경로는 이 규칙에서 제외해야 한다.
+- `AWSManagedRulesCommonRuleSet`을 같이 쓰면 `SizeRestrictions_BODY` 규칙이 8 KB(8,192바이트)를 넘는 요청 본문을 차단한다([출처](https://docs.aws.amazon.com/waf/latest/developerguide/aws-managed-rule-groups-baseline.html), 2026-11-10 확인). 파일 업로드와 아카이브 가져오기 경로는 이 규칙에서 제외해야 한다. 어떻게 빼는지는 3.6의 5번에 적었다.
+
+### 3.6 상용 조합: OCI ARM A1 오리진, CloudFront, R2
+
+`fvoci.com`의 구성이다. 뷰어 → CloudFront(TLS, AWS WAF) → OCI ARM A1 인스턴스의 리버스 프록시(TLS) → `127.0.0.1:8080`의 `fvoci`(`docker/compose.yaml`) → Cloudflare R2. 파일은 R2에서 바로 나가지 않고 `fvoci`가 읽어 보낸다(1장의 파일 경로). 그래서 R2 버킷은 공개하지 않는다. 아래 1~5번이 배포 전에 맞춰야 하는 값이고, 5장의 마지막 블록이 그 점검이다. OCI·R2·CloudFront 주소 범위의 값은 2026-11-29에 출처에서 확인했다.
+
+1. **Response timeout(origin read timeout)을 `120`초로 둔다.** 기본값 30초로는 아카이브 가져오기와 큰 업로드를 마치는 요청이 504로 끝날 수 있다(3.4). 120초는 할당량 상향 없이 설정할 수 있는 상한이다. 오리진 앞의 리버스 프록시도 120초 이상 기다려야 한다. 예를 들어 nginx의 `proxy_read_timeout` 기본값은 60초라서 그대로 두면 CloudFront보다 먼저 504를 낸다([출처](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_read_timeout), 2026-11-29 확인).
+2. **`FVOCI_TRUSTED_PROXIES`에 두 가지를 모두 적는다.** 하나는 CloudFront가 오리진에 접속하는 주소 범위다. AWS의 [`ip-ranges.json`](https://docs.aws.amazon.com/vpc/latest/userguide/aws-ip-ranges.html)에서 서비스가 `CLOUDFRONT_ORIGIN_FACING`인 것들이고, 2026-11-29 기준 IPv4 52개, IPv6 37개였다. 다른 하나는 리버스 프록시가 `fvoci`에 닿는 주소다. 같은 호스트의 프록시가 `127.0.0.1:8080`으로 들어오면 `fvoci`에게는 네트워크 `edge`의 게이트웨이에서 온 연결로 보이므로 `edge`의 범위를 적는다(`docker/compose.yaml` 머리말이 찾는 명령을 적었다). 오른쪽에서부터 읽으면 프록시가 덧붙인 CloudFront의 주소가 있고, 그 왼쪽이 CloudFront가 덧붙인 뷰어의 주소다(2장). 둘 중 하나라도 빠지면 모든 사용자가 CloudFront나 게이트웨이의 주소 하나로 세어져, 주소별 로그인 제한이 모두에게 한꺼번에 걸린다. 프록시는 `X-Forwarded-For`를 바꿔 쓰지 말고 덧붙여야 한다. nginx는 `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`로 덧붙인다. Caddy는 `trusted_proxies`를 설정하지 않으면 받은 값을 버리고 접속한 주소(CloudFront)만 보낸다([출처](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy), 2026-11-29 확인). 범위는 바뀐다. SNS 주제 `arn:aws:sns:us-east-1:806199016981:AmazonIpSpaceChanged`를 구독해 바뀔 때마다 `FVOCI_TRUSTED_PROXIES`와 아래 3번의 규칙을 함께 고친다([출처](https://docs.aws.amazon.com/vpc/latest/userguide/subscribe-notifications.html)). 목록은 아래 명령으로 만든다.
+
+   ```sh
+   curl -s https://ip-ranges.amazonaws.com/ip-ranges.json | jq -r '
+     [(.prefixes[] | select(.service == "CLOUDFRONT_ORIGIN_FACING") | .ip_prefix),
+      (.ipv6_prefixes[] | select(.service == "CLOUDFRONT_ORIGIN_FACING") | .ipv6_prefix)] | join(",")'
+   ```
+
+3. **OCI의 NSG나 Security List로 오리진에 직접 닿지 못하게 막는다.** 인스턴스 VNIC의 수신 규칙에는 2번의 CloudFront 범위에서 오는 TCP 443만 두고, SSH는 관리 주소나 OCI Bastion에서만 연다. `0.0.0.0/0`의 80, 443은 두지 않는다. NSG 하나의 규칙은 수신과 송신을 합쳐 120개, Security List는 수신 200개가 한도이고 Security List의 한도는 늘릴 수 없다([출처](https://docs.oracle.com/en-us/iaas/Content/Network/Concepts/securityrules.htm)). 89개 범위를 포트 하나에만 열면 어느 쪽에도 들어가지만, 80과 443을 둘 다 열면 NSG 하나에는 들어가지 않는다. 그래서 CloudFront의 Origin protocol policy는 `HTTPS only`로 둔다. 이 범위는 모든 CloudFront 고객이 함께 쓴다. 남이 만든 배포도 같은 주소에서 오리진에 닿아 이 배포의 WAF를 건너뛸 수 있으므로, CloudFront 오리진 설정에 비밀 값을 담은 사용자 정의 헤더(예: `X-Origin-Verify`)를 넣고 리버스 프록시가 그 헤더가 없는 요청을 거절하게 한다. AWS 문서가 로드 밸런서 오리진에 대해 같은 방법을 적고 있다([출처](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/restrict-access-to-load-balancer.html)). 인스턴스 이미지의 호스트 방화벽(iptables, firewalld)도 443을 여는지 따로 본다.
+4. **R2는 공개하지 않고 버전을 남기지 않는다는 것을 전제로 둔다.** `fvoci`는 `FVOCI_FILE_STORAGE=s3`, `FVOCI_FILE_STORAGE_S3_ENDPOINT=<ACCOUNT_ID>.r2.cloudflarestorage.com`, `FVOCI_FILE_STORAGE_S3_HTTPS=true`, `FVOCI_FILE_STORAGE_S3_REGION=auto`로, 그 버킷 하나에만 읽고 쓰는 R2 API 토큰의 키로 닿는다. R2의 S3 API는 `GetBucketVersioning`과 `PutBucketVersioning`을 구현하지 않는다([출처](https://developers.cloudflare.com/r2/api/s3/api/)). R2의 bucket lock은 정한 기간 동안 객체를 지우거나 덮어쓰지 못하게 막는다([출처](https://developers.cloudflare.com/r2/buckets/bucket-locks/)). 그런데 `fvoci`는 준비 확인 때마다 객체 `.fvoci-ready`를 쓰고 지우고, 영구 삭제한 파일의 객체를 한 시간 안에 지운다. 그래서 키의 접두어 전체에 lock을 걸면 준비 확인과 정리 작업이 막힌다. 그 대신 지난 시점의 DB로 되살릴 때 필요한 객체를 버킷 밖에 남겨 둔다. `docker/backup.sh --offsite`가 덤프 바로 뒤에 `docker/offsite.sh files`로 버킷을 다른 저장소(예: 다른 리전의 OCI Object Storage)에 복사한다. 그 복사본에서는 아무것도 지우거나 덮어쓰지 않는다. 복사받는 버킷은 버전 관리를 켜고, 수명 주기 규칙으로 옛 판과 `backups/`를 DB 백업보다 오래(35일 이상) 둔다. OCI는 `previous-object-versions` 대상의 삭제 규칙으로 옛 판을 지우고, 날짜는 그 판이 최신이 아니게 된 때부터 센다([출처](https://docs.oracle.com/en-us/iaas/Content/Object/Tasks/usinglifecyclepolicies.htm)). 쓰는 법은 `docker/compose.yaml` 머리말과 `docker/offsite.conf.example`에 있다.
+5. **AWS WAF의 `SizeRestrictions_BODY`에서 업로드 경로를 뺀다. `fvoci`에서는 사실상 `/api/` 전체를 빼야 한다.** 업로드의 본문은 부분 하나가 `upload_part_bytes`(기본 8 MiB)까지다. 경로는 `POST /api/v1/w/{workspaceId}/containers/{containerId}/files`(`uploadFile`)와 `PUT /api/v1/w/{workspaceId}/uploads/{uploadId}/parts/{partNumber}`(`putUploadPart`)다. 아카이브 가져오기는 그렇게 올린 업로드를 이름으로 받는 JSON이다. 그런데 카드나 페이지의 본문을 HTTP로 저장하는 요청도 8 KB를 흔히 넘는다. JSON 본문의 한도는 `max_request_bytes`(기본 12 MiB)다. 그래서 업로드 경로만 빼면 큰 본문의 저장이 403이 된다. 권하는 방법은 AWS 문서가 드는 label 방식이다([출처](https://repost.aws/knowledge-center/waf-http-request-body-inspection), 2026-11-29 확인). Core rule set의 `SizeRestrictions_BODY`를 rule action override로 `Count`로 두고, 그 뒤에 아래 규칙을 둔다. 이 규칙은 label이 붙은 요청 가운데 `/api/`가 아닌 것만 막는다. 본문의 크기는 서버가 지킨다(`max_request_bytes`, `upload_part_bytes`, 세션 없는 요청 64 KiB).
+
+   ```json
+   {
+     "Name": "fvoci-body-size-outside-api",
+     "Priority": 10,
+     "Action": { "Block": {} },
+     "VisibilityConfig": { "SampledRequestsEnabled": true, "CloudWatchMetricsEnabled": true, "MetricName": "fvoci-body-size-outside-api" },
+     "Statement": { "AndStatement": { "Statements": [
+       { "LabelMatchStatement": { "Scope": "LABEL", "Key": "awswaf:managed:aws:core-rule-set:SizeRestrictions_Body" } },
+       { "NotStatement": { "Statement": { "ByteMatchStatement": { "FieldToMatch": { "UriPath": {} },
+           "PositionalConstraint": "STARTS_WITH", "SearchString": "/api/",
+           "TextTransformations": [ { "Type": "NONE", "Priority": 0 } ] } } } }
+     ] } }
+   }
+   ```
+
+   `Priority`는 Core rule set보다 큰 값이어야 한다. label은 그 그룹이 평가된 뒤에야 붙는다. 업로드 경로만 빼야 하는 사정이 있으면 `NotStatement` 안을 `RegexMatchStatement` `^/api/v1/w/[^/]+/(containers/[^/]+/files|uploads/[^/]+/parts/[0-9]+)$`로 바꾸되, 위의 본문 저장이 막히는지 시험한다.
 
 ## 4. Cloudflare
 
@@ -260,6 +294,30 @@ curl -si --http1.1 --max-time 5 -H 'Connection: Upgrade' -H 'Upgrade: websocket'
 - `POST /api/v1/login`을 임계값보다 많이 보내 rate limiting 규칙이 동작하는지 본다. CDN의 규칙보다 서버의 제한이 먼저 걸리면 429와 `Retry-After`가 서버에서 온다(응답에 `requestId`가 든 JSON 본문이 있다).
 - 서버의 요청 로그에 찍히는 클라이언트 주소가 CDN의 주소가 아니라 실제 클라이언트의 주소인지 본다. CDN의 주소면 `trusted_proxies`가 비었거나 범위가 틀렸다.
 
+CloudFront 뒤의 OCI 오리진(3.6)이면 아래도 본다. `ORIGIN`은 CloudFront 배포에 적은 오리진의 도메인 이름이고, `ORIGIN_IP`는 인스턴스의 공인 주소다.
+
+```sh
+# 8. 오리진에 직접. CloudFront 밖의 기기에서 실행한다. 둘 다 연결 시간 초과로 끝나야 한다(NSG, 3.6의 3번).
+curl -s -o /dev/null -w '%{http_code}\n' --max-time 10 -k "https://$ORIGIN_IP/api/v1/ping"
+curl -s -o /dev/null -w '%{http_code}\n' --max-time 10 "http://$ORIGIN_IP/"
+#    000이 아니면 그 포트가 CloudFront 밖에도 열려 있다.
+
+# 9. 사용자 정의 헤더 없이 오리진의 이름으로. NSG가 CloudFront만 들이므로 인스턴스 자신에서 실행한다.
+#    403이어야 한다(리버스 프록시의 거절). 헤더를 붙이면(-H "X-Origin-Verify: <값>") 200이다.
+curl -s -o /dev/null -w '%{http_code}\n' --max-time 10 --resolve "$ORIGIN:443:127.0.0.1" "https://$ORIGIN/api/v1/ping"
+
+# 10. 오래 걸리는 요청의 시간 제한. 큰 아카이브를 가져오며 응답 시간을 잰다.
+#     60초 근처에서 504면 리버스 프록시의 read timeout, 30초 근처면 CloudFront의 response timeout이 기본값이다(3.6의 1번).
+
+# 11. R2 버킷은 서명 없는 요청을 받지 않아야 한다. 공개 r2.dev 주소나 사용자 정의 도메인을 켜지 않았는지 대시보드에서도 본다.
+curl -s -o /dev/null -w '%{http_code}\n' "https://<ACCOUNT_ID>.r2.cloudflarestorage.com/<bucket>/"
+#    400, 401이나 403이어야 한다. 200이면 버킷이 열려 있다.
+```
+
+- 로그인한 사용자의 요청 로그 주소가 CloudFront 범위(`CLOUDFRONT_ORIGIN_FACING`)나 네트워크 `edge`의 게이트웨이면 `FVOCI_TRUSTED_PROXIES`에 그 범위가 빠졌거나, 리버스 프록시가 `X-Forwarded-For`를 덧붙이지 않고 바꿔 쓴다(3.6의 2번).
+- 8 KB가 넘는 카드 본문을 HTTP로 저장해 본다(`PATCH /api/v1/w/{workspaceId}/cards/{cardId}`). 403이고 응답이 서버의 JSON이 아니면 WAF의 `SizeRestrictions_BODY`가 막고 있다(3.6의 5번).
+- `docker/backup.sh --offsite`를 한 번 돌리고 `docker/offsite.sh fetch <이름>`으로 되받아 다른 기기의 빈 설치에 `docker/restore.sh`로 되살린다. `restore.sh`가 빠진 파일을 말하면 `docker/offsite.sh restore-files` 뒤에 관리 소켓의 `files/reconcile`로 다시 대조한다(3.6의 4번).
+
 ## 6. 자주 생기는 문제
 
 **배포 뒤에도 예전 `index.html`이 나온다.** `curl -sI`로 `Cache-Control: no-cache`가 그대로 오는지, 캐시 적중 표시(`X-Cache`, `CF-Cache-Status`, `Age`)가 있는지 본다. CloudFront에서는 기본 동작의 cache policy에서 Minimum TTL이 0인지 확인한다. 0보다 크면 `no-cache`가 있어도 그 시간만큼 캐시한다. Cloudflare에서는 HTML을 캐시 대상으로 만들면서 Edge TTL을 고정한 Cache Rule이 있는지 확인한다. 정책을 고친 뒤 무효화(invalidation, purge)를 한 번 실행한다. 해시가 있는 정적 파일은 이름이 바뀌므로 무효화할 필요가 없다.
@@ -279,4 +337,4 @@ curl -si --http1.1 --max-time 5 -H 'Connection: Upgrade' -H 'Upgrade: websocket'
 
 ## 7. 검증 범위
 
-이 문서의 구성은 실제 CloudFront 배포나 Cloudflare zone을 통과시켜 처음부터 끝까지 시험한 것이 아니다. 작성자들이 확인한 것은 서버의 테스트가 다루는 헤더 동작뿐이다. CDN 쪽 내용은 2026-11-10 기준 벤더 문서를 옮긴 것이고, WAF와 rate limiting 규칙은 실행해 보지 않은 예시다. 벤더의 한도, 기본값, 정책 내용은 바뀐다. 적용하기 전에 위에 적은 출처에서 다시 확인하고, 5장의 점검을 실제 배포에서 실행해야 한다.
+이 문서의 구성은 실제 CloudFront 배포나 Cloudflare zone을 통과시켜 처음부터 끝까지 시험한 것이 아니다. 3.6의 OCI 오리진, NSG, R2도 실제 계정에서 시험하지 않았다. `docker/offsite.sh`는 SeaweedFS 두 대 사이에서만 돌려 보았다. 작성자들이 확인한 것은 서버의 테스트가 다루는 헤더 동작뿐이다. CDN 쪽 내용은 2026-11-10 기준 벤더 문서를 옮긴 것이고, WAF와 rate limiting 규칙은 실행해 보지 않은 예시다. 벤더의 한도, 기본값, 정책 내용은 바뀐다. 적용하기 전에 위에 적은 출처에서 다시 확인하고, 5장의 점검을 실제 배포에서 실행해야 한다.

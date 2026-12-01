@@ -3,8 +3,8 @@
 use fvoci_model::{Block, BlockPatch, BlockPatchBatch, BlockType, CommentVersion};
 use fvoci_store::{BlockFilter, ByAgent, DeletedBlock};
 
-use super::App;
 use super::changes::Changes;
+use super::{App, ListPage};
 use crate::collab::{Deletion, OverEditors};
 use crate::error::{AppError, OrMissing};
 
@@ -81,6 +81,28 @@ impl App {
         if let Some(&block_type) = block_type {
             filter = filter.with_type(block_type);
         }
+        Ok(self.store().get_blocks(&filter).await?)
+    }
+
+    /// Returns one page of the blocks of `block_type` right below `parent_id` on the
+    /// board, oldest first: as many as `page` says, never every one at once.
+    ///
+    /// # Errors
+    ///
+    /// Returns the store's error if the query fails.
+    pub async fn child_blocks_page(
+        &self,
+        container_id: &str,
+        parent_id: &str,
+        block_type: BlockType,
+        page: ListPage,
+    ) -> Result<Vec<Block>, AppError> {
+        let filter = BlockFilter {
+            paging: Some(page.paging()),
+            ..BlockFilter::container(container_id)
+                .with_parent(parent_id)
+                .with_type(block_type)
+        };
         Ok(self.store().get_blocks(&filter).await?)
     }
 
@@ -213,20 +235,26 @@ impl App {
             Vec::new()
         };
         let (mut stored, modified_by) = (block.clone(), modified_by.to_owned());
-        *block = self
+        let renumbered;
+        (*block, renumbered) = self
             .write_blocks(
                 vec![block.container_id.clone()],
                 whole_body_cards,
                 async move |app| {
-                    app.store_telling(notification)
-                        .insert_block(&mut stored, &modified_by)
+                    let renumbered = app
+                        .store_telling(notification)
+                        .insert_block_renumbering(&mut stored, &modified_by)
                         .await?;
-                    Ok(stored)
+                    Ok((stored, renumbered))
                 },
             )
             .await?;
         log_notification(notification, ChangeAction::Add, &block.id);
-        self.tell(Changes::in_workspace(&container.workspace_id).changed([block.clone()]));
+        self.tell(
+            Changes::in_workspace(&container.workspace_id)
+                .changed([block.clone()])
+                .changed(renumbered),
+        );
         Ok(())
     }
 
@@ -269,18 +297,24 @@ impl App {
             .map(|block| (block.id.clone(), container_id.clone()))
             .collect();
         let (mut stored, modified_by) = (blocks.to_vec(), modified_by.to_owned());
-        let stored = self
+        let (stored, renumbered) = self
             .write_blocks(vec![container_id], cards, async move |app| {
-                app.store_telling(notification)
-                    .insert_blocks(&mut stored, &modified_by)
+                let renumbered = app
+                    .store_telling(notification)
+                    .insert_blocks_renumbering(&mut stored, &modified_by)
                     .await?;
-                Ok(stored)
+                Ok((stored, renumbered))
             })
             .await?;
         blocks.clone_from_slice(&stored);
-        // Told before the answer: the client of the write has heard of every block then.
-        self.tell_now(Changes::in_workspace(&container.workspace_id).changed(stored))
-            .await;
+        // Told before the answer: the client of the write has heard of every block then,
+        // and of the other cards of the board numbered anew to make room.
+        self.tell_now(
+            Changes::in_workspace(&container.workspace_id)
+                .changed(stored)
+                .changed(renumbered),
+        )
+        .await;
         for block in blocks.iter() {
             log_notification(notification, ChangeAction::Add, &block.id);
         }
@@ -343,22 +377,19 @@ impl App {
         let (block_id, patch, modified_by) =
             (block_id.to_owned(), patch.clone(), modified_by.to_owned());
         let write = async move |app: Self| {
-            let store = app.store_telling(notification);
-            Ok(match &agent {
-                Some((token_id, token_name, notify_self)) => {
-                    let agent = ByAgent {
-                        token_id,
-                        token_name,
-                        notify_self: *notify_self,
-                    };
-                    store
-                        .patch_block_by_agent(&block_id, &patch, &modified_by, agent)
-                        .await?
-                }
-                None => store.patch_block(&block_id, &patch, &modified_by).await?,
-            })
+            let agent = agent
+                .as_ref()
+                .map(|(token_id, token_name, notify_self)| ByAgent {
+                    token_id,
+                    token_name,
+                    notify_self: *notify_self,
+                });
+            Ok(app
+                .store_telling(notification)
+                .patch_block_renumbering(&block_id, &patch, &modified_by, agent)
+                .await?)
         };
-        let block = if whole_body_cards.is_empty() {
+        let (block, renumbered) = if whole_body_cards.is_empty() {
             self.write_blocks(
                 vec![old_block.container_id.clone()],
                 whole_body_cards,
@@ -376,10 +407,12 @@ impl App {
             std::slice::from_ref(&old_block),
             std::slice::from_ref(&block),
         );
+        let renumbered = besides(renumbered, &made);
         self.tell(
             Changes::in_workspace(&container.workspace_id)
                 .changed([block.clone()])
-                .reread(made),
+                .reread(made)
+                .changed(renumbered),
         );
         Ok(block)
     }
@@ -414,18 +447,22 @@ impl App {
             .map(|block| block.container_id.clone())
             .collect();
         let (owned_batch, modified_by) = (batch.clone(), modified_by.to_owned());
-        self.write_blocks(containers, card_ids, async move |app| {
-            Ok(app
-                .store_telling(notification)
-                .patch_blocks(&owned_batch, &modified_by)
-                .await?)
-        })
-        .await?;
+        let renumbered = self
+            .write_blocks(containers, card_ids, async move |app| {
+                Ok(app
+                    .store_telling(notification)
+                    .patch_blocks_renumbering(&owned_batch, &modified_by)
+                    .await?)
+            })
+            .await?;
         for block_id in &batch.block_ids {
             log_notification(notification, ChangeAction::Update, block_id);
         }
-        // Read again as they are told: one deleted meanwhile is not told of.
-        let told = Changes::in_workspace(workspace_id).reread(batch.block_ids.clone());
+        // Read again as they are told: one deleted meanwhile is not told of. The other
+        // cards numbered anew to make room for a card a patch added are told as stored.
+        let told = Changes::in_workspace(workspace_id)
+            .reread(batch.block_ids.clone())
+            .changed(renumbered);
         self.tell_with_next_cards(workspace_id, told, blocks);
         Ok(())
     }
@@ -704,6 +741,12 @@ pub(super) fn log_notification(
     if notification == ChangeNotification::Send {
         tracing::debug!(action = action.as_str(), block_id, "Block change event");
     }
+}
+
+/// The cards of `renumbered` but those of `told`, which are told of already.
+fn besides(mut renumbered: Vec<Block>, told: &[String]) -> Vec<Block> {
+    renumbered.retain(|card| !told.contains(&card.id));
+    renumbered
 }
 
 /// The cards that changes made after the cards they completed: of each card of `after`

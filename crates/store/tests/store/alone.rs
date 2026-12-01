@@ -11,6 +11,7 @@ use fvoci_store::{
 use tokio::sync::Barrier;
 
 use crate::common;
+use fvoci_store::testing::time_sql;
 
 fn account(username: &str) -> User {
     User {
@@ -273,7 +274,8 @@ async fn an_account_starts_as_many_organizations_as_the_limit() {
     assert_eq!(rows(store, "organizations").await, organizations + 6);
     // One that is deleted is not counted.
     let delete = format!(
-        "UPDATE organizations SET deleted_at = 1 WHERE id = '{}'",
+        "UPDATE organizations SET deleted_at = {} WHERE id = '{}'",
+        time_sql(1),
         theirs[0]
     );
     common::execute_raw(&test.database_connection(), &delete).await;
@@ -386,12 +388,15 @@ async fn the_schema_lets_nobody_but_its_owner_into_a_space() {
     let statements = [
         format!(
             "INSERT INTO organization_members (org_id, user_id, role, created_at) \
-             VALUES ('{org_id}', '{other}', 'member', 1)"
+             VALUES ('{org_id}', '{other}', 'member', {})",
+            time_sql(1)
         ),
         format!(
             "INSERT INTO workspace_members (workspace_id, {}user_id, role, created_at) \
-             VALUES ('{workspace_id}', {}'{other}', 'guest', 1)",
-            workspace_org.0, workspace_org.1
+             VALUES ('{workspace_id}', {}'{other}', 'guest', {})",
+            workspace_org.0,
+            workspace_org.1,
+            time_sql(1)
         ),
         format!("UPDATE organization_members SET user_id = '{other}' WHERE org_id = '{org_id}'"),
         format!(
@@ -401,8 +406,10 @@ async fn the_schema_lets_nobody_but_its_owner_into_a_space() {
         format!(
             "INSERT INTO invitations (id, org_id, workspace_id, role, token_hash, created_by, \
              created_at, expires_at) VALUES ('{}', '{org_id}', '{workspace_id}', 'member', \
-             'hash', '{owner}', 1, 2)",
-            new_id()
+             'hash', '{owner}', {}, {})",
+            new_id(),
+            time_sql(1),
+            time_sql(2)
         ),
     ];
     for statement in &statements {
@@ -468,8 +475,10 @@ async fn no_invitation_names_a_space_by_any_of_its_keys() {
         };
         format!(
             "INSERT INTO invitations ({columns}) VALUES ('{}', '{org}', '{workspace}', \
-             '{role}', {container}, '{hash}', '{owner}', 1, 2)",
-            new_id()
+             '{role}', {container}, '{hash}', '{owner}', {}, {})",
+            new_id(),
+            time_sql(1),
+            time_sql(2)
         )
     };
     let update = |set: &str| format!("UPDATE invitations SET {set} WHERE id = '{}'", link.id);

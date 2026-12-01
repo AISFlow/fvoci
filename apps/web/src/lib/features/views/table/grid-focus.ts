@@ -34,6 +34,24 @@ export function stepped(length: number, index: number, key: 'previous' | 'next')
   return Math.max(0, Math.min(length - 1, to));
 }
 
+/** Whether a key moves up or down the rows: the arrows, and Home and End with `whole`. */
+export function movesAcross(key: MoveKey, whole: boolean): boolean {
+  return key === 'ArrowUp' || key === 'ArrowDown' || ((key === 'Home' || key === 'End') && whole);
+}
+
+/**
+ * The row a key that moves up or down ({@link movesAcross}) leads to from
+ * the row `from`, among `rows`: every row of the table by its `data-row`,
+ * drawn or not, in order. None where `from` is none of them.
+ */
+export function rowTo(rows: readonly string[], from: string, key: MoveKey): string | undefined {
+  if (key === 'Home') return rows[0];
+  if (key === 'End') return rows.at(-1);
+  const at = rows.indexOf(from);
+  if (at === -1) return undefined;
+  return rows[stepped(rows.length, at, key === 'ArrowDown' ? 'next' : 'previous')];
+}
+
 export class GridFocus {
   #root: HTMLElement | undefined;
   /** The cell that is the Tab stop. */
@@ -100,6 +118,17 @@ export class GridFocus {
     return cell && this.#root?.contains(cell) ? cell : undefined;
   }
 
+  /** The row drawn of `data-row` `rowId`. */
+  row(rowId: string): HTMLElement | undefined {
+    const selector = `${ROW}[data-row="${CSS.escape(rowId)}"]`;
+    return this.#root?.querySelector<HTMLElement>(selector) ?? undefined;
+  }
+
+  /** The `data-row` of the row of a cell. */
+  rowOf(cell: HTMLElement): string | undefined {
+    return cell.closest<HTMLElement>(ROW)?.dataset.row;
+  }
+
   /** The cell of a row (`data-row`) and column (`data-col`). */
   find(rowId: string, columnId: string): HTMLElement | undefined {
     const row = `${ROW}[data-row="${CSS.escape(rowId)}"]`;
@@ -135,7 +164,14 @@ export class GridFocus {
     else if (key === 'End') target = rows.at(-1);
     else target = rows[stepped(rows.length, rowAt, key === 'ArrowDown' ? 'next' : 'previous')];
     if (!target || target === row) return key === 'Home' || key === 'End' ? cell : undefined;
+    return this.cellIn(target, cell, key);
+  }
 
+  /**
+   * The cell of the row `target` that a key moving up or down from `cell`
+   * leads to: in the column moved in, the first for Home, the last for End.
+   */
+  cellIn(target: HTMLElement, cell: HTMLElement, key: MoveKey): HTMLElement | undefined {
     const wanted = this.#column ?? cell.dataset.col;
     const inRow = [...target.querySelectorAll<HTMLElement>(CELL)];
     if (key === 'Home') return inRow[0];

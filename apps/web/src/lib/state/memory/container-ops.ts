@@ -100,7 +100,7 @@ export function boardsOfMemoryWorkspace(
     (b) =>
       b.workspaceId === workspaceId &&
       !b.isTemplate &&
-      (b.kind ?? 'board') === 'board' &&
+      b.kind === 'board' &&
       reads(ctx.world, ctx.userId, b.id),
   );
   return scramble(mine).map(copy);

@@ -30,9 +30,9 @@ pub(crate) mod socket {
     const ADMIN_PASSWORD_ROUTE: &str = "/api/v1/admin/users/user1/password";
 
     /// A path for a socket. The build directory is too long for a socket address, so the
-    /// sockets of these tests live in the system's directory for temporary files.
+    /// sockets of these tests live where [`crate::socket_path::socket_path`] puts them.
     pub(crate) fn socket_path() -> PathBuf {
-        std::env::temp_dir().join(format!("fvoci-{}.socket", new_id()))
+        crate::socket_path::socket_path("admin")
     }
 
     /// A server with `user1` and `user2` and the administration socket at the returned path.

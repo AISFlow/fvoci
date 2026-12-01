@@ -29,7 +29,7 @@ pub(crate) async fn keep(scope: &mut Scope<'_>, container_id: &str) -> Result<()
         })
         .collect::<Result<Vec<_>, StoreError>>()?;
     let mut sql = scope.sql("UPDATE deleted_containers SET team_roles = ");
-    sql.bind(Param::json(&roles)?)
+    sql.bind(Param::jsonb(&roles)?)
         .push_bind(" WHERE id = ", Id(container_id));
     scope.execute(sql).await?;
     Ok(())

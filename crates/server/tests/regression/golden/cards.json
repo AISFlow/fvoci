@@ -66,6 +66,7 @@
       "lastCommentAt": 0,
       "modifiedBy": "<id:2>",
       "number": 1,
+      "order": "V",
       "parentId": "",
       "properties": {
         "p1": "v1"
@@ -93,6 +94,7 @@
       "lastCommentAt": 0,
       "modifiedBy": "<id:2>",
       "number": 2,
+      "order": "W",
       "parentId": "",
       "properties": {},
       "tasksDone": 0,
@@ -161,6 +163,7 @@
         "lastCommentAt": 0,
         "modifiedBy": "<id:2>",
         "number": 1,
+        "order": "V",
         "parentId": "",
         "properties": {
           "p1": "v1"
@@ -182,6 +185,7 @@
         "lastCommentAt": 0,
         "modifiedBy": "<id:2>",
         "number": 2,
+        "order": "W",
         "parentId": "",
         "properties": {},
         "tasksDone": 0,
@@ -209,6 +213,7 @@
         "lastCommentAt": 0,
         "modifiedBy": "<id:2>",
         "number": 1,
+        "order": "V",
         "parentId": "",
         "properties": {
           "p1": "v1"
@@ -230,6 +235,7 @@
         "lastCommentAt": 0,
         "modifiedBy": "<id:2>",
         "number": 2,
+        "order": "W",
         "parentId": "",
         "properties": {},
         "tasksDone": 0,
@@ -294,6 +300,7 @@
       "lastCommentAt": 0,
       "modifiedBy": "<id:2>",
       "number": 1,
+      "order": "V",
       "parentId": "",
       "properties": {
         "p1": "v1"
@@ -321,6 +328,7 @@
       "lastCommentAt": 0,
       "modifiedBy": "<id:2>",
       "number": 1,
+      "order": "V",
       "parentId": "",
       "properties": {
         "p1": "v1"
@@ -362,6 +370,7 @@
       "lastCommentAt": 0,
       "modifiedBy": "<id:2>",
       "number": 1,
+      "order": "V",
       "parentId": "",
       "properties": {
         "p1": "v1",
@@ -432,6 +441,7 @@
       "lastCommentAt": 0,
       "modifiedBy": "<id:2>",
       "number": 1,
+      "order": "V",
       "parentId": "",
       "properties": {
         "p1": "v1",
@@ -460,6 +470,7 @@
       "lastCommentAt": 0,
       "modifiedBy": "<id:2>",
       "number": 1,
+      "order": "V",
       "parentId": "",
       "properties": {
         "p1": "v1",

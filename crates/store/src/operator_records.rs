@@ -99,10 +99,13 @@ async fn record_in_organizations_of(
         .push_bind(" AND o.kind = ", OrgKind::Shared.as_str())
         .push(" ORDER BY m.org_id");
     let organizations: Vec<String> = scope.all(sql).await?;
-    for org_id in &organizations {
-        let entry =
-            AuditEntry::by(&AuditActor::ServerOperator, "", action, org_id).with_subject(user_id);
-        audit::record_entry_in(scope, org_id, &entry).await?;
-    }
-    Ok(())
+    let entries: Vec<(String, AuditEntry)> = organizations
+        .into_iter()
+        .map(|org_id| {
+            let entry = AuditEntry::by(&AuditActor::ServerOperator, "", action, &org_id)
+                .with_subject(user_id);
+            (org_id, entry)
+        })
+        .collect();
+    audit::record_entries_in(scope, &entries).await
 }

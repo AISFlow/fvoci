@@ -11,7 +11,7 @@
 use fvoci_model::{NotificationKind, new_id};
 
 use crate::Store;
-use crate::db::{Dialect, FromRow, Id, OptId, Param, Row, Scope, Sql};
+use crate::db::{FromRow, Id, OptId, Param, Row, RowLock, Scope, Sql, Time};
 use crate::error::StoreError;
 use crate::notifications::kind_from_row;
 
@@ -77,8 +77,8 @@ pub enum Told {
     /// Nothing: whoever did it made as many lines for the person as one may
     /// ([`NotificationLimits::most_made_by_one`]).
     OverTheLimit,
-    /// Nothing: the row was noted again since it was read (another `seq`), and stays
-    /// for the next round.
+    /// Nothing: the row was noted again since it was read (another `seq`), or a write
+    /// holds it now (on PostgreSQL), and stays for the next round.
     NotedAgain,
 }
 
@@ -103,7 +103,7 @@ impl Store {
                 EVENT_COLUMNS,
                 " FROM notification_outbox WHERE due_at <= ",
             ]);
-            sql.bind(now).push_bind(
+            sql.bind(Time(now)).push_bind(
                 " ORDER BY due_at, org_id, recipient_id, kind, source_id LIMIT ",
                 limit,
             );
@@ -128,7 +128,8 @@ impl Store {
 
     /// Tells the person of `event` at `now`: takes its row off the list and, in the
     /// same transaction, joins it to the line the person has of the same card or page
-    /// and kind, made within [`NotificationLimits::same_within_millis`] (unless that
+    /// and kind in the organization of `event` (never one of another), made within
+    /// [`NotificationLimits::same_within_millis`] (unless that
     /// line counted its doer's doing of its source already), which makes that line
     /// unread and brings it back into the inbox if it was put away, or makes a new line,
     /// unless its doer made [`NotificationLimits::most_made_by_one`] for the person
@@ -151,14 +152,17 @@ impl Store {
             if !take_off(scope, event).await? {
                 return Ok(Told::NotedAgain);
             }
+            // The line of the organization the row was noted in alone: a handle that
+            // reaches every organization joins no line of another to it.
             let mut sql = scope
                 .sql("SELECT org_id, id, doers, counted FROM notifications WHERE recipient_id = ");
             sql.bind(Id(&event.recipient_id))
+                .push_bind(" AND org_id = ", Id(&event.org_id))
                 .push_bind(" AND block_id = ", Id(&event.block_id))
                 .push_bind(" AND kind = ", event.kind.as_str())
                 .push_bind(
                     " AND created_at > ",
-                    now.saturating_sub(limits.same_within_millis),
+                    Time(now.saturating_sub(limits.same_within_millis)),
                 )
                 .push(" ORDER BY created_at DESC, id DESC LIMIT 1");
             if let Some(row) = scope.fetch_optional(sql).await? {
@@ -168,14 +172,12 @@ impl Store {
                     return Ok(Told::Counted(id));
                 };
                 let doers = with_doer(&row.text(2)?, &event.actor_id);
-                let mut sql = match scope.dialect() {
-                    Dialect::Postgres => {
-                        scope.sql("UPDATE notifications SET updated_at = GREATEST(")
-                    }
-                    Dialect::Sqlite => scope.sql("UPDATE notifications SET updated_at = MAX("),
-                };
-                sql.bind(now)
-                    .push(", updated_at + 1), times = times + 1, read_at = 0, archived_at = 0, actor_id = ")
+                let mut sql = scope.sql("UPDATE notifications SET updated_at = ");
+                sql.push(&scope.greatest_open())
+                    .bind(Time(now))
+                    .push(", ")
+                    .push(&scope.a_millisecond_after("updated_at"))
+                    .push("), times = times + 1, read_at = NULL, archived_at = NULL, actor_id = ")
                     .bind(OptId(&event.actor_id))
                     .push_bind(
                         ", actor_token_name = ",
@@ -208,11 +210,11 @@ impl Store {
                 .push_bind(", ", Id(&event.container_id))
                 .push_bind(", ", OptId(&event.actor_id))
                 .push_bind(", ", OptId(&event.actor_id))
-                .push_bind(", ", now)
-                .push_bind(", ", now)
+                .push_bind(", ", Time(now))
+                .push_bind(", ", Time(now))
                 .push_bind(", 1, ", with_doer("[]", &event.actor_id))
                 .push_bind(", ", first_counted(&event.source_id, &event.actor_id))
-                .push_bind(", 0, ", Param::OptText(event.actor_token_name.clone()))
+                .push_bind(", NULL, ", Param::OptText(event.actor_token_name.clone()))
                 .push(")");
             scope.execute(sql).await?;
             keep_newest(scope, &event.recipient_id, limits.most_of_a_person).await?;
@@ -249,7 +251,7 @@ impl Store {
         self.with_write_conn(async |scope| {
             let mut sql =
                 scope.sql("UPDATE notification_outbox SET attempts = attempts + 1, due_at = ");
-            sql.bind(retry_at);
+            sql.bind(Time(retry_at));
             push_event(&mut sql, event);
             scope.execute(sql).await?;
             Ok(())
@@ -265,8 +267,8 @@ impl Store {
     /// Returns [`StoreError::Database`] if the statement fails.
     pub async fn forget_read_notifications(&self, read_before: i64) -> Result<u64, StoreError> {
         self.with_write_conn(async |scope| {
-            let mut sql = scope.sql("DELETE FROM notifications WHERE read_at > 0 AND read_at < ");
-            sql.bind(read_before);
+            let mut sql = scope.sql("DELETE FROM notifications WHERE read_at < ");
+            sql.bind(Time(read_before));
             scope.execute(sql).await
         })
         .await
@@ -290,7 +292,7 @@ async fn made_by_one(
         .push_bind(" AND made_by = ", Id(&event.actor_id))
         .push_bind(
             " AND created_at > ",
-            now.saturating_sub(limits.made_within_millis),
+            Time(now.saturating_sub(limits.made_within_millis)),
         );
     Ok(scope.first(sql).await?.unwrap_or(0))
 }
@@ -337,8 +339,16 @@ fn first_counted(source: &str, doer: &str) -> String {
 
 /// Takes the row of `event` off the list, if it is as it was read.
 async fn take_off(scope: &mut Scope<'_>, event: &NotificationEvent) -> Result<bool, StoreError> {
-    let mut sql = scope.sql("DELETE FROM notification_outbox");
+    // A row a write holds (on PostgreSQL) is being noted again, or changed or removed
+    // with its recipient: it is skipped, not waited for, as one noted again is, and
+    // the transaction that tells holds no row of the list while it waits on another.
+    let skip_held = scope.skipping_held(RowLock::Update);
+    let mut sql = scope.sql(
+        "DELETE FROM notification_outbox WHERE (org_id, recipient_id, kind, source_id) IN \
+         (SELECT org_id, recipient_id, kind, source_id FROM notification_outbox",
+    );
     push_event(&mut sql, event);
+    sql.push_lock(skip_held).push(")");
     Ok(scope.execute(sql).await? > 0)
 }
 
@@ -372,7 +382,7 @@ pub(crate) async fn keep_newest(
             Id(user_id),
         )
         .push_bind(
-            " ORDER BY CASE WHEN read_at = 0 THEN 1 ELSE 0 END, updated_at, id LIMIT ",
+            " ORDER BY CASE WHEN read_at IS NULL THEN 1 ELSE 0 END, updated_at, id LIMIT ",
             over,
         )
         .push(")");

@@ -8,37 +8,37 @@ import { DEFAULT_ACCOUNT_SETTINGS } from '../logic/account-settings.ts';
 import { resolveRegional, type Regional } from '../logic/regional.ts';
 import { UndoManager } from '../logic/undo.ts';
 import type { Container } from '../logic/wire.ts';
-import { browserTimeZone, setRegionalSettings } from '../regional.ts';
+import { setRegionalSettings } from '../regional.ts';
 
-import {
-  isBackendError,
-  sessionOver,
-  type AccountSettings,
-  type AccountSettingsPatch,
-  type Backend,
-  type BoardDraft,
-  type Category,
-  type Change,
-  type CopiedContainerOutput,
-  type CopyToWorkspaceInput,
-  type DownloadedFile,
-  type ImportFormat,
-  type ImportSummary,
-  type User,
-  type WorkspaceInfo,
+import type {
+  AccountSettings,
+  AccountSettingsPatch,
+  Backend,
+  BoardDraft,
+  Category,
+  Change,
+  CopiedContainerOutput,
+  CopyToWorkspaceInput,
+  DownloadedFile,
+  ImportFormat,
+  ImportSummary,
+  User,
+  WorkspaceInfo,
 } from './backend.ts';
 import { BoardStore } from './board.svelte.ts';
 import type { CourseStore } from './course.svelte.ts';
 import type { DiaryStore } from './diary.svelte.ts';
+import { reactiveBrowserTimeZone } from './device-time-zone.svelte.ts';
 import { readerOf } from './memberships.svelte.ts';
 import { hiddenContainersOf, sidebarOf, type SidebarCategory } from './order.ts';
 import { SidebarWrites } from './sidebar-writes.ts';
 import { Transfers } from './transfers.svelte.ts';
 import { UserNames, type Learning } from './user-names.ts';
 import type { WikiStore } from './wiki.svelte.ts';
-import { WorkspaceCaches, type CacheLimits } from './workspace-caches.ts';
+import type { CacheLimits } from './workspace-caches.ts';
 import { WorkspaceCategories } from './workspace-categories.ts';
 import * as entry from './workspace-entry.ts';
+import { WorkspaceSession } from './workspace-session.ts';
 import {
   applyWorkspaceChange,
   buildChangeTarget,
@@ -51,14 +51,7 @@ import {
   type WorkspaceChangeTarget,
 } from './workspace-sync.ts';
 import type { LoadStatus, Problem, ProblemAction } from './workspace-types.ts';
-import {
-  buildVisitHost,
-  enterWorkspaceVisit,
-  openOrResumeBoard,
-  refreshVisitSidebar,
-  rememberVisit,
-  type WorkspaceVisitHost,
-} from './workspace-visit.ts';
+import { openOrResumeBoard } from './workspace-visit.ts';
 
 export type { LoadStatus, Problem, ProblemAction };
 export type ActiveContainer = BoardStore | WikiStore | CourseStore | DiaryStore;
@@ -106,36 +99,23 @@ export class Workspace {
     hiddenContainersOf(this.categories, this.containers, this.sidebar, this.locale),
   );
   readonly regional = $derived<Regional>(
-    resolveRegional(this.settings, this.locale, browserTimeZone()),
+    resolveRegional(this.settings, this.locale, reactiveBrowserTimeZone()),
   );
   readonly #usersById = $derived<Record<string, User | undefined>>(
     Object.fromEntries(this.users.map((user) => [user.id, user])),
   );
 
-  #stopWatching: (() => void) | undefined;
-  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- lifecycle disposers, not rendered
-  readonly #disposers = new Set<() => void>();
-  #problemCount = 0;
-  #entering = 0;
-  #refreshing = 0;
-  #sessionGen = 0;
-  #visitEvictionGen = 0;
-  readonly #caches: WorkspaceCaches<BoardStore>;
-  #enteringWorkspaceId: string | undefined;
-  #pendingResync = false;
-  #cacheableVisit = false;
   readonly #userNames: UserNames;
   readonly transfers = new Transfers(this);
   readonly #sidebarWrites: SidebarWrites;
   readonly #categoryOps: WorkspaceCategories;
-  readonly #visit: WorkspaceVisitHost<BoardStore>;
+  readonly #session: WorkspaceSession;
   readonly #changeTarget: WorkspaceChangeTarget<BoardStore>;
 
   constructor(options: WorkspaceOptions) {
     this.backend = options.backend;
     this.#locale = options.locale;
     this.#lastWorkspace = options.lastWorkspace;
-    this.#caches = new WorkspaceCaches<BoardStore>(options.cacheLimits);
     this.#userNames = new UserNames(this, options.goneUserName);
     this.#sidebarWrites = new SidebarWrites(() => void this.#refresh());
     this.#categoryOps = new WorkspaceCategories(
@@ -143,28 +123,20 @@ export class Workspace {
       this.#sidebarWrites,
       () => void this.#refresh(),
     );
-    this.#visit = buildVisitHost(this, this.#caches, this.#sidebarWrites, {
-      sessionGen: () => this.#sessionGen,
-      nextEntering: () => ++this.#entering,
-      currentEntering: () => this.#entering,
-      nextRefreshing: () => ++this.#refreshing,
-      currentRefreshing: () => this.#refreshing,
-      visitEvictionGen: () => this.#visitEvictionGen,
-      enteringWorkspaceId: () => this.#enteringWorkspaceId,
-      setEnteringWorkspaceId: (id) => (this.#enteringWorkspaceId = id),
-      pendingResync: () => this.#pendingResync,
-      setPendingResync: (p) => (this.#pendingResync = p),
-      cacheableVisit: () => this.#cacheableVisit,
-      setCacheableVisit: (c) => (this.#cacheableVisit = c),
-      leave: this.#leave.bind(this),
-    });
+    this.#session = new WorkspaceSession(
+      this,
+      options.cacheLimits,
+      this.#sidebarWrites,
+      this.#takeSettings.bind(this),
+      this.#apply.bind(this),
+    );
     this.#changeTarget = buildChangeTarget(
       this,
-      this.#caches,
+      this.#session.caches,
       this.#sidebarWrites,
       this.#userNames,
       this.#takeSettings.bind(this),
-      () => (this.#cacheableVisit = false),
+      this.#session.clearCacheable,
       () => void this.#refresh(),
     );
     this.undo.onStateDidChange = () => {
@@ -187,8 +159,7 @@ export class Workspace {
     return u && this.#userNames.nameOf(u);
   }
   onClose(dispose: () => void): () => void {
-    this.#disposers.add(dispose);
-    return () => void this.#disposers.delete(dispose);
+    return this.#session.onClose(dispose);
   }
   activateContainer(store: WikiStore | CourseStore | DiaryStore): () => void {
     this.closeBoard();
@@ -198,113 +169,24 @@ export class Workspace {
     };
   }
 
-  async load(workspaceId?: string, leaves?: (settings: AccountSettings) => boolean): Promise<void> {
-    const session = ++this.#sessionGen;
-    this.#entering += 1;
-    this.#refreshing += 1;
-    this.#caches.clear();
-    this.#leave(undefined, false);
-    this.workspaces = [];
-    this.status = 'loading';
-    try {
-      const [me, workspaces, settings, retentionDays] = await Promise.all([
-        this.backend.me(),
-        this.backend.workspaces(),
-        this.backend.settings(),
-        this.backend.trashRetentionDays().catch(() => 30),
-      ]);
-      if (session !== this.#sessionGen) return;
-      this.me = me;
-      this.workspaces = workspaces;
-      this.trashRetentionDays = retentionDays;
-      this.#takeSettings(settings);
-      if (leaves?.(settings)) return;
-      this.#stopWatching?.();
-      this.#stopWatching = this.backend.watchSelf(this.#apply.bind(this));
-      const chosen = workspaceId ?? this.firstChoice();
-      if (chosen === undefined) this.#leave(undefined, false);
-      else await enterWorkspaceVisit(this.#visit, chosen, true);
-      if (session === this.#sessionGen) this.status = 'ready';
-    } catch (error) {
-      if (session !== this.#sessionGen) return;
-      const over = sessionOver(error);
-      if (over) {
-        this.#over(over);
-        return;
-      }
-      this.status = 'failed';
-      this.report('load', error);
-    }
+  load(
+    workspaceId?: string,
+    leaves?: (settings: AccountSettings) => boolean,
+    preferred?: () => string | undefined,
+  ): Promise<void> {
+    return this.#session.load(workspaceId, leaves, preferred);
   }
-
   firstChoice(): string | undefined {
     return entry.firstChoiceOf(this.workspaces, this.me && this.#lastWorkspace?.(this.me.id));
   }
-
-  async enter(workspaceId: string, again = false): Promise<void> {
-    if (!again && this.asked === workspaceId && this.entered !== 'failed') return;
-    const [turn, session] = [this.#entering + 1, this.#sessionGen];
-    try {
-      await enterWorkspaceVisit(this.#visit, workspaceId, again);
-    } catch (error) {
-      if (session !== this.#sessionGen || this.ends(error, true) || turn !== this.#entering) return;
-      this.entered = 'failed';
-      this.report('load', error);
-    }
+  enter(workspaceId: string, again = false): Promise<void> {
+    return this.#session.enter(workspaceId, again);
   }
-
-  async reloadWorkspaces(): Promise<void> {
-    const session = this.#sessionGen;
-    try {
-      const workspaces = await this.backend.workspaces();
-      if (session !== this.#sessionGen) return;
-      this.workspaces = workspaces;
-      this.pruneWorkspaces();
-    } catch (error) {
-      if (session === this.#sessionGen) this.ends(error);
-    }
+  reloadWorkspaces(): Promise<void> {
+    return this.#session.reloadWorkspaces();
   }
-
-  #leave(asked: string | undefined, cache = false): void {
-    if (cache) {
-      rememberVisit(this.#visit);
-      this.closeBoard();
-    } else {
-      this.#dropActiveContainers();
-    }
-    [this.#cacheableVisit, this.#pendingResync] = [false, false];
-    this.undo.clear();
-    [this.asked, this.info, this.closed, this.entered] = [asked, undefined, undefined, 'none'];
-    [this.users, this.workspaceUsers, this.containers, this.categories] = [[], [], [], []];
-  }
-
-  #dropActiveContainers(): void {
-    const active = this.activeContainer;
-    this.activeContainer = undefined;
-    if (active && active !== this.board) active.close();
-    this.#caches.dropBoard(this);
-  }
-
-  #over(status: 'signedOut' | 'leaving'): void {
-    this.#sessionGen += 1;
-    this.status = status;
-    this.#leave(undefined, false);
-    this.workspaces = [];
-    this.close();
-  }
-
   close(): void {
-    [this.#entering, this.#refreshing, this.#pendingResync, this.#enteringWorkspaceId] = [
-      this.#entering + 1,
-      this.#refreshing + 1,
-      false,
-      undefined,
-    ];
-    this.#stopWatching?.();
-    this.#stopWatching = undefined;
-    this.#dropActiveContainers();
-    this.#caches.clear();
-    for (const dispose of [...this.#disposers]) dispose();
+    this.#session.close();
   }
 
   #takeSettings(settings: AccountSettings): void {
@@ -312,48 +194,19 @@ export class Workspace {
     setRegionalSettings(settings);
     setDisplaySettings(settings);
   }
-
   #apply(change: Change): void {
     applyWorkspaceChange(this.#changeTarget, change);
   }
   #refresh(): Promise<void> {
-    return refreshVisitSidebar(this.#visit);
+    return this.#session.refresh();
   }
 
   report(action: ProblemAction, error: unknown): void {
-    if (this.ends(error, action === 'load')) return;
-    if (isBackendError(error) && error.status === 403) {
-      if (this.info) {
-        this.#cacheableVisit = false;
-        this.#caches.workspaces.delete(this.info.id);
-      }
-      if (this.board) this.#caches.boards.delete(this.board.boardId, this.board);
-    }
-    this.#problemCount += 1;
-    this.problems = [
-      ...this.problems,
-      { id: this.#problemCount, action, error: isBackendError(error) ? error : undefined },
-    ];
-    if (error !== undefined && !isBackendError(error)) console.error(error);
+    this.#session.report(action, error);
   }
-
   ends(error: unknown, reading = false): boolean {
-    const closing = entry.closedBy(this.workspaces, this.info, error);
-    if (closing) {
-      if (reading && this.showing && closing.entered === 'password') return true;
-      this.#caches.evictForClosing(this, error, closing);
-      this.workspaces = closing.workspaces;
-      if (!closing.closed) return true;
-      this.#entering += 1;
-      this.#leave(this.asked, false);
-      [this.closed, this.entered] = [closing.closed, closing.entered];
-      return true;
-    }
-    const over = sessionOver(error);
-    if (over) this.#over(over);
-    return over !== undefined;
+    return this.#session.ends(error, reading);
   }
-
   dismissProblem(id: number): void {
     this.problems = this.problems.filter((problem) => problem.id !== id);
   }
@@ -368,49 +221,39 @@ export class Workspace {
     return changeWorkspaceSettings(this.settings, this.backend, take, report, patch);
   }
   openBoard(boardId: string): Promise<BoardStore> {
-    return openOrResumeBoard(this, this.#caches, boardId, () => new BoardStore(this, boardId));
+    return openOrResumeBoard(
+      this,
+      this.#session.caches,
+      boardId,
+      () => new BoardStore(this, boardId),
+    );
   }
   closeBoard(): void {
-    const wasBoard = this.board;
-    this.#caches.parkBoard(this);
-    if (wasBoard && this.activeContainer === wasBoard) this.activeContainer = undefined;
+    this.#session.closeBoard();
   }
 
-  #invalidateVisit(): void {
-    this.#visitEvictionGen += 1;
-    this.#refreshing += 1;
-    this.#cacheableVisit = false;
-    this.board?.markEvicted();
-  }
   evictWorkspace(workspaceId: string): void {
-    if (this.info?.id === workspaceId || this.#enteringWorkspaceId === workspaceId)
-      this.#invalidateVisit();
-    this.#caches.evictWorkspace(workspaceId, this.board);
+    this.#session.evictWorkspace(workspaceId);
   }
   evictOrg(orgId: string): void {
-    const entering = this.workspaces.find((one) => one.id === this.#enteringWorkspaceId);
-    if (this.info?.orgId === orgId || entering?.orgId === orgId) this.#invalidateVisit();
-    this.#caches.evictOrg(this.workspaces, orgId, this.board);
+    this.#session.evictOrg(orgId);
   }
   evictContainer(containerId: string): void {
-    this.#caches.evictContainer(containerId, this.board);
+    this.#session.evictContainer(containerId);
   }
   pruneWorkspaces(): void {
-    const current = this.info && this.workspaces.find((one) => one.id === this.info?.id);
-    if (this.info && (!current || !entry.isOpen(current))) this.#invalidateVisit();
-    this.#caches.pruneWorkspaces(this.workspaces, this.board);
+    this.#session.pruneWorkspaces();
   }
   rememberedWikiPage(wikiId: string): string | undefined {
-    const { me, info } = this;
-    return me && info ? this.#caches.wikis.get(me.id, info.id, wikiId) : undefined;
+    return this.#session.rememberedWikiPage(wikiId);
   }
   rememberWikiPage(wikiId: string, pageId: string): void {
-    if (this.me && this.info) this.#caches.wikis.set(this.me.id, this.info.id, wikiId, pageId);
+    this.#session.rememberWikiPage(wikiId, pageId);
   }
   forgetWikiPage(wikiId: string, pageId?: string): void {
-    if (pageId === undefined) this.#caches.wikis.delete(wikiId);
-    else this.#caches.wikis.deletePage(wikiId, pageId);
+    this.#session.forgetWikiPage(wikiId, pageId);
   }
+
   createBoard(d: BoardDraft, viewTitle = '', status = 'Status'): Promise<Container | undefined> {
     return entry.createBoardOf(this, d, viewTitle, status);
   }
@@ -445,7 +288,7 @@ export class Workspace {
     return importWorkspaceArchive(
       this.transfers,
       this.backend,
-      this.#caches,
+      this.#session.caches,
       () => this.info,
       () => this.#refresh(),
       file,

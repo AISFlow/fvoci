@@ -554,6 +554,8 @@ async fn cards(case: &mut Case, board: &str) -> String {
     .await;
     case.present("getCardBodyVersions", &[("cardId", &card)], "\"version\":1")
         .await;
+    // The card has a text now: the previews name it.
+    case.present("getBoardCardPreviews", at, &card).await;
     case.present(
         "getCardActivity",
         &[("cardId", &card)],
@@ -640,6 +642,8 @@ async fn board_views_and_card_ops(case: &mut Case, board: &str, card: &str) {
     case.run("deleteBoardView", of_copy, json!({})).await;
     case.run("restoreBoardView", of_copy, json!({})).await;
     case.run("moveViewCards", of_view, json!({"cardIds": [card]}))
+        .await;
+    case.run("revertCards", at, json!({"cards": [{"cardId": card}]}))
         .await;
     let dup_card = case
         .run(

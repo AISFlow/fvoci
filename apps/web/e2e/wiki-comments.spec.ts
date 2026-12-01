@@ -138,7 +138,8 @@ test('a comment is written below the page, changed, read as it was, and deleted'
   page,
 }) => {
   await aPage(page);
-  await expect(comments(page)).toContainText('No comments yet.');
+  await expect(comments(page)).toContainText('Comments 0');
+  await expect(commentRows(page)).toHaveCount(0);
   await writeComment(page, 'A first thought');
   const row = commentRows(page).first();
   await row.locator('[data-action="edit"]').click();

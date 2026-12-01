@@ -16,7 +16,8 @@ import {
   isEmptyContainerPatch,
   viewPatches,
 } from './patches.ts';
-import { nextCardNotices, nextMadeBy, takeBackNext, type MadeNext } from './next-cards.svelte.ts';
+import { revertCardsForUndo, takingBack } from './card-reverts.ts';
+import { nextCardNotices, nextMadeBy, type MadeNext } from './next-cards.svelte.ts';
 import { authorIds } from './user-names.ts';
 import { reread, take } from './write.ts';
 
@@ -43,19 +44,31 @@ export async function changeBoardCard(
       said = true;
     },
     async () => {
-      // Its next card goes first: the card repeats again only once it is gone.
-      const next = made && (await takeBackNext(store, made.nextId)) ? made : undefined;
-      const repeat = next ? { recurrence: next.recurrence } : {};
-      await cardWrites.write(cardId, { ...backward, ...repeat }, forward, true);
+      if (!made) {
+        await cardWrites.write(cardId, backward, forward, true);
+        return;
+      }
+      // The values and the next card go back together: the card repeats again
+      // once its next card is gone, all in one write.
+      const { updatedProperties, deletedProperties, ...rest } = backward;
+      await revertCardsForUndo(store, [
+        {
+          cardId,
+          ...(updatedProperties ? { updatedProperties } : {}),
+          ...(deletedProperties ? { deletedProperties } : {}),
+          ...takingBack(made),
+        },
+      ]);
+      if (!isEmptyCardPatch(rest)) await cardWrites.write(cardId, rest, forward, true);
     },
     description,
     groupId,
     cardWrites.keep(cardId, backward),
   );
   // The step is in place as soon as it is performed.
-  const checkpoint = store.workspace.undo.currentCheckpoint;
+  const step = store.workspace.undo.currentStep;
   await performing;
-  if (made) void nextCardNotices(store.workspace).say(store, [made], checkpoint);
+  if (made) nextCardNotices(store.workspace).say([made], step);
 }
 
 export function createBoardCard(

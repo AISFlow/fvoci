@@ -10,14 +10,15 @@ use serde_json::Value;
 use thiserror::Error;
 
 use crate::JsonMap;
-use crate::block::Block;
+use crate::block::{Block, BlockFields};
 use crate::card_property::{CardPropertyDefinition, PropertyType};
 use crate::date_value::is_calendar_date;
 use crate::id::is_id;
 use crate::page::{DIGITS, PAGE_ORDER_FIELD, is_order, order_between};
 
-/// Closed allowlist of the 17 member names a board view's `fields` may carry.
-pub const SHARED_VIEW_MEMBERS: [&str; 17] = [
+/// Closed allowlist of the 16 member names a board view's `fields` may carry. The
+/// manual order of a board's cards is the cards' own (`Card.order`), not a view's.
+pub const SHARED_VIEW_MEMBERS: [&str; 16] = [
     "viewType",
     "sort",
     "shownProperties",
@@ -25,7 +26,6 @@ pub const SHARED_VIEW_MEMBERS: [&str; 17] = [
     "hiddenGroups",
     "collapsedGroups",
     "filter",
-    "cardOrder",
     "columnWidths",
     "columnCalculations",
     "groupCalculations",
@@ -206,7 +206,7 @@ pub enum ViewFieldsError {
     },
 }
 
-/// Validates all present members of a board view's `fields` against the closed 17-key
+/// Validates all present members of a board view's `fields` against the closed 16-key
 /// `BoardViewFields` schema. `null` on an optional member is accepted as clearing it.
 ///
 /// # Errors
@@ -247,7 +247,6 @@ fn check_view_member(name: &str, value: &Value) -> Result<(), ViewFieldsError> {
         "visibleGroups" => check_string_list("visibleGroups", value),
         "hiddenGroups" => check_string_list("hiddenGroups", value),
         "collapsedGroups" => check_string_list("collapsedGroups", value),
-        "cardOrder" => check_string_list("cardOrder", value),
         "filter" => {
             if is_filter_group(value, 0) {
                 Ok(())
@@ -398,7 +397,7 @@ pub fn validate_view_filter_values(
     fields: &JsonMap,
     definitions: &[CardPropertyDefinition],
 ) -> Result<(), ViewFieldsError> {
-    let Some(filter) = fields.get("filter") else {
+    let Some(filter) = fields.view_filter() else {
         return Ok(());
     };
     if filter.is_null() {
@@ -498,7 +497,7 @@ pub fn gantt_dependency_property_ids<'a>(
         .collect();
     let mut active = HashSet::new();
     for fields in views {
-        if fields.get("viewType").and_then(Value::as_str) != Some("gantt") {
+        if fields.view_type() != Some("gantt") {
             continue;
         }
         if let Some(dep_id) = fields
@@ -680,7 +679,7 @@ mod tests {
 
     fn fields_with_filter(filter: Value) -> JsonMap {
         let mut fields = JsonMap::new();
-        fields.insert("filter".to_owned(), filter);
+        fields.insert(crate::VIEW_FILTER_FIELD.to_owned(), filter);
         fields
     }
 

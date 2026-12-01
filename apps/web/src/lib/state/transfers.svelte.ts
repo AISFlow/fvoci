@@ -155,7 +155,10 @@ export class Transfers {
   #sayings = 0;
   /** What gives up each transfer under way. */
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- nothing that is drawn reads it
-  readonly #running = new Map<number, AbortController>();
+  readonly #running = new Map<number, { stop: AbortController; workspaceId: string | undefined }>();
+  /** Upload IDs invalidated by session/workspace cleanup (`UploadKept` must not resurrect them). */
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- nothing that is drawn reads it
+  readonly #purged = new Set<number>();
   /** What each export or import moves: the same is not moved twice at once. */
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- nothing that is drawn reads it
   readonly #keys = new Map<number, string>();
@@ -216,19 +219,66 @@ export class Transfers {
    * it stays, failed for that reason, until dismissed.
    */
   leave(id: number): void {
-    const stop = this.#running.get(id);
-    if (!stop) return;
+    const running = this.#running.get(id);
+    if (!running) return;
     this.#change(id, { failure: 'left' });
-    stop.abort();
+    running.stop.abort();
     this.#say(id);
   }
 
   /** Takes a transfer out of sight; one under way is given up. */
   dismiss(id: number): void {
-    this.#running.get(id)?.abort();
+    this.#running.get(id)?.stop.abort();
     clearTimeout(this.#going.get(id));
     this.#going.delete(id);
     this.list = this.list.filter((one) => one.id !== id);
+  }
+
+  /** Aborts and removes all transfers belonging to `workspaceId` (on workspace lock or eviction). */
+  dismissWorkspace(workspaceId: string): void {
+    for (const [id, running] of this.#running) {
+      if (running.workspaceId === workspaceId) {
+        this.#purged.add(id);
+        running.stop.abort();
+      }
+    }
+    for (const one of this.list) {
+      if (one.workspaceId === workspaceId) {
+        clearTimeout(this.#going.get(one.id));
+        this.#going.delete(one.id);
+      }
+    }
+    this.list = this.list.filter((one) => one.workspaceId !== workspaceId);
+    this.said = this.said.filter((one) => one.transfer.workspaceId !== workspaceId);
+  }
+
+  /** Aborts and purges listed and in-flight transfers whose workspace is not in `allowed`. */
+  pruneWorkspaces(allowed: ReadonlySet<string>): void {
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- transient deduplication set
+    const dropped = new Set<string>();
+    for (const one of this.list) {
+      if (one.workspaceId && !allowed.has(one.workspaceId)) dropped.add(one.workspaceId);
+    }
+    for (const running of this.#running.values()) {
+      if (running.workspaceId && !allowed.has(running.workspaceId)) {
+        dropped.add(running.workspaceId);
+      }
+    }
+    for (const workspaceId of dropped) this.dismissWorkspace(workspaceId);
+  }
+
+  /** Aborts all running transfers, clears retention timers, and resets state on session close. */
+  clear(): void {
+    for (const [id, running] of this.#running) {
+      this.#purged.add(id);
+      running.stop.abort();
+    }
+    this.#running.clear();
+    for (const timer of this.#going.values()) clearTimeout(timer);
+    this.#going.clear();
+    this.#keys.clear();
+    this.list = [];
+    this.said = [];
   }
 
   /**
@@ -281,8 +331,8 @@ export class Transfers {
     failed: (error: unknown) => void,
   ): Promise<T | undefined> {
     const stop = new AbortController();
-    this.#running.set(id, stop);
     const begun = this.list.find((one) => one.id === id);
+    this.#running.set(id, { stop, workspaceId: begun?.workspaceId });
     try {
       const result = await run({
         onProgress: ({ sentBytes, totalBytes }) => {
@@ -290,17 +340,19 @@ export class Transfers {
         },
         signal: stop.signal,
       });
-      if (stop.signal.aborted) return undefined;
+      if (stop.signal.aborted || this.#purged.has(id)) return undefined;
       this.#change(id, { finished: true });
       this.#say(id);
       this.#goLater(id);
       return result;
     } catch (error) {
+      if (this.#purged.has(id)) return undefined;
       if (!stop.signal.aborted) failed(error);
       else if (error instanceof UploadKept && begun) this.#keep(begun);
       return undefined;
     } finally {
       this.#running.delete(id);
+      this.#purged.delete(id);
     }
   }
 

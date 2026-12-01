@@ -21,6 +21,7 @@ import type { Workspace } from './workspace.svelte.ts';
  * that run, and the sidebar that made it would miss the first change.
  */
 const known = new SvelteMap<Workspace, ReadonlySet<string>>();
+const tracked = new WeakSet<Workspace>();
 const NONE: ReadonlySet<string> = new Set();
 
 /** Notes, from the members of `containerId` as read, whether the reader is one of them. */
@@ -29,6 +30,14 @@ export function noteMembership(
   containerId: string,
   members: readonly ContainerMember[],
 ): void {
+  if (!tracked.has(workspace)) {
+    tracked.add(workspace);
+    if ('onClose' in workspace && typeof workspace.onClose === 'function') {
+      workspace.onClose(() => {
+        known.delete(workspace);
+      });
+    }
+  }
   const meId = workspace.me?.id;
   const member = members.some((one) => one.userId === meId && roleOf(one) !== '');
   const before = known.get(workspace) ?? NONE;

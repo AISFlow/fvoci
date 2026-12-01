@@ -95,7 +95,8 @@ describe('a registration that waits for its address', () => {
       props: {
         token: 'the-token',
         signedInAs: undefined,
-        preview: () => Promise.resolve({ workspaceName: 'Acme', inviterName: 'Ada' }),
+        preview: () =>
+          Promise.resolve({ workspaceName: 'Acme', inviterName: 'Ada', ssoRequired: false }),
         accept,
         onResend,
         onSignIn: vi.fn(() => Promise.resolve()),

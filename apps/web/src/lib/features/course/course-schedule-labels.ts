@@ -8,8 +8,20 @@ import {
   MAX_SCHEDULE_SPAN_DAYS,
   type AmountUnit,
   type BackendError,
+  type CourseStore,
   type StudyWeekdayKey,
 } from '$lib/state/index.ts';
+
+/** True when `CourseSchedulePanel` renders a summary or controls for `course`. */
+export function hasCourseScheduleSummary(course: CourseStore): boolean {
+  return (
+    course.canEdit ||
+    course.canTrackProgress ||
+    course.schedule.schedule !== null ||
+    course.schedule.todayCount > 0 ||
+    course.schedule.overdueCount > 0
+  );
+}
 
 export function weekdayLabel(key: StudyWeekdayKey): string {
   switch (key) {

@@ -3,6 +3,7 @@
 //! The `/api/v1` REST API, the `/ws` websocket, and the static web app, backed by SQLite
 //! or PostgreSQL.
 
+mod ai;
 pub mod api;
 pub mod app;
 pub mod auth;
@@ -520,7 +521,7 @@ fn spawn_metrics_server(
 /// reach it takes for itself, over every organization. The server does it by itself
 /// while it serves; this is for its tests.
 pub async fn keep_house(app: &App) {
-    clean_up_sessions(app).await;
+    let _ = clean_up_sessions(app).await;
     app.end_lapsed_former_providers().await;
     app.erase_due_accounts().await;
     if let Err(error) = app.notify_upcoming_meetings(auth::now_millis()).await {
@@ -537,24 +538,38 @@ pub async fn keep_house(app: &App) {
 }
 
 /// Deletes the sessions that have ended: unused for the idle limit, or past their
-/// absolute limit. What such a session still has open is closed.
-async fn clean_up_sessions(app: &App) {
+/// absolute limit. What such a session still has open is closed. Then deletes the
+/// registrations that were not confirmed in time.
+async fn clean_up_sessions(app: &App) -> JobOutcome {
     let app = &app.housekeeping();
     if let Err(error) = app.require_server_lock() {
         tracing::warn!(%error, "the sessions that ended are not cleaned up");
-        return;
+        return JobOutcome::Failed;
     }
     let now = auth::now_millis();
-    match app.clean_up_sessions(now).await {
-        Ok(0) => {}
-        Ok(ended) => tracing::debug!(ended, "removed sessions that had ended"),
-        Err(error) => tracing::error!(%error, "unable to clean up the sessions"),
-    }
-    match app.remove_ended_signups(now).await {
-        Ok(0) => {}
-        Ok(removed) => tracing::info!(removed, "removed registrations that were not confirmed"),
-        Err(error) => tracing::error!(%error, "unable to remove the registrations that ended"),
-    }
+    let sessions = match app.clean_up_sessions(now).await {
+        Ok(0) => JobOutcome::Done,
+        Ok(ended) => {
+            tracing::debug!(ended, "removed sessions that had ended");
+            JobOutcome::Done
+        }
+        Err(error) => {
+            tracing::error!(%error, "unable to clean up the sessions");
+            JobOutcome::Failed
+        }
+    };
+    let signups = match app.remove_ended_signups(now).await {
+        Ok(0) => JobOutcome::Done,
+        Ok(removed) => {
+            tracing::info!(removed, "removed registrations that were not confirmed");
+            JobOutcome::Done
+        }
+        Err(error) => {
+            tracing::error!(%error, "unable to remove the registrations that ended");
+            JobOutcome::Failed
+        }
+    };
+    sessions.and(signups)
 }
 
 /// Removes for good what has been in the trash for longer than `trash_retention_days`,
@@ -665,7 +680,9 @@ fn start_session_clean_up(app: &App) -> RecurringTask {
     RecurringTask::spawn_starting_now("cleanUpSessions", CLEAN_UP_SESSIONS_INTERVAL, move || {
         let app = app.clone();
         async move {
-            clean_up_sessions(&app).await;
+            // The job's outcome is that of the sessions and the registrations: the
+            // steps after them report none, and log what they could not do.
+            let cleaned = clean_up_sessions(&app).await;
             app.end_lapsed_former_providers().await;
             app.erase_due_accounts().await;
             app.forget_old_notifications().await;
@@ -674,6 +691,7 @@ fn start_session_clean_up(app: &App) -> RecurringTask {
             }
             app.notify_due_reviews_upkeep().await;
             app.notify_due_soon_cards_upkeep().await;
+            app.metrics().job_ran(Job::CleanUpSessions, cleaned);
         }
     })
 }

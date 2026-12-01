@@ -30,11 +30,19 @@ export const READ_ONLY_BOARD = 'Study notes';
 /** Opens the app and waits for the board; fails on anything the page throws while it loads. */
 export async function openApp(page: Page, address = '/'): Promise<void> {
   const errors: string[] = [];
-  page.on('pageerror', (error) => errors.push(error.message));
-  await page.goto(address);
-  await expect(page.getByTestId('board-page')).toBeVisible();
-  // The address has settled on the first view of the board.
-  await expect(page).toHaveURL(SETTLED);
+  const onPageError = (error: Error): void => {
+    errors.push(error.message);
+  };
+  page.on('pageerror', onPageError);
+  try {
+    await page.goto(address);
+    await expect(page.getByTestId('board-page')).toBeVisible();
+    // The address has settled on the first view of the board, and lazy chunks have finished arriving.
+    await expect(page).toHaveURL(SETTLED);
+    await page.waitForLoadState('networkidle');
+  } finally {
+    page.off('pageerror', onPageError);
+  }
   expect(errors).toEqual([]);
 }
 
@@ -126,27 +134,75 @@ export const undoInBar = (page: Page): Locator =>
     .getByTestId(/^(undo|bar-menu)$/)
     .filter({ visible: true });
 
+export type BarCommand =
+  | 'undo'
+  | 'redo'
+  | 'card-trash'
+  | 'page-trash'
+  | 'unit-trash'
+  | 'share'
+  | 'share-wiki'
+  | 'share-course'
+  | 'edit-wiki'
+  | 'delete-wiki'
+  | 'add-meeting'
+  | 'add-exam'
+  | 'edit-course'
+  | 'delete-course'
+  | 'diary-rename'
+  | 'diary-trash'
+  | 'diary-delete';
+
 /** The buttons of the bar whose test identifiers are not the names of their lines in "…". */
-const BAR_BUTTONS: Partial<Record<string, string>> = {
+const BAR_BUTTONS: Partial<Record<BarCommand, string>> = {
   'card-trash': 'open-card-trash',
+  'page-trash': 'open-page-trash',
+  'unit-trash': 'open-unit-trash',
   share: 'share-board',
 };
 
-/**
- * Undo, redo, the deleted cards or sharing, from the top bar: their own buttons where the pane
- * has room for them, else the lines of the bar's menu ("…"), as on a phone.
- */
+/** Container menus in a wide bar that fold directly into `bar-menu` in a narrow pane. */
+const BAR_MENUS: Partial<Record<BarCommand, { menu: string; action: string }>> = {
+  'edit-wiki': { menu: 'wiki-menu', action: 'edit-wiki' },
+  'delete-wiki': { menu: 'wiki-menu', action: 'delete-wiki' },
+  'add-meeting': { menu: 'course-menu', action: 'add-meeting' },
+  'add-exam': { menu: 'course-menu', action: 'add-exam' },
+  'edit-course': { menu: 'course-menu', action: 'edit-course' },
+  'delete-course': { menu: 'course-menu', action: 'delete-course' },
+  'diary-rename': { menu: 'diary-menu', action: 'rename' },
+  'diary-trash': { menu: 'diary-menu', action: 'trash' },
+  'diary-delete': { menu: 'diary-menu', action: 'delete' },
+};
 
-export async function pressInBar(
-  page: Page,
-  command: 'undo' | 'redo' | 'card-trash' | 'share',
-): Promise<void> {
-  const button = topBar(page).getByTestId(BAR_BUTTONS[command] ?? command);
-  if (await button.isVisible()) {
-    await button.click();
+/** Commands whose narrow `bar-menu` action id differs from the `BarCommand` name. */
+const NARROW_ACTIONS: Partial<Record<BarCommand, string>> = {
+  'share-wiki': 'share',
+  'share-course': 'share',
+  'diary-rename': 'rename',
+  'diary-trash': 'trash',
+  'diary-delete': 'delete',
+};
+
+/**
+ * Undo, redo, trash, sharing, or container management actions from `TopBar`:
+ * their own buttons or container menu where the pane has room, else the lines
+ * of `bar-menu` ("…") on a narrow pane.
+ */
+export async function pressInBar(page: Page, command: BarCommand): Promise<void> {
+  const bar = topBar(page);
+  const viaMenu = BAR_MENUS[command];
+  const wideTarget = viaMenu
+    ? bar.getByTestId(viaMenu.menu)
+    : bar.getByTestId(BAR_BUTTONS[command] ?? command);
+  const barMenu = bar.getByTestId('bar-menu');
+  await expect(wideTarget).toBeAttached();
+  await expect(barMenu.or(wideTarget).filter({ visible: true })).toBeVisible();
+  if (await barMenu.isVisible()) {
+    await chooseFromMenu(page, barMenu, NARROW_ACTIONS[command] ?? command);
     return;
   }
-  await chooseFromMenu(page, topBar(page).getByTestId('bar-menu'), command);
+  if (viaMenu) await chooseFromMenu(page, wideTarget, viaMenu.action);
+  else await wideTarget.click();
 }
 
 export async function nextFrame(page: Page): Promise<void> {

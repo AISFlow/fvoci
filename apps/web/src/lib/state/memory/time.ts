@@ -2,8 +2,10 @@
  * In-memory implementation of personal time tracking (`Backend.time`),
  * matching the server rules from `time-t2-t1`:
  * - Single active timer per user with atomic switch (`stopped` returned when visible).
- * - Inclusive `[from, to]` filtering on `startedAt`, ordered `startedAt DESC, id DESC`.
- * - Full-filter `summary` across all pages; active timer counted with `0` ms.
+ * - Inclusive `[from, to]` window holding every entry that meets it (started in it, ran
+ *   into it with `endedAt > from`, or running into it by now), ordered `startedAt DESC, id DESC`.
+ * - Full-filter `summary` across all pages, of each entry the part in the window; active
+ *   timer counted with `0` ms.
  * - Validation for `kind`, `note` (max 1000 Unicode chars, no U+0000),
  *   timestamp bounds, `endedAt < startedAt`, and rejecting `null`/re-opening on PATCH.
  * - Privacy & session wall parity: templates & chapters rejected (`404`),
@@ -13,6 +15,7 @@ import {
   TIME_ENTRY_KINDS,
   TIME_MAX_TIMESTAMP,
   TIME_NOTE_MAX_CHARS,
+  msInRange,
   type TimeEntryKind,
 } from '../../logic/time.ts';
 import { BackendError, refusedMember } from '../problems.ts';
@@ -83,6 +86,18 @@ function checkNote(note: unknown): string {
   return note;
 }
 
+/**
+ * Whether the entry reaches a window that begins at `from`, as the server reads it: it
+ * started then or later, ended after it, or is running and the window began by `now`.
+ * A running timer is excluded from any window entirely in the future (`from > now`), even
+ * if its `startedAt` was patched ahead of `now`.
+ */
+function meetsFrom(entry: TimeEntry, from: number, now: number): boolean {
+  if (entry.endedAt === null && from > now) return false;
+  if (entry.startedAt >= from) return true;
+  return entry.endedAt === null ? now > from : entry.endedAt > from;
+}
+
 function checkTimestamp(value: unknown, member: 'startedAt' | 'endedAt'): number {
   if (
     typeof value !== 'number' ||
@@ -135,7 +150,7 @@ function resolveTarget(
     checkWorkspace(world, userId, container.workspaceId);
     if (!reads(world, userId, container.id)) fail(404, 'no such target');
     if (block.type === 'card') {
-      if ((container.kind ?? 'board') !== 'board') fail(404, 'no such target');
+      if (container.kind !== 'board') fail(404, 'no such target');
       if (block.fields.isTemplate === true) fail(404, 'cannot track time on a template card');
       return {
         workspaceId: container.workspaceId,
@@ -163,7 +178,7 @@ function resolveTarget(
     if (workspaceId !== null && container.workspaceId !== workspaceId) fail(404, 'no such target');
     checkWorkspace(world, userId, container.workspaceId);
     if (!reads(world, userId, container.id)) fail(404, 'no such target');
-    const kind = container.kind ?? 'board';
+    const { kind } = container;
     if (kind !== 'board' && kind !== 'course') fail(404, 'unsupported target container');
     return {
       workspaceId: container.workspaceId,
@@ -273,11 +288,13 @@ export class MemoryTime implements TimeTracking {
   async listTimeEntries(query: ListTimeEntriesQuery = {}): Promise<TimeEntryList> {
     await this.#enter();
     const { world, userId } = this.#host;
+    const now = world.now();
+    const { from, to } = query;
     const matching = this.#list()
       .filter((entry) => {
         if (!isEntryVisible(world, userId, entry)) return false;
-        if (query.from !== undefined && entry.startedAt < query.from) return false;
-        if (query.to !== undefined && entry.startedAt > query.to) return false;
+        if (from !== undefined && !meetsFrom(entry, from, now)) return false;
+        if (to !== undefined && entry.startedAt > to) return false;
         if (query.kind !== undefined && entry.kind !== query.kind) return false;
         if (query.blockId !== undefined && entry.blockId !== query.blockId) return false;
         if (query.containerId !== undefined && entry.containerId !== query.containerId)
@@ -290,7 +307,10 @@ export class MemoryTime implements TimeTracking {
     let totalMs = 0;
     for (const entry of matching) {
       if (entry.endedAt !== null) {
-        const ms = Math.max(0, entry.endedAt - entry.startedAt);
+        const ms = msInRange(entry, now, {
+          from: from ?? Number.NEGATIVE_INFINITY,
+          to: to ?? Number.POSITIVE_INFINITY,
+        });
         totalMs += ms;
         byKind[entry.kind] += ms;
       }

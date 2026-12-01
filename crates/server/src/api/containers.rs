@@ -16,8 +16,8 @@ use utoipa_axum::routes;
 
 use super::contract::bodies::NewBoard;
 use super::contract::params::{
-    AcceptLanguage, AsTemplate, BoardId, ContainerId, CopiedContainerId, MemberWorkspaceId,
-    PeopleContainerId, ToWorkspace,
+    AcceptLanguage, AsTemplate, BoardId, ContainerId, CopiedContainerId, DeviceTimeZone,
+    MemberWorkspaceId, PeopleContainerId, ToWorkspace,
 };
 use super::contract::tag;
 use super::query::QueryParams;
@@ -25,7 +25,7 @@ use super::workspace::{InContainer, InCopied, InWorkspace};
 use super::{Delegated, Read};
 
 use super::{
-    ApiResult, RequiredSession, accept_language, created, decode_json, decode_object,
+    ApiResult, RequiredSession, accept_language, created, decode_json, decode_object, device,
     json_response, no_content,
 };
 use super::{
@@ -423,7 +423,7 @@ async fn handle_delete_container(
     path = "/w/{workspaceId}/containers/{containerId}/duplicate",
     operation_id = "duplicateContainer",
     tag = tag::CONTAINERS,
-    params(MemberWorkspaceId, CopiedContainerId, AsTemplate, ToWorkspace, AcceptLanguage),
+    params(MemberWorkspaceId, CopiedContainerId, AsTemplate, ToWorkspace, AcceptLanguage, DeviceTimeZone),
     responses((
         status = 201,
         description = "The copy: one board and its blocks. The blocks are in the order of the source board's, oldest first.",
@@ -442,7 +442,7 @@ async fn handle_duplicate_container(
     } else {
         DuplicateAs::Copy
     };
-    let accept_language = accept_language(&headers);
+    let device = device(&headers);
     let mut to_workspace = query.to_workspace;
 
     let access = ws
@@ -465,13 +465,7 @@ async fn handle_duplicate_container(
 
     let (containers_and_blocks, _members) = ws
         .app
-        .duplicate_container(
-            &container_id,
-            user_id,
-            &to_workspace,
-            duplicate_as,
-            accept_language,
-        )
+        .duplicate_container(&container_id, user_id, &to_workspace, duplicate_as, &device)
         .await?;
     Ok(created(&containers_and_blocks))
 }
@@ -490,7 +484,7 @@ async fn handle_duplicate_container(
     path = "/w/{workspaceId}/containers/{containerId}/copy-to-workspace",
     operation_id = "copyContainerToWorkspace",
     tag = tag::CONTAINERS,
-    params(MemberWorkspaceId, PeopleContainerId, AcceptLanguage),
+    params(MemberWorkspaceId, PeopleContainerId, AcceptLanguage, DeviceTimeZone),
     request_body = CopyContainerToWorkspaceRequest,
     responses((status = 201, description = "The copied container and missing source file count.", body = CopiedContainerResult)),
 )]
@@ -511,7 +505,7 @@ async fn handle_copy_container_to_workspace(
             &workspace_id,
             &container_id,
             &request,
-            accept_language(&headers),
+            &device(&headers),
         )
         .await?;
     Ok(created(&copied))

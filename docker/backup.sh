@@ -2,23 +2,48 @@
 # Backs up the installation of docker/compose.yaml: its database (pg_dump's custom
 # format), its files when they are kept in the volume (not those in S3: the bucket is
 # the operator's to back up), and copies of its .env and compose files, into a folder
-# of their own under --dir that only its owner can read. Then removes this project's
-# backups older than --keep-days. compose.yaml's header says more.
+# of their own under --dir that only its owner can read. With --offsite, then copies
+# them elsewhere with offsite.sh: with the files in S3 the bucket's first (`files`),
+# then the folder (`backup`, without its env unless --offsite-env). Then removes this
+# project's backups older than --keep-days. compose.yaml's header says more.
 #
 #   docker/backup.sh [-p project] [-f compose.yaml]... [--env-file .env]
 #                    [--profile name]... [--dir folder] [--keep-days 14]
+#                    [--offsite [--offsite-env] [--offsite-config rclone.conf]]
 set -eu
 script=backup
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 # shellcheck source=docker/ops.sh
 . "$here/ops.sh"
 
+offsite=no
+offsite_env=no
+offsite_config=""
 while [ $# -gt 0 ]; do
     shared_option "$@"
-    [ "$shift_by" -gt 0 ] || fail "unknown option $1"
+    if [ "$shift_by" -eq 0 ]; then
+        case $1 in
+        --offsite) offsite=yes ;;
+        --offsite-env) offsite_env=yes ;;
+        --offsite-config)
+            offsite_config=${2:?$1 needs a value}
+            shift_by=2
+            ;;
+        *) fail "unknown option $1" ;;
+        esac
+        [ "$shift_by" -gt 0 ] || shift_by=1
+    fi
     shift "$shift_by"
 done
+if [ "$offsite" = no ]; then
+    [ "$offsite_env" = no ] && [ -z "$offsite_config" ] || fail "--offsite-env and --offsite-config are for --offsite"
+fi
 check_shared_options
+if [ "$offsite" = yes ]; then
+    # Before anything is made: offsite.sh is given the same.
+    [ -n "$offsite_config" ] || offsite_config=${FVOCI_OFFSITE_CONFIG:-${HOME:-.}/.config/fvoci/offsite.conf}
+    check_offsite_config "$offsite_config"
+fi
 # find would take a folder named -x or ! for a part of its expression.
 case $backup_dir in
 /* | ./*) ;;
@@ -107,6 +132,18 @@ trap - EXIT
 size=$(du -sk -- "$backup_dir/$name" | cut -f1)
 say "made $backup_dir/$name (${size} KiB: the database, $files_said) in $(seconds $(($(now_ms) - started)))"
 
+# The bucket right after the dump, so that the files it names are copied before fvoci
+# removes those deleted for good meanwhile (within the hour); the old ones are kept.
+offsite_status=0
+if [ "$offsite" = yes ]; then
+    set -- -p "$project" --env-file "$env_file" --config "$offsite_config"
+    if [ "$storage" = s3 ]; then
+        "$here/offsite.sh" "$@" files || offsite_status=1
+    fi
+    [ "$offsite_env" = no ] || set -- "$@" --with-env
+    "$here/offsite.sh" "$@" backup "$backup_dir/$name" || offsite_status=1
+fi
+
 if [ "$keep_days" -gt 0 ]; then
     # This project's backups, and what a backup that was killed left, and nothing else.
     stamp_glob="[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z"
@@ -128,3 +165,5 @@ if [ "$keep_days" -gt 0 ]; then
             done
             exit "$status"' "$script" "$keep_days" {} +
 fi
+[ "$offsite_status" -eq 0 ] ||
+    fail "$backup_dir/$name is made, but it, or the bucket, was not all copied offsite (above)"

@@ -10,6 +10,7 @@ use std::time::Duration;
 use fvoci_model::{Block, OrgKind, UserWorkspace, new_id};
 use serde_json::{Value, json};
 
+use crate::blocks::shared_blocks_of;
 use crate::board_views::add_view;
 use crate::collab::{editing, joined};
 use crate::common::{ApiResponse, Client, ROOT_WS, Setup, TEST_WS, TestServer};
@@ -292,18 +293,11 @@ async fn a_reader_by_a_link_is_told_of_no_view() {
     let anonymous = th.anonymous();
     for reader in [&anonymous, &th.client2, &th.client] {
         let board = &shared.board;
-        let all = reader
-            .get(&format!(
-                "/shared/{board}/blocks?all=true&readToken={token}"
-            ))
-            .await;
-        all.check_ok();
-        tells_of(&all.text(), &[&other_view.id], "every block");
+        let blocks = shared_blocks_of(reader, board, &token).await;
+        let every = Value::from(blocks.clone()).to_string();
+        tells_of(&every, &[&other_view.id], "every block");
         // A body shown by a link is not one that may be stored: it names no view.
-        let blocks = all.value();
         let card = blocks
-            .as_array()
-            .expect("a list")
             .iter()
             .find(|block| block["id"] == shared.card.as_str())
             .expect("the card");

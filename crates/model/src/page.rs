@@ -131,8 +131,9 @@ pub(crate) fn is_order_value(value: &Value) -> bool {
     value.as_str().is_some_and(|order| digits_of(order).is_ok())
 }
 
-/// Whether `order` is an order [`order_between`] takes as a bound.
-pub(crate) fn is_order(order: &str) -> bool {
+/// Whether `order` is an order [`order_between`] takes as a bound: one it made.
+#[must_use]
+pub fn is_order(order: &str) -> bool {
     digits_of(order).is_ok()
 }
 

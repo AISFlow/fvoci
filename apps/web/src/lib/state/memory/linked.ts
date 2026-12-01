@@ -64,8 +64,7 @@ export class MemoryReferences implements References {
     const { world, userId } = this.#asker;
     if (block?.type !== 'view') return undefined;
     const board = world.containers.get(block.containerId);
-    // A container of no kind is a board, as it was before there were others.
-    if (!board || (board.kind ?? 'board') !== 'board' || board.workspaceId !== workspaceId) {
+    if (board?.kind !== 'board' || board.workspaceId !== workspaceId) {
       return undefined;
     }
     if (!reads(world, userId, block.containerId)) return undefined;

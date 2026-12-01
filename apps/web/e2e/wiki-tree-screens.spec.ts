@@ -7,7 +7,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 import { nextFrame, pointOn } from './kanban.support.ts';
 import { screensDir } from './screens.ts';
-import { openApp } from './shell.support.ts';
+import { openApp, pressInBar } from './shell.support.ts';
 import { hideTree, nameThePage, newWiki, pageTree, showTree, treeItem } from './wiki.support.ts';
 
 test.skip(!process.env.FVOCI_SCREENS, 'pictures are taken only when asked for');
@@ -85,8 +85,8 @@ for (const [width, height, size] of [
     await page.getByTestId('confirm-dialog').getByRole('button', { name: '삭제' }).click();
     await onPage(page, '휴가와 출장', 'delete');
     await page.getByTestId('confirm-dialog').getByRole('button', { name: '삭제' }).click();
-    await showTree(page);
-    await page.getByTestId('open-page-trash').click();
+    await hideTree(page);
+    await pressInBar(page, 'page-trash');
     const trash = page.getByTestId('page-trash');
     await expect(trash.getByTestId('trash-below')).toBeVisible();
     await shot('page-trash');

@@ -18,6 +18,7 @@ use serde_json::json;
 
 use crate::common::{PASSWORD, ROOT_WORKSPACE_ID, Setup, TestServer, USER1_USERNAME};
 use crate::fake_oidc::{CLIENT_ID, CLIENT_SECRET, FakeProvider, Forgery, Person};
+use fvoci_store::testing::time_sql;
 
 /// The key the test servers seal with.
 pub(crate) fn secret_key() -> SecretKey {
@@ -1111,7 +1112,8 @@ async fn an_address_a_provider_gave_is_still_free_to_register() {
         .store()
         .system()
         .execute_unchecked(&format!(
-            "UPDATE users SET deleted_at = 1 WHERE id = '{}'",
+            "UPDATE users SET deleted_at = {} WHERE id = '{}'",
+            time_sql(1),
             owner.id
         ))
         .await
@@ -1249,7 +1251,8 @@ async fn an_organization_not_in_use_lets_nobody_in() {
         .store()
         .system()
         .execute_unchecked(&format!(
-            "UPDATE organizations SET deleted_at = 1 WHERE id = '{org_id}'"
+            "UPDATE organizations SET deleted_at = {} WHERE id = '{org_id}'",
+            time_sql(1)
         ))
         .await
         .expect("the organization is marked deleted");
@@ -1316,7 +1319,8 @@ async fn the_identity_of_a_deleted_account_lets_nobody_in() {
         .store()
         .system()
         .execute_unchecked(&format!(
-            "UPDATE users SET deleted_at = 1 WHERE id = '{}'",
+            "UPDATE users SET deleted_at = {} WHERE id = '{}'",
+            time_sql(1),
             me.id
         ))
         .await
@@ -1495,4 +1499,56 @@ async fn the_first_sign_in_takes_the_parts_of_the_name_and_later_ones_leave_them
     assert_eq!(after.id, me.id);
     assert_eq!(after.name, me.name, "the name stays the person's");
     ts.teardown().await;
+}
+
+/// A token's texts with U+0000, which PostgreSQL keeps in no text and SQLite would, are
+/// taken alike by both stores: a subject with one is no token of a provider's (refused,
+/// and no account made), and an address or a name with one is none, as if the token gave
+/// none.
+#[tokio::test]
+async fn texts_of_a_token_with_u0000_are_taken_alike_by_both_stores() {
+    let fake = FakeProvider::start().await;
+    let ts = server_for(&fake).await;
+    let org_id = org_of(&ts).await;
+    set_provider(&ts, &org_id, &fake).await;
+    let browser = Browser::new(&ts, &fake);
+    let users_before = users(&ts).await;
+    let mut refusals = Vec::new();
+    for person in [
+        Person::new("sub\0ject", "nul-subject@example.com"),
+        Person::new("subject-nul-email", "nul\0@example.com"),
+    ] {
+        fake.sign_in_as(person);
+        refusals.push(browser.sign_in(&org_id).await);
+    }
+    let users_after_refusals = users(&ts).await;
+    let mut named = Person::new("subject-nul-name", "nul-name@example.com");
+    named.name = Some("Na\0me".to_owned());
+    named.given_name = Some("Gi\0ven".to_owned());
+    named.family_name = Some("Fa\0mily".to_owned());
+    named.preferred_username = Some("pre\0ferred".to_owned());
+    fake.sign_in_as(named);
+    let signed_in = browser.sign_in(&org_id).await;
+    assert!(matches!(signed_in, Outcome::SignedIn(_)), "{signed_in:?}");
+    let me = ts.client_with_token(signed_in.token()).me().await;
+    ts.teardown().await;
+    fake.stop();
+    assert_eq!(
+        refusals,
+        [
+            Outcome::Refused("oidc-token-invalid".to_owned()),
+            Outcome::Refused("oidc-email-missing".to_owned()),
+        ]
+    );
+    assert_eq!(users_after_refusals, users_before, "no account made");
+    assert_eq!(
+        (
+            me.name.first_name.as_str(),
+            me.name.last_name.as_str(),
+            me.name.custom_name.as_str(),
+            me.username.as_str()
+        ),
+        ("", "", "", "nul-name"),
+        "no part of the name came, and the user name is the address's"
+    );
 }

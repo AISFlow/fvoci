@@ -314,7 +314,7 @@ mod tests {
         let mut second = block("y", BlockType::Card, "", "", "");
         second.number = Some(1);
         let mut template = block("z", BlockType::Card, "", "Template", "");
-        template.fields.insert("isTemplate".to_owned(), json!(true));
+        template.mark_template();
         assert_eq!(
             paths(ContainerKind::Board, &[first, second, template]),
             ["Root/cards/1-card.md", "Root/cards/2-Plan.md"]

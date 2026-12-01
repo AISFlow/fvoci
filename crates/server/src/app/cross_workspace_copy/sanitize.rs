@@ -5,8 +5,8 @@
 use std::collections::{HashMap, HashSet};
 
 use fvoci_model::{
-    Block, BlockType, Body, CardPropertyDefinition, Container, PropertyType, WorkspaceMember,
-    add_days, clear_values_of_another_kind, date_property_ids, move_dates,
+    Block, BlockFields, BlockType, Body, CardPropertyDefinition, Container, PropertyType,
+    WorkspaceMember, clear_values_of_another_kind, drop_attachments,
 };
 use serde_json::{Value, json};
 
@@ -39,32 +39,14 @@ pub(super) fn sanitize_copied_blocks(
     external_titles: &HashMap<String, String>,
     member_names: &HashMap<String, String>,
     present_users: &HashSet<String>,
-    days_later: i64,
     language: Language,
     user_id: &str,
     now: i64,
 ) -> Result<(), AppError> {
-    let mut dropped_attachment_ids = HashSet::new();
-    blocks.retain_mut(|block| {
-        if block.block_type != BlockType::Attachment {
-            return true;
-        }
-        let Some(old_file) = block.attachment_file().map(str::to_owned) else {
-            dropped_attachment_ids.insert(block.id.clone());
-            return false;
-        };
-        let Some(new_file) = file_map.get(&old_file) else {
-            dropped_attachment_ids.insert(block.id.clone());
-            return false;
-        };
-        block
-            .fields
-            .insert("fileId".to_owned(), Value::String(new_file.clone()));
-        block.fields.remove("attachmentId");
-        true
+    // An attachment of no file, or of one the target has no copy of, is none of the copy.
+    drop_attachments(blocks, |file| {
+        file.is_some_and(|file| file_map.contains_key(file))
     });
-
-    let date_props = date_property_ids(&container.card_properties);
     let untitled = match language {
         Language::Korean => "제목 없음",
         Language::English => "Untitled",
@@ -72,25 +54,12 @@ pub(super) fn sanitize_copied_blocks(
 
     for block in blocks.iter_mut() {
         block.drop_malformed_fields();
-        if !dropped_attachment_ids.is_empty()
-            && let Some(Value::Array(order)) = block.fields.get_mut("contentOrder")
-        {
-            order.retain(|item| {
-                item.as_str()
-                    .is_none_or(|id| !dropped_attachment_ids.contains(id))
-            });
+        if let Some(new_file) = block.attachment_file().and_then(|file| file_map.get(file)) {
+            block.set_attachment_file(new_file.clone());
         }
         if block.block_type == BlockType::Card {
-            sanitize_card_properties(
-                &mut block.fields,
-                &container.card_properties,
-                &date_props,
-                present_users,
-                days_later,
-            );
+            sanitize_card_properties(&mut block.fields, &container.card_properties, present_users);
             block.number = None;
-        } else if block.block_type == BlockType::Unit && days_later != 0 {
-            shift_copied_unit_date(&mut block.fields, days_later);
         } else if block.block_type == BlockType::View {
             sanitize_view_people(&mut block.fields, &container.card_properties, present_users);
         }
@@ -120,17 +89,12 @@ pub(super) fn sanitize_copied_blocks(
 pub(super) fn sanitize_card_properties(
     fields: &mut fvoci_model::JsonMap,
     definitions: &[CardPropertyDefinition],
-    date_props: &HashSet<String>,
     present_users: &HashSet<String>,
-    days_later: i64,
 ) {
-    let Some(Value::Object(values)) = fields.get_mut("properties") else {
+    let Some(values) = fields.card_values_mut() else {
         return;
     };
     clear_values_of_another_kind(values, definitions);
-    if days_later != 0 && !date_props.is_empty() {
-        move_dates(values, date_props, days_later);
-    }
     for def in definitions {
         match def.property_type {
             PropertyType::CreatedTime
@@ -161,19 +125,6 @@ pub(super) fn sanitize_card_properties(
     }
 }
 
-pub(super) fn shift_copied_unit_date(fields: &mut fvoci_model::JsonMap, days_later: i64) {
-    if let Some(day) = fields
-        .get(fvoci_model::UNIT_SCHEDULED_DATE_FIELD)
-        .and_then(Value::as_str)
-        .and_then(|d| add_days(d, days_later))
-    {
-        fields.insert(
-            fvoci_model::UNIT_SCHEDULED_DATE_FIELD.to_owned(),
-            Value::String(day),
-        );
-    }
-}
-
 /// Keeps, of what a copied view says of people, only who is in the target workspace: the
 /// values of the person filters at any depth of its filter groups, and, of a view grouped
 /// by a person, the groups it shows, hides, folds or counts (the group of nobody stays).
@@ -198,7 +149,7 @@ pub(super) fn sanitize_view_people(
     if person_ids.is_empty() {
         return;
     }
-    if let Some(Value::Object(filter)) = fields.get_mut("filter") {
+    if let Some(Value::Object(filter)) = fields.view_filter_mut() {
         retain_present_people(filter, &person_ids, present_users);
     }
     let grouped_by_person = fields

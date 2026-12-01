@@ -26,7 +26,7 @@ use fvoci_store::{
 use super::auth::account_error;
 use super::language::Language;
 use super::signups::SignupMarker;
-use super::{App, Asker, ContainerAccess};
+use super::{App, Asker, ContainerAccess, Device};
 use crate::auth::now_millis;
 use crate::auth::secret::{new_secret, token_digest};
 use crate::collab::AccessScope;
@@ -383,6 +383,10 @@ impl App {
         };
         let workspace = app.workspace(&invitation.workspace_id).await?;
         let inviter = app.user(&invitation.created_by).await?;
+        // Whom the link would refuse, as accepting asks it of a session that was made
+        // otherwise: told before, to whoever holds a link that lets in, so that they
+        // are not led to a form that cannot work.
+        let sso_organization = app.sso_organization().await?;
         let container = match &invitation.container_id {
             Some(container_id) => match app.store().get_container(container_id).await {
                 Ok(container) => Some(container),
@@ -396,13 +400,11 @@ impl App {
         };
         Ok(InvitationPreview {
             workspace_name: workspace.title,
-            inviter_name: if inviter.display_name.is_empty() {
-                inviter.username
-            } else {
-                inviter.display_name
-            },
+            inviter_name: name_shown(inviter),
             container_kind: container.as_ref().map(|container| container.kind),
             container_title: container.map(|container| container.title),
+            sso_required: sso_organization.is_some(),
+            organization_id: sso_organization,
         })
     }
 
@@ -427,7 +429,8 @@ impl App {
     /// board there, if it was given none before (`App::welcome_member`): in the
     /// language of the account's settings; where they name none, in the language of
     /// the screen a new account was made on, if the server writes in it, or else the
-    /// one `accept_language`, the request's `Accept-Language`, prefers.
+    /// one the `Accept-Language` of `device` prefers; its days are those of the time
+    /// zone of the account's settings, or else of the one `device` says it is in.
     ///
     /// # Errors
     ///
@@ -440,7 +443,7 @@ impl App {
         token: &str,
         accepting: Accepting<'_>,
         address: Option<IpAddr>,
-        accept_language: Option<&str>,
+        device: &Device,
     ) -> Result<Admission, AppError> {
         let attempt = self.admit_registration(address)?;
         let mut new_user = None;
@@ -486,13 +489,17 @@ impl App {
             // made on, as one whose address is confirmed first is, if the server
             // writes in it: or else as the header has it.
             let language = match accepting {
-                Accepting::NewAccount { language, .. } => Language::written_in(language)
-                    .map(Language::tag)
-                    .or(accept_language),
-                Accepting::SignedIn(_) => accept_language,
+                Accepting::NewAccount { language, .. } => {
+                    Language::written_in(language).map(Language::tag)
+                }
+                Accepting::SignedIn(_) => None,
             };
-            app.welcome_member(&accepted.user_id, &accepted.workspace_id, language)
-                .await;
+            app.welcome_member(
+                &accepted.user_id,
+                &accepted.workspace_id,
+                &device.written_to_in(language),
+            )
+            .await;
         }
         tracing::info!(
             user_id = %accepted.user_id,
@@ -657,6 +664,16 @@ impl App {
             .inviter_who_may_still_invite(&invitation)
             .await?
             .map(|maker| (invitation, maker)))
+    }
+}
+
+/// The name somebody is shown by in an invitation: the one they have set, or else their
+/// login name.
+fn name_shown(user: User) -> String {
+    if user.display_name.is_empty() {
+        user.username
+    } else {
+        user.display_name
     }
 }
 

@@ -8,6 +8,11 @@
 
   import BodyView from '$lib/editor/BodyView.svelte';
   import CourseScreen from '$lib/features/course/CourseScreen.svelte';
+  import {
+    courseBarTools,
+    registerContainerBarTools,
+  } from '$lib/features/shell/container-bar-tools.svelte.ts';
+  import TopBar from '$lib/features/shell/TopBar.svelte';
   import OutlineButton from '$lib/features/wiki/OutlineButton.svelte';
   import OutlineColumns from '$lib/features/wiki/OutlineColumns.svelte';
   import { PageOutline } from '$lib/features/wiki/page-outline.svelte.ts';
@@ -15,6 +20,7 @@
   import { COURSE_TREE_LABELS } from '$lib/features/wiki/tree-actions.ts';
   import { TreeOpen } from '$lib/features/wiki/tree-open.svelte.ts';
   import { m } from '$lib/i18n/paraglide/messages.js';
+  import { paneCovered } from '$lib/layout/over-pane.svelte.ts';
   import { pane } from '$lib/layout/room.svelte.ts';
   import { courseTreeRules } from '$lib/logic/page-moves.ts';
   import { ancestorsOf, firstUnit } from '$lib/logic/page-tree.ts';
@@ -128,13 +134,36 @@
 
   onMount(() => {
     let store: CourseStore | undefined;
+    let deactivate: (() => void) | undefined;
+    let unregisterTools: (() => void) | undefined;
+    let disposed = false;
     void seed().then((ready) => {
+      if (disposed) {
+        ready.store.close();
+        example.workspace.close();
+        return;
+      }
       store = ready.store;
+      deactivate = example.workspace.activateContainer(ready.store);
+      unregisterTools = registerContainerBarTools(example.workspace, ready.store.courseId, () =>
+        courseBarTools({
+          title: ready.store.course?.title || m.course_untitled(),
+          canEdit: ready.store.canEdit,
+          canManage: ready.store.canManage,
+          onShare: () => undefined,
+          onTrash: () => undefined,
+          onEdit: () => undefined,
+          onDelete: () => undefined,
+        }),
+      );
       course = ready.store;
       shown = ready.first ?? firstUnit(ready.store.units)?.id;
     });
     return () => {
+      disposed = true;
+      unregisterTools?.();
       store?.close();
+      deactivate?.();
       example.workspace.close();
     };
   });
@@ -154,85 +183,92 @@
 </script>
 
 <div
-  class="@container/pane h-[36rem] {narrow ? 'w-[390px] border border-border' : ''}"
+  class="@container/pane flex h-[36rem] flex-col {narrow ? 'w-[390px] border border-border' : ''}"
   data-testid="course-example"
   {@attach (element: HTMLElement) => pane.attach(element)}
 >
   {#if course?.status === 'ready'}
     {@const store = course}
-    <CourseScreen
-      course={store}
-      unit={store.openUnit}
-      {openings}
-      onCreateFirstUnit={() => undefined}
-      onEditCourse={() => undefined}
-      onDeleteCourse={() => undefined}
-      onOpenTrash={() => undefined}
-      showBar={outline.mode === 'button'}
-      stickyBar={outline.mode === 'button'}
-      scrollAttach={outline.follow}
-      barAttach={outline.bar}
-    >
-      {#snippet tree({ closeDrawer }: { closeDrawer: () => void })}
-        <PageTree
-          wiki={store}
-          currentId={store.openUnit?.unitId}
-          open={treeOpen}
-          pageHref={(id: string) => `#${id}`}
-          onOpenPage={(id: string) => {
-            closeDrawer();
-            shown = id;
-          }}
-          onCreate={() => undefined}
-          {rules}
-          labels={COURSE_TREE_LABELS}
-          testId="unit-tree"
-        >
-          {#snippet headerActions()}
-            <div class="flex shrink-0 items-center gap-1">
-              <Button
-                variant="ghost"
-                size="sm"
-                class="h-7 px-2 text-xs text-muted-foreground roomy:min-h-touch"
-                data-testid="new-chapter"
-              >
-                {m.course_new_chapter()}
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                class="h-7 px-2 text-xs text-muted-foreground roomy:min-h-touch"
-                data-testid="new-unit"
-              >
-                {m.course_new_unit()}
-              </Button>
-            </div>
-          {/snippet}
-        </PageTree>
-      {/snippet}
-      {#snippet outlineButton()}
-        {#if outline.mode === 'button'}
-          <OutlineButton {outline} id="{uid}-outline" />
-        {/if}
-      {/snippet}
-      {#snippet outlineWrap(content: Snippet)}
-        <OutlineColumns {outline} id="{uid}-outline">
-          {@render content()}
-        </OutlineColumns>
-      {/snippet}
-      {#snippet missingUnit()}
-        <p>{m.app_problem_load()}</p>
-      {/snippet}
-      {#snippet body(unitStore: UnitStore)}
-        <div {@attach outline.source}>
-          <BodyView doc={outlined ? HEADED : unitStore.body} resolveUser={() => ''}>
-            {#snippet empty()}
-              <p class="text-muted-foreground">{m.course_unit_body_empty()}</p>
+    <TopBar
+      workspace={example.workspace}
+      containerId={store.courseId}
+      sharedHref={() => '#'}
+      menuButton={false}
+      onOpenSidebar={() => undefined}
+      inert={paneCovered()}
+    />
+    <div class="min-h-0 flex-1">
+      <CourseScreen
+        course={store}
+        unit={store.openUnit}
+        {openings}
+        onCreateFirstUnit={() => undefined}
+        showBar={outline.mode === 'button'}
+        stickyBar={outline.mode === 'button'}
+        scrollAttach={outline.follow}
+        barAttach={outline.bar}
+      >
+        {#snippet tree({ closeDrawer }: { closeDrawer: () => void })}
+          <PageTree
+            wiki={store}
+            currentId={store.openUnit?.unitId}
+            open={treeOpen}
+            pageHref={(id: string) => `#${id}`}
+            onOpenPage={(id: string) => {
+              closeDrawer();
+              shown = id;
+            }}
+            onCreate={() => undefined}
+            {rules}
+            labels={COURSE_TREE_LABELS}
+            testId="unit-tree"
+          >
+            {#snippet headerActions()}
+              <div class="flex shrink-0 items-center gap-1">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  class="h-7 px-2 text-xs text-muted-foreground roomy:min-h-touch"
+                  data-testid="new-chapter"
+                >
+                  {m.course_new_chapter()}
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  class="h-7 px-2 text-xs text-muted-foreground roomy:min-h-touch"
+                  data-testid="new-unit"
+                >
+                  {m.course_new_unit()}
+                </Button>
+              </div>
             {/snippet}
-          </BodyView>
-        </div>
-      {/snippet}
-    </CourseScreen>
+          </PageTree>
+        {/snippet}
+        {#snippet outlineButton()}
+          {#if outline.mode === 'button'}
+            <OutlineButton {outline} id="{uid}-outline" />
+          {/if}
+        {/snippet}
+        {#snippet outlineWrap(content: Snippet)}
+          <OutlineColumns {outline} id="{uid}-outline">
+            {@render content()}
+          </OutlineColumns>
+        {/snippet}
+        {#snippet missingUnit()}
+          <p>{m.app_problem_load()}</p>
+        {/snippet}
+        {#snippet body(unitStore: UnitStore)}
+          <div {@attach outline.source}>
+            <BodyView doc={outlined ? HEADED : unitStore.body} resolveUser={() => ''}>
+              {#snippet empty()}
+                <p class="text-muted-foreground">{m.course_unit_body_empty()}</p>
+              {/snippet}
+            </BodyView>
+          </div>
+        {/snippet}
+      </CourseScreen>
+    </div>
   {:else}
     <p role="status">{m.app_loading()}</p>
   {/if}

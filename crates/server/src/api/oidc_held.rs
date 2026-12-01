@@ -16,11 +16,11 @@ use utoipa_axum::routes;
 use fvoci_model::{OidcStart, Problem};
 
 use super::auth::{address_of, user_agent};
-use super::contract::params::{AcceptLanguage, StartOrg};
+use super::contract::params::{AcceptLanguage, DeviceTimeZone, StartOrg};
 use super::contract::tag;
 use super::oidc::{browser_cookie, held_cookie_name, started_response};
 use super::query::QueryParams;
-use super::{ApiResult, accept_language, no_content};
+use super::{ApiResult, device, no_content};
 use crate::app::App;
 use crate::client_address::ClientAddress;
 use crate::error::AppError;
@@ -145,7 +145,7 @@ async fn handle_start_carry_over(
     path = "/auth/oidc/held/sign-in",
     operation_id = "finishHeldOidcLogin",
     tag = tag::AUTH,
-    params(StartOrg, AcceptLanguage),
+    params(StartOrg, AcceptLanguage, DeviceTimeZone),
     security(()),
     responses(
         (
@@ -188,7 +188,7 @@ async fn handle_finish_held(
             &secret,
             address_of(client),
             &user_agent(&headers),
-            accept_language(&headers),
+            &device(&headers),
         )
         .await;
     let mut response = match ended {

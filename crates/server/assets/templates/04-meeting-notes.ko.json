@@ -68,12 +68,6 @@
       "type": "view",
       "title": "모든 회의",
       "fields": {
-        "cardOrder": [
-          "c5a84aa2-78fb-5d08-bea5-0c780410fd37",
-          "68a9c7b2-f0ec-5e91-8968-c6c8749343c6",
-          "01321dcd-a1c3-55b1-b236-6df6cc6d9023",
-          "017121f8-c597-5f41-8160-bd0a6594ba9b"
-        ],
         "collapsedGroups": [],
         "columnCalculations": {
           "__title": "count",
@@ -109,12 +103,6 @@
       "type": "view",
       "title": "회의 달력",
       "fields": {
-        "cardOrder": [
-          "c5a84aa2-78fb-5d08-bea5-0c780410fd37",
-          "68a9c7b2-f0ec-5e91-8968-c6c8749343c6",
-          "01321dcd-a1c3-55b1-b236-6df6cc6d9023",
-          "017121f8-c597-5f41-8160-bd0a6594ba9b"
-        ],
         "collapsedGroups": [],
         "columnCalculations": {},
         "columnWidths": {},
@@ -137,12 +125,6 @@
       "type": "view",
       "title": "종류별",
       "fields": {
-        "cardOrder": [
-          "c5a84aa2-78fb-5d08-bea5-0c780410fd37",
-          "68a9c7b2-f0ec-5e91-8968-c6c8749343c6",
-          "01321dcd-a1c3-55b1-b236-6df6cc6d9023",
-          "017121f8-c597-5f41-8160-bd0a6594ba9b"
-        ],
         "collapsedGroups": [],
         "columnCalculations": {},
         "columnWidths": {},
@@ -177,12 +159,6 @@
       "type": "view",
       "title": "정한 것이 있는 회의",
       "fields": {
-        "cardOrder": [
-          "c5a84aa2-78fb-5d08-bea5-0c780410fd37",
-          "68a9c7b2-f0ec-5e91-8968-c6c8749343c6",
-          "01321dcd-a1c3-55b1-b236-6df6cc6d9023",
-          "017121f8-c597-5f41-8160-bd0a6594ba9b"
-        ],
         "collapsedGroups": [],
         "columnCalculations": {},
         "columnWidths": {},
@@ -367,6 +343,7 @@
       "fields": {
         "icon": "🗓️",
         "isTemplate": false,
+        "order": "C",
         "properties": {
           "b905062a-b93a-5a21-ade3-c4a20972b7a7": {
             "from": "2026-12-01"
@@ -547,6 +524,7 @@
       "fields": {
         "icon": "🔍",
         "isTemplate": false,
+        "order": "O",
         "properties": {
           "b905062a-b93a-5a21-ade3-c4a20972b7a7": {
             "from": "2026-12-09"
@@ -808,6 +786,7 @@
       "fields": {
         "icon": "🗓️",
         "isTemplate": false,
+        "order": "b",
         "properties": {
           "b905062a-b93a-5a21-ade3-c4a20972b7a7": {
             "from": "2026-12-08"
@@ -908,6 +887,7 @@
       "fields": {
         "icon": "💬",
         "isTemplate": false,
+        "order": "n",
         "properties": {
           "b905062a-b93a-5a21-ade3-c4a20972b7a7": {
             "from": "2026-12-15"

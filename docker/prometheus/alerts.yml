@@ -1,0 +1,72 @@
+# The alerts of the profile observability, on Prometheus's page (/alerts): nothing is
+# sent anywhere without an Alertmanager of yours. The thresholds are a start; tune them
+# to the installation.
+groups:
+  - name: fvoci
+    rules:
+      # Without a scrape there is no fvoci_ready to be 0.
+      - alert: FvociMetricsUnread
+        expr: up{job="fvoci"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: Prometheus has not read fvoci's metrics for 2 minutes
+          description: fvoci is down, or its token is not the one fvoci started with (after changing FVOCI_METRICS_TOKEN, recreate fvoci and prometheus).
+      - alert: FvociNotReady
+        expr: fvoci_ready == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: fvoci has not been ready for 2 minutes
+          description: A check of GET /api/v1/ready fails; fvoci_ready_check says which (database or files).
+      - alert: FvociMailPathDown
+        expr: fvoci_mail_path_down == 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: fvoci cannot send mail
+          description: The way of sending refuses fvoci's keys, token or permissions, or cannot be reached; invitations and reset links wait. docker compose logs fvoci says why.
+      - alert: FvociDatabaseCallsFailing
+        expr: sum by (db, access) (increase(fvoci_db_call_failures_total[5m])) > 5
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value | humanize }} {{ $labels.access }} calls of the database failed in 5 minutes"
+          description: More than five calls of one database and access failed in 5 minutes; the log of fvoci says what.
+      - alert: FvociCollabWorkerStartFailing
+        expr: increase(fvoci_collab_worker_starts_total{outcome="failed"}[10m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: fvoci could not start a collab worker in the last 10 minutes
+          description: Bodies are not edited together while no worker runs; the next request tries again after a wait that grows. docker compose logs fvoci says why.
+      - alert: FvociCollabWorkersDying
+        expr: sum(increase(fvoci_collab_worker_exits_total{reason=~"died|timed_out"}[15m])) > 3
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value | humanize }} collab workers died or timed out in 15 minutes"
+          description: A worker that dies takes the documents it held with it, and they are opened again from what is stored. fvoci_collab_worker_exits_total says whether they died or did not answer in time; docker compose logs fvoci says more.
+      - alert: FvociMailGivenUp
+        expr: sum(increase(fvoci_mail_failed_total[1h])) >= 3 and sum(increase(fvoci_mail_failed_total[1h])) > sum(increase(fvoci_mail_sent_total[1h]))
+        labels:
+          severity: warning
+        annotations:
+          summary: fvoci gave up more mail than it sent in the last hour
+          description: At least three messages were refused or never taken in an hour, and more than were sent; fvoci_mail_failed_total says which kind and why (class). A closed way is FvociMailPathDown. docker compose logs fvoci says more.
+      # fvoci's label job is exported_job here: Prometheus keeps job for the scrape's own.
+      # search_upkeep and tell_people run every second, so a failure of one is a run among
+      # thousands; they alert like the hourly jobs, once an hour had one. A search server
+      # that cannot hold the index (refused until fvoci is started again) is counted as a
+      # failed run of search_upkeep at every second, so that this does not clear an hour
+      # after the first failure while the search is still down.
+      - alert: FvociJobFailing
+        expr: increase(fvoci_job_failures_total[1h]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "The background job {{ $labels.exported_job }} could not do all its work in the last hour"
+          description: The log of fvoci says what.

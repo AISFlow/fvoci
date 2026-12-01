@@ -118,6 +118,7 @@ impl Outcome {
             | StoreError::InvalidSubscription(_)
             | StoreError::Refused(_)
             | StoreError::InvalidId(_)
+            | StoreError::TimeOutOfRange(_)
             | StoreError::Conflict(_)
             | StoreError::NoLongerWorksIn(_)
             | StoreError::NotRestorable { .. }

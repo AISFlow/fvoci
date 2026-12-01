@@ -16,6 +16,8 @@
   import { m } from '$lib/i18n/paraglide/messages.js';
   import type { PropertyColor } from '$lib/logic/wire.ts';
 
+  import type { Attachment } from 'svelte/attachments';
+
   import { CELL_FOCUS, ROW_HEIGHT } from './host.ts';
 
   interface Props {
@@ -33,13 +35,31 @@
     dropInto: boolean;
     onToggle: () => void;
     onAdd: () => void;
+    /** Its place among all rows, where the table draws only some (`aria-rowindex`). */
+    rowIndex?: number;
+    /** Measures the row, where the table draws only some (table-window.svelte.ts). */
+    measure?: Attachment<HTMLElement> | undefined;
   }
 
-  let { rowId, name, color, count, collapsed, canAdd, dropInto, onToggle, onAdd }: Props = $props();
+  let {
+    rowId,
+    name,
+    color,
+    count,
+    collapsed,
+    canAdd,
+    dropInto,
+    onToggle,
+    onAdd,
+    rowIndex,
+    measure,
+  }: Props = $props();
 </script>
 
 <div
   role="row"
+  aria-rowindex={rowIndex}
+  {@attach measure}
   data-nav-row
   data-row={rowId}
   data-group-header

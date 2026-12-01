@@ -63,7 +63,7 @@ apps/web/
 
 ## 고정한 판
 
-2026-11-10 16:50 KST에 확인했고, 2026-11-27 22:55 KST에 다시 올렸다.
+2026-11-10 16:50 KST에 확인했고, 2026-11-27 22:55 KST에 다시 올렸다(`@tiptap/*` 3.35.1은 2026-11-29 16:53 KST 확인).
 
 출처는 npm 레지스트리다. 패키지마다 `npm view <이름> version`(dist-tag `latest`)과 `npm view <이름> "time[<판>]"`(공개 시각)을 조회했고, 호환 범위는 `npm view <이름> peerDependencies`로 확인했다. 기억으로 정한 판은 없다.
 
@@ -105,7 +105,7 @@ apps/web/
 | prettier-plugin-tailwindcss                          | 0.8.1   | 2026-07-15 |                                                                                                                                                                                                          |
 | @types/node                                          | 26.6.11 | 2026-11-26 | Node 26.13.0에서 작업했다                                                                                                                                                                                |
 | subset-font                                          | 2.9.0   | 2026-09-20 | 글꼴 도구. HarfBuzz의 WebAssembly 빌드를 쓴다                                                                                                                                                            |
-| @tiptap/core, @tiptap/pm, 확장 15개                  | 3.35.0  | 2026-11-20 | 편집기. 묶음(`starter-kit`)은 쓰지 않는다                                                                                                                                                                |
+| @tiptap/core, @tiptap/pm, 확장 19개                  | 3.35.1  | 2026-11-27 | 편집기. 묶음(`starter-kit`)은 쓰지 않는다(2026-11-29 16:53 KST 확인)                                                                                                                                     |
 | marked                                               | 18.3.0  | 2026-11-24 | 마크다운 가져오기                                                                                                                                                                                        |
 | fast-check                                           | 4.11.0  | 2026-11-21 | 속성 기반 테스트(2026-11-10 18:45 KST 확인)                                                                                                                                                              |
 

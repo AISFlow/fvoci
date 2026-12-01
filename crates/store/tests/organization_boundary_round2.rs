@@ -15,6 +15,7 @@ use fvoci_model::{
     Block, BlockPatch, BlockType, Body, BodyChange, Category, Container, ContainerKinds,
     ContainerVisibility, FileRecord, Upload, UploadPurpose, new_id,
 };
+use fvoci_store::testing::time_sql;
 use fvoci_store::{DbType, SYSTEM_ORG_ID, SYSTEM_WORKSPACE_ID, Store};
 
 fn body(text: &str) -> Body {
@@ -94,8 +95,9 @@ async fn one_orgs_history_row_cannot_prevent_another_orgs_comment_edit() {
     let inserted = test
         .execute_unchecked(&format!(
             "INSERT INTO comment_versions (block_id, version, body, files, written_at) \
-         VALUES ('{}', 1, NULL, '[]', 0)",
-            comment.id
+         VALUES ('{}', 1, NULL, '[]', {})",
+            comment.id,
+            time_sql(0)
         ))
         .await;
     assert!(
@@ -192,16 +194,18 @@ async fn one_orgs_trash_row_cannot_prevent_another_orgs_deletion() {
     let forged = [
         format!(
             "INSERT INTO deleted_blocks (id, container_id, deleted_at, deletion_id, block) \
-             VALUES ('{}', '{}', 0, '{}', '{{}}')",
+             VALUES ('{}', '{}', {}, '{}', '{{}}')",
             card.id,
             b.board_id,
+            time_sql(0),
             new_id()
         ),
         format!(
             "INSERT INTO deleted_containers (id, workspace_id, deleted_at, deletion_id, container, members, \
-             files) VALUES ('{}', '{}', 0, '{}', '{{}}', '[]', '[]')",
+             files) VALUES ('{}', '{}', {}, '{}', '{{}}', '[]', '[]')",
             b.board_id,
             test.workspace_id,
+            time_sql(0),
             new_id()
         ),
     ];
@@ -251,12 +255,12 @@ async fn a_trash_row_under_another_orgs_parent_is_neither_listed_nor_restored() 
     let moved = [
         format!(
             "UPDATE deleted_blocks SET container_id = '{0}', \
-             block = jsonb_set(block::jsonb, '{{boardId}}', '\"{0}\"')::json WHERE id = '{1}'",
+             block = jsonb_set(block, '{{boardId}}', '\"{0}\"') WHERE id = '{1}'",
             b.board_id, card.id
         ),
         format!(
             "UPDATE deleted_containers SET workspace_id = '{0}', \
-             container = jsonb_set(container::jsonb, '{{workspaceId}}', '\"{0}\"')::json WHERE id = '{1}'",
+             container = jsonb_set(container, '{{workspaceId}}', '\"{0}\"') WHERE id = '{1}'",
             b.workspace_id, ours[1].id
         ),
     ];
@@ -380,8 +384,9 @@ async fn the_purge_forgets_a_row_whose_block_is_only_another_orgs() {
         ),
         format!(
             "INSERT INTO comment_versions (block_id, version, body, files, written_at) \
-             VALUES ('{}', 1, NULL, '[]', 0)",
-            attachment.id
+             VALUES ('{}', 1, NULL, '[]', {})",
+            attachment.id,
+            time_sql(0)
         ),
     ];
     for statement in &forged {

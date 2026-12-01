@@ -1,10 +1,12 @@
 <!--
   Dialogs and overlays owned by `AppShell.svelte`: file transfers, the window of
   new things (`TemplatePicker`), account settings, activity records, and dev readout.
+  Heavy dialogs load on demand when their `open` state becomes `true`.
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
 
+  import LazyDialog from '$lib/components/lazy-dialog/LazyDialog.svelte';
   import { m } from '$lib/i18n/paraglide/messages.js';
   import type { ContainerPlace } from '$lib/logic/urls.ts';
   import type { Container } from '$lib/logic/wire.ts';
@@ -16,12 +18,14 @@
   } from '$lib/state/index.ts';
   import type { AuditRecord } from '$lib/state/organization.ts';
 
-  import AuditDialog from './AuditDialog.svelte';
   import { devReadout } from './dev.svelte.ts';
-  import DevReadout from './DevReadout.svelte';
-  import SettingsDialog from './SettingsDialog.svelte';
+  import {
+    auditDialogChunk,
+    devReadoutChunk,
+    settingsDialogChunk,
+    templatePickerChunk,
+  } from './dialog-chunks.ts';
   import { shownSpaceName } from './space-names.ts';
-  import TemplatePicker from './TemplatePicker.svelte';
   import Transfers from './Transfers.svelte';
 
   interface Props {
@@ -63,52 +67,70 @@
     onFromTemplate,
     readRecords,
   }: Props = $props();
+
+  $effect.pre(() => {
+    if (devReadout.shown) devReadoutChunk.ensure();
+  });
 </script>
 
 <Transfers {workspace} />
 
-<TemplatePicker
-  bind:open={picking}
-  {workspace}
-  alone={isOwnSpace(workspace.info)}
-  workspaceName={shownSpaceName(workspace, m.shell_workspace_unnamed)}
-  {onCreate}
-  {onFromTemplate}
-  onEditTemplate={onOpenContainer}
-/>
+<LazyDialog chunk={templatePickerChunk} bind:open={picking}>
+  {#snippet children(TemplatePicker)}
+    <TemplatePicker
+      bind:open={picking}
+      {workspace}
+      alone={isOwnSpace(workspace.info)}
+      workspaceName={shownSpaceName(workspace, m.shell_workspace_unnamed)}
+      {onCreate}
+      {onFromTemplate}
+      onEditTemplate={onOpenContainer}
+    />
+  {/snippet}
+</LazyDialog>
 
-<SettingsDialog
-  bind:open={settingsOpen}
-  {workspace}
-  {locales}
-  {language}
-  {autoLocale}
-  {onChooseLanguage}
-  {onSignOut}
-  {onChangePassword}
-  account={accountSettings}
-  {containerHref}
-  onOpenContainer={(container: ContainerPlace) => {
-    settingsOpen = false;
-    onOpenContainer(container);
-  }}
-  onOpenRecords={readRecords && worksHere
-    ? () => {
+<LazyDialog chunk={settingsDialogChunk} bind:open={settingsOpen}>
+  {#snippet children(SettingsDialog)}
+    <SettingsDialog
+      bind:open={settingsOpen}
+      {workspace}
+      {locales}
+      {language}
+      {autoLocale}
+      {onChooseLanguage}
+      {onSignOut}
+      {onChangePassword}
+      account={accountSettings}
+      {containerHref}
+      onOpenContainer={(container: ContainerPlace) => {
         settingsOpen = false;
-        recordsOpen = true;
-      }
-    : undefined}
-/>
+        onOpenContainer(container);
+      }}
+      onOpenRecords={readRecords && worksHere
+        ? () => {
+            settingsOpen = false;
+            recordsOpen = true;
+          }
+        : undefined}
+    />
+  {/snippet}
+</LazyDialog>
 
 {#if readRecords}
-  <AuditDialog
-    bind:open={recordsOpen}
-    workspaceId={workspace.info?.id}
-    locale={workspace.locale}
-    {readRecords}
-  />
+  {@const currentReadRecords = readRecords}
+  <LazyDialog chunk={auditDialogChunk} bind:open={recordsOpen}>
+    {#snippet children(AuditDialog)}
+      <AuditDialog
+        bind:open={recordsOpen}
+        workspaceId={workspace.info?.id}
+        locale={workspace.locale}
+        readRecords={currentReadRecords}
+      />
+    {/snippet}
+  </LazyDialog>
 {/if}
 
-{#if devReadout.shown}
+{#if devReadout.shown && devReadoutChunk.value}
+  {@const DevReadout = devReadoutChunk.value}
   <DevReadout />
 {/if}

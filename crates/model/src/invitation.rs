@@ -123,6 +123,18 @@ pub struct InvitationPreview {
     /// For a guest: which of the two it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub container_kind: Option<ContainerKind>,
+    /// Whether the organization the link leads into takes no session but one made
+    /// through its provider (`ssoRequired` of its provider). Accepting the link then
+    /// refuses a signed-in session that was made otherwise, with 401 and the reason
+    /// `sso_required`; and a session a password makes, as a registration with the link
+    /// does, opens nothing of the organization. So for a link that lets in, the page leads
+    /// to the provider before any form (`startOidcLogin` with `organizationId`).
+    #[serde(default)]
+    pub sso_required: bool,
+    /// The organization the link leads into, named only where it takes no session
+    /// but one of its provider's (`ssoRequired`): the `org` of `startOidcLogin`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub organization_id: Option<String>,
 }
 
 /// A request to accept a link.

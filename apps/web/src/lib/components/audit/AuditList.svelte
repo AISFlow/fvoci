@@ -26,6 +26,20 @@
       : `@${person.username}`;
   }
 
+  /** What a change of the AI assistant changed, by its names in the record (`enabled,key_set`). */
+  function aiChanges(detail: string | null): string {
+    const said: Record<string, () => string> = {
+      enabled: m.audit_ai_enabled,
+      model: m.audit_ai_model,
+      key_set: m.audit_ai_key_set,
+      key_cleared: m.audit_ai_key_cleared,
+    };
+    return (detail ?? '')
+      .split(',')
+      .flatMap((name) => said[name]?.() ?? [])
+      .join(', ');
+  }
+
   function said(record: AuditRecord): string {
     const actor =
       record.actor.kind === 'person'
@@ -108,6 +122,8 @@
         return m.audit_api_tokens_disabled({ actor });
       case 'api_token_revoked':
         return m.audit_api_token_revoked({ actor, subject, prefix: record.detail ?? '' });
+      case 'org_ai_updated':
+        return m.audit_org_ai_updated({ actor, changes: aiChanges(record.detail) });
     }
   }
 

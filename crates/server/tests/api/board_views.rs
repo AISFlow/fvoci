@@ -415,3 +415,91 @@ async fn a_token_reads_the_views() {
 
     ts.teardown().await;
 }
+
+/// A view stored with a member no view has any more (`cardOrder`, from before cards had
+/// places of their own) goes out without it, whichever write answers with it: numbered
+/// anew for a view made, moved or copied, or brought back from the trash.
+#[tokio::test]
+async fn a_view_stored_with_a_retired_member_is_answered_with_without_it() {
+    use fvoci_store::DbType;
+    use fvoci_store::testing::db_type_of_the_tests;
+
+    let ts = Setup::native().start().await.init_basic().await;
+    let board = ts
+        .create_board(TEST_WORKSPACE_ID, ContainerVisibility::Open)
+        .await;
+    let views = views_of(&board.id);
+    let old = add_view(&ts.client, &board.id, "Old").await;
+    let other = add_view(&ts.client, &board.id, "Other").await;
+    // As it was stored before, and without a place: the next write of a view of the
+    // board numbers it anew and answers with it.
+    let set = match db_type_of_the_tests() {
+        DbType::Sqlite => {
+            "json_remove(json_set(fields, '$.cardOrder', json('[\"a\"]')), '$.order')"
+        }
+        DbType::Postgres => "jsonb_set(fields, '{cardOrder}', '[\"a\"]') - 'order'",
+    };
+    let store_old = async || {
+        ts.app
+            .store()
+            .system()
+            .execute_unchecked(&format!(
+                "UPDATE blocks SET fields = {set} WHERE id = '{}'",
+                old.id
+            ))
+            .await
+            .expect("stored as before");
+    };
+    let numbered_anew = |write: &Value, what: &str| {
+        let views = write["companionViews"]
+            .as_array()
+            .expect("views numbered anew");
+        let old_one = views
+            .iter()
+            .find(|view| view["id"] == json!(old.id))
+            .unwrap_or_else(|| panic!("{what}: the old view numbered anew: {write}"));
+        assert_eq!(old_one["fields"].get("cardOrder"), None, "{what}: {write}");
+        assert!(old_one["fields"].get("order").is_some(), "{what}: {write}");
+    };
+
+    store_old().await;
+    let made: Value = ts
+        .client
+        .post(&views, &json!({"title": "New", "viewType": "board"}))
+        .await
+        .created_json();
+    numbered_anew(&made, "createBoardView");
+    store_old().await;
+    let moved: Value = ts
+        .client
+        .post(
+            &format!("{views}/{}/move", other.id),
+            &json!({"after": null}),
+        )
+        .await
+        .ok_json();
+    numbered_anew(&moved, "moveBoardView");
+    store_old().await;
+    let copied: Value = ts
+        .client
+        .post(&format!("{views}/{}/duplicate", other.id), &json!({}))
+        .await
+        .created_json();
+    numbered_anew(&copied, "duplicateBoardView");
+
+    store_old().await;
+    let path = format!("{views}/{}", old.id);
+    ts.client.delete(&path).await.check_no_content();
+    let restored: Value = ts
+        .client
+        .post_empty(&format!("{path}/restore"))
+        .await
+        .ok_json();
+    assert_eq!(restored["id"], json!(old.id), "{restored}");
+    assert_eq!(
+        restored["fields"].get("cardOrder"),
+        None,
+        "restoreBoardView: {restored}"
+    );
+    ts.teardown().await;
+}

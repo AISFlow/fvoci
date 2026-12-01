@@ -29,9 +29,18 @@
     autoLoad?: boolean;
     unitHref: (item: TodayReviewItem) => string;
     onOpenUnit: (item: TodayReviewItem) => void;
+    /** Rendered inside `TodayHubPage`'s tab panel without outer scroll or duplicate heading. */
+    embedded?: boolean;
   }
 
-  let { store, workspaceId, autoLoad = true, unitHref, onOpenUnit }: Props = $props();
+  let {
+    store,
+    workspaceId,
+    autoLoad = true,
+    unitHref,
+    onOpenUnit,
+    embedded = false,
+  }: Props = $props();
 
   let completing = $state<{ workspaceId: string; id: string } | undefined>(undefined);
   let feedbackState = $state<{ workspaceId: string; text: string } | undefined>(undefined);
@@ -88,14 +97,21 @@
   }
 </script>
 
-<div class="h-full overflow-y-auto overscroll-contain" data-testid="today-reviews-screen">
-  <div class="mx-auto flex w-full max-w-4xl flex-col gap-5 px-4 py-5 sm:px-6">
+<div
+  class={[!embedded && 'h-full overflow-y-auto overscroll-contain']}
+  data-testid="today-reviews-screen"
+>
+  <div class={['flex w-full flex-col gap-5', !embedded && 'mx-auto max-w-4xl px-4 py-5 sm:px-6']}>
     <div class="flex flex-wrap items-start justify-between gap-3">
       <div>
-        <h2 class="text-xl font-semibold tracking-tight sm:text-2xl">
-          {m.today_reviews_title()}
-        </h2>
-        <p class="mt-0.5 text-sm text-muted-foreground">{m.today_reviews_subtitle()}</p>
+        {#if !embedded}
+          <h2 class="text-xl font-semibold tracking-tight sm:text-2xl">
+            {m.today_reviews_title()}
+          </h2>
+        {/if}
+        <p class={[!embedded && 'mt-0.5', 'text-sm text-muted-foreground']}>
+          {m.today_reviews_subtitle()}
+        </p>
       </div>
       <div class="flex items-center gap-2">
         {#if store.status === 'ready' && store.items.length > 0}

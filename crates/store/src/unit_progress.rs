@@ -14,7 +14,7 @@ use fvoci_model::{
 use crate::Store;
 use crate::containers::inherited_members_source;
 use crate::course_cleanup::{self, PersonalCourseTable};
-use crate::db::{Dialect, FromRow, Id, LockRank, Param, Row, RowLock, Scope};
+use crate::db::{FromRow, Id, LockRank, OptTime, Param, Row, RowLock, Scope, Time};
 use crate::error::StoreError;
 
 impl Store {
@@ -182,7 +182,7 @@ pub(crate) async fn require_live_unit(
     let mut user = scope.sql("SELECT 1 FROM users WHERE id = ");
     user.bind(Id(user_id))
         .push(" AND deleted_at IS NULL")
-        .push_bind(" AND erased_at = ", 0_i64);
+        .push(" AND erased_at IS NULL");
     user.push_lock(scope.row_lock(LockRank::Users, user_id, RowLock::KeyShare));
     if !scope.exists(user).await? {
         return Err(StoreError::not_found("unit"));
@@ -216,18 +216,9 @@ async fn upsert_row(
         LastPositionChange::Set(position) => Some(position.clone()),
         LastPositionChange::Keep | LastPositionChange::Clear => None,
     };
-    let (conflict_target, updated_expr, org_guard) = match scope.dialect() {
-        Dialect::Postgres => (
-            "(unit_id, org_id, user_id)",
-            "GREATEST(unit_progress.updated_at, excluded.updated_at)",
-            "",
-        ),
-        Dialect::Sqlite => (
-            "(unit_id, user_id)",
-            "MAX(unit_progress.updated_at, excluded.updated_at)",
-            " WHERE unit_progress.org_id = excluded.org_id",
-        ),
-    };
+    let conflict_target = scope.tenant_conflict(&["unit_id", "user_id"]);
+    let updated_expr = scope.greatest_of("unit_progress.updated_at", "excluded.updated_at");
+    let org_guard = scope.tenant_update_guard("unit_progress");
     let completed_set = match change.completion {
         CompletionChange::Complete => {
             "completed_at = COALESCE(unit_progress.completed_at, excluded.completed_at)"
@@ -249,20 +240,20 @@ async fn upsert_row(
         .bind(Id(unit_id))
         .push_bind(", ", Id(course_id))
         .push_bind(", ", Id(user_id))
-        .push_bind(", ", Param::OptInt(inserted_completed_at))
+        .push_bind(", ", OptTime(inserted_completed_at))
         .push_bind(", ", Param::OptText(None))
         .push_bind(", ", Param::OptText(inserted_last_position))
-        .push_bind(", ", now)
+        .push_bind(", ", Time(now))
         .push_bind(", ", org)
         .push(") ON CONFLICT ")
-        .push(conflict_target)
+        .push(&conflict_target)
         .push(" DO UPDATE SET container_id = excluded.container_id, ")
         .push(completed_set)
         .push(", ")
         .push(position_set)
         .push(", updated_at = ")
-        .push(updated_expr)
-        .push(org_guard)
+        .push(&updated_expr)
+        .push(&org_guard)
         .push(" RETURNING unit_id, completed_at, planned_date, last_position, updated_at");
     scope.first(sql).await?.ok_or(StoreError::NoRows)
 }
@@ -310,7 +301,7 @@ async fn fetch_summary_rows(
         .push(" AND w.deleted_at IS NULL")
         .push(" AND o.deleted_at IS NULL")
         .push(" AND u.deleted_at IS NULL")
-        .push_bind(" AND u.erased_at = ", 0_i64)
+        .push(" AND u.erased_at IS NULL")
         .push(&scope.same_organization(&[("cm", "c"), ("wm", "c"), ("w", "c")]))
         .push(" UNION SELECT im.user_id FROM ")
         .push(&inherited)
@@ -324,7 +315,7 @@ async fn fetch_summary_rows(
         .push_bind(" AND c.kind = ", course_kind)
         .push_bind(" AND im.org_id = ", org.clone())
         .push(" AND u.deleted_at IS NULL")
-        .push_bind(" AND u.erased_at = ", 0_i64)
+        .push(" AND u.erased_at IS NULL")
         .push(&scope.same_organization(&[("im", "c")]))
         .push(
             ") AS am \
@@ -380,10 +371,10 @@ impl FromRow for UnitProgress {
     fn from_row(row: &Row) -> Result<Self, StoreError> {
         Ok(UnitProgress {
             unit_id: row.id(0)?,
-            completed_at: row.opt_int(1)?,
+            completed_at: row.opt_time(1)?,
             planned_date: row.opt_text(2)?,
             last_position: row.opt_text(3)?,
-            updated_at: row.int(4)?,
+            updated_at: row.time(4)?,
             suggested_next_interval_days: None,
         })
     }

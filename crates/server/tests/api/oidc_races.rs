@@ -15,6 +15,7 @@ use serde_json::json;
 
 use crate::common::{Setup, TestServer};
 use crate::fake_oidc::{self, AnswerIssuer, CLIENT_ID, CLIENT_SECRET, FakeProvider};
+use fvoci_store::testing::time_sql;
 
 fn configure(config: &mut Configuration) {
     config.secret_key = Some(
@@ -349,7 +350,10 @@ async fn an_expired_flow_is_consumed_without_exchanging_its_code() {
         .store()
         .for_org(&org_id)
         .expect("the organization")
-        .execute_unchecked("UPDATE oidc_login_flows SET expires_at = 0")
+        .execute_unchecked(&format!(
+            "UPDATE oidc_login_flows SET expires_at = {}",
+            time_sql(0)
+        ))
         .await
         .expect("the flow expires");
     let Returned {

@@ -12,29 +12,25 @@
   import { page, Room } from '$lib/layout/room.svelte.ts';
   import { datesWritable } from '$lib/logic/calendar.ts';
   import { dateOfInstant, type CalendarDate } from '$lib/logic/dates.ts';
-  import { barBox, DAY_WIDTH, xOfDay, zoomOf, type Axis } from '$lib/logic/gantt.ts';
   import type { Days } from '$lib/logic/dependencies.ts';
+  import { barBox, DAY_WIDTH, xOfDay, zoomOf, type Axis } from '$lib/logic/gantt.ts';
   import type { GanttZoom } from '$lib/logic/view-members.ts';
   import { registerNewCard } from '$lib/state/index.ts';
 
   import { MinuteClock } from '../calendar/clock.svelte.ts';
-  import CardMenu from '../calendar/CardMenu.svelte';
   import DayPicker from '../calendar/DayPicker.svelte';
+  import { UndatedColumn } from '../calendar/undated-column.svelte.ts';
   import Undated from '../calendar/Undated.svelte';
   import { writeDays } from '../calendar/write.ts';
-  import { UndatedColumn } from '../calendar/undated-column.svelte.ts';
   import type { ViewProps } from '../props.ts';
 
-  import ArrowControls from './ArrowControls.svelte';
   import { ArrowEdit } from './arrow-edit.svelte.ts';
-  import Arrows from './Arrows.svelte';
-  import AxisHeader from './AxisHeader.svelte';
   import { BarDrag, type BarGrip } from './bar-drag.svelte.ts';
   import { BarFocus } from './bar-focus.svelte.ts';
-  import BarRow from './BarRow.svelte';
   import { GanttChart } from './chart.svelte.ts';
+  import { GanttDateChange } from './date-change.svelte.ts';
   import { DaysHold } from './days-hold.svelte.ts';
-  import GroupRow from './GroupRow.svelte';
+  import GanttCanvas from './GanttCanvas.svelte';
   import { ganttCardMaker } from './making.ts';
   import { daysLabel } from './names.ts';
   import RelationEditor from './RelationEditor.svelte';
@@ -175,8 +171,6 @@
     };
   }
 
-  // ------------------------------------------------------------- focus
-
   const focus = new BarFocus({
     chart: () => chart,
     scroller: () => scroller,
@@ -202,8 +196,6 @@
       ?.focus();
   }
 
-  // ------------------------------------------------------- making a card
-
   const makeCard = ganttCardMaker({
     board: () => board,
     view: () => view,
@@ -221,47 +213,17 @@
     return registerNewCard(view.id, makeCard);
   });
 
-  // ------------------------------------------------------ changing a date
-
-  /** The card whose date the picker of days changes, the picker, and the row it hangs by. */
-  let changing = $state<string | undefined>(undefined);
-  let pickerOpen = $state(false);
-  let changingRow = $state<HTMLElement | null>(null);
-  /** The card last named to the picker: the picker forgets it as it closes. Not reactive. */
-  let changed: string | undefined;
-
-  /** "Change date" in a card's "…": the picker opens by the card's row. */
-  async function changeDate(cardId: string): Promise<void> {
-    changingRow =
-      scroller?.querySelector<HTMLElement>(`[data-row="${CSS.escape(cardId)}"]`) ?? null;
-    undated.open = false;
-    changing = cardId;
-    changed = cardId;
-    await tick();
-    pickerOpen = true;
-  }
-
-  /** The picker has closed: the focus goes back to the card's bar, or to "No date". */
-  async function pickerClosed(): Promise<void> {
-    await tick();
-    const cardId = changed;
-    const row = cardId
-      ? scroller?.querySelector<HTMLElement>(`[data-row="${CSS.escape(cardId)}"]`)
-      : null;
-    changingRow = null;
-    const back = row?.querySelector<HTMLElement>('[data-bar]');
-    if (back) back.focus();
-    else undated.button?.focus();
-  }
-
-  /** The board kept a move to `date`: the day comes into sight, if it is not. */
-  function moved(date: CalendarDate): void {
-    if (!scroller) return;
-    const x = (xOfDay(axis, date) + axis.dayWidth / 2) * rem() - scroller.scrollLeft;
-    if (x < 0 || x > daysRoom()) showDay(date);
-  }
-
-  // ------------------------------------------------ editing a relation
+  const dateChange = new GanttDateChange({
+    scroller: () => scroller,
+    axis: () => axis,
+    rem,
+    daysRoom,
+    showDay,
+    closeUndated: () => {
+      undated.open = false;
+    },
+    undatedButton: () => undated.button,
+  });
 
   const relationsEditable = $derived(board.canEdit && chart.dependency !== undefined);
   const arrowEdit = new ArrowEdit({
@@ -282,8 +244,6 @@
     arrowEdit.close(cardId);
     chart.toggleParent(cardId);
   };
-
-  // ------------------------------------------------ cards without a date
 
   const sheet = $derived(overlayPresentation(page.stage) === 'sheet');
   const undated = new UndatedColumn({
@@ -341,97 +301,25 @@
   <!-- Measured here, outside the scrollbars of the box inside: the width does not depend on them. -->
   <div class="relative flex min-h-0 flex-1 flex-col" {@attach box.attach}>
     {#if box.measured}
-      <div
-        data-testid="gantt-scroller"
-        tabindex="-1"
-        class="min-h-0 flex-1 scroll-pt-12 overflow-auto overscroll-contain outline-none"
-        {@attach attachScroller}
-      >
-        <div
-          class="relative flex min-h-full w-[calc(var(--gantt-title)+var(--gantt-width))] min-w-full flex-col"
-        >
-          <AxisHeader {axis} scale={chart.scale} {todayX} {today} {locale} />
-          <div class="relative flex-1 pb-[calc(var(--fab-room,0px)+var(--safe-bottom))]">
-            <!-- Under the rows: a line at each week or month, and the line of today. -->
-            <div
-              aria-hidden="true"
-              class="pointer-events-none absolute inset-y-0 left-(--gantt-title) w-(--gantt-width)"
-            >
-              {#each chart.scale.lines as x (x)}
-                <div class="absolute inset-y-0 w-px bg-border/60" style:left="{x}rem"></div>
-              {/each}
-              <div
-                data-testid="gantt-today-line"
-                data-day={today}
-                class="absolute inset-y-0 w-0.5 -translate-x-1/2 bg-primary"
-                style:left="{todayX}rem"
-              ></div>
-            </div>
-            <Arrows
-              arrows={chart.arrows}
-              width={axis.width}
-              rows={chart.rows.length}
-              activeKey={arrowEdit.activeKey}
-            />
-            <div aria-hidden="true" class="pointer-events-none absolute inset-0">
-              <div class="sticky left-0 h-full w-(--gantt-title) border-r bg-background"></div>
-            </div>
-            <ul role="list" aria-label={m.gantt_rows()} class="relative">
-              {#each chart.blocks as block, at (at)}
-                <div
-                  role="presentation"
-                  class="[contain-intrinsic-block-size:calc(var(--gantt-row)*var(--rows))] [content-visibility:auto]"
-                  style:--rows={block.length}
-                >
-                  {#each block as line (`${line.kind}:${line.id}`)}
-                    {#if line.kind === 'group'}
-                      <GroupRow {line} />
-                    {:else}
-                      <BarRow
-                        {line}
-                        current={line.id === focus.stop}
-                        href={cardHref(line.id)}
-                        viaTitle={line.id === focus.viaTitle}
-                        pointed={line.id === focus.pointed}
-                        onopen={focus.openCard}
-                        onopentitle={focus.openFromTitle}
-                        onkeys={focus.barKeys}
-                        onfocused={focus.barFocused}
-                        ontoggle={toggleParent}
-                        draggable={writable}
-                        menu={board.canEdit ? rowMenu : undefined}
-                        dragged={dragged?.id === line.id ? dragged : undefined}
-                      />
-                    {/if}
-                  {/each}
-                </div>
-              {:else}
-                <li
-                  data-testid="gantt-empty"
-                  class="sticky left-0 px-3 py-6 text-center text-muted-foreground"
-                  style:width="{box.width}px"
-                >
-                  {m.gantt_empty()}
-                </li>
-              {/each}
-            </ul>
-            <ArrowControls
-              arrows={chart.arrows}
-              width={axis.width}
-              rows={chart.rows.length}
-              editable={relationsEditable}
-              {scroller}
-              selectedKey={arrowEdit.open ? arrowEdit.editing?.key : undefined}
-              hoveredKey={arrowEdit.hovered}
-              focusedKey={arrowEdit.focused}
-              onhover={arrowEdit.setHovered}
-              onfocuskey={arrowEdit.setFocused}
-              onselect={arrowEdit.select}
-              onfocused={arrowEdit.focusedButton}
-            />
-          </div>
-        </div>
-      </div>
+      <GanttCanvas
+        {board}
+        {chart}
+        {axis}
+        {today}
+        {todayX}
+        {locale}
+        boxWidth={box.width}
+        {writable}
+        {relationsEditable}
+        {scroller}
+        {attachScroller}
+        {focus}
+        {arrowEdit}
+        {dragged}
+        {cardHref}
+        ontoggle={toggleParent}
+        onChangeDate={dateChange.change}
+      />
     {/if}
 
     {#if undated.open && !sheet}
@@ -450,32 +338,18 @@
   </div>
 </div>
 
-{#snippet rowMenu(cardId: string)}
-  {@const card = chart.placed.card(cardId)}
-  {#if card}
-    <CardMenu
-      {board}
-      {card}
-      title={chart.placed.title(card)}
-      dated
-      quiet
-      onChangeDate={writable ? (id: string) => void changeDate(id) : undefined}
-    />
-  {/if}
-{/snippet}
-
 <DayPicker
-  bind:cardId={changing}
-  bind:open={pickerOpen}
-  line={changingRow}
+  bind:cardId={dateChange.cardId}
+  bind:open={dateChange.open}
+  line={dateChange.row}
   {board}
   placed={chart.placed}
   template={chart.template}
-  selected={changing ? (chart.placed.span(changing)?.first ?? today) : today}
+  selected={dateChange.cardId ? (chart.placed.span(dateChange.cardId)?.first ?? today) : today}
   {today}
   {sheet}
-  onmoved={moved}
-  onclosed={() => void pickerClosed()}
+  onmoved={dateChange.moved}
+  onclosed={() => void dateChange.closed()}
 />
 
 <RelationEditor

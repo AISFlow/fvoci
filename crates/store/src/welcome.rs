@@ -9,7 +9,7 @@ use fvoci_model::{
 use crate::blocks::{CopyChanges, CopyTitles, insert_blocks};
 use crate::containers;
 use crate::containers_and_blocks::{delete_containers_and_blocks, duplicate_container};
-use crate::db::{Id, LockRank, RowLock, Scope};
+use crate::db::{Id, LockRank, RowLock, Scope, Time};
 use crate::file_refs::NewBodyFiles;
 use crate::files;
 use crate::loose_objects;
@@ -67,7 +67,7 @@ impl Store {
     pub async fn record_welcome(&self, user_id: &str, now: i64) -> Result<(), StoreError> {
         self.with_write_conn(async |scope| {
             let mut sql = scope.sql("UPDATE users SET ");
-            sql.push_bind("welcomed_at = ", now)
+            sql.push_bind("welcomed_at = ", Time(now))
                 .push_bind(" WHERE id = ", Id(user_id));
             scope.execute(sql).await?;
             Ok(())
@@ -95,7 +95,7 @@ impl Store {
             scope.record_lock(LockRank::Users, user_id, RowLock::NoKeyUpdate);
             let mut sql = scope.sql("UPDATE users SET welcomed_at = NULL");
             sql.push_bind(" WHERE id = ", Id(user_id))
-                .push_bind(" AND welcomed_at = ", recorded_at);
+                .push_bind(" AND welcomed_at = ", Time(recorded_at));
             scope.execute(sql).await?;
             Ok(())
         })
@@ -132,11 +132,10 @@ impl Store {
         workspace_id: &str,
         now: i64,
     ) -> Result<(), StoreError> {
-        let stamp = now.max(1);
         self.with_write_conn(async |scope| {
             let mut sql = scope.sql("UPDATE workspaces SET welcomed_at = ");
             sql.changing_no_access()
-                .bind(stamp)
+                .bind(Time(now))
                 .push_bind(" WHERE id = ", Id(workspace_id))
                 .push_bind(" AND org_id = ", scope.org()?);
             scope.execute(sql).await?;
@@ -168,13 +167,12 @@ impl Store {
         for file in files {
             files::check_new_path(&file.path)?;
         }
-        let stamp = now.max(1);
         self.transaction(async |scope| {
             scope.record_lock(LockRank::Workspace, workspace_id, RowLock::NoKeyUpdate);
             let mut claim_ws = scope.sql("UPDATE workspaces SET welcomed_at = ");
             claim_ws
                 .changing_no_access()
-                .bind(stamp)
+                .bind(Time(now))
                 .push_bind(" WHERE id = ", Id(workspace_id))
                 .push_bind(" AND org_id = ", scope.org()?)
                 .push(" AND deleted_at IS NULL AND welcomed_at IS NULL");
@@ -230,7 +228,7 @@ impl Store {
 /// made at once does.
 async fn claim(scope: &mut Scope<'_>, user_id: &str, now: i64) -> Result<bool, StoreError> {
     let mut sql = scope.sql("UPDATE users SET ");
-    sql.push_bind("welcomed_at = ", now)
+    sql.push_bind("welcomed_at = ", Time(now))
         .push_bind(" WHERE id = ", Id(user_id))
         .push(" AND welcomed_at IS NULL");
     Ok(scope.execute(sql).await? > 0)

@@ -15,13 +15,13 @@ use anyhow::Context as _;
 use fvoci_store::{SearchIndexMark, Store};
 use tokio::time::Instant;
 
-use super::client::{ClientError, IndexFound};
+use super::backend::{ClientError, IndexFound};
 use super::find::index_refused;
 use super::worker::{self, Stopped};
-use super::{Engine, IndexState, Pause, index};
+use super::{Engine, IndexState, Pause};
 use crate::app::App;
 use crate::error::{AppError, Reason};
-use crate::metrics::SearchSent;
+use crate::metrics::{Job, JobOutcome, SearchSent};
 use crate::scheduler::RecurringTask;
 
 /// How often the upkeep of the search runs.
@@ -48,9 +48,9 @@ enum Synced {
 /// and the one the database keeps its list for; makes it, and lists every board,
 /// where it is not.
 async fn sync_index(store: &Store, engine: &Engine) -> Result<Synced, Stopped> {
-    let client = &engine.client;
+    let backend = &engine.backend;
     let mark = store.search_index_mark().await?;
-    match client.describe_index().await? {
+    match backend.describe_index().await? {
         IndexFound::Foreign => {
             tracing::error!(
                 "search_index names an index without this server's mark: one that is \
@@ -60,10 +60,10 @@ async fn sync_index(store: &Store, engine: &Engine) -> Result<Synced, Stopped> {
             );
             return Ok(Synced::Refused);
         }
-        IndexFound::Ours { version, .. } if version > index::VERSION => {
+        IndexFound::Ours { version, .. } if version > backend.definition_version() => {
             tracing::error!(
                 index = version,
-                server = index::VERSION,
+                server = backend.definition_version(),
                 "the search index was made by a newer server; it is left as it is, and \
                  bodies are not searched"
             );
@@ -71,29 +71,29 @@ async fn sync_index(store: &Store, engine: &Engine) -> Result<Synced, Stopped> {
         }
         IndexFound::Ours { version, uuid } => {
             let kept = SearchIndexMark {
-                name: client.index().to_owned(),
+                name: backend.index().to_owned(),
                 uuid,
                 version,
             };
-            if version == index::VERSION && mark.as_ref() == Some(&kept) {
+            if version == backend.definition_version() && mark.as_ref() == Some(&kept) {
                 return Ok(Synced::Kept);
             }
             tracing::info!(
                 from = version,
-                to = index::VERSION,
+                to = backend.definition_version(),
                 "the search index is not the one this database has kept its changes \
                  for; making it again"
             );
-            client.delete_index().await?;
+            backend.delete_index().await?;
         }
         IndexFound::Absent => {}
     }
-    client.create_index().await?;
-    let IndexFound::Ours { version, uuid } = client.describe_index().await? else {
+    backend.create_index().await?;
+    let IndexFound::Ours { version, uuid } = backend.describe_index().await? else {
         return Err(Stopped::Search(ClientError::Unreadable));
     };
     let made = SearchIndexMark {
-        name: client.index().to_owned(),
+        name: backend.index().to_owned(),
         uuid,
         version,
     };
@@ -115,7 +115,7 @@ async fn run(app: &App, engine: &Engine) -> Result<usize, Stopped> {
             // Past every version the index holds, whatever the clock says now. An
             // index just made holds none.
             Synced::Kept => {
-                if let Some(highest) = engine.client.highest_version().await? {
+                if let Some(highest) = engine.backend.highest_version().await? {
                     engine.versions.past(highest);
                 }
             }
@@ -123,7 +123,13 @@ async fn run(app: &App, engine: &Engine) -> Result<usize, Stopped> {
         }
         engine.set_index_state(IndexState::Ready);
     }
-    worker::work_off(app.store(), &engine.client, &engine.versions, app.metrics()).await
+    worker::work_off(
+        app.store(),
+        &engine.backend,
+        &engine.versions,
+        app.metrics(),
+    )
+    .await
 }
 
 /// Turns the search off for as long as the server runs: the search server cannot
@@ -174,7 +180,10 @@ async fn stopped(app: &App, engine: &Engine, pause: &mut Pause, stopped: Stopped
         engine.lose_index();
     }
     // Said once for a row of the same failure: the next ones say the same.
-    let refused = matches!(error, ClientError::Refused { .. });
+    let refused = matches!(
+        error,
+        ClientError::Refused { .. } | ClientError::TaskFailed { .. }
+    );
     if pause.failed(Instant::now(), error.clone()) {
         if refused {
             tracing::error!(%error, "the search server refused the upkeep of the search; trying again");
@@ -209,8 +218,20 @@ async fn count(app: &App, pause: &mut Pause, looked_at: Option<usize>) {
 /// sees to the index, and sends what is due of what changed. A search server that
 /// does not take a request is left alone for a while, longer each time. The server
 /// does it by itself while it serves; this is for its tests.
+///
+/// A run that did something is counted as one of the job `search_upkeep`: done if the
+/// list was worked off as far as the run goes, failed if it stopped (the search server
+/// did not take a request, the index is lost or refused, the database could not be
+/// asked) or this process does not hold the lock of the server. A call that finds no
+/// search server to look after, or one left alone after a failure, does nothing and is
+/// no run. A search server that cannot hold the index (it is refused for as long as the
+/// server runs) is a failed run at every call: the upkeep cannot do its work, and
+/// stopping to count would let the alert on failed runs clear while it is still so.
 pub async fn tend(app: &App) {
     let Some(engine) = app.search().engine() else {
+        if app.search().configured() {
+            app.metrics().job_ran(Job::SearchUpkeep, JobOutcome::Failed);
+        }
         return;
     };
     let mut pause = engine.upkeep.lock().await;
@@ -220,20 +241,24 @@ pub async fn tend(app: &App) {
     let app = app.housekeeping();
     if let Err(error) = app.require_server_lock() {
         tracing::warn!(%error, "the search is not looked after");
+        app.metrics().job_ran(Job::SearchUpkeep, JobOutcome::Failed);
         return;
     }
-    match run(&app, engine).await {
+    let outcome = match run(&app, engine).await {
         Ok(looked_at) => {
             pause.until = None;
             pause.failures = 0;
             pause.last = None;
             count(&app, &mut pause, Some(looked_at)).await;
+            JobOutcome::Done
         }
         Err(error) => {
             stopped(&app, engine, &mut pause, error).await;
             count(&app, &mut pause, None).await;
+            JobOutcome::Failed
         }
-    }
+    };
+    app.metrics().job_ran(Job::SearchUpkeep, outcome);
 }
 
 /// Makes the index again and lists every board to be sent to it, now: the command of

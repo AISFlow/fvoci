@@ -55,7 +55,7 @@
   const me = $derived(workspace.me);
   const myName = $derived(me ? (workspace.userName(me.id) ?? me.username) : '');
 
-  const key = untrack(() => draftKey);
+  const key = untrack(() => (me ? `${me.id}:${draftKey}` : draftKey));
   let draft = $state(draftOf(key));
   let sending = $state(false);
   $effect(() => {

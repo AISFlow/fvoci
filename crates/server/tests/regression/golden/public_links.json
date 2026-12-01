@@ -53,6 +53,7 @@
       "lastCommentAt": 0,
       "modifiedBy": "<id:2>",
       "number": 1,
+      "order": "V",
       "parentId": "",
       "properties": {},
       "tasksDone": 0,
@@ -271,8 +272,8 @@
     }
   },
   {
-    "name": "blocks with the read token",
-    "request": "GET /api/v1/shared/<id:3>/blocks?readToken=<secret:1> as anonymous",
+    "name": "a card with the read token",
+    "request": "GET /api/v1/shared/<id:3>/blocks?blockId=<id:5>&readToken=<secret:1> as anonymous",
     "status": 200,
     "content_type": "application/json",
     "body": [
@@ -284,6 +285,7 @@
         "fields": {
           "icon": "",
           "isTemplate": false,
+          "order": "V",
           "properties": {}
         },
         "id": "<id:5>",
@@ -297,8 +299,8 @@
     ]
   },
   {
-    "name": "blocks with a wrong read token",
-    "request": "GET /api/v1/shared/<id:3>/blocks?readToken=wrong as anonymous",
+    "name": "a card with a wrong read token",
+    "request": "GET /api/v1/shared/<id:3>/blocks?blockId=<id:5>&readToken=wrong as anonymous",
     "status": 404,
     "content_type": "application/problem+json",
     "body": {

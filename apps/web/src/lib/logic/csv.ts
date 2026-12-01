@@ -9,10 +9,12 @@
  * Anyone who may write on a board writes what a reader then opens in a
  * spreadsheet, which would run a text that starts like a formula (`=`, `+`,
  * `-`, `@`, a tab, a carriage return), also after spaces, line breaks or
- * invisible marks, and in the full width of East Asian text (`＝`, `＋`).
- * Such a text is written after an apostrophe, which the spreadsheet shows
- * as text, the apostrophe with it in some (a phone number `+82 …` too); a
- * plain number (`-5`) is no formula and stays a number.
+ * invisible marks, and in the compatibility forms NFKD decomposes to those
+ * (`＝`, `﹢`, `≠`). Such a text is written after an apostrophe, which the
+ * spreadsheet shows as text, the apostrophe with it in some (a phone number
+ * `+82 …` too); a plain number (`-5`) is no formula and stays a number. The
+ * server's `board.csv` guards by the same rule (`fvoci_model::csv_cell`), and
+ * both pass the same vectors (`contracts/csv-vectors.json`).
  */
 import { displayProperty } from './calendar.ts';
 import type { DisplayContext } from './format.ts';
@@ -64,16 +66,20 @@ export function tableRows(
 /** Whether a spreadsheet could run a text as a formula: it is read as the spreadsheet reads it. */
 function runsAsFormula(text: string): boolean {
   if (text.startsWith('\t') || text.startsWith('\r')) return true;
-  const head = text.normalize('NFKC').replace(PASSED_BY, '');
+  const head = text.normalize('NFKD').replace(PASSED_BY, '');
   return FORMULA_START.test(head) && !PLAIN_NUMBER.test(head);
+}
+
+/** A text as a cell holds it, before its quotes: after an apostrophe where a spreadsheet would run it. */
+export function guardedText(text: string): string {
+  return runsAsFormula(text) ? `'${text}` : text;
 }
 
 /** One cell as the file has it: a number bare, a text guarded and quoted, nothing as nothing. */
 export function csvCell(cell: ExportCell): string {
   if (typeof cell === 'number') return Number.isFinite(cell) ? String(cell) : '';
   if (cell === '') return '';
-  const guarded = runsAsFormula(cell) ? `'${cell}` : cell;
-  return `"${guarded.replaceAll('"', '""')}"`;
+  return `"${guardedText(cell).replaceAll('"', '""')}"`;
 }
 
 /** The rows as the text of a CSV file, its byte order mark first. */

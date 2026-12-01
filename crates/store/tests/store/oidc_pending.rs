@@ -15,6 +15,7 @@ use fvoci_store::{
 use crate::common;
 use crate::lock_gate::{Gate, ended};
 use crate::provider_tokens;
+use fvoci_store::testing::time_sql;
 
 const ISSUER: &str = "https://issuer.example.test";
 
@@ -354,7 +355,9 @@ async fn a_trial_does_not_end_in_an_account_that_waits_to_be_deleted() {
         .await
         .expect("set aside");
     test.execute_unchecked(&format!(
-        "UPDATE users SET deleted_at = 5, delete_after = 6 WHERE id = '{user}'"
+        "UPDATE users SET deleted_at = {}, delete_after = {} WHERE id = '{user}'",
+        time_sql(5),
+        time_sql(6)
     ))
     .await
     .expect("the account waits");

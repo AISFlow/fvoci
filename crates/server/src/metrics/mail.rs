@@ -1,8 +1,8 @@
-//! The metrics of outgoing mail: the messages given up, by kind and by why, and whether
-//! the way of sending is closed. No label names an address, an account or a reply of
-//! the mail provider.
+//! The metrics of outgoing mail: the messages the way took, the messages given up, by
+//! kind and by why, how many wait in each queue, and whether the way of sending is
+//! closed. No label names an address, an account or a reply of the mail provider.
 
-use prometheus::{IntCounter, IntCounterVec, IntGauge, Opts, Registry};
+use prometheus::{IntCounter, IntCounterVec, IntGauge, IntGaugeVec, Opts, Registry};
 
 use super::{Metrics, PREFIX};
 
@@ -83,17 +83,41 @@ impl MailFailure {
     }
 }
 
+/// The queues of outgoing mail, the values of the `queue` label.
+const QUEUES: [&str; 2] = ["recovery", "invitation"];
+
 /// The metrics of outgoing mail.
 #[derive(Debug)]
 pub(super) struct MailMetrics {
+    /// By [`MailKind::index`].
+    sent: [IntCounter; 4],
     /// By [`MailKind::index`], then by [`MailFailure::index`].
     failed: [[IntCounter; 2]; 4],
+    /// By queue, in the order of [`QUEUES`].
+    queue_depth: IntGaugeVec,
     path_down: IntGauge,
 }
 
 impl MailMetrics {
     /// Makes the metrics and registers them in `registry`, every count at zero.
     pub(super) fn register(registry: &Registry) -> prometheus::Result<Self> {
+        let sent = IntCounterVec::new(
+            Opts::new(
+                "mail_sent_total",
+                "How many messages the way of sending took, by kind (password_reset, \
+                 invitation, email_verification, email_change): with mail_failed_total, \
+                 the denominator of the share of mail that is given up. No message sent \
+                 and none failed leaves that share undefined, not zero.",
+            )
+            .namespace(PREFIX),
+            &["kind"],
+        )?;
+        registry.register(Box::new(sent.clone()))?;
+        let sent = MailKind::ALL.map(|kind| {
+            let counter = sent.with_label_values(&[kind.as_str()]);
+            counter.reset();
+            counter
+        });
         let failed = IntCounterVec::new(
             Opts::new(
                 "mail_failed_total",
@@ -123,11 +147,52 @@ impl MailMetrics {
             .namespace(PREFIX),
         )?;
         registry.register(Box::new(path_down.clone()))?;
-        Ok(Self { failed, path_down })
+        let queue_depth = IntGaugeVec::new(
+            Opts::new(
+                "mail_queue_depth",
+                "How many messages hold a place in a queue now, by queue: recovery \
+                 (password resets, confirmations of an address), invitation. They wait \
+                 for their turn or for another attempt, or are being sent; as the last \
+                 scrape found them. Kept in memory only.",
+            )
+            .namespace(PREFIX),
+            &["queue"],
+        )?;
+        registry.register(Box::new(queue_depth.clone()))?;
+        for queue in QUEUES {
+            queue_depth.with_label_values(&[queue]).set(0);
+        }
+        Ok(Self {
+            sent,
+            failed,
+            queue_depth,
+            path_down,
+        })
     }
 }
 
 impl Metrics {
+    /// Counts a message of `kind` that the way of sending took.
+    pub(crate) fn mail_sent(&self, kind: MailKind) {
+        if let Some(kept) = &self.kept {
+            kept.mail.sent[kind.index()].inc();
+        }
+    }
+
+    /// Sets how many messages hold a place in the recovery queue and in the invitation
+    /// queue.
+    pub(crate) fn set_mail_queue(&self, recovery: usize, invitation: usize) {
+        let Some(kept) = &self.kept else {
+            return;
+        };
+        for (queue, depth) in QUEUES.into_iter().zip([recovery, invitation]) {
+            kept.mail
+                .queue_depth
+                .with_label_values(&[queue])
+                .set(i64::try_from(depth).unwrap_or(i64::MAX));
+        }
+    }
+
     /// Counts a message of `kind` that was given up, for `class`.
     pub(crate) fn mail_failed(&self, kind: MailKind, class: MailFailure) {
         if let Some(kept) = &self.kept {
@@ -162,5 +227,42 @@ mod tests {
         for (place, class) in MailFailure::ALL.into_iter().enumerate() {
             assert_eq!(class.index(), place, "{class:?}");
         }
+    }
+
+    #[test]
+    fn the_queue_depth_is_what_was_set_last() {
+        let metrics = Metrics::kept().expect("the metrics register");
+        let depth = |queue: &str| {
+            metrics.kept.as_ref().map_or(-1, |kept| {
+                kept.mail.queue_depth.with_label_values(&[queue]).get()
+            })
+        };
+        assert_eq!((depth("recovery"), depth("invitation")), (0, 0));
+        metrics.set_mail_queue(3, 12);
+        assert_eq!((depth("recovery"), depth("invitation")), (3, 12));
+        metrics.set_mail_queue(0, 11);
+        assert_eq!(
+            (depth("recovery"), depth("invitation")),
+            (0, 11),
+            "a queue that emptied is not left at what it held"
+        );
+    }
+
+    #[test]
+    fn a_sent_message_is_counted_under_its_kind_only() {
+        let metrics = Metrics::kept().expect("the metrics register");
+        metrics.mail_sent(MailKind::Invitation);
+        metrics.mail_sent(MailKind::Invitation);
+        metrics.mail_sent(MailKind::EmailChange);
+        let sent = |kind: MailKind| {
+            metrics
+                .kept
+                .as_ref()
+                .map_or(0, |kept| kept.mail.sent[kind.index()].get())
+        };
+        assert_eq!(sent(MailKind::Invitation), 2);
+        assert_eq!(sent(MailKind::EmailChange), 1);
+        assert_eq!(sent(MailKind::PasswordReset), 0);
+        assert_eq!(sent(MailKind::EmailVerification), 0);
     }
 }

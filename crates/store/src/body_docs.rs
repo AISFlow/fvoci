@@ -14,7 +14,7 @@ use crate::Store;
 use crate::block_derived::{self, Before};
 use crate::blocks;
 use crate::body_versions::{self, BodyBefore, BodyWrite};
-use crate::db::{FromRow, Id, OptId, Param, Row, Scope, Sql, SqlFragment};
+use crate::db::{FromRow, Id, OptId, Param, Row, Scope, Sql, SqlFragment, Time};
 use crate::error::StoreError;
 use crate::file_refs::{self, NewBodyFiles};
 use crate::notification_noting::Telling;
@@ -207,8 +207,8 @@ impl Store {
                 .push(", 0, 0, 0")
                 .push_bind(", ", Param::Bytes(body_digest.to_vec()))
                 .push(", 1")
-                .push_bind(", ", now)
-                .push_bind(", ", now)
+                .push_bind(", ", Time(now))
+                .push_bind(", ", Time(now))
                 .push(")");
             scope.execute(sql).await?;
             Ok(())
@@ -282,7 +282,7 @@ impl Store {
                 sql.push_bind(", agent_token_id = ", Id(token_id))
                     .push_bind(", agent_token_name = ", token_name.as_str());
             }
-            sql.push_bind(", updated_at = ", now);
+            sql.push_bind(", updated_at = ", Time(now));
             where_as_read(&mut sql, block_id, as_read);
             sql.push(" RETURNING log_end");
             let Some(new_end) = scope.first::<i64>(sql).await? else {
@@ -310,7 +310,7 @@ impl Store {
                         .push_bind(", ", seq)
                         .push_bind(", ", Param::Bytes(bytes.to_vec()))
                         .push_bind(", ", OptId(written_by))
-                        .push_bind(", ", now)
+                        .push_bind(", ", Time(now))
                         .push_bind(", ", OptId(token_id))
                         .push(")");
                 }
@@ -345,7 +345,7 @@ impl Store {
             let mut sql = scope.sql("UPDATE body_docs SET state = ");
             sql.bind(Param::Bytes(state.to_vec()))
                 .push_bind(", state_seq = ", through_seq)
-                .push_bind(", updated_at = ", scope.now_millis());
+                .push_bind(", updated_at = ", Time(scope.now_millis()));
             where_as_read(&mut sql, block_id, as_read);
             if scope.execute(sql).await? == 0 {
                 return Err(not_as_read(scope, block_id).await);
@@ -381,7 +381,7 @@ impl Store {
             sql.bind(Param::Bytes(state.to_vec()))
                 .push(", state_seq = log_end, projected_seq = log_end, epoch = epoch + 1")
                 .push_bind(", body_digest = ", Param::Bytes(body_digest.to_vec()))
-                .push_bind(", updated_at = ", scope.now_millis());
+                .push_bind(", updated_at = ", Time(scope.now_millis()));
             where_as_read(&mut sql, block_id, as_read);
             sql.push(" RETURNING epoch");
             let Some(epoch) = scope.first::<i64>(sql).await? else {
@@ -604,7 +604,7 @@ impl FromRow for LoggedUpdate {
             seq: row.int(0)?,
             bytes: row.bytes(1)?,
             written_by: row.id(2)?,
-            written_at: row.int(3)?,
+            written_at: row.time(3)?,
         })
     }
 }

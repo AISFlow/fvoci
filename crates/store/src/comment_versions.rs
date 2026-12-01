@@ -13,7 +13,7 @@ use fvoci_model::{Block, BlockType, Body, CommentVersion};
 use serde_json::Value;
 
 use crate::Store;
-use crate::db::{Id, OptId, Param, Scope, SqlFragment, to_json_text};
+use crate::db::{Id, OptId, Param, Scope, SqlFragment, Time, to_json_text};
 use crate::error::StoreError;
 
 /// How many earlier versions of a comment the store keeps unless told otherwise.
@@ -64,7 +64,7 @@ impl Store {
                             document => Some(Body::from_stored(document)),
                         },
                         written_by: row.id(2)?,
-                        written_at: row.int(3)?,
+                        written_at: row.time(3)?,
                     })
                 })
                 .collect()
@@ -164,7 +164,7 @@ async fn insert(
         )
         .push_bind(", ", files)
         .push_bind(", ", OptId(written_by))
-        .push_bind(", ", written_at)
+        .push_bind(", ", Time(written_at))
         .push(")");
     scope.execute(sql).await?;
     Ok(())

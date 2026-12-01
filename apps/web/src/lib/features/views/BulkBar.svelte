@@ -57,9 +57,11 @@
      * were `deleted`. Without it, on that card's element (`[data-card]`).
      */
     onLeave?: (cardIds: readonly string[], deleted: boolean) => void;
+    /** False when the parent view already mounts a persistent live status region for the count. */
+    liveCount?: boolean;
   }
 
-  let { board, view, selection, onLeave }: Props = $props();
+  let { board, view, selection, onLeave, liveCount = true }: Props = $props();
 
   interface Role {
     template: PropertyTemplate;
@@ -240,14 +242,14 @@
   bind:this={wrapper}
   class="@container/bulk pointer-events-none absolute inset-x-0 bottom-[calc(max(var(--safe-bottom),var(--keyboard,0px))+min(var(--safe-bottom),var(--keyboard,0px),var(--fab-room,0px))+var(--fab-room,0px)+0.5rem)] z-30 flex flex-col items-center gap-1 px-2"
 >
-  {#if selection.full}
-    <p
-      role="status"
-      class="pointer-events-auto rounded-md bg-foreground px-2 py-1 text-xs text-background shadow"
-    >
-      {m.bulk_full({ limit: CARD_BATCH_LIMIT })}
-    </p>
-  {/if}
+  <p
+    role="status"
+    class={selection.full
+      ? 'pointer-events-auto rounded-md bg-foreground px-2 py-1 text-xs text-background shadow'
+      : 'sr-only'}
+  >
+    {selection.full ? m.bulk_full({ limit: CARD_BATCH_LIMIT }) : ''}
+  </p>
   <div
     role="group"
     aria-label={m.bulk_actions()}
@@ -256,7 +258,7 @@
   >
     <!-- Narrower than 360 pixels the count shows its number alone; it still says it whole. -->
     <span
-      role="status"
+      role={liveCount ? 'status' : undefined}
       data-slot="bulk-count"
       class="shrink-0 px-2 text-sm font-medium whitespace-nowrap tabular-nums @max-[22.5rem]/bulk:px-1.5"
     >

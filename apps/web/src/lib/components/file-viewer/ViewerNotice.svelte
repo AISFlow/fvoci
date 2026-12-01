@@ -44,6 +44,7 @@
         ? m.viewer_too_large({ size: humanFileSize(LIMITS.bytes) })
         : m.viewer_unpacks_too_large();
     if (status.name === 'unknown') return m.viewer_unknown();
+    if (status.name === 'hangul-off') return m.viewer_hangul_off();
     if (status.name === 'failed') return FAILURE[status.reason]();
     return late ? m.viewer_late() : undefined;
   });

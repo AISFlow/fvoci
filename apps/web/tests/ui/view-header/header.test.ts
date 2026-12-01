@@ -49,7 +49,6 @@ const TWO_VIEWS: SeedTemplate = {
         visibleGroups: [],
         hiddenGroups: [],
         sort: [],
-        cardOrder: ['c1', 'c2', 'c3'],
         filter: EMPTY_FILTER,
       },
     },

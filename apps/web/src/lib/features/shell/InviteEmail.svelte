@@ -84,7 +84,9 @@
       ></textarea>
       <p id="{uid}-hint" class="text-xs text-muted-foreground">{hint}</p>
       {#if problem}<p class="text-sm text-destructive" role="alert">{problem}</p>{/if}
-      {#if queued}<p class="text-sm" role="status">{m.mail_queued()}</p>{/if}
+      <p class={['text-sm', !queued && 'sr-only']} role="status">
+        {queued ? m.mail_queued() : ''}
+      </p>
       <Button
         type="submit"
         variant="outline"

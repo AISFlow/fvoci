@@ -222,7 +222,12 @@
       </li>
     {/if}
   </ul>
-  {#if rows.length === 0}
-    <p class="px-2 py-1.5 text-sm text-muted-foreground" role="status">{emptyText}</p>
+  {#if emptyText !== ''}
+    <p
+      class={['px-2 py-1.5 text-sm text-muted-foreground', rows.length > 0 && 'sr-only']}
+      role="status"
+    >
+      {rows.length === 0 ? emptyText : ''}
+    </p>
   {/if}
 </div>

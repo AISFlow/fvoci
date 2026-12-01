@@ -12,6 +12,7 @@
 //! connection's seat among their rooms (`crate::collab::Seat`).
 
 mod block_message;
+mod broadcasts;
 mod connection;
 mod delivery;
 mod favorites;
@@ -38,18 +39,17 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use fvoci_model::{
-    Block, BlockType, Category, ClientConfig, Container, ContainerCategoryWebsocketData,
-    ContainerMember, LoginOrigin, Session,
+    Block, BlockType, BodySummary, CardPreview, Category, ClientConfig, Container,
+    ContainerCategoryWebsocketData, ContainerMember, LoginOrigin, Session,
 };
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
-use crate::app::{Audience, Former, SessionKept, SessionMade};
+use crate::app::{Audience, SessionKept, SessionMade};
 use crate::auth::limiter::AddressKey;
 use crate::auth::{Authenticator, now_millis};
 use crate::metrics::{Disconnect, Metrics};
-use crate::permissions::ContainerScope;
 
 /// Whose connection a websocket is: the session its handshake came with, and the token
 /// that session was found under.
@@ -517,10 +517,47 @@ impl Hub {
         if followers.is_empty() && !self.listeners().by_workspace.contains_key(workspace_id) {
             return;
         }
-        let recipients = self.workspace_listeners(workspace_id);
         // On the heap: a card's message holds a copy of its block, which would make
         // every future that tells of a block the larger.
         let message = Box::new(UpdateBlockMessage::new(workspace_id, block));
+        self.send_block_message(block, followers, message).await;
+    }
+
+    /// Tells the same listeners as [`Hub::broadcast_block_change`] of a card, a page or
+    /// an entry whose body was written, read without the body (`block`), with what was
+    /// worked out of the body when it was stored (`summary`, `preview`): the message is
+    /// the one the block with its body makes, and the body, which may be megabytes, is
+    /// neither read nor walked again.
+    pub async fn broadcast_summarized_block_change(
+        &self,
+        workspace_id: &str,
+        block: &Block,
+        summary: BodySummary,
+        preview: CardPreview,
+    ) {
+        let followers = self.block_followers(block);
+        if followers.is_empty() && !self.listeners().by_workspace.contains_key(workspace_id) {
+            return;
+        }
+        let message = Box::new(UpdateBlockMessage::summarized(
+            workspace_id,
+            block,
+            summary,
+            preview,
+        ));
+        self.send_block_message(block, followers, message).await;
+    }
+
+    /// Sends `message` of `block` to the listeners of its workspace who read its board
+    /// and to `followers`, the connections that follow it or its parent.
+    async fn send_block_message(
+        &self,
+        block: &Block,
+        followers: Vec<(ListenerId, String)>,
+        message: Box<UpdateBlockMessage<'_>>,
+    ) {
+        let workspace_id = message.workspace_id();
+        let recipients = self.workspace_listeners(workspace_id);
         self.send(
             &recipients,
             &*message,
@@ -570,287 +607,6 @@ impl Hub {
             ..Block::default()
         };
         self.broadcast_block_change(workspace_id, &block).await;
-    }
-
-    /// Tells those who read a board that is deleted by now that one of its blocks was
-    /// deleted, with the message of [`Self::broadcast_block_delete`].
-    ///
-    /// The memberships went with the board, so the caller says who read it.
-    pub async fn broadcast_block_delete_with_container(
-        &self,
-        workspace_id: &str,
-        block_id: &str,
-        container_id: &str,
-        block_type: BlockType,
-        former: Former<'_>,
-    ) {
-        let now = now_millis();
-        let block = Block {
-            id: block_id.to_owned(),
-            container_id: container_id.to_owned(),
-            block_type,
-            updated_at: now,
-            deleted_at: Some(now),
-            ..Block::default()
-        };
-        let message = UpdateBlockMessage::new(workspace_id, &block);
-        self.send_to_former(workspace_id, &message, former).await;
-    }
-
-    /// Tells the board's members in the workspace that the board changed.
-    pub async fn broadcast_container_change(&self, workspace_id: &str, container: &Container) {
-        let message = UpdateContainerMessage {
-            kind: "containerChanged",
-            workspace_id,
-            container,
-        };
-        let recipients = self.workspace_listeners(workspace_id);
-        self.send(
-            &recipients,
-            &message,
-            Access::Members {
-                workspace: workspace_id,
-                readers: Readers::Now(&container.id),
-                also: None,
-            },
-        )
-        .await;
-    }
-
-    /// Tells those who read the board that it was deleted. The message is a board change
-    /// whose board has only its identifiers and the deletion time.
-    ///
-    /// The memberships went with the board, so the caller says who read it. It is told
-    /// so as well to those who read an open wiki that was made private, as they read it
-    /// no longer: the caller says who read it before.
-    pub async fn broadcast_container_delete(
-        &self,
-        workspace_id: &str,
-        container_id: &str,
-        former: Former<'_>,
-    ) {
-        let container = gone_container(workspace_id, container_id);
-        let message = UpdateContainerMessage {
-            kind: "containerChanged",
-            workspace_id,
-            container: &container,
-        };
-        self.send_to_former(workspace_id, &message, former).await;
-    }
-
-    /// Tells who read the board as it was, `scope`, without holding a role on it, that
-    /// it is gone for them, with the message of [`Self::broadcast_container_delete`]: an
-    /// open wiki made private. Its `members` read it still, and are not told.
-    pub async fn broadcast_closed_to_others(
-        &self,
-        workspace_id: &str,
-        container_id: &str,
-        members: &[ContainerMember],
-        scope: ContainerScope,
-    ) {
-        let container = gone_container(workspace_id, container_id);
-        let message = UpdateContainerMessage {
-            kind: "containerChanged",
-            workspace_id,
-            container: &container,
-        };
-        let in_workspace = self.workspace_listeners(workspace_id);
-        let recipients: Vec<ListenerId> = {
-            let listeners = self.listeners();
-            in_workspace
-                .into_iter()
-                .filter(|id| {
-                    listeners.by_id.get(id).is_some_and(|listener| {
-                        !members
-                            .iter()
-                            .any(|member| member.user_id == listener.user_id)
-                    })
-                })
-                .collect()
-        };
-        let readers = Readers::Former {
-            members: &[],
-            scope,
-        };
-        self.send(
-            &recipients,
-            &message,
-            Access::Members {
-                workspace: workspace_id,
-                readers,
-                also: None,
-            },
-        )
-        .await;
-    }
-
-    /// Tells who read a board that is gone of `message`: its members, and of an open
-    /// wiki whoever works in the workspace, as they are in it now.
-    async fn send_to_former(
-        &self,
-        workspace_id: &str,
-        message: &impl Outgoing,
-        former: Former<'_>,
-    ) {
-        let recipients = self.workspace_listeners(workspace_id);
-        let readers = Readers::Former {
-            members: former.members,
-            scope: former.scope,
-        };
-        self.send(
-            &recipients,
-            message,
-            Access::Members {
-                workspace: workspace_id,
-                readers,
-                also: None,
-            },
-        )
-        .await;
-    }
-
-    /// Tells the board's members in the workspace that a membership changed.
-    pub async fn broadcast_member_change(
-        &self,
-        workspace_id: &str,
-        container_id: &str,
-        member: &ContainerMember,
-    ) {
-        let message = UpdateMemberMessage {
-            kind: "containerMemberChanged",
-            workspace_id,
-            member,
-        };
-        let recipients = self.workspace_listeners(workspace_id);
-        self.send(
-            &recipients,
-            &message,
-            Access::Members {
-                workspace: workspace_id,
-                readers: Readers::Now(container_id),
-                also: None,
-            },
-        )
-        .await;
-    }
-
-    /// Tells the board's members in the workspace, and the removed user, that a membership
-    /// ended.
-    pub async fn broadcast_member_delete(
-        &self,
-        workspace_id: &str,
-        container_id: &str,
-        user_id: &str,
-    ) {
-        let message = RemoveMemberMessage {
-            kind: "containerMemberRemoved",
-            workspace_id,
-            member: RemovedMemberRef {
-                container_id,
-                user_id,
-            },
-        };
-        let recipients = self.workspace_listeners(workspace_id);
-        self.send(
-            &recipients,
-            &message,
-            Access::Members {
-                workspace: workspace_id,
-                readers: Readers::Now(container_id),
-                also: Some(user_id),
-            },
-        )
-        .await;
-    }
-
-    /// Tells whoever follows the workspace and sees the person, a member of it
-    /// (`permissions::sees_person`, by name), that the person's name changed.
-    pub async fn broadcast_person_change(&self, workspace_id: &str, user_id: &str) {
-        let message = UpdateUserMessage {
-            kind: "userChanged",
-            workspace_id,
-            user_id,
-        };
-        let recipients = self.workspace_listeners(workspace_id);
-        self.send(
-            &recipients,
-            &message,
-            Access::Seers {
-                workspace: workspace_id,
-                person: user_id,
-            },
-        )
-        .await;
-    }
-
-    /// Tells every connection that the client configuration changed.
-    pub async fn broadcast_config_change(&self, client_config: &ClientConfig) {
-        let message = UpdateClientConfigMessage {
-            kind: "clientConfigChanged",
-            client_config,
-        };
-        let recipients: Vec<ListenerId> = self.listeners().by_id.keys().copied().collect();
-        self.send(&recipients, &message, Access::All).await;
-    }
-
-    /// Tells the category's owner that it changed.
-    pub async fn broadcast_category_change(&self, category: &Category) {
-        let message = UpdateCategoryMessage {
-            kind: "categoryChanged",
-            workspace_id: &category.workspace_id,
-            category: Some(category),
-            container_categories: &[],
-        };
-        self.send_to_user(&category.workspace_id, &category.user_id, &message)
-            .await;
-    }
-
-    /// Tells a user that boards moved between their categories or were hidden.
-    pub async fn broadcast_category_container_change(
-        &self,
-        workspace_id: &str,
-        user_id: &str,
-        container_categories: &[ContainerCategoryWebsocketData],
-    ) {
-        let message = UpdateCategoryMessage {
-            kind: "containerCategoriesChanged",
-            workspace_id,
-            category: None,
-            container_categories,
-        };
-        self.send_to_user(workspace_id, user_id, &message).await;
-    }
-
-    /// Tells a user the new order of their categories.
-    pub async fn broadcast_category_reorder(
-        &self,
-        workspace_id: &str,
-        user_id: &str,
-        category_order: &[String],
-    ) {
-        let message = CategoryReorderMessage {
-            kind: "categoriesReordered",
-            category_order,
-            workspace_id,
-        };
-        self.send_to_user(workspace_id, user_id, &message).await;
-    }
-
-    /// Tells a user the new order of the boards in one of their categories.
-    pub async fn broadcast_category_containers_reorder(
-        &self,
-        workspace_id: &str,
-        user_id: &str,
-        category_id: &str,
-        container_order: &[String],
-    ) {
-        let message = CategoryContainersReorderMessage {
-            kind: "categoryContainersReordered",
-            category_id,
-            container_order,
-            workspace_id,
-        };
-        self.send_to_user(workspace_id, user_id, &message).await;
     }
 
     fn workspace_listeners(&self, workspace_id: &str) -> Vec<ListenerId> {
@@ -941,19 +697,6 @@ fn unsubscribe_from_blocks(listeners: &mut Listeners, id: ListenerId, block_ids:
     }
     for block_id in block_ids {
         remove_from(&mut listeners.by_block, block_id, id);
-    }
-}
-
-/// A board as it is told once gone: only its identifiers and the time it went, as
-/// its deletion and the closing of an open wiki to who did not join it are told.
-fn gone_container(workspace_id: &str, container_id: &str) -> Container {
-    let now = now_millis();
-    Container {
-        id: container_id.to_owned(),
-        workspace_id: workspace_id.to_owned(),
-        updated_at: now,
-        deleted_at: Some(now),
-        ..Container::default()
     }
 }
 

@@ -1,7 +1,7 @@
 //! Reading a database's migration record and role privileges before running or skipping
 //! migrations.
 
-use super::{A_SCHEMA_TABLE, MIGRATIONS_TABLE, Step, migrator, pre_baseline};
+use super::{A_SCHEMA_TABLE, MIGRATIONS_TABLE, Step, migrator};
 use crate::Store;
 use crate::db::{Dialect, Scope};
 use crate::error::StoreError;
@@ -15,23 +15,18 @@ pub(crate) enum SchemaState {
     /// Some of this build's migrations are not recorded yet (none, if the database is
     /// empty); what is recorded is this build's.
     Behind,
-    /// The record is the one the last server before the baseline wrote: every migration
-    /// of its chain, each with its checksum and applied, and no change of the data that
-    /// follows them left to do. The schema is the baseline's already; only the record is
-    /// to be replaced ([`super::re_anchor`]).
-    BeforeBaseline,
     /// The record is not this build's: why, as the migrator would say it.
     Foreign(String),
 }
 
 /// A row of the record of the migrations.
 #[derive(Debug, PartialEq, Eq)]
-pub(super) struct Recorded {
-    pub(super) version: i64,
+struct Recorded {
+    version: i64,
     /// The SHA-384 of the migration's file.
-    pub(super) checksum: Vec<u8>,
+    checksum: Vec<u8>,
     /// Whether it was applied: `false` for one that failed.
-    pub(super) applied: bool,
+    applied: bool,
 }
 
 /// Reads where the database's schema stands, from the record of the migrations.
@@ -52,9 +47,6 @@ pub(crate) async fn state(store: &Store, steps: &[Step]) -> Result<SchemaState, 
                 return Ok(SchemaState::Behind);
             }
             let recorded = record(scope).await?;
-            if let Some(state) = before_baseline(scope, &recorded).await? {
-                return Ok(state);
-            }
             for Recorded {
                 version,
                 checksum,
@@ -87,7 +79,7 @@ pub(crate) async fn state(store: &Store, steps: &[Step]) -> Result<SchemaState, 
 }
 
 /// The record of the migrations, oldest first.
-pub(super) async fn record(scope: &mut Scope<'_>) -> Result<Vec<Recorded>, StoreError> {
+async fn record(scope: &mut Scope<'_>) -> Result<Vec<Recorded>, StoreError> {
     let sql = scope.sql("SELECT version, checksum, success FROM _sqlx_migrations ORDER BY version");
     scope
         .fetch_all(sql)
@@ -101,97 +93,6 @@ pub(super) async fn record(scope: &mut Scope<'_>) -> Result<Vec<Recorded>, Store
             })
         })
         .collect()
-}
-
-/// Where a record that the servers before the baseline wrote stands: [`None`] for a
-/// record that is not one of theirs, whose migration 1 is not the first file of their
-/// chain. Theirs is [`SchemaState::BeforeBaseline`] only if it is the whole record of
-/// the last of them and that server did what it does to the data after its migrations;
-/// anything less is refused, with what to do, because the baseline holds the schema of
-/// the end of the chain alone.
-pub(super) async fn before_baseline(
-    scope: &mut Scope<'_>,
-    recorded: &[Recorded],
-) -> Result<Option<SchemaState>, StoreError> {
-    let chain = pre_baseline::record(scope.dialect());
-    let (Some(first), Some(chain_first), Some(chain_last)) =
-        (recorded.first(), chain.first(), chain.last())
-    else {
-        return Ok(None);
-    };
-    if (first.version, hexadecimal(&first.checksum).as_str()) != *chain_first {
-        return Ok(None);
-    }
-    let last = chain_last.0;
-    if let Some(gap) = gap_from_the_chain(recorded, chain) {
-        return Ok(Some(SchemaState::Foreign(format!(
-            "the database's record of schema migrations is the one of a server before the \
-             baseline, but {gap}: open it with the last server before the baseline first \
-             (tag pre-baseline), which brings it to migration {last}, then with this one"
-        ))));
-    }
-    let pending = pending_data_steps(scope).await?;
-    if !pending.is_empty() {
-        return Ok(Some(SchemaState::Foreign(format!(
-            "the database's schema is the one before the baseline, but the changes of the \
-             data that follow its migrations are not done ({}): open it with the last server \
-             before the baseline first (tag pre-baseline), then with this one",
-            pending.join(", ")
-        ))));
-    }
-    Ok(Some(SchemaState::BeforeBaseline))
-}
-
-/// How a record of the servers before the baseline falls short of the whole chain of
-/// the last of them, in the words of the refusal; [`None`] if it is that chain.
-fn gap_from_the_chain(recorded: &[Recorded], chain: &[(i64, &str)]) -> Option<String> {
-    for (index, (version, checksum)) in chain.iter().enumerate() {
-        let Some(row) = recorded.get(index) else {
-            let reached = recorded.last().map_or(0, |row| row.version);
-            return Some(format!("it ends at migration {reached}"));
-        };
-        if row.version != *version {
-            return Some(format!(
-                "it holds migration {} where that server has migration {version}",
-                row.version
-            ));
-        }
-        if hexadecimal(&row.checksum) != *checksum {
-            return Some(format!(
-                "its migration {version} differs from that server's"
-            ));
-        }
-        if !row.applied {
-            return Some(format!(
-                "its migration {version} failed when it was applied"
-            ));
-        }
-    }
-    recorded.get(chain.len()).map(|row| {
-        format!(
-            "it holds migration {}, which that server does not know",
-            row.version
-        )
-    })
-}
-
-/// The changes of the data that a migration before the baseline left to the server and
-/// that are not done yet, by name.
-async fn pending_data_steps(scope: &mut Scope<'_>) -> Result<Vec<String>, StoreError> {
-    let sql = scope.sql("SELECT name FROM data_steps ORDER BY name");
-    scope.all(sql).await
-}
-
-/// Bytes in lowercase hexadecimal, as the record of the servers before the baseline is
-/// written.
-pub(super) fn hexadecimal(bytes: &[u8]) -> String {
-    bytes
-        .iter()
-        .fold(String::with_capacity(bytes.len() * 2), |mut text, byte| {
-            use std::fmt::Write as _;
-            write!(text, "{byte:02x}").expect("a String takes what is written to it");
-            text
-        })
 }
 
 /// Whether the record of the migrations is in the schema the role works in. On

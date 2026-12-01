@@ -20,7 +20,7 @@ use fvoci_model::{
 
 use crate::Store;
 use crate::audit::{self, AuditEntry};
-use crate::db::{Dialect, FromRow, Id, LockRank, OptId, Row, RowLock, Scope};
+use crate::db::{Dialect, FromRow, Id, LockRank, OptId, Row, RowLock, Scope, Time};
 use crate::error::StoreError;
 use crate::oidc::{Identity, StoredProvider};
 
@@ -197,8 +197,8 @@ impl Store {
                         ", ",
                         crate::db::Param::OptText(origin.and_then(|origin| origin.subject)),
                     )
-                    .push_bind(", ", token.created_at)
-                    .push_bind(", ", token.expires_at)
+                    .push_bind(", ", Time(token.created_at))
+                    .push_bind(", ", Time(token.expires_at))
                     .push(")");
                 scope.execute(sql).await?;
                 for granted in token.workspaces {
@@ -255,7 +255,7 @@ impl Store {
             );
             sql.bind(token_digest)
                 .push(" AND t.revoked_at IS NULL")
-                .push_bind(" AND t.expires_at > ", now)
+                .push_bind(" AND t.expires_at > ", Time(now))
                 .push(" AND u.deleted_at IS NULL");
             let Some(row) = scope.fetch_optional(sql).await? else {
                 return Ok(None);
@@ -269,9 +269,9 @@ impl Store {
                 allow_personal_space: row.bool(4)?,
                 notify_self: row.bool(5)?,
                 origin_provider_id: Some(origin_provider_id).filter(|id| !id.is_empty()),
-                last_used_at: row.opt_int(7)?,
-                created_at: row.int(8)?,
-                expires_at: row.int(9)?,
+                last_used_at: row.opt_time(7)?,
+                created_at: row.time(8)?,
+                expires_at: row.time(9)?,
             }))
         })
         .await
@@ -291,13 +291,13 @@ impl Store {
     ) -> Result<(), StoreError> {
         self.with_write_conn(async |scope| {
             let mut sql = scope.sql("UPDATE api_tokens SET last_used_at = ");
-            sql.bind(now)
+            sql.bind(Time(now))
                 .push_bind(
                     ", last_used_address = ",
                     crate::db::Param::OptText(address.map(str::to_owned)),
                 )
                 .push_bind(" WHERE id = ", Id(token_id))
-                .push_bind(" AND (last_used_at IS NULL OR last_used_at < ", now)
+                .push_bind(" AND (last_used_at IS NULL OR last_used_at < ", Time(now))
                 .push(")");
             scope.execute(sql).await?;
             Ok(())
@@ -389,7 +389,7 @@ impl Store {
     ) -> Result<bool, StoreError> {
         self.with_write_conn(async |scope| {
             let mut sql = scope.sql("UPDATE api_tokens SET revoked_at = ");
-            sql.bind(now)
+            sql.bind(Time(now))
                 .push_bind(" WHERE id = ", Id(token_id))
                 .push_bind(" AND user_id = ", Id(user_id))
                 .push(" AND revoked_at IS NULL");
@@ -417,7 +417,7 @@ impl Store {
             sql.push("EXISTS (SELECT 1 FROM api_token_workspaces AS tw WHERE tw.token_id = t.id")
                 .push_bind(" AND tw.org_id = ", org.clone())
                 .push(") AND t.revoked_at IS NULL")
-                .push_bind(" AND t.expires_at > ", now)
+                .push_bind(" AND t.expires_at > ", Time(now))
                 .push(" ORDER BY t.created_at DESC, t.id");
             let rows = scope.fetch_all(sql).await?;
             let mut tokens: Vec<ApiToken> = rows
@@ -464,7 +464,7 @@ impl Store {
                     .sql("SELECT t.user_id, t.token_prefix FROM api_tokens AS t WHERE t.id = ");
                 sql.bind(Id(token_id))
                     .push(" AND t.revoked_at IS NULL")
-                    .push_bind(" AND t.expires_at > ", now)
+                    .push_bind(" AND t.expires_at > ", Time(now))
                     .push_lock(scope.row_lock(LockRank::ApiToken, token_id, RowLock::Update));
                 let Some(row) = scope.fetch_optional(sql).await? else {
                     return Ok(false);
@@ -477,7 +477,7 @@ impl Store {
                     return Ok(false);
                 }
                 let mut sql = scope.sql("UPDATE api_tokens SET revoked_at = ");
-                sql.bind(now)
+                sql.bind(Time(now))
                     .push_bind(" WHERE id = ", Id(token_id))
                     .push_bind(" AND allow_personal_space = ", false)
                     .push(
@@ -520,7 +520,7 @@ async fn admitted(
     let mut sql = scope.sql("SELECT id FROM sessions WHERE id = ");
     sql.bind(Id(token.session_id))
         .push_bind(" AND user_id = ", Id(token.user_id))
-        .push_bind(" AND expires_at > ", token.created_at)
+        .push_bind(" AND expires_at > ", Time(token.created_at))
         .push_lock(scope.row_lock(LockRank::Session, token.session_id, RowLock::Share));
     if !scope.exists(sql).await? {
         return Ok(Err(Issuance::SessionEnded));
@@ -528,7 +528,7 @@ async fn admitted(
     let mut sql = scope.sql("SELECT COUNT(*) FROM api_tokens WHERE user_id = ");
     sql.bind(Id(token.user_id))
         .push(" AND revoked_at IS NULL")
-        .push_bind(" AND expires_at > ", token.created_at);
+        .push_bind(" AND expires_at > ", Time(token.created_at));
     let live: i64 = scope.first(sql).await?.unwrap_or(0);
     if usize::try_from(live).unwrap_or(usize::MAX) >= API_TOKEN_MAX_LIVE {
         return Ok(Err(Issuance::TooMany));
@@ -590,7 +590,7 @@ async fn provider_of_session(
 /// Takes back every token of an account: with its sessions, in their transaction.
 pub(crate) async fn revoke_of_user(scope: &mut Scope<'_>, user_id: &str) -> Result<(), StoreError> {
     let mut sql = scope.sql("UPDATE api_tokens SET revoked_at = ");
-    sql.bind(scope.now_millis())
+    sql.bind(Time(scope.now_millis()))
         .push_bind(" WHERE user_id = ", Id(user_id))
         .push(" AND revoked_at IS NULL");
     scope.execute(sql).await?;
@@ -607,7 +607,7 @@ pub(crate) async fn revoke_of_identity(
     identity: Identity<'_>,
 ) -> Result<(), StoreError> {
     let mut sql = scope.sql("UPDATE api_tokens SET revoked_at = ");
-    sql.bind(scope.now_millis())
+    sql.bind(Time(scope.now_millis()))
         .push_bind(" WHERE user_id = ", Id(user_id))
         .push_bind(" AND origin_issuer = ", identity.issuer)
         .push_bind(
@@ -679,7 +679,7 @@ struct SignedComments {
 const SIGNED_COMMENTS: [SignedComments; 2] = [
     SignedComments {
         unsign: [
-            "UPDATE blocks SET fields = (fields::jsonb - 'agentTokenName')::json \
+            "UPDATE blocks SET fields = fields - 'agentTokenName' \
              WHERE fields->>'agentTokenName' IN ",
             "UPDATE blocks SET fields = json_remove(fields, '$.agentTokenName') \
              WHERE json_extract(fields, '$.agentTokenName') IN ",
@@ -690,7 +690,7 @@ const SIGNED_COMMENTS: [SignedComments; 2] = [
     },
     SignedComments {
         unsign: [
-            "UPDATE deleted_blocks SET block = (block::jsonb #- '{fields,agentTokenName}')::json \
+            "UPDATE deleted_blocks SET block = block #- '{fields,agentTokenName}' \
              WHERE block->'fields'->>'agentTokenName' IN ",
             "UPDATE deleted_blocks SET block = json_remove(block, '$.fields.agentTokenName') \
              WHERE json_extract(block, '$.fields.agentTokenName') IN ",
@@ -768,7 +768,7 @@ async fn revoke_of_provider(
     keeping_revision: Option<i64>,
 ) -> Result<(), StoreError> {
     let mut sql = scope.sql("UPDATE api_tokens SET revoked_at = ");
-    sql.bind(scope.now_millis())
+    sql.bind(Time(scope.now_millis()))
         .push_bind(" WHERE origin_provider_id = ", Id(provider_id))
         .push(" AND revoked_at IS NULL");
     if let Some(revision) = keeping_revision {
@@ -784,7 +784,7 @@ pub(crate) async fn revoke_of_organization_providers(
     scope: &mut Scope<'_>,
 ) -> Result<(), StoreError> {
     let mut sql = scope.sql("UPDATE api_tokens SET revoked_at = ");
-    sql.bind(scope.now_millis())
+    sql.bind(Time(scope.now_millis()))
         .push(" WHERE revoked_at IS NULL AND origin_provider_id IN (SELECT id FROM oidc_providers WHERE org_id = ")
         .bind(scope.org()?)
         .push(")");
@@ -873,10 +873,10 @@ impl FromRow for ApiToken {
             workspaces: Vec::new(),
             allow_personal_space: row.bool(5)?,
             notify_self: row.bool(6)?,
-            last_used_at: row.opt_int(7)?,
+            last_used_at: row.opt_time(7)?,
             last_used_address: row.opt_text(8)?,
-            created_at: row.int(9)?,
-            expires_at: row.int(10)?,
+            created_at: row.time(9)?,
+            expires_at: row.time(10)?,
         })
     }
 }

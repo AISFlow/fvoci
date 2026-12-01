@@ -12,6 +12,7 @@ use fvoci_store::{
 };
 
 use crate::common;
+use fvoci_store::testing::time_sql;
 
 const ONE: &str = "https://one.example.test";
 const TWO: &str = "https://two.example.test";
@@ -337,9 +338,12 @@ async fn a_move_records_one_whose_time_ran_out_as_lapsed() {
     let actor = common::user(&test, "administrator").await;
     let first = put(&test, &provider(ONE, "client"), None, &actor, KEPT).await;
     let second = put(&test, &provider(TWO, "client"), Some(&first), &actor, KEPT).await;
-    test.execute_unchecked("UPDATE oidc_former_providers SET expires_at = 1")
-        .await
-        .expect("its time ran out");
+    test.execute_unchecked(&format!(
+        "UPDATE oidc_former_providers SET expires_at = {}",
+        time_sql(1)
+    ))
+    .await
+    .expect("its time ran out");
 
     put(
         &test,

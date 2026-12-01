@@ -4,7 +4,7 @@ use fvoci_model::{
     BLOCK_FIELDS_MAX_CHARS, BLOCK_TITLE_MAX_CHARS, Block, BlockError, BlockType, Body,
     CARD_FIELDS_MAX_CHARS, CardPropertyDefinition, ChangePasswordRequest, Container,
     ContainerError, ContainerSearchField, NewAccount, PropertyType, RegisterRequest,
-    is_email_valid,
+    is_email_valid, is_invisible_or_control,
 };
 use serde_json::json;
 
@@ -544,4 +544,45 @@ fn card_properties_are_reordered_only_by_a_whole_order() {
     empty
         .reorder_card_properties(&[])
         .expect("no properties, no order");
+}
+
+#[test]
+fn what_shows_nothing_is_told_from_what_does_and_a_name_may_hold_a_flag() {
+    for hidden in [
+        '\0',
+        '\n',
+        '\u{85}',
+        '\u{00AD}',
+        '\u{061C}',
+        '\u{180E}',
+        '\u{200B}',
+        '\u{202E}',
+        '\u{2060}',
+        '\u{2800}',
+        '\u{3164}',
+        '\u{FEFF}',
+        '\u{FFA0}',
+        '\u{FFF9}',
+        '\u{E0000}',
+        '\u{E0067}',
+        '\u{E007F}',
+    ] {
+        assert!(
+            is_invisible_or_control(hidden),
+            "U+{:04X}",
+            u32::from(hidden)
+        );
+    }
+    for shown in ['a', ' ', '가', '🏴', '·', '\u{E0080}', '\u{FFFC}'] {
+        assert!(
+            !is_invisible_or_control(shown),
+            "U+{:04X}",
+            u32::from(shown)
+        );
+    }
+    // A name has refused the same since before, bar the tags: the flag of a region is
+    // an emoji written with them, and the web app takes it.
+    let flag = "🏴\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}";
+    assert_eq!(fvoci_model::display_name(flag), Ok(flag.to_owned()));
+    assert!(fvoci_model::display_name("\u{3164}").is_err());
 }

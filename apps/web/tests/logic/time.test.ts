@@ -7,6 +7,7 @@ import {
   fromDateTimeInput,
   groupEntriesByDay,
   liveSummary,
+  msInRange,
   periodBounds,
   shiftPeriod,
   toDateTimeInput,
@@ -117,4 +118,66 @@ describe('time logic: date-time input conversion and live summary', () => {
     const groups = groupEntriesByDay(entries, 'Asia/Seoul');
     expect(groups.map((g) => g.day)).toEqual(['2026-11-25', '2026-11-24']);
   });
+});
+
+describe('time logic: a period counts the part of each entry in it', () => {
+  const HOUR = 3_600_000;
+  const at = (local: string, zone: string): number => {
+    const instant = fromDateTimeInput(local, zone);
+    if (instant === undefined) throw new Error(`${local} in ${zone}`);
+    return instant;
+  };
+  const day = (date: string, zone: string) => periodBounds(date as CalendarDate, 'day', zone, 1);
+
+  it.each(['UTC', 'Asia/Seoul', 'Pacific/Kiritimati'])(
+    'an entry over midnight counts its part in each day in %s',
+    (zone) => {
+      const entry = {
+        startedAt: at('2026-11-24T23:00', zone),
+        endedAt: at('2026-11-25T01:30', zone),
+      };
+      expect(msInRange(entry, entry.endedAt, day('2026-11-24', zone))).toBe(HOUR);
+      expect(msInRange(entry, entry.endedAt, day('2026-11-25', zone))).toBe(1.5 * HOUR);
+      expect(msInRange(entry, entry.endedAt, day('2026-11-26', zone))).toBe(0);
+      const week = periodBounds('2026-11-24' as CalendarDate, 'week', zone, 1);
+      expect(msInRange(entry, entry.endedAt, week)).toBe(2.5 * HOUR);
+    },
+  );
+
+  it.each(['UTC', 'Asia/Seoul', 'Pacific/Kiritimati'])(
+    'a running timer adds only its time in the period in %s',
+    (zone) => {
+      const base = { totalMs: 0, byKind: { lecture: 0, study: 0, work: 0, other: 0 }, count: 1 };
+      const active = {
+        kind: 'study' as const,
+        startedAt: at('2026-11-24T22:00', zone),
+        endedAt: null,
+      };
+      const now = at('2026-11-25T02:00', zone);
+      const today = liveSummary(base, active, now, day('2026-11-25', zone));
+      expect(today.totalMs).toBe(2 * HOUR);
+      expect(today.byKind.study).toBe(2 * HOUR);
+      expect(today.count).toBe(1);
+      expect(liveSummary(base, active, now, day('2026-11-24', zone)).totalMs).toBe(2 * HOUR);
+      expect(liveSummary(base, active, now, day('2026-11-26', zone))).toEqual(base);
+      expect(liveSummary(base, active, now, day('2026-11-23', zone))).toEqual(base);
+    },
+  );
+
+  it.each(['UTC', 'Asia/Seoul', 'Pacific/Kiritimati'])(
+    'an entry that ran into the period is grouped under its first day in %s',
+    (zone) => {
+      const bounds = day('2026-11-25', zone);
+      const entries = [
+        { id: 'late', startedAt: at('2026-11-25T09:00', zone) },
+        { id: 'over midnight', startedAt: at('2026-11-24T23:00', zone) },
+      ];
+      const groups = groupEntriesByDay(entries, zone, bounds.from);
+      expect(groups.map((group) => [group.day, group.entries.length])).toEqual([['2026-11-25', 2]]);
+      expect(groupEntriesByDay(entries, zone).map((group) => group.day)).toEqual([
+        '2026-11-25',
+        '2026-11-24',
+      ]);
+    },
+  );
 });

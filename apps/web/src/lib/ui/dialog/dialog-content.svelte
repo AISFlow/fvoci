@@ -1,7 +1,8 @@
-<!-- fvoci: the close label is a translated message, and the dialog is centred above the on-screen keyboard (`--keyboard`). See ../README.md. -->
+<!-- fvoci: the close label is a translated message, the dialog is centred above the on-screen keyboard (`--keyboard`), and closing restores focus through `useDialogFocus`. See ../README.md. -->
 <script lang="ts">
 	import { Dialog as DialogPrimitive } from "bits-ui";
 	import XIcon from '@lucide/svelte/icons/x';
+	import { useDialogFocus } from "$lib/layout/dialog-focus.svelte.ts";
 	import { Button } from "$lib/ui/button/index.js";
 	import { cn, type WithoutChildrenOrChild } from "$lib/utils.js";
 	import DialogOverlay from "./dialog-overlay.svelte";
@@ -16,12 +17,18 @@
 		portalProps,
 		children,
 		showCloseButton = true,
+		onCloseAutoFocus,
 		...restProps
 	}: WithoutChildrenOrChild<DialogPrimitive.ContentProps> & {
 		portalProps?: WithoutChildrenOrChild<ComponentProps<typeof DialogPortal>>;
 		children: Snippet;
 		showCloseButton?: boolean;
 	} = $props();
+
+	const dialogFocus = useDialogFocus();
+	$effect(() => {
+		dialogFocus?.bindSurface(ref);
+	});
 </script>
 
 <DialogPortal {...portalProps}>
@@ -29,6 +36,10 @@
 	<DialogPrimitive.Content
 		bind:ref
 		data-slot="dialog-content"
+		onCloseAutoFocus={(event) => {
+			onCloseAutoFocus?.(event);
+			dialogFocus?.restore(event, ref);
+		}}
 		class={cn(
 			"bg-popover text-popover-foreground data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 data-closed:zoom-out-95 data-open:zoom-in-95 ring-foreground/10 grid max-w-[calc(100%_-_2rem)] gap-4 rounded-xl p-4 text-sm ring-1 duration-100 sm:max-w-sm fixed top-[calc((100dvh-var(--keyboard))/2)] left-1/2 z-50 w-full -translate-x-1/2 -translate-y-1/2 outline-none",
 			className

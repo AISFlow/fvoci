@@ -787,3 +787,51 @@ async fn every_way_a_card_is_written_notes_it() {
     assert_eq!(listed(store).await, []);
     test.teardown().await;
 }
+
+/// A row a write holds is skipped, not waited for (PostgreSQL): the worker takes the
+/// others off and leaves that one for the next round, which takes it once the write is
+/// done. A writer that notes several rows and the worker that takes several off never
+/// wait for each other.
+#[tokio::test]
+async fn a_row_a_write_holds_is_left_for_the_next_round() {
+    if common::db_type() != DbType::Postgres {
+        return;
+    }
+    let test = common::setup().await;
+    let store = &test.store;
+    store.keep_search_outbox();
+    let (board, user_id) = board(store).await;
+    let held = card(store, &board.id, &user_id).await;
+    card(store, &board.id, &user_id).await;
+    let read = changes(store).await;
+    assert!(read.len() >= 2, "{read:?}");
+    let mut writer = common::connect_past_the_store(&test.database_connection()).await;
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "BEGIN; SELECT id FROM search_outbox WHERE id = '{}' FOR UPDATE",
+        held.id
+    )))
+    .execute(&mut writer)
+    .await
+    .expect("the writer holds the row");
+    let settled = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        store.settle_search_changes(&read),
+    )
+    .await
+    .expect("the held row is skipped, not waited for")
+    .expect("settled");
+    let all_but_one = u64::try_from(read.len() - 1).expect("a count");
+    assert_eq!(settled, all_but_one, "all but the held row");
+    assert_eq!(
+        listed(store).await,
+        [(SearchTarget::Block, held.id.clone())]
+    );
+    sqlx::raw_sql("ROLLBACK")
+        .execute(&mut writer)
+        .await
+        .expect("the writer lets go");
+    let settled = store.settle_search_changes(&read).await.expect("settled");
+    assert_eq!(settled, 1, "the next round takes it");
+    assert_eq!(listed(store).await, []);
+    test.teardown().await;
+}

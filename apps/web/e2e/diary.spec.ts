@@ -28,7 +28,7 @@ import {
 } from './diary.support.ts';
 import { primaryKey } from './keyboard.support.ts';
 import { screensDir } from './screens.ts';
-import { openApp, showSidebar, sidebar } from './shell.support.ts';
+import { hideSidebar, openApp, pressInBar, showSidebar, sidebar, topBar } from './shell.support.ts';
 import { ON_A_WIKI, goInside } from './wiki.support.ts';
 
 test.use({ timezoneId: 'Asia/Seoul', locale: 'en-US' });
@@ -269,18 +269,16 @@ test('by the keyboard alone: from day to day, from year to year, a year opened',
 
 test('the menu renames and deletes the diary, and the way in comes back', async ({ page }) => {
   await openDiary(page);
-  await page.getByTestId('diary-menu').click();
-  await page.locator('[data-action="rename"]').click();
+  await pressInBar(page, 'diary-rename');
   const naming = page.getByTestId('diary-name-dialog');
   await naming.getByRole('textbox').fill('Days');
   await naming.getByRole('textbox').press('Enter');
-  await expect(page.getByTestId('diary-title')).toHaveText('Days');
+  await expect(topBar(page).getByTestId('board-title-text')).toHaveText('Days');
   await showSidebar(page);
   await expect(sidebar(page).getByRole('link', { name: 'Days, diary', exact: true })).toBeVisible();
 
-  await page.keyboard.press('Escape');
-  await page.getByTestId('diary-menu').click();
-  await page.locator('[data-action="delete"]').click();
+  await hideSidebar(page);
+  await pressInBar(page, 'diary-delete');
   await page
     .getByTestId('confirm-dialog')
     .getByRole('button', { name: 'Delete', exact: true })
@@ -301,9 +299,10 @@ test('fits a phone, light and dark', async ({ page }) => {
     await page.emulateMedia({ colorScheme: scheme });
     const wide = await page.evaluate(() => document.documentElement.scrollWidth);
     expect(wide).toBeLessThanOrEqual(390);
-    for (const id of ['diary-previous', 'diary-today', 'diary-next', 'diary-pick', 'diary-menu']) {
+    for (const id of ['diary-previous', 'diary-today', 'diary-next', 'diary-pick']) {
       await expect(page.getByTestId(id)).toBeInViewport();
     }
+    await expect(topBar(page).getByTestId('bar-menu')).toBeInViewport();
     await page.screenshot({ path: `${screensDir('diary')}/phone-${scheme}.png` });
   }
 });
@@ -439,8 +438,7 @@ test('the menu brings a deleted entry back to its day, unless the day has one si
   await deletedElsewhere(page, '11-21');
   await expect(today).not.toHaveAttribute('data-written');
 
-  await page.getByTestId('diary-menu').click();
-  await page.locator('[data-action="trash"]').click();
+  await pressInBar(page, 'diary-trash');
   const trash = page.getByTestId('entry-trash');
   const row = trash.locator('[data-trash-item="Saturday, November 21, 2026 · Good"]');
   await expect(row).toBeVisible();
@@ -457,8 +455,7 @@ test('the menu brings a deleted entry back to its day, unless the day has one si
   await editorOf(today).click();
   await page.keyboard.type('Sun after all.');
   await expect(today).toHaveAttribute('data-written', '');
-  await page.getByTestId('diary-menu').click();
-  await page.locator('[data-action="trash"]').click();
+  await pressInBar(page, 'diary-trash');
   await trash.getByRole('button', { name: /Restore/u }).click();
   await expect(page.getByTestId('problems')).toContainText('that day has an entry written since');
   await expect(today).toContainText('Sun after all.');

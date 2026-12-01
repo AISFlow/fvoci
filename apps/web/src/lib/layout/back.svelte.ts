@@ -12,11 +12,19 @@
  * the address they were made on, so the router sees no change in them.
  */
 
+import { createContext } from 'svelte';
+
 /** One thing that is open: how it is closed, and whether its entry is in the history yet. */
 interface Open {
   close: () => void;
   entered: boolean;
 }
+
+interface LazyBackSlot {
+  claim: (close: () => void) => Open | undefined;
+}
+
+const [getLazyBack, setLazyBack, hasLazyBack] = createContext<LazyBackSlot>();
 
 const opened: Open[] = [];
 /**
@@ -34,13 +42,26 @@ let ownSteps = 0;
  * far, and the next thing to close takes the reader out of the card, or off
  * the page. So nothing of ours is written while a step of ours is under way.
  */
-const waiting: (() => void)[] = [];
+const OVERLAY_STEP = Symbol('overlay-step');
+type WaitingStep = (() => void) & { [OVERLAY_STEP]?: true };
+const waiting: WaitingStep[] = [];
 /** How long writes wait for a step back at most, in milliseconds: a step that never arrives must not hold them for good. */
 const WAIT_LIMIT = 2000;
 let waitTimer: ReturnType<typeof setTimeout> | undefined;
 let listening = false;
+let draining = false;
+// eslint-disable-next-line svelte/prefer-svelte-reactivity -- callback list, not rendered
+const beforePushOverlay = new Set<() => void>();
 
 const MARK = 'fvociOverlay';
+
+/** Registers a hook run right before an overlay pushes its history entry onto the current entry. */
+export function onBeforeOverlayPush(listener: () => void): () => void {
+  beforePushOverlay.add(listener);
+  return () => {
+    beforePushOverlay.delete(listener);
+  };
+}
 
 function ensureListening(): void {
   if (listening) return;
@@ -51,6 +72,13 @@ function ensureListening(): void {
 /** Whether a history state is one of the entries this file makes. */
 export function isOverlayEntry(state: unknown): boolean {
   return typeof state === 'object' && state !== null && MARK in state;
+}
+
+/** The overlay stack depth recorded on a history state, or 0 when not an overlay entry. */
+export function overlayDepth(state: unknown): number {
+  if (typeof state !== 'object' || state === null || !(MARK in state)) return 0;
+  const value = (state as Record<string, unknown>)[MARK];
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : 1;
 }
 
 function onWaitTimeout(): void {
@@ -64,29 +92,76 @@ function scheduleWaitLimit(): void {
   waitTimer = setTimeout(onWaitTimeout, WAIT_LIMIT);
 }
 
+function executeStepBack(steps: number): void {
+  ensureListening();
+  ownSteps += 1;
+  scheduleWaitLimit();
+  if (steps === 1) history.back();
+  else history.go(-steps);
+}
+
 function runWaiting(): void {
   clearTimeout(waitTimer);
   waitTimer = undefined;
-  while (ownSteps === 0 && waiting.length > 0) {
-    const write = waiting.shift();
-    write?.();
+  draining = true;
+  try {
+    while (ownSteps === 0 && waiting.length > 0) {
+      const write = waiting.shift();
+      write?.();
+    }
+  } finally {
+    draining = false;
   }
   if (waiting.length > 0) {
     waitTimer ??= setTimeout(onWaitTimeout, WAIT_LIMIT);
   }
 }
 
+function enqueueStepBack(steps: number, overlayStep = false): void {
+  if (steps <= 0) return;
+  ensureListening();
+  if (ownSteps > 0 || (!draining && waiting.length > 0)) {
+    const queued: WaitingStep = () => {
+      executeStepBack(steps);
+    };
+    if (overlayStep) queued[OVERLAY_STEP] = true;
+    waiting.push(queued);
+    waitTimer ??= setTimeout(onWaitTimeout, WAIT_LIMIT);
+    return;
+  }
+  executeStepBack(steps);
+}
+
 /**
  * Steps back `steps` history entries of our own (`history.back()` or `history.go(-steps)`),
  * holding subsequent `afterOwnSteps` writes until the `popstate` arrives.
+ * Serialized behind any in-flight step so back-to-back calls never collapse in browsers.
  */
 export function stepBack(steps = 1): void {
-  if (steps <= 0) return;
+  enqueueStepBack(steps, false);
+}
+
+/**
+ * Steps back `steps` entries and runs `write` as soon as that step lands, ahead of any
+ * writes queued after this call.
+ */
+export function stepBackThen(steps: number, write: () => void): void {
+  if (steps <= 0) {
+    afterOwnSteps(write);
+    return;
+  }
   ensureListening();
-  ownSteps += 1;
-  scheduleWaitLimit();
-  if (steps === 1) history.back();
-  else history.go(-steps);
+  const run = (): void => {
+    executeStepBack(steps);
+    waiting.unshift(write);
+    waitTimer ??= setTimeout(onWaitTimeout, WAIT_LIMIT);
+  };
+  if (ownSteps > 0 || (!draining && waiting.length > 0)) {
+    waiting.push(run);
+    waitTimer ??= setTimeout(onWaitTimeout, WAIT_LIMIT);
+    return;
+  }
+  run();
 }
 
 /**
@@ -112,31 +187,135 @@ function onPopState(): void {
   opened.pop()?.close();
 }
 
+function pushOpenEntry(close: () => void): Open {
+  ensureListening();
+  const mine: Open = { close, entered: false };
+  opened.push(mine);
+  afterOwnSteps(() => {
+    // Closed, or let go of by the router, before its turn came: there is nothing to add.
+    const at = opened.indexOf(mine);
+    if (at === -1) return;
+    for (const listener of beforePushOverlay) listener();
+    const raw: unknown = history.state;
+    const base = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
+    history.pushState({ ...base, [MARK]: at + 1 }, '');
+    mine.entered = true;
+  });
+  return mine;
+}
+
+function removeOpenEntry(mine: Open): void {
+  const at = opened.indexOf(mine);
+  // Not in the list: the back button took it out, and the entry with it.
+  if (at === -1) return;
+  opened.splice(at, 1);
+  // Closed before its entry was added: there is none to take back.
+  if (!mine.entered) return;
+  enqueueStepBack(1, true);
+}
+
+/**
+ * Registers a back-history entry on `LazyDialog` whenever `isOpen()` is `true`
+ * (while the chunk is loading/failed and on every opening of handler-less dialogs),
+ * handing that single entry to a child dialog's `closeOnBack` when present without
+ * duplicating history entries or firing `history.back()`.
+ */
+export function provideLazyCloseOnBack(
+  isOpen: () => boolean,
+  hasLoaded: () => boolean,
+  close: () => void,
+): void {
+  let held: Open | undefined;
+  let claimable = false;
+  let claimedByChild = false;
+  let wasOpen = false;
+  let claimEpoch = 0;
+
+  $effect.pre(() => {
+    const openNow = isOpen();
+    const loadedNow = hasLoaded();
+    if (!openNow) {
+      wasOpen = false;
+      claimable = false;
+      claimedByChild = false;
+      claimEpoch += 1;
+      if (held) {
+        const mine = held;
+        held = undefined;
+        removeOpenEntry(mine);
+      }
+      return;
+    }
+    wasOpen = true;
+    if (!loadedNow) {
+      claimable = false;
+      held ??= pushOpenEntry(close);
+      return;
+    }
+    if (!claimedByChild) {
+      held ??= pushOpenEntry(close);
+      claimable = true;
+      const epoch = ++claimEpoch;
+      queueMicrotask(() => {
+        if (epoch !== claimEpoch) return;
+        claimable = false;
+        if (!claimedByChild && wasOpen && held && !opened.includes(held)) {
+          held = pushOpenEntry(close);
+        }
+      });
+    }
+  });
+
+  $effect.pre(() => () => {
+    claimEpoch += 1;
+    claimable = false;
+    claimedByChild = false;
+    if (held) {
+      const mine = held;
+      held = undefined;
+      removeOpenEntry(mine);
+    }
+  });
+
+  setLazyBack({
+    claim: (childClose) => {
+      if (!claimable || !held) return undefined;
+      if (!opened.includes(held)) {
+        held = undefined;
+        claimable = false;
+        claimedByChild = true;
+        return undefined;
+      }
+      const mine = held;
+      held = undefined;
+      claimable = false;
+      claimedByChild = true;
+      mine.close = childClose;
+      return mine;
+    },
+  });
+}
+
+function currentLazyBack(): LazyBackSlot | undefined {
+  try {
+    return hasLazyBack() ? getLazyBack() : undefined;
+  } catch {
+    // Called inside a headless `$effect.root` outside any component initialization.
+    return undefined;
+  }
+}
+
 /** Call while a component is being set up. */
 export function closeOnBack(isOpen: () => boolean, close: () => void): void {
+  const lazy = currentLazyBack();
   // `pre`: such effects run from the outside in. When a card and a sheet over
   // it are both open from the start, the card is entered first and the sheet
   // is what "back" closes first.
   $effect.pre(() => {
     if (!isOpen()) return;
-    ensureListening();
-    const mine: Open = { close, entered: false };
-    opened.push(mine);
-    afterOwnSteps(() => {
-      // Closed, or let go of by the router, before its turn came: there is nothing to add.
-      const at = opened.indexOf(mine);
-      if (at === -1) return;
-      history.pushState({ ...(history.state as object | null), [MARK]: at + 1 }, '');
-      mine.entered = true;
-    });
+    const mine = lazy?.claim(close) ?? pushOpenEntry(close);
     return () => {
-      const at = opened.indexOf(mine);
-      // Not in the list: the back button took it out, and the entry with it.
-      if (at === -1) return;
-      opened.splice(at, 1);
-      // Closed before its entry was added: there is none to take back.
-      if (!mine.entered) return;
-      stepBack();
+      removeOpenEntry(mine);
     };
   });
 }
@@ -157,5 +336,17 @@ export function releaseOverlayEntries(): number {
   // Only what has an entry counts: something still waiting for its turn gets none.
   const entered = opened.filter((one) => one.entered).length;
   opened.length = 0;
-  return entered;
+  // Cancel overlay-removal steps still queued in `waiting` so the caller accounts for them once.
+  let cancelled = 0;
+  for (let i = waiting.length - 1; i >= 0; i -= 1) {
+    if (waiting[i]?.[OVERLAY_STEP]) {
+      waiting.splice(i, 1);
+      cancelled += 1;
+    }
+  }
+  if (ownSteps === 0 && waiting.length === 0) {
+    clearTimeout(waitTimer);
+    waitTimer = undefined;
+  }
+  return entered + cancelled;
 }

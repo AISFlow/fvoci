@@ -34,9 +34,18 @@ function sharedPath(boardId: string, token: string, viewId?: string, cardId?: st
 }
 
 /**
+ * The server's settings for clients (`getClientConfig`), which anybody reads, as
+ * the sign-in page does before a session: a reader by the link reads them too,
+ * for whether Hangul documents are opened (`allowHwpViewer`). They name no board
+ * and nobody.
+ */
+const CLIENT_CONFIG = '/api/v1/client-config';
+
+/**
  * What the page asks of the server that a reader by the link must not: a
  * request to the API that is no reading, or not of the board under
- * `/api/v1/shared`, or that carries a cookie; or any socket subscription/roster.
+ * `/api/v1/shared` (or the settings for clients), or that carries a cookie; or
+ * any socket subscription/roster.
  */
 function strayRequestsOf(page: Page, boardId: string): string[] {
   const stray: string[] = [];
@@ -44,7 +53,9 @@ function strayRequestsOf(page: Page, boardId: string): string[] {
     const url = new URL(request.url());
     if (!url.pathname.startsWith('/api/')) return;
     const said = `${request.method()} ${url.pathname}`;
-    if (request.method() !== 'GET' || !url.pathname.startsWith(`/api/v1/shared/${boardId}`)) {
+    const read =
+      url.pathname.startsWith(`/api/v1/shared/${boardId}`) || url.pathname === CLIENT_CONFIG;
+    if (request.method() !== 'GET' || !read) {
       stray.push(said);
     }
     void request.allHeaders().then((headers) => {

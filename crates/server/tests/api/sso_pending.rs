@@ -14,6 +14,7 @@ use crate::oidc::{Browser, org_of, server_for, set_provider, with_key_and_privat
 use crate::sso::{
     ADMIN_SUBJECT, Passwords, admin_through_provider, require_sso, through_provider, tie,
 };
+use fvoci_store::testing::duration_sql;
 
 /// A secret the fake provider does not take at its token endpoint.
 const WRONG_SECRET: &str = "a secret the provider never issued";
@@ -436,7 +437,7 @@ async fn moving(fake: &FakeProvider, other: &FakeProvider) -> (TestServer, Strin
 async fn age(ts: &TestServer, client: &Client, minutes: i64) {
     let aged = format!(
         "UPDATE sessions SET created_at = created_at - {} WHERE token_hash = '{}'",
-        minutes * 60 * 1000,
+        duration_sql(minutes * 60 * 1000),
         fvoci_server::auth::secret::token_digest(&client.token)
     );
     let changed = ts.app.store().system().execute_unchecked(&aged).await;

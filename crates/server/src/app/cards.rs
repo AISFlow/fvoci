@@ -3,7 +3,9 @@
 //! A card has no storage of its own. It is created, read and patched as its block, so
 //! every change is announced the way block changes are.
 
-use fvoci_model::{Block, BlockType, Card, CardError, CardEvent, CardPatch, new_id};
+use fvoci_model::{
+    Block, BlockType, Card, CardError, CardEvent, CardPatch, CardPreview, CardPreviewEntry, new_id,
+};
 use fvoci_store::{BlockFilter, ByAgent, Previews};
 
 use super::list_page::ListPage;
@@ -102,6 +104,31 @@ impl App {
             .collect()
     }
 
+    /// What a gallery shows of the bodies of the board's cards that are no templates,
+    /// oldest first, as `getCards` with `preview=true` gives each card its `preview`:
+    /// only of a card whose body has an image or text, and nothing else of the cards.
+    ///
+    /// # Errors
+    ///
+    /// Returns the store's error if the board's cards cannot be read.
+    pub async fn card_previews(&self, board_id: &str) -> Result<Vec<CardPreviewEntry>, AppError> {
+        let previews = self.store().card_previews(board_id).await?;
+        Ok(previews
+            .into_iter()
+            .filter_map(|(id, preview)| {
+                let shown =
+                    CardPreview::new(preview.first_image.unwrap_or_default(), &preview.text);
+                (!shown.image_file_id.is_empty() || !shown.text.is_empty()).then_some(
+                    CardPreviewEntry {
+                        id,
+                        image_file_id: shown.image_file_id,
+                        text: shown.text,
+                    },
+                )
+            })
+            .collect())
+    }
+
     /// Applies a patch to a card and returns the patched card; listeners are told as
     /// for any patched block.
     ///
@@ -180,6 +207,29 @@ impl App {
     pub async fn card_of_block(&self, block: &Block) -> Result<Card, AppError> {
         self.with_last_comment_at(card_from_stored_block(block, now_millis())?)
             .await
+    }
+
+    /// The cards of card blocks that were read before, in their order, each with when its
+    /// last comment was posted, as [`App::card_of_block`] gives one: the times of all
+    /// in one read of the store, not one a card.
+    ///
+    /// # Errors
+    ///
+    /// Returns an internal error if a block cannot be read as a card, and the store's
+    /// error if the comments cannot be read.
+    pub(super) async fn cards_of_blocks(&self, blocks: &[&Block]) -> Result<Vec<Card>, AppError> {
+        let ids: Vec<String> = blocks.iter().map(|block| block.id.clone()).collect();
+        let last_comments = self.store().get_last_comment_at_map(&ids).await?;
+        let now = now_millis();
+        blocks
+            .iter()
+            .map(|block| {
+                Ok(Card {
+                    last_comment_at: last_comments.get(&block.id).copied().unwrap_or(0),
+                    ..card_from_stored_block(block, now)?
+                })
+            })
+            .collect()
     }
 
     /// The card with when its last comment was posted.

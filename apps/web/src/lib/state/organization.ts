@@ -62,6 +62,7 @@ export {
 } from '../logic/audit.ts';
 import type { AuditRecord } from '../logic/audit.ts';
 import type { OrgApiTokens } from './api-tokens.ts';
+import type { OrgAi } from './assistant.ts';
 import type { OidcProvider, OidcSettings } from './oidc.ts';
 import type { WorkspaceInfo } from './workspace-types.ts';
 
@@ -124,4 +125,6 @@ export interface Organizations {
   workspaceRecords(workspaceId: string): Promise<AuditRecord[]>;
   /** The personal API tokens of its members that reach its workspaces. */
   readonly apiTokens: OrgApiTokens;
+  /** Its AI assistant: whether it is on, and whose key it uses. */
+  readonly ai: OrgAi;
 }

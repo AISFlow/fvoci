@@ -38,6 +38,7 @@ export const AUDIT_ACTIONS = [
   'api_tokens_enabled',
   'api_tokens_disabled',
   'api_token_revoked',
+  'org_ai_updated',
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
@@ -68,7 +69,8 @@ export interface AuditRecord {
   createdAt: number;
   /**
    * The issuer a record of a provider's move names, the characters a token taken out
-   * is shown by; null for the others.
+   * is shown by, what a change of the AI assistant changed (`enabled`, `model`,
+   * `key_set`, `key_cleared`, by commas); null for the others.
    */
   detail: string | null;
   /**

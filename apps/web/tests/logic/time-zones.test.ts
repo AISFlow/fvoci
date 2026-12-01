@@ -352,7 +352,6 @@ describe('a date without a time is the same date for every reader', () => {
       const sorted = sortCards(cards, {
         templates,
         sort: [{ propertyId: 'due', reversed: false }],
-        cardOrder: [],
         locale: 'en',
         timeZone,
       });

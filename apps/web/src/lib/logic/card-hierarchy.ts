@@ -12,6 +12,7 @@ import {
   cardProperty,
   isCardTemplate,
   type Card,
+  type DoneRule,
   type PropertyOption,
   type PropertyTemplate,
 } from './wire.ts';
@@ -294,32 +295,64 @@ function isCompletedWith(
   return !hasKeywordOption && chosen.color === 'green';
 }
 
-/** Whether `card` counts as completed according to the board's status or checkbox property. */
+/**
+ * Whether `card` meets the board's rule of done, as the server's `is_card_done`
+ * reads it: the value of the rule's property, which the board must still have,
+ * is `true` for a checkbox, or one of the rule's options for a choice.
+ */
+function meetsDoneRule(
+  card: Card,
+  properties: readonly PropertyTemplate[],
+  rule: DoneRule,
+): boolean {
+  const property = properties.find((template) => template.id === rule.propertyId);
+  const value = cardProperty(card, rule.propertyId);
+  const optionIds: readonly string[] = rule.kind === 'option' ? rule.optionIds : [];
+  switch (property?.type) {
+    case 'checkbox':
+      return value === 'true';
+    case 'select':
+      return typeof value === 'string' && value !== '' && optionIds.includes(value);
+    case 'multiSelect':
+      return (
+        Array.isArray(value) && value.some((id) => typeof id === 'string' && optionIds.includes(id))
+      );
+    default:
+      return false;
+  }
+}
+
+/**
+ * Whether `card` counts as completed: by the board's rule of done (`rule`)
+ * where it has one, as the server tells a card done; by its status or
+ * checkbox property only where it has none.
+ */
 export function isCardCompleted(
   card: Card,
   properties: readonly PropertyTemplate[],
   prop: PropertyTemplate | undefined = statusPropertyOf(properties),
+  rule?: DoneRule | null,
 ): boolean {
+  if (rule) return meetsDoneRule(card, properties, rule);
   const hasKeywordOption =
     prop?.type === 'select' && prop.options.some((option) => isDoneOptionLabel(option.label));
   return isCompletedWith(card, prop, hasKeywordOption);
 }
 
-/** Completion progress across direct sub-cards of `cardId`. */
+/** Completion progress across direct sub-cards of `cardId`, as {@link isCardCompleted} counts it. */
 export function subcardProgress(
   cardId: string,
   childrenMap: ReadonlyMap<string, readonly Card[]>,
   properties: readonly PropertyTemplate[],
   prop: PropertyTemplate | undefined = statusPropertyOf(properties),
+  rule?: DoneRule | null,
 ): SubcardProgress {
   const children = directChildrenOf(cardId, childrenMap);
   const total = children.length;
   if (total === 0) return { done: 0, total: 0, percent: 0 };
-  const hasKeywordOption =
-    prop?.type === 'select' && prop.options.some((option) => isDoneOptionLabel(option.label));
   let done = 0;
   for (const child of children) {
-    if (isCompletedWith(child, prop, hasKeywordOption)) done += 1;
+    if (isCardCompleted(child, properties, prop, rule)) done += 1;
   }
   return { done, total, percent: Math.round((done / total) * 100) };
 }

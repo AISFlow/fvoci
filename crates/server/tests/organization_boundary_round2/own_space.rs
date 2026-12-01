@@ -35,6 +35,7 @@ use super::routes::{
     compare_resource_routes, compare_workspace_routes, fill_with_nothing,
 };
 use super::{answer, db_type_of_the_tests};
+use fvoci_store::testing::time_sql;
 
 /// A word that is in the title of everything the space holds, and nowhere else.
 const SECRET: &str = "ownspacesecret";
@@ -326,7 +327,8 @@ async fn an_administrator_elsewhere(ts: &TestServer) -> (Client, String) {
     theirs
         .execute_unchecked(&format!(
             "INSERT INTO organization_members (org_id, user_id, role, created_at) \
-             VALUES ('{org_id}', '{user_id}', 'admin', 1)"
+             VALUES ('{org_id}', '{user_id}', 'admin', {})",
+            time_sql(1)
         ))
         .await
         .expect("its administrator");

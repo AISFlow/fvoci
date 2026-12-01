@@ -9,6 +9,7 @@
 -->
 <script lang="ts">
   import { m } from '$lib/i18n/paraglide/messages.js';
+  import { nameWindow } from '$lib/layout/window-title.svelte.ts';
   import { isBackendError } from '$lib/state/index.ts';
   import { Button } from '$lib/ui/button/index.js';
 
@@ -28,6 +29,8 @@
 
   let { name, onCarryOver, onStartAnew, onCancel }: Props = $props();
   const uid = $props.id();
+
+  nameWindow(() => [m.account_held_title()]);
 
   let working = $state(false);
   let problem = $state<string | undefined>(undefined);

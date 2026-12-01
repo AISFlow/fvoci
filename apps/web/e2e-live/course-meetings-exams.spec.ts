@@ -6,6 +6,8 @@
  */
 import { expect, test, type APIRequestContext, type Browser, type Page } from '@playwright/test';
 
+import { pressInBar } from '../e2e/shell.support.ts';
+
 import {
   person,
   register,
@@ -166,8 +168,7 @@ test('creates meetings & attendance, isolates two learners’ personal exam scor
     // Ada switches to Exams tab, creates an exam, and records her personal score (80).
     // No exam yet, so no tab of them: the course menu makes the first.
     await expect(adaPage.getByTestId('course-tab-exams')).toHaveCount(0);
-    await adaPage.getByTestId('course-menu').click();
-    await adaPage.locator('[data-action="add-exam"]').click();
+    await pressInBar(adaPage, 'add-exam');
     await expect(adaPage.getByTestId('exams-privacy-notice')).toBeVisible();
     const examDialog = adaPage.getByTestId('course-exam-dialog');
     await examDialog.getByTestId('exam-title-input').fill('Live Midterm');
@@ -308,7 +309,8 @@ test('creates meetings & attendance, isolates two learners’ personal exam scor
 
     // Public sharing link makes zero /meetings or /exams requests and hides all course tabs.
     await adaPage.goto(coursePath(shared.id, course.id));
-    await adaPage.getByTestId('share-course').click();
+    await expect(adaPage.getByTestId('course-screen')).toBeVisible();
+    await pressInBar(adaPage, 'share-course');
     const shareDialog = adaPage.getByTestId('share-dialog');
     await shareDialog.getByTestId('share-public').click();
     const sharedUrl = await shareDialog.getByTestId('share-link').inputValue();

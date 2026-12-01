@@ -19,6 +19,7 @@
 
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { closeOnBack } from '$lib/layout/back.svelte.ts';
+  import { provideDialogFocus } from '$lib/layout/dialog-focus.svelte.ts';
   import * as Sheet from '$lib/ui/sheet/index.js';
 
   interface Props {
@@ -48,6 +49,10 @@
   }: Props = $props();
 
   let content = $state<HTMLElement | null>(null);
+  const sheetFocus = provideDialogFocus(() => open);
+  $effect(() => {
+    sheetFocus.bindSurface(content);
+  });
 
   closeOnBack(
     () => open,
@@ -73,10 +78,17 @@
       content?.focus();
     }}
     onCloseAutoFocus={(event: Event) => {
-      const back = returnFocus?.();
-      if (back?.isConnected) {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && active !== document.body && !content?.contains(active)) {
         event.preventDefault();
-        back.focus({ preventScroll: true });
+      } else {
+        const back = returnFocus?.();
+        if (back?.isConnected) {
+          event.preventDefault();
+          back.focus({ preventScroll: true });
+        } else {
+          sheetFocus.restore(event, content);
+        }
       }
       onClosed?.();
     }}

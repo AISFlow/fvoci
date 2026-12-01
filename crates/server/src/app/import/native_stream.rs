@@ -14,6 +14,10 @@ use std::collections::{HashMap, HashSet};
 use std::io::{self, BufRead, BufReader};
 
 use fvoci_model::{
+    ATTACHMENT_FILE_FIELD, CARD_VALUES_FIELD, CONTENT_ORDER_FIELD, DEFAULT_TEMPLATE_FIELD,
+    OLD_ATTACHMENT_FILE_FIELD,
+};
+use fvoci_model::{
     BODY_MAX_BYTES, Block, BlockError, BlockType, Body, CardPropertyDefinition, Container,
     ContainerKind, ContainerMember, ContainersAndBlocksError, CourseScheduleUpdate, DiaryDate,
     JsonMap, PropertyType, RelationProperties, ValidatedCourseSchedule, collect_block_references,
@@ -90,7 +94,12 @@ struct ArchiveContainerExtras {
 }
 
 /// Typed `block` wire payload keeping `body` as `Option<Box<RawValue>>` so large card/page
-/// bodies never materialize as untyped `serde_json::Value` trees (`H-4`).
+/// bodies never materialize as untyped `serde_json::Value` trees (`H-4`). Its members are
+/// those of [`Block`], read as `Block` reads them but for `deletedAt`: a line may say a
+/// deletion time `Block` refuses (zero or less), which the import clears anyway.
+/// [`decode_archive_block`] names every member of both, and the test
+/// `an_archive_line_reads_back_every_field_of_its_block` writes a block with each field
+/// set and reads it back: a field one has and the other lacks fails one or the other.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct ArchiveBlockWire {
@@ -118,7 +127,7 @@ pub(super) struct ArchiveBlockWire {
     deleted_at: Option<i64>,
     #[serde(default)]
     container_id: String,
-    #[serde(default, deserialize_with = "deserialize_card_number")]
+    #[serde(default, deserialize_with = "fvoci_model::card_number_as_sent")]
     number: Option<u32>,
     #[serde(default)]
     edited_at: i64,
@@ -129,17 +138,6 @@ where
     D: serde::Deserializer<'de>,
 {
     i64::deserialize(deserializer).map(Some)
-}
-
-fn deserialize_card_number<'de, D>(deserializer: D) -> Result<Option<u32>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    let sent = Value::deserialize(deserializer)?;
-    Ok(sent
-        .as_u64()
-        .and_then(|number| u32::try_from(number).ok())
-        .filter(|number| *number > 0))
 }
 
 pub(super) fn decode_archive_block(raw_data: &str, line_number: usize) -> Result<Block, AppError> {
@@ -157,7 +155,24 @@ pub(super) fn decode_archive_block(raw_data: &str, line_number: usize) -> Result
             "view block in archive line {line_number} uses retired field {retired:?}"
         )));
     }
-    let body: Option<Body> = match wire.body {
+    // Every member by name, and every field of the block: neither has one the other lacks.
+    let ArchiveBlockWire {
+        id,
+        parent_id,
+        created_by,
+        modified_by,
+        block_type,
+        title,
+        fields,
+        body,
+        created_at,
+        updated_at,
+        deleted_at,
+        container_id,
+        number,
+        edited_at,
+    } = wire;
+    let body: Option<Body> = match body {
         Some(raw_body) => serde_json::from_str(raw_body.get()).map_err(|error| {
             AppError::bad_request(format_args!(
                 "invalid block in archive line {line_number}: {error}"
@@ -166,20 +181,20 @@ pub(super) fn decode_archive_block(raw_data: &str, line_number: usize) -> Result
         None => None,
     };
     Ok(Block {
-        id: wire.id,
-        parent_id: wire.parent_id,
-        created_by: wire.created_by,
-        modified_by: wire.modified_by,
-        block_type: wire.block_type,
-        title: wire.title,
-        fields: wire.fields,
+        id,
+        parent_id,
+        created_by,
+        modified_by,
+        block_type,
+        title,
+        fields,
         body,
-        created_at: wire.created_at,
-        updated_at: wire.updated_at,
-        deleted_at: wire.deleted_at,
-        container_id: wire.container_id,
-        number: wire.number,
-        edited_at: wire.edited_at,
+        created_at,
+        updated_at,
+        deleted_at,
+        container_id,
+        number,
+        edited_at,
     })
 }
 
@@ -712,12 +727,14 @@ fn may_expand_fields_on_rewrite(block: &Block, container: Pass1Container) -> boo
     let has_card_relations =
         block.block_type == BlockType::Card && container == Pass1Container::WithRelations;
     let has_attachment_file = block.block_type == BlockType::Attachment
-        && (block.fields.contains_key("fileId") || block.fields.contains_key("attachmentId"));
-    let has_rewritten_field = block.fields.contains_key("cardOrder")
-        || block.fields.contains_key("contentOrder")
-        || block.fields.contains_key("defaultTemplateId")
+        && [ATTACHMENT_FILE_FIELD, OLD_ATTACHMENT_FILE_FIELD]
+            .iter()
+            .any(|field| block.fields.contains_key(*field));
+    let has_rewritten_field = [CONTENT_ORDER_FIELD, DEFAULT_TEMPLATE_FIELD]
+        .iter()
+        .any(|field| block.fields.contains_key(*field))
         || has_attachment_file
-        || (has_card_relations && block.fields.contains_key("properties"));
+        || (has_card_relations && block.fields.contains_key(CARD_VALUES_FIELD));
     if !has_rewritten_field {
         return false;
     }
@@ -795,7 +812,7 @@ pub(super) fn clear_block_values_of_another_kind(
     definitions: &[CardPropertyDefinition],
 ) {
     let id = block.id.clone();
-    if let Some(Value::Object(values)) = block.fields.get_mut("properties") {
+    if let Some(values) = block.card_values_mut() {
         fvoci_model::clear_values_of_another_kind(values, definitions);
         fvoci_model::tidy_copied_relations(values, &id, definitions);
     }
@@ -946,3 +963,6 @@ fn assign_block_ids(
 
 mod recheck;
 pub(super) use recheck::recheck_planned_fields;
+
+#[cfg(test)]
+mod tests;

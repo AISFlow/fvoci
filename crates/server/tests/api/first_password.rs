@@ -20,6 +20,7 @@ use crate::oidc::{Browser, org_of, server_for, set_provider, with_key_and_privat
 use crate::own_space::workspaces_and_own;
 use crate::rooms::Peer;
 use crate::sso::{Passwords, admin_through_provider, require_sso};
+use fvoci_store::testing::duration_sql;
 
 pub(crate) const FIRST_PASSWORD: &str = "a first Pa$$word";
 
@@ -132,7 +133,8 @@ async fn an_account_made_through_a_provider_sets_its_first_password_once() {
     ts.app
         .store()
         .execute_unchecked(&format!(
-            "UPDATE sessions SET created_at = created_at - 600000 WHERE user_id = '{ada}'"
+            "UPDATE sessions SET created_at = created_at - {} WHERE user_id = '{ada}'",
+            duration_sql(600_000)
         ))
         .await
         .expect("the sessions are aged");

@@ -7,6 +7,7 @@ use fvoci_model::{
     PageNode, new_id,
 };
 use fvoci_model::{DuplicateAs, PublicContainers};
+use fvoci_server::app::Device;
 use fvoci_store::{BlockFilter, DbType};
 
 use serde_json::json;
@@ -79,7 +80,7 @@ async fn a_wiki_is_copied_by_its_own_organization_and_into_none_other() {
             &scene.user,
             ROOT_WORKSPACE_ID,
             DuplicateAs::Copy,
-            None,
+            &Device::default(),
         )
         .await
         .expect_err("A's service does not find B's wiki");
@@ -91,7 +92,7 @@ async fn a_wiki_is_copied_by_its_own_organization_and_into_none_other() {
             &scene.user,
             ROOT_WORKSPACE_ID,
             DuplicateAs::Copy,
-            None,
+            &Device::default(),
         )
         .await
         .expect_err("B's service does not copy into A's workspace");
@@ -104,7 +105,7 @@ async fn a_wiki_is_copied_by_its_own_organization_and_into_none_other() {
             &scene.user,
             &scene.b.workspace_id,
             DuplicateAs::Copy,
-            None,
+            &Device::default(),
         )
         .await
         .expect("B copies its own wiki");

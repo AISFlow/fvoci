@@ -8,6 +8,7 @@ use fvoci_model::{
 use fvoci_store::{BlockFilter, MemberChange, Store, StoreError};
 
 use crate::common;
+use fvoci_store::testing::time_sql;
 
 /// Creates `num` test users with unique usernames and email addresses.
 async fn create_test_users(store: &Store, num: usize) -> Vec<User> {
@@ -605,7 +606,7 @@ async fn subscriptions_of_a_subscriber_are_listed_oldest_first() {
     // Made at the same time, as far as the store knows: listed by block.
     common::execute_raw(
         &test.database_connection(),
-        "UPDATE subscriptions SET created_at = 1",
+        &format!("UPDATE subscriptions SET created_at = {}", time_sql(1)),
     )
     .await;
     assert_eq!(
@@ -815,7 +816,9 @@ async fn block_subscribers(store: &Store, block_id: &str) -> Vec<String> {
 async fn mark_erased(test: &common::TestStore, user_id: &str) {
     test.system()
         .execute_unchecked(&format!(
-            "UPDATE users SET deleted_at = 1, erase_started_at = 1, erased_at = 1 WHERE id = '{user_id}'"
+            "UPDATE users SET deleted_at = {at}, erase_started_at = {at}, erased_at = {at} \
+             WHERE id = '{user_id}'",
+            at = time_sql(1)
         ))
         .await
         .expect("the account is erased");

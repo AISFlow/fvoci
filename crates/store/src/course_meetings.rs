@@ -14,7 +14,9 @@ use fvoci_model::{
 
 use crate::Store;
 use crate::containers::inherited_members_source;
-use crate::db::{FromRow, Id, LockRank, OptId, Param, Row, RowLock, Scope, Sql, SqlFragment};
+use crate::db::{
+    FromRow, Id, LockRank, OptId, OptTime, Param, Row, RowLock, Scope, Sql, SqlFragment, Time,
+};
 use crate::error::StoreError;
 use crate::notification_outbox;
 
@@ -137,15 +139,15 @@ impl Store {
                 .push_bind(", ", org)
                 .push_bind(", ", Id(course_id))
                 .push_bind(", ", &new.title)
-                .push_bind(", ", new.starts_at)
+                .push_bind(", ", Time(new.starts_at))
                 .push_bind(", ", &new.location)
                 .push_bind(", ", unit_ids_json)
                 .push_bind(", ", OptId(new.presenter_id.as_deref().unwrap_or("")))
                 .push_bind(", ", OptId(new.host_id.as_deref().unwrap_or("")))
                 .push_bind(", ", &new.notes)
-                .push_bind(", ", Param::OptInt(None))
-                .push_bind(", ", now)
-                .push_bind(", ", now)
+                .push_bind(", ", OptTime(None))
+                .push_bind(", ", Time(now))
+                .push_bind(", ", Time(now))
                 .push(")");
             scope.execute(sql).await?;
             Ok(CourseMeeting {
@@ -215,7 +217,7 @@ impl Store {
             let mut sql = scope.sql("UPDATE course_meetings SET title = ");
             sql.changing_no_access()
                 .bind(title)
-                .push_bind(", starts_at = ", starts_at)
+                .push_bind(", starts_at = ", Time(starts_at))
                 .push_bind(", location = ", location)
                 .push_bind(", unit_ids = ", unit_ids_json)
                 .push_bind(
@@ -224,8 +226,8 @@ impl Store {
                 )
                 .push_bind(", host_id = ", OptId(host_id.as_deref().unwrap_or("")))
                 .push_bind(", notes = ", notes)
-                .push_bind(", notified_at = ", Param::OptInt(notified_at))
-                .push_bind(", updated_at = ", now)
+                .push_bind(", notified_at = ", OptTime(notified_at))
+                .push_bind(", updated_at = ", Time(now))
                 .push_bind(" WHERE id = ", Id(meeting_id))
                 .push_bind(" AND org_id = ", org.clone())
                 .push_bind(" AND container_id = ", Id(course_id));
@@ -336,7 +338,7 @@ impl Store {
                 .push_bind(", ", org)
                 .push_bind(", ", Id(user_id))
                 .push_bind(", ", status.as_str())
-                .push_bind(", ", now)
+                .push_bind(", ", Time(now))
                 .push(
                     ") ON CONFLICT (meeting_id, org_id, user_id) \
                      DO UPDATE SET status = excluded.status, updated_at = excluded.updated_at",
@@ -372,10 +374,10 @@ impl Store {
             let mut claim = scope.sql("UPDATE course_meetings SET notified_at = ");
             claim
                 .changing_no_access()
-                .bind(now)
+                .bind(Time(now))
                 .push(" WHERE notified_at IS NULL")
-                .push_bind(" AND starts_at >= ", now)
-                .push_bind(" AND starts_at <= ", until)
+                .push_bind(" AND starts_at >= ", Time(now))
+                .push_bind(" AND starts_at <= ", Time(until))
                 .push(
                     " AND EXISTS (SELECT 1 FROM containers AS c \
                          JOIN workspaces AS w ON w.id = c.workspace_id \
@@ -521,7 +523,7 @@ pub(crate) fn push_active_course_members_subquery(
     .push(" AND w.deleted_at IS NULL")
     .push(" AND o.deleted_at IS NULL")
     .push(" AND u.deleted_at IS NULL")
-    .push_bind(" AND u.erased_at = ", 0_i64)
+    .push(" AND u.erased_at IS NULL")
     .push(&scope.same_organization(&[("cm", "c"), ("wm", "c"), ("w", "c")]))
     .push(" UNION SELECT im.user_id FROM ")
     .push(&inherited)
@@ -537,7 +539,7 @@ pub(crate) fn push_active_course_members_subquery(
     .push_bind(" AND im.org_id = ", org)
     .push(" AND w.deleted_at IS NULL")
     .push(" AND u.deleted_at IS NULL")
-    .push_bind(" AND u.erased_at = ", 0_i64)
+    .push(" AND u.erased_at IS NULL")
     .push(&scope.same_organization(&[("im", "c"), ("c", "w")]))
     .push(")");
 }
@@ -596,9 +598,9 @@ async fn insert_meeting_notification(
         .push_bind(", ", Id(course_id))
         .push_bind(", ", OptId(""))
         .push_bind(", ", OptId(""))
-        .push_bind(", ", now)
-        .push_bind(", ", now)
-        .push(", 1, '[]', '[]', 0)");
+        .push_bind(", ", Time(now))
+        .push_bind(", ", Time(now))
+        .push(", 1, '[]', '[]', NULL)");
     scope.execute(sql).await?;
     notification_outbox::keep_newest(scope, recipient_id, MOST_NOTIFICATIONS_OF_A_PERSON).await
 }
@@ -650,7 +652,7 @@ async fn fetch_attendance_map(
             map.entry(meeting_id).or_default().push(MeetingAttendance {
                 user_id: row.id(1)?,
                 status,
-                updated_at: row.int(3)?,
+                updated_at: row.time(3)?,
             });
         }
     }
@@ -671,15 +673,15 @@ impl FromRow for CourseMeeting {
             id: row.id(0)?,
             container_id: row.id(1)?,
             title: row.text(2)?,
-            starts_at: row.int(3)?,
+            starts_at: row.time(3)?,
             location: row.text(4)?,
             unit_ids,
             presenter_id,
             host_id,
             notes: row.text(8)?,
-            notified_at: row.opt_int(9)?,
-            created_at: row.int(10)?,
-            updated_at: row.int(11)?,
+            notified_at: row.opt_time(9)?,
+            created_at: row.time(10)?,
+            updated_at: row.time(11)?,
             attendance: Vec::new(),
         })
     }

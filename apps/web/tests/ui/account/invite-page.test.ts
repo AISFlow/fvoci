@@ -15,6 +15,7 @@ import {
   BackendError,
   type AcceptedInvitation,
   type InvitationPreview,
+  type LoginOptions,
   type NewAccount,
 } from '$lib/state/index.ts';
 
@@ -23,12 +24,17 @@ afterEach(cleanup);
 const GONE = new BackendError(404, { detail: 'no', reason: 'invitation_unavailable' });
 const SSO_REQUIRED = new BackendError(401, { reason: 'sso_required', orgId: 'org-a' });
 
+/** What a link says of where it leads, for an organization that takes any session. */
+const OPEN: InvitationPreview = { workspaceName: 'Acme', inviterName: 'Ada', ssoRequired: false };
+
 function mount(options: {
   preview?: () => Promise<InvitationPreview>;
   accept?: (token: string, account?: NewAccount) => Promise<AcceptedInvitation>;
   signedInAs?: string;
   onSignIn?: (login: string, password: string) => Promise<void>;
   onSso?: (orgId: string) => Promise<void>;
+  optionsOf?: (orgId: string | undefined) => Promise<LoginOptions>;
+  forgotHref?: string;
 }) {
   const accept = vi.fn(options.accept ?? (() => Promise.resolve({ workspaceId: 'w1' })));
   const onSignIn = vi.fn(options.onSignIn ?? (() => Promise.resolve()));
@@ -39,14 +45,15 @@ function mount(options: {
     props: {
       token: 'the-token',
       signedInAs: options.signedInAs,
-      preview:
-        options.preview ?? (() => Promise.resolve({ workspaceName: 'Acme', inviterName: 'Ada' })),
+      preview: options.preview ?? (() => Promise.resolve(OPEN)),
       accept,
       onSignIn,
       onJoined,
       onSessionEnded,
       onSso,
       homeHref: '/',
+      ...(options.optionsOf ? { optionsOf: options.optionsOf } : {}),
+      ...(options.forgotHref ? { forgotHref: options.forgotHref } : {}),
     },
   });
   return { accept, onSignIn, onJoined, onSessionEnded, onSso };
@@ -73,8 +80,7 @@ describe('the page of an invitation', () => {
 
   it('names the board a guest is invited to', async () => {
     mount({
-      preview: () =>
-        Promise.resolve({ workspaceName: 'Acme', inviterName: 'Ada', containerTitle: 'Roadmap' }),
+      preview: () => Promise.resolve({ ...OPEN, containerTitle: 'Roadmap' }),
     });
     expect(await screen.findByTestId('invite-summary')).toHaveTextContent(
       'Ada invited you to the board “Roadmap” of Acme',
@@ -98,8 +104,8 @@ describe('the page of an invitation', () => {
         mount({
           preview: () =>
             Promise.resolve({
+              ...OPEN,
               workspaceName: '',
-              inviterName: 'Ada',
               ...(board === undefined ? {} : { containerTitle: board }),
             }),
         });
@@ -240,10 +246,154 @@ describe('the page of an invitation', () => {
     expect(onSso).toHaveBeenCalledExactlyOnceWith('org-a');
   });
 
+  it('leads to the provider before any form when the link says its organization takes no password', async () => {
+    const { onSso, onSignIn, accept } = mount({
+      preview: () => Promise.resolve({ ...OPEN, ssoRequired: true, organizationId: 'org-a' }),
+    });
+    expect(await screen.findByTestId('invite-sso')).toHaveTextContent('Ada invited you to Acme');
+    expect(screen.queryByTestId('invite-register-form')).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    // Nobody is signed in another way yet: only what the organization takes is said.
+    const said = screen.getByTestId('invite-sso').textContent;
+    expect(said).toContain(
+      'opens only for its own single sign-on. Continue with single sign-on to join.',
+    );
+    expect(said).not.toContain('signed in another way');
+    expect(accept).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByTestId('invite-sso-continue'));
+    expect(onSso).toHaveBeenCalledExactlyOnceWith('org-a');
+    expect(onSignIn).not.toHaveBeenCalled();
+  });
+
+  it('says the same in Korean, with no word of a sign-in that is another', async () => {
+    try {
+      void setLocale('ko', { reload: false });
+      mount({
+        preview: () => Promise.resolve({ ...OPEN, ssoRequired: true, organizationId: 'org-a' }),
+      });
+      const said = (await screen.findByTestId('invite-sso')).textContent;
+      expect(said).toContain('SSO로 로그인해야만 들어올 수 있습니다');
+      expect(said).not.toContain('다른 방법으로 로그인');
+    } finally {
+      void setLocale('en', { reload: false });
+    }
+  });
+
+  it('keeps the press to join for who is signed in, which the server refuses for the provider when it must', async () => {
+    const { accept } = mount({
+      signedInAs: 'grace',
+      preview: () => Promise.resolve({ ...OPEN, ssoRequired: true, organizationId: 'org-a' }),
+      accept: () => Promise.reject(SSO_REQUIRED),
+    });
+    expect(await screen.findByTestId('invite-join')).toBeInTheDocument();
+    expect(screen.queryByTestId('invite-sso')).not.toBeInTheDocument();
+    await fireEvent.click(screen.getByTestId('invite-join'));
+    expect(await screen.findByTestId('invite-sso')).toBeInTheDocument();
+    expect(accept).toHaveBeenCalledOnce();
+  });
+
+  it('shows the form as before for a link of an organization that takes passwords', async () => {
+    mount({ preview: () => Promise.resolve({ ...OPEN, ssoRequired: false }) });
+    expect(await screen.findByTestId('invite-register-form')).toBeInTheDocument();
+    expect(screen.queryByTestId('invite-sso')).not.toBeInTheDocument();
+  });
+
+  it('leads a forgotten password of an account that exists to its page, where the server mails', async () => {
+    const optionsOf = vi.fn(() => Promise.resolve({ registrationOpen: true, mailEnabled: true }));
+    mount({ optionsOf, forgotHref: '/base/forgot-password' });
+    await screen.findByTestId('invite-register-form');
+    expect(screen.queryByTestId('invite-forgot')).not.toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('button', { name: 'Have an account? Sign in' }));
+    const link = await screen.findByRole('link', { name: m.reset_forgot() });
+    expect(link).toHaveAttribute('href', '/base/forgot-password');
+    expect(link).toHaveAttribute('data-testid', 'invite-forgot');
+    expect(optionsOf).toHaveBeenCalledWith(undefined);
+    await fireEvent.click(screen.getByRole('button', { name: 'No account yet? Create one' }));
+    expect(screen.queryByTestId('invite-forgot')).not.toBeInTheDocument();
+  });
+
+  it('offers no link to reset a password where the server sends no mail, or cannot say', async () => {
+    const cases: ((orgId: string | undefined) => Promise<LoginOptions>)[] = [
+      () => Promise.resolve({ registrationOpen: true, mailEnabled: false }),
+      () => Promise.resolve({ registrationOpen: true }),
+      () => Promise.reject(new Error('offline')),
+    ];
+    for (const optionsOf of cases) {
+      mount({ optionsOf, forgotHref: '/forgot-password' });
+      await fireEvent.click(
+        await screen.findByRole('button', { name: 'Have an account? Sign in' }),
+      );
+      await screen.findByTestId('invite-sign-in-form');
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(screen.queryByTestId('invite-forgot')).not.toBeInTheDocument();
+      cleanup();
+    }
+  });
+
+  it('offers no such link without the address of its page', async () => {
+    mount({ optionsOf: () => Promise.resolve({ registrationOpen: true, mailEnabled: true }) });
+    await fireEvent.click(await screen.findByRole('button', { name: 'Have an account? Sign in' }));
+    await screen.findByTestId('invite-sign-in-form');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(screen.queryByTestId('invite-forgot')).not.toBeInTheDocument();
+  });
+
   it('offers to try again when the link could not be read at all', async () => {
     mount({ preview: () => Promise.reject(new Error('offline')) });
     expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument();
     expect(screen.queryByTestId('invite-unavailable')).not.toBeInTheDocument();
+  });
+
+  it('passes the captured acceptedToken into accept and ignores stale unavailable errors if token changes mid-acceptance', async () => {
+    let resolveSignIn: (() => void) | undefined;
+    let rejectAcceptA: ((reason: unknown) => void) | undefined;
+    const accept = vi.fn((tok: string) => {
+      if (tok === 'tok-a') {
+        return new Promise<AcceptedInvitation>((_resolve, reject) => {
+          rejectAcceptA = reject;
+        });
+      }
+      return Promise.resolve({ workspaceId: 'w2' });
+    });
+    const onSignIn = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveSignIn = resolve;
+        }),
+    );
+    const props = {
+      signedInAs: undefined,
+      preview: () => Promise.resolve(OPEN),
+      accept,
+      onSignIn,
+      onJoined: vi.fn(),
+      onSessionEnded: vi.fn(),
+      onSso: vi.fn(() => Promise.resolve()),
+      homeHref: '/',
+    };
+
+    const view = render(InvitePage, { props: { ...props, token: 'tok-a' } });
+    await screen.findByTestId('invite-register-form');
+    await fireEvent.click(screen.getByRole('button', { name: 'Have an account? Sign in' }));
+    await fill(/user name or email/i, 'grace');
+    await fill(/^password$/i, 'a long password');
+    await fireEvent.click(screen.getByRole('button', { name: 'Sign in and join' }));
+    await waitFor(() => {
+      expect(resolveSignIn).toBeDefined();
+    });
+
+    // Token prop changes to 'tok-b' while `onSignIn` is still in flight.
+    await view.rerender({ ...props, token: 'tok-b' });
+    resolveSignIn?.();
+    await waitFor(() => {
+      expect(accept).toHaveBeenCalledExactlyOnceWith('tok-a');
+    });
+
+    // Stale `accept('tok-a')` fails with `invitation_unavailable` — must NOT mark 'tok-b' unavailable.
+    rejectAcceptA?.(GONE);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(screen.queryByTestId('invite-unavailable')).not.toBeInTheDocument();
+    expect(await screen.findByTestId('invite-summary')).toBeInTheDocument();
   });
 });
 

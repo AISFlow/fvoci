@@ -11,6 +11,7 @@
 import { expect, test, type APIRequestContext, type Browser, type Page } from '@playwright/test';
 
 import { primaryKey } from '../e2e/keyboard.support.ts';
+import { topBar } from '../e2e/shell.support.ts';
 import { person, register, signedIn, signInOnPage, watchErrors, type Schemas } from './support.ts';
 
 test.use({ locale: 'en-US', timezoneId: 'Asia/Seoul' });
@@ -258,7 +259,7 @@ test('a day’s mood, weather and place, the calendar and the days in a row stay
 
   // The other diary has its own days: none.
   await page.goto(`/w/${ownId}/diaries/${otherId}/${today.slice(5)}`);
-  await expect(page.getByTestId('diary-title')).toHaveText('Workouts');
+  await expect(topBar(page).getByTestId('board-title-text')).toHaveText('Workouts');
   await expect(year(page, today)).not.toHaveAttribute('data-written');
   await page.getByTestId('diary-pick').click();
   await expect(page.getByTestId('diary-calendar').getByTestId('streak-current')).toHaveText(

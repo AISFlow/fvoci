@@ -866,31 +866,36 @@ async fn get_block_counts_by_type_counts_existing_blocks() {
     test.teardown().await;
 }
 
-/// Rewrites a JSON column of a SQLite table as blobs, on a connection of its own.
-async fn rewrite_as_blobs(test: &common::TestStore, table: &str, column: &str) {
+/// Tries to rewrite a JSON column of a SQLite table as blobs, on a connection of its own,
+/// and finds it refused as a value not of the column's kind.
+async fn blobs_are_refused(test: &common::TestStore, table: &str, column: &str) {
     let mut raw = sqlite_connection(test).await;
-    let rewritten = sqlx::query(sqlx::AssertSqlSafe(format!(
+    let refused = sqlx::query(sqlx::AssertSqlSafe(format!(
         "UPDATE {table} SET {column} = CAST({column} AS BLOB)"
     )))
     .execute(&mut raw)
     .await
-    .expect("the column is rewritten as blobs");
-    assert_ne!(
-        rewritten.rows_affected(),
-        0,
-        "the {table} table has rows to rewrite"
+    .expect_err("a STRICT table takes no blob in a TEXT column");
+    let code = refused
+        .as_database_error()
+        .and_then(sqlx::error::DatabaseError::code)
+        .map(std::borrow::Cow::into_owned);
+    assert_eq!(
+        code.as_deref(),
+        Some("3091"),
+        "SQLITE_CONSTRAINT_DATATYPE for {table}.{column}: {refused}"
     );
     raw.close()
         .await
         .expect("the second connection closes cleanly");
 }
 
-/// This store writes JSON to SQLite as text, and also reads JSON fields stored as SQLite
-/// BLOBs in both live and trashed blocks.
+/// Every SQLite table is STRICT, so a JSON column holds text alone: a blob written to
+/// one is refused, not kept, and the block reads as it was, live and in the trash.
 #[tokio::test]
-async fn sqlite_fields_stored_as_a_blob_are_read() {
+async fn sqlite_json_columns_refuse_a_blob() {
     if common::db_type() != DbType::Sqlite {
-        // PostgreSQL has JSON columns there, which hold JSON and nothing else.
+        // PostgreSQL has jsonb columns there, which hold JSON and nothing else.
         return;
     }
     let test = common::setup().await;
@@ -911,29 +916,26 @@ async fn sqlite_fields_stored_as_a_blob_are_read() {
         .await
         .expect("the card is inserted");
 
-    rewrite_as_blobs(&test, "blocks", "fields").await;
+    blobs_are_refused(&test, "blocks", "fields").await;
     let stored = existing_block(store, &card_id).await;
-    assert_eq!(
-        stored.fields, card.fields,
-        "the fields of a block are read from a blob"
-    );
+    assert_eq!(stored.fields, card.fields, "the fields are as they were");
 
     // Deleting reads the fields and writes the whole block into the trash.
     store
         .delete_block(&card_id, user_id)
         .await
-        .expect("a block with blob fields is deleted");
-    rewrite_as_blobs(&test, "deleted_blocks", "block").await;
+        .expect("the block is deleted");
+    blobs_are_refused(&test, "deleted_blocks", "block").await;
     let deleted = block_in_trash(store, &card_id).await;
     assert_eq!(
         deleted.block.fields, card.fields,
-        "a block in the trash is read from a blob"
+        "a block in the trash is as it was"
     );
 
     store
         .undelete_block(&card_id, user_id)
         .await
-        .expect("a block that is a blob in the trash is undeleted");
+        .expect("the block is undeleted");
     let restored = existing_block(store, &card_id).await;
     assert_eq!(
         restored.fields, card.fields,

@@ -7,6 +7,7 @@ use sqlx::types::Uuid;
 use sqlx::{Column as _, Row as _};
 
 use super::sqlite_id;
+use super::time::PgTime;
 use crate::error::StoreError;
 
 /// A result row from either database, read by column position.
@@ -78,6 +79,32 @@ impl Row {
         }
     }
 
+    /// Reads a time column, in milliseconds since the Unix epoch: `timestamptz` on
+    /// PostgreSQL, `INTEGER` on SQLite.
+    ///
+    /// # Errors
+    ///
+    /// A time read here is one the row has: [`StoreError::Corrupt`] if it is `NULL`. A
+    /// time that may be absent is read with [`Self::opt_time`].
+    pub(crate) fn time(&self, index: usize) -> Result<i64, StoreError> {
+        self.opt_time(index)?.ok_or_else(|| StoreError::Corrupt {
+            column: "(a time)",
+            reason: format!("column {index} is NULL"),
+        })
+    }
+
+    /// Reads a time column that may be `NULL`, as `None`: a time that has not come (a
+    /// notification not read yet, an upload still open).
+    pub(crate) fn opt_time(&self, index: usize) -> Result<Option<i64>, StoreError> {
+        Ok(match self {
+            Self::Sqlite(row) => row.try_get(index)?,
+            Self::Postgres(row) => {
+                let value: Option<PgTime> = row.try_get(index)?;
+                value.map(|PgTime(millis)| millis)
+            }
+        })
+    }
+
     /// Reads a 64-bit integer column. Narrower PostgreSQL integer columns must be cast to
     /// `BIGINT` in the query.
     pub(crate) fn int(&self, index: usize) -> Result<i64, StoreError> {
@@ -125,16 +152,15 @@ impl Row {
         Ok(value.unwrap_or_default())
     }
 
-    /// Reads a JSON column: `json` or `jsonb` on PostgreSQL, JSON as text or as a blob on
-    /// SQLite.
+    /// Reads a JSON column: `jsonb` (or a `json` value a statement makes) on PostgreSQL,
+    /// text on SQLite.
     ///
     /// `NULL` and empty text read as JSON `null`.
     pub(crate) fn json(&self, index: usize, column: &'static str) -> Result<Value, StoreError> {
         match self {
             Self::Sqlite(row) => {
-                // Read as bytes, which accepts both storage classes: this server writes
-                // JSON as text, and SQLite keeps what is bound as bytes as a BLOB even
-                // in a text column.
+                // Read as bytes, which a TEXT column gives as its UTF-8 as it is: the
+                // tables are STRICT, so a column of JSON holds nothing but text.
                 let bytes: Option<Vec<u8>> = row.try_get(index)?;
                 match bytes.as_deref() {
                     None | Some([]) => Ok(Value::Null),

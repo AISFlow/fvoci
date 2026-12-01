@@ -26,7 +26,7 @@ import {
 } from '@playwright/test';
 
 import { lineBoundary, primaryKey } from '../e2e/keyboard.support.ts';
-import { showSidebar, sidebar } from '../e2e/shell.support.ts';
+import { pressInBar, showSidebar, sidebar } from '../e2e/shell.support.ts';
 import { cellsOf, paste } from '../e2e/tables.support.ts';
 
 import {
@@ -132,6 +132,16 @@ async function showTree(page: Page): Promise<void> {
     await opener.click();
   }
   await expect(unitTree(page)).toBeVisible();
+}
+
+async function hideTree(page: Page): Promise<void> {
+  const opener = page.getByTestId('open-unit-tree');
+  if (!(await opener.isVisible()) || (await opener.getAttribute('aria-expanded')) !== 'true') {
+    return;
+  }
+  await page.getByTestId('unit-tree-panel').press('Escape');
+  await expect(opener).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByTestId('unit-tree-panel')).toBeHidden();
 }
 
 async function switchWorkspace(page: Page, name: string): Promise<void> {
@@ -351,13 +361,15 @@ test('own space: builds chapter and units, moves, restores, persists across relo
     await showTree(first);
     await expect.poll(() => treeShape(first)).toEqual(['Part 1', '  Unit B', '  Unit A']);
 
-    await first.getByTestId('open-unit-trash').click();
+    await hideTree(first);
+    await pressInBar(first, 'unit-trash');
     const trash = first.getByTestId('unit-trash');
     await expect(trash.getByRole('heading')).toHaveText('Deleted units');
     await trash.getByRole('button', { name: 'Restore Unit C' }).click();
     await expect(trash.getByTestId('trash-empty')).toBeVisible();
     await trash.getByRole('button', { name: 'Close' }).last().click();
     await expect(trash).toBeHidden();
+    await showTree(first);
     await expect.poll(() => treeShape(first)).toEqual(['Part 1', '  Unit B', '  Unit A', 'Unit C']);
 
     // Return to Unit A, wait for DB persistence, and verify full reload restores DB state.

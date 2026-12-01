@@ -157,6 +157,8 @@ pub(super) const REACHED_BY_ITEM: &[&str] = &[
     "deleteCardAttachment",
     "restoreCardAttachment",
     "batchPatchCards",
+    "revertCards",
+    "getBoardCardPreviews",
     "getBoardViews",
     "getBoardView",
     "patchBoardView",

@@ -21,6 +21,18 @@ struct Summary {
 }
 
 impl Summary {
+    /// What a list says of a body, worked out when the body was stored
+    /// (`blocks.body_tasks_total`, `body_tasks_done`, `body_text`, `body_first_image`):
+    /// what [`Summary::of`] works out of the body itself.
+    fn stored(summary: BodySummary, preview: CardPreview) -> Self {
+        Self {
+            has_body: summary.has_body,
+            tasks_total: summary.tasks.total,
+            tasks_done: summary.tasks.done,
+            preview,
+        }
+    }
+
     fn of(body: Option<&Body>) -> Self {
         let Some(body) = body else {
             return Self::default();
@@ -63,6 +75,27 @@ impl<'a> UpdateBlockMessage<'a> {
             workspace_id,
             block,
             summary,
+        }
+    }
+
+    /// `blockChanged` of a card, a page or an entry read without its body (`block`),
+    /// with the summary of the body as it was worked out when the body was stored: what
+    /// [`UpdateBlockMessage::new`] says of the block with its body, without the body read
+    /// and walked again. Any other block is told as `new` tells it.
+    pub(super) fn summarized(
+        workspace_id: &'a str,
+        block: &'a Block,
+        summary: BodySummary,
+        preview: CardPreview,
+    ) -> Self {
+        if block.deleted_at.is_some() || !block.block_type.has_room() {
+            return Self::new(workspace_id, block);
+        }
+        Self {
+            kind: "blockChanged",
+            workspace_id,
+            block: Cow::Owned(without_body(block)),
+            summary: Some(Summary::stored(summary, preview)),
         }
     }
 

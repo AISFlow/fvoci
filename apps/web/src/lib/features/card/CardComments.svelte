@@ -183,9 +183,6 @@
     {m['CardBadges.title-comments']()}
     <span class="font-normal text-muted-foreground">{card.comments.length}</span>
   </svelte:element>
-  {#if card.comments.length === 0}
-    <p class="text-muted-foreground">{m.card_comments_none()}</p>
-  {/if}
   <ol
     bind:this={list}
     class="flex flex-col gap-4 empty:hidden"

@@ -5,6 +5,7 @@ use fvoci_model::{InstanceRole, OrgRole};
 use fvoci_store::{AdminChange, AuditPlace, DbType, Paging};
 
 use crate::common;
+use fvoci_store::testing::time_sql;
 
 const PAGING: Paging = Paging {
     page: 0,
@@ -34,7 +35,8 @@ async fn an_instance_role_change_through_another_organization_leaves_it_alone() 
     other
         .execute_unchecked(&format!(
             "INSERT INTO organization_members (org_id, user_id, role, created_at) \
-             VALUES ('{org}', '{user}', 'member', 1)"
+             VALUES ('{org}', '{user}', 'member', {})",
+            time_sql(1)
         ))
         .await
         .expect("a member of the other organization");

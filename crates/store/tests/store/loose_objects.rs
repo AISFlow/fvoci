@@ -188,7 +188,7 @@ async fn stale_marks_are_doomed_and_failed_removals_wait() {
             again[0].last_attempt_at,
             again[0].last_error.as_str()
         ),
-        (1, 150, "io"),
+        (1, Some(150), "io"),
         "{again:?}"
     );
     let counts = test.loose_object_counts().await.expect("counted");

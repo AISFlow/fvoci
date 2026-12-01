@@ -1,4 +1,5 @@
 /** Visits shared by instances of one world and, like the document rooms, browser tabs. */
+import { assertNeverContainerKind } from '../../logic/wire.ts';
 import {
   EMPTY_PRESENCE,
   type Presence,
@@ -60,8 +61,19 @@ export class MemoryPresence implements Presence {
     if (!reads(this.#world, userId, board.id)) return false;
     if (!place.cardId) return true;
     const card = this.#world.blocks.get(place.cardId);
-    // A wiki's page is visited as a card is.
-    return card?.containerId === board.id && (card.type === 'card' || card.type === 'page');
+    if (card?.containerId !== board.id) return false;
+    switch (board.kind) {
+      case 'board':
+        return card.type === 'card';
+      case 'wiki':
+        return card.type === 'page';
+      case 'course':
+        return card.type === 'unit';
+      case 'diary':
+        return card.type === 'entry';
+      default:
+        return assertNeverContainerKind(board.kind);
+    }
   }
 
   #start(): void {

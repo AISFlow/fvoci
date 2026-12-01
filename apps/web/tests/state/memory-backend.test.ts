@@ -405,6 +405,64 @@ describe('file blocks', () => {
     }
   });
 
+  it('normalizes legacy board archives missing container.kind to board, rejects unknown kinds, and supports presence', async () => {
+    vi.useFakeTimers();
+    try {
+      const { backend, boardId } = await firstBoard();
+      const exported = await backend.exportContainer(boardId);
+      const rawLines = (await exported.bytes.text()).trim().split('\n');
+      const legacy = rawLines
+        .map((line) => {
+          const entry = JSON.parse(line) as { type: string; data?: Record<string, unknown> };
+          if (entry.type === 'container' && entry.data) delete entry.data.kind;
+          return JSON.stringify(entry);
+        })
+        .join('\n');
+
+      const [workspace] = await backend.workspaces();
+      const workspaceId = workspace?.id ?? '';
+      const beforeIds = new Set((await backend.boards(workspaceId)).map((b) => b.id));
+      const summary = await backend.importArchive(
+        workspaceId,
+        new File([`${legacy}\n`], 'legacy.fvoci'),
+      );
+      expect(summary.imported.boards).toBe(1);
+
+      const imported = (await backend.boards(workspaceId)).find((b) => !beforeIds.has(b.id));
+      expect(imported?.kind).toBe('board');
+      const [firstCard] = await backend.cards(imported?.id ?? '');
+      if (!imported || !firstCard) throw new Error('expected imported board and card');
+
+      const heard: { userId: string; cardIds: string[] }[][] = [];
+      const stop = backend.presence.watchPresence(imported.id, (snapshot) =>
+        heard.push(snapshot.people.map((p) => ({ userId: p.userId, cardIds: [...p.cardIds] }))),
+      );
+      backend.presence.setPresence({
+        workspaceId,
+        containerId: imported.id,
+        cardId: firstCard.id,
+      });
+      await vi.advanceTimersByTimeAsync(250);
+      expect(heard.at(-1)).toEqual([{ userId: backend.userId, cardIds: [firstCard.id] }]);
+      backend.presence.setPresence(null);
+      stop();
+
+      const invalidKind = rawLines
+        .map((line) => {
+          const entry = JSON.parse(line) as { type: string; data?: Record<string, unknown> };
+          if (entry.type === 'container' && entry.data) entry.data.kind = 'spreadsheet';
+          return JSON.stringify(entry);
+        })
+        .join('\n');
+      const refused = await rejection(
+        backend.importArchive(workspaceId, new File([`${invalidKind}\n`], 'bad-kind.fvoci')),
+      );
+      expect(refused).toMatchObject({ status: 400 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('gives a copy of the board files of its own for its file blocks, with the same bytes', async () => {
     const { backend, boardId, byTitle } = await firstBoard();
     const uploaded = await backend.upload(boardId, new File(['%PDF'], 'minutes.pdf'));

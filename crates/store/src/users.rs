@@ -14,7 +14,9 @@ use fvoci_model::{
 
 use crate::Store;
 use crate::audit::AuditActor;
-use crate::db::{FromRow, Id, InstanceHeld, LockRank, Param, Row, RowLock, Scope, Sql};
+use crate::db::{
+    FromRow, Id, InstanceHeld, LockRank, OptTime, Param, Row, RowLock, Scope, Sql, Time,
+};
 use crate::error::{StoreError, Taken};
 use crate::password_reset;
 use crate::person_names;
@@ -61,7 +63,7 @@ const OLDEST_FIRST: &str = " ORDER BY created_at, id";
 
 /// The condition that an account waits to be deleted: its person asked, and may still
 /// take the asking back (`account_deletion.rs`). Not once its erasing began.
-pub(crate) const WAITS: &str = "delete_after > 0 AND erase_started_at = 0";
+pub(crate) const WAITS: &str = "delete_after IS NOT NULL AND erase_started_at IS NULL";
 
 /// The columns of `user_settings` read for [`UserSettings`].
 const USER_SETTINGS_COLUMNS: &str = "language, theme, density, card_open, haptics, week_start, \
@@ -105,7 +107,7 @@ impl Store {
         username: &str,
     ) -> Result<Option<String>, StoreError> {
         self.with_conn(async |scope| {
-            let mut sql = scope.sql("SELECT id FROM users WHERE erased_at = 0 AND ");
+            let mut sql = scope.sql("SELECT id FROM users WHERE erased_at IS NULL AND ");
             Lookup::Username(username).push_condition(&mut sql);
             scope.first(sql).await
         })
@@ -291,7 +293,7 @@ impl Store {
                     let now = scope.now_millis();
                     let mut sql = scope.sql("UPDATE users SET is_admin = ");
                     sql.bind(is_admin)
-                        .push_bind(", updated_at = ", now)
+                        .push_bind(", updated_at = ", Time(now))
                         .push_bind(" WHERE id = ", Id(user_id));
                     scope.execute(sql).await?;
                     if follows {
@@ -339,10 +341,10 @@ impl Store {
             let now = scope.now_millis();
             let mut sql = scope.sql("UPDATE users SET ");
             sql.push_bind("password_hash = ", password_hash)
-                .push_bind(", updated_at = ", now)
+                .push_bind(", updated_at = ", Time(now))
                 .push_bind(" WHERE deleted_at IS NULL AND id = ", Id(user_id))
                 .push_bind(" AND password_hash = ", seen_password_hash)
-                .push_bind(" AND password_locked_at = ", 0_i64);
+                .push(" AND password_locked_at IS NULL");
             if scope.execute(sql).await? == 0 {
                 return Ok(None);
             }
@@ -536,13 +538,15 @@ impl FromRow for User {
             username: row.text(1)?,
             email: row.text(2)?,
             password_hash: row.text(3)?,
-            password_locked_at: row.int(4)?,
-            created_at: row.int(5)?,
-            updated_at: row.int(6)?,
-            deleted_at: row.opt_int(7)?,
+            password_locked_at: row.opt_time(4)?,
+            // What is left of an erased account has no times (`users_by_id.rs`): the
+            // model says zero.
+            created_at: row.opt_time(5)?.unwrap_or_default(),
+            updated_at: row.opt_time(6)?.unwrap_or_default(),
+            deleted_at: row.opt_time(7)?,
             is_admin: row.bool(8)?,
             display_name: row.text(9)?,
-            email_verified_at: row.int(10)?,
+            email_verified_at: row.opt_time(10)?,
             name: person_names::name_from_row(row, 11)?,
         })
     }
@@ -621,15 +625,15 @@ async fn find_account(scope: &mut Scope<'_>, lookup: Lookup<'_>) -> Result<User,
 /// Whether an account in use, one that waits to be deleted, or one that is being
 /// erased (its row has the address until the erasing ends) has the verified address
 /// `email` as its own, in any letter case. Unverified addresses entered while mail is
-/// disabled (`email_verified_at = 0`) do not reserve the address against verified OIDC
+/// disabled (`email_verified_at IS NULL`) do not reserve the address against verified OIDC
 /// sign-in (`H-3`).
 pub(crate) async fn has_address(scope: &mut Scope<'_>, email: &str) -> Result<bool, StoreError> {
     let mut sql = scope.sql([
         "SELECT 1 FROM users \
-         WHERE email_verified_at > 0 \
+         WHERE email_verified_at IS NOT NULL \
          AND (deleted_at IS NULL OR (",
         WAITS,
-        ") OR (erase_started_at > 0 AND erased_at = 0)) AND ",
+        ") OR (erase_started_at IS NOT NULL AND erased_at IS NULL)) AND ",
     ]);
     Lookup::Email(email).push_condition(&mut sql);
     scope.exists(sql).await
@@ -662,13 +666,13 @@ pub(crate) async fn insert_user_row(scope: &mut Scope<'_>, user: &User) -> Resul
         .push_bind(", ", &user.username)
         .push_bind(", ", &user.email)
         .push_bind(", ", &user.password_hash)
-        .push_bind(", ", user.password_locked_at)
-        .push_bind(", ", user.created_at)
-        .push_bind(", ", user.updated_at)
-        .push_bind(", ", Param::OptInt(user.deleted_at))
+        .push_bind(", ", OptTime(user.password_locked_at))
+        .push_bind(", ", Time(user.created_at))
+        .push_bind(", ", Time(user.updated_at))
+        .push_bind(", ", OptTime(user.deleted_at))
         .push_bind(", ", user.is_admin)
         .push_bind(", ", user.name.shown())
-        .push_bind(", ", user.email_verified_at);
+        .push_bind(", ", OptTime(user.email_verified_at));
     person_names::push_name_values(&mut sql, &user.name);
     sql.push(")");
     match scope.execute(sql).await {
@@ -711,8 +715,8 @@ async fn update_password(
     let now = scope.now_millis();
     let mut sql = scope.sql("UPDATE users SET ");
     sql.push_bind("password_hash = ", password_hash)
-        .push_bind(", password_locked_at = ", 0_i64)
-        .push_bind(", updated_at = ", now)
+        .push(", password_locked_at = NULL")
+        .push_bind(", updated_at = ", Time(now))
         .push(" WHERE ");
     lookup.push_condition(&mut sql);
     if scope.execute(sql).await? == 0 {
@@ -736,8 +740,8 @@ pub(crate) async fn lock_password(
     now: i64,
 ) -> Result<(), StoreError> {
     let mut sql = scope.sql("UPDATE users SET password_locked_at = ");
-    sql.bind(now)
-        .push_bind(", updated_at = ", now)
+    sql.bind(Time(now))
+        .push_bind(", updated_at = ", Time(now))
         .push_bind(" WHERE password_hash <> '' AND id = ", Id(user_id));
     scope.execute(sql).await?;
     Ok(())
@@ -834,7 +838,7 @@ pub(crate) async fn follow_org_role<'c>(
     let now = scope.now_millis();
     let mut sql = scope.sql("UPDATE users SET is_admin = ");
     sql.bind(is_admin)
-        .push_bind(", updated_at = ", now)
+        .push_bind(", updated_at = ", Time(now))
         .push_bind(" WHERE id = ", Id(user_id))
         .push_bind(" AND is_admin <> ", is_admin);
     scope.execute(sql).await?;

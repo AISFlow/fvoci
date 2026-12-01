@@ -10,8 +10,8 @@
  */
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
-import { sidebar, unfold } from '../e2e/shell.support.ts';
-import { showTree, wikiScreen } from '../e2e/wiki.support.ts';
+import { pressInBar, sidebar, unfold } from '../e2e/shell.support.ts';
+import { hideTree, wikiScreen } from '../e2e/wiki.support.ts';
 
 import {
   ADMIN,
@@ -77,8 +77,8 @@ test('a wiki is shared from its head: a colleague added, their role changed, and
   const errors = watchErrors(page);
   await page.goto(wiki.path);
   await signInOnPage(page, owner);
-  await showTree(page);
-  await wikiScreen(page).getByTestId('share-wiki').click();
+  await hideTree(page);
+  await pressInBar(page, 'share-wiki');
   const dialog = page.getByTestId('share-dialog');
   await expect(dialog.getByRole('heading', { name: 'Share wiki' })).toBeVisible();
   await expect(dialog.getByTestId('share-members').locator('li')).toHaveCount(1);
@@ -111,8 +111,8 @@ test('a wiki is shared from its head: a colleague added, their role changed, and
     .toBe('open');
   await koreanShots(browser, page, 'wiki-people', 'share-dialog', async (seen) => {
     await expect(seen.getByTestId('page-title')).toHaveValue('Hello');
-    await showTree(seen);
-    await wikiScreen(seen).getByTestId('share-wiki').click();
+    await hideTree(seen);
+    await pressInBar(seen, 'share-wiki');
     await expect(seen.getByTestId('share-members').locator('li')).toHaveCount(2);
   });
   expect(errors).toEqual([]);
@@ -179,8 +179,8 @@ test('a guest comes in by a link to one wiki, and writes in it with nothing else
   const errors = watchErrors(page);
   await page.goto(wiki.path);
   await signInOnPage(page, owner);
-  await showTree(page);
-  await wikiScreen(page).getByTestId('share-wiki').click();
+  await hideTree(page);
+  await pressInBar(page, 'share-wiki');
   const share = page.getByTestId('share-dialog');
   await unfold(share.getByTestId('share-guest-toggle'));
   await expect(share).toContainText('A guest sees this wiki and nothing else');

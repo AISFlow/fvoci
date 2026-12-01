@@ -471,6 +471,39 @@ fn check_rejects_what_the_server_cannot_honor() {
     assert!(error(r#"{"session_max_days": 0}"#).contains("session_max_days"));
 }
 
+/// A number of days is counted from now into a time a database keeps, so each is at
+/// most a million (some 2,700 years): more would reach past what a `timestamptz` holds,
+/// and every time counted by it would be refused.
+#[test]
+fn a_number_of_days_is_at_most_a_million() {
+    let check = |text: &str| {
+        Configuration::parse(text, no_env)
+            .expect("valid JSON")
+            .check()
+    };
+    for key in [
+        "session_idle_days",
+        "session_max_days",
+        "trash_retention_days",
+        "oidc_former_provider_days",
+    ] {
+        for days in ["1000001", "4294967295"] {
+            let error = check(&format!(r#"{{"{key}": {days}}}"#))
+                .expect_err("more than a million days is refused")
+                .to_string();
+            assert!(
+                error.contains(key) && error.contains("1000000"),
+                "{key} = {days}: {error}"
+            );
+        }
+    }
+    check(
+        r#"{"session_idle_days": 1000000, "session_max_days": 1000000,
+            "trash_retention_days": 1000000, "oidc_former_provider_days": 1000000}"#,
+    )
+    .expect("a million days is accepted");
+}
+
 #[test]
 fn a_wait_is_at_least_a_second_and_at_most_ten_years() {
     let error = |text: &str| {
@@ -545,11 +578,97 @@ fn the_request_limit_defaults_to_twelve_mebibytes_and_can_be_set() {
 
 #[test]
 fn debug_output_hides_secrets() {
-    let text = r#"{"database_connection": "postgres://u:hunter2@h/db", "file_storage_s3": {"secret_access_key": "s3cr3t"}}"#;
+    let text = r#"{"database_connection": "postgres://u:hunter2@h/db",
+        "file_storage_s3": {"secret_access_key": "s3cr3t"},
+        "block_change_webhooks": ["https://hooks.example.test/services/T0/B0/h00ks3cr3t",
+            "https://user:pa55word@other.example.test:8443/hook?token=t0k3n"]}"#;
     let debug = format!("{:?}", Configuration::parse(text, no_env).expect("valid"));
+    for secret in ["hunter2", "s3cr3t", "h00ks3cr3t", "pa55word", "t0k3n"] {
+        assert!(!debug.contains(secret), "{secret} is in {debug}");
+    }
     assert!(
-        !debug.contains("hunter2") && !debug.contains("s3cr3t"),
-        "{debug}"
+        debug.contains(
+            r#"block_change_webhooks: ["https://hooks.example.test/…", "https://other.example.test:8443/…"]"#
+        ),
+        "a webhook is shown by its origin: {debug}"
+    );
+}
+
+/// `search_engine` is read from the file and from `FVOCI_SEARCH_ENGINE`, and the server
+/// does not start with one that is none of the two, or with a user for Meilisearch.
+/// The API key is hidden wherever the settings are shown.
+#[test]
+fn the_search_engine_is_checked_at_start_and_its_key_is_hidden() {
+    let env = |engine: &'static str, extra: &'static [(&'static str, &'static str)]| {
+        move |name: &str| {
+            extra
+                .iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| (*value).to_owned())
+                .or_else(|| match name {
+                    "FVOCI_SEARCH_ENGINE" => Some(engine.to_owned()),
+                    "FVOCI_SEARCH_URL" => Some("http://127.0.0.1:7700".to_owned()),
+                    _ => None,
+                })
+        }
+    };
+    let check = |engine, extra| {
+        Configuration::parse("{}", env(engine, extra))
+            .and_then(Configuration::check)
+            .map(|_| ())
+            .map_err(|error| format!("{error:#}"))
+    };
+    let key: &[(&str, &str)] = &[("FVOCI_SEARCH_API_KEY", "secret-meili-key")];
+    assert!(check("meilisearch", key).is_ok());
+    assert!(
+        check("meilisearch", &[]).is_ok(),
+        "a server on this machine"
+    );
+    assert!(check("opensearch", key).is_ok());
+    // Without a key, a Meilisearch is taken at a loopback address and nowhere else.
+    let remote: &[(&str, &str)] = &[("FVOCI_SEARCH_URL", "https://search.example.test")];
+    let remote_key: &[(&str, &str)] = &[
+        ("FVOCI_SEARCH_URL", "https://search.example.test"),
+        ("FVOCI_SEARCH_API_KEY", "secret-meili-key"),
+    ];
+    let error = check("meilisearch", remote).expect_err("a Meilisearch of another machine, no key");
+    assert!(error.contains("search_api_key"), "{error}");
+    assert!(error.contains("loopback"), "{error}");
+    assert!(check("meilisearch", remote_key).is_ok());
+    assert!(check("opensearch", remote).is_ok(), "as it was");
+    let file = Configuration::parse(
+        r#"{"search_engine": "meilisearch", "search_url": "http://127.0.0.1:7700"}"#,
+        no_env,
+    )
+    .expect("valid");
+    assert_eq!(file.search.search_engine, "meilisearch");
+    let config = Configuration::parse("{}", env("meilisearch", key)).expect("valid");
+    assert_eq!(
+        config.search.search_engine, "meilisearch",
+        "from the environment"
+    );
+    let debug = format!("{config:?}");
+    assert!(!debug.contains("secret-meili-key"), "{debug}");
+    for (engine, extra) in [
+        ("solr", key),
+        ("", &[]),
+        (
+            "meilisearch",
+            &[
+                ("FVOCI_SEARCH_USERNAME", "fvoci"),
+                ("FVOCI_SEARCH_PASSWORD", "secret-basic"),
+            ],
+        ),
+    ] {
+        let error = check(engine, extra).expect_err(engine);
+        assert!(error.contains("search_"), "{engine}: {error}");
+        assert!(!error.contains("secret"), "{engine}: {error}");
+    }
+    let wrong_type = Configuration::parse(r#"{"search_api_key": 12345678}"#, no_env)
+        .expect_err("a key that is no string");
+    assert!(
+        !format!("{wrong_type:#}").contains("12345678"),
+        "{wrong_type:#}"
     );
 }
 
@@ -690,6 +809,8 @@ fn the_configuration_document_lists_every_key() {
         .chain(&super::mail::ENV_KEYS)
         .chain(&super::search::ENV_KEYS)
         .chain(&super::wiki::ENV_KEYS)
+        .chain(&super::legal::ENV_KEYS)
+        .chain(&super::ai::ENV_KEYS)
         .map(|(key, _)| ((*key).to_owned(), env_name(key)))
         .collect();
     assert_eq!(
@@ -827,6 +948,49 @@ fn security_contact_is_read_from_file_and_environment_and_checked() {
     let error = invalid.check().expect_err("bare email must be refused");
     assert!(
         error.to_string().contains("security_contact"),
+        "error names the key: {error}"
+    );
+}
+
+#[test]
+fn the_pages_of_the_terms_are_read_from_file_and_environment_and_checked() {
+    let (default, _) = Configuration::parse("{}", no_env)
+        .expect("default")
+        .check()
+        .expect("no page is accepted");
+    assert!(default.legal().terms.is_none() && default.legal().privacy.is_none());
+
+    let env = |name: &str| match name {
+        "FVOCI_TERMS_URL" => Some("https://fvoci.example/terms".to_owned()),
+        "FVOCI_ALLOW_HWP_VIEWER" => Some("off".to_owned()),
+        _ => None,
+    };
+    let config = Configuration::parse(
+        r#"{"terms_url": "/terms-of-old", "privacy_url": "/privacy", "allow_hwp_viewer": true}"#,
+        env,
+    )
+    .expect("from file and env");
+    assert!(
+        !config.legal.allow_hwp_viewer,
+        "the environment's switch wins"
+    );
+    let (settings, _) = config.check().expect("accepted");
+    let page = |url: Option<&LegalUrl>| url.map(LegalUrl::as_str).map(str::to_owned);
+    assert_eq!(
+        page(settings.legal().terms.as_ref()).as_deref(),
+        Some("https://fvoci.example/terms"),
+        "the environment's page wins over the file's"
+    );
+    assert_eq!(
+        page(settings.legal().privacy.as_ref()).as_deref(),
+        Some("/privacy")
+    );
+
+    let invalid = Configuration::parse(r#"{"privacy_url": "//evil.example"}"#, no_env)
+        .expect("parsed as string");
+    let error = invalid.check().expect_err("another site is refused");
+    assert!(
+        error.to_string().contains("privacy_url"),
         "error names the key: {error}"
     );
 }

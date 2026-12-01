@@ -506,7 +506,7 @@ async fn a_link_shows_whoever_holds_it_where_it_leads_and_who_made_it() {
         preview.check_ok();
         assert_eq!(
             preview.value(),
-            json!({"workspaceName": ORG_NAME, "inviterName": admin.username})
+            json!({"workspaceName": ORG_NAME, "inviterName": admin.username, "ssoRequired": false})
         );
     }
     th.client
@@ -785,7 +785,7 @@ async fn a_guest_comes_in_by_a_link_onto_one_board() {
     preview.check_ok();
     assert_eq!(
         preview.value(),
-        json!({"workspaceName": ORG_NAME, "inviterName": inviter.username, "containerTitle": "Plans", "containerKind": "board"})
+        json!({"workspaceName": ORG_NAME, "inviterName": inviter.username, "containerTitle": "Plans", "containerKind": "board", "ssoRequired": false})
     );
     let members_of_the_organization = async || {
         th.app

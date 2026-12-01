@@ -9,8 +9,10 @@
 <script lang="ts">
   import { untrack } from 'svelte';
 
-  import ShareDialog from '$lib/features/shell/ShareDialog.svelte';
+  import LazyDialog from '$lib/components/lazy-dialog/LazyDialog.svelte';
+  import { shareDialogChunk } from '$lib/features/shell/dialog-chunks.ts';
   import { m } from '$lib/i18n/paraglide/messages.js';
+  import { nameWindow } from '$lib/layout/window-title.svelte.ts';
   import type { ContainerKind } from '$lib/logic/wire.ts';
   import { joinManaged, readManagedOnly, type Managed } from '$lib/state/managed-container.ts';
   import type { Workspace } from '$lib/state/index.ts';
@@ -37,6 +39,12 @@
   const course = $derived(kind === 'course');
 
   let managed = $state<'asking' | 'yes' | 'no'>('asking');
+  nameWindow(() => [
+    managed === 'yes' && store.container
+      ? store.container.title ||
+        (wiki ? m.wiki_untitled() : course ? m.course_untitled() : m['Sidebar.untitled-board']())
+      : undefined,
+  ]);
   let joining = $state(false);
   let membersOpen = $state(false);
 
@@ -104,12 +112,16 @@
       </div>
     </div>
   </div>
-  <ShareDialog
-    bind:open={membersOpen}
-    {workspace}
-    shareable={store}
-    linkOf={(readToken: string) =>
-      new URL(router.href({ boardId: store.containerId, readToken }), location.href).href}
-    membersOnly
-  />
+  <LazyDialog chunk={shareDialogChunk} bind:open={membersOpen}>
+    {#snippet children(ShareDialog)}
+      <ShareDialog
+        bind:open={membersOpen}
+        {workspace}
+        shareable={store}
+        linkOf={(readToken: string) =>
+          new URL(router.href({ boardId: store.containerId, readToken }), location.href).href}
+        membersOnly
+      />
+    {/snippet}
+  </LazyDialog>
 {/if}

@@ -430,7 +430,7 @@ async fn a_card_from_the_trash_of_before_numbers_gets_the_next_ones() {
              UPDATE deleted_containers SET next_card_number = 1 WHERE id = '{board_id}';"
         ),
         DbType::Postgres => format!(
-            "UPDATE deleted_blocks SET block = (block::jsonb - 'number')::json \
+            "UPDATE deleted_blocks SET block = block - 'number' \
              WHERE container_id = '{board_id}'; \
              UPDATE deleted_containers SET next_card_number = 1 WHERE id = '{board_id}';"
         ),

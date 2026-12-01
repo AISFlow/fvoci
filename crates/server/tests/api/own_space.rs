@@ -7,6 +7,7 @@ use serde_json::json;
 
 use crate::boards::new_board;
 use crate::common::{Client, ROOT_WS, Setup, TEST_WS};
+use fvoci_store::testing::{millis_sql, time_sql};
 
 /// The workspace of the client's own space: the last the user is listed, and the one
 /// of its kind.
@@ -215,7 +216,8 @@ async fn restore_org_workspace_refuses_a_trashed_own_space_workspace() {
             .store()
             .system()
             .execute_unchecked(&format!(
-                "UPDATE workspaces SET deleted_at = 1 WHERE id = '{ws_id}'"
+                "UPDATE workspaces SET deleted_at = {} WHERE id = '{ws_id}'",
+                time_sql(1)
             ))
             .await
             .expect("trashed own space workspace");
@@ -244,7 +246,8 @@ async fn restore_org_workspace_refuses_a_trashed_own_space_workspace() {
             .store()
             .system()
             .texts_unchecked(&format!(
-                "SELECT CAST(deleted_at AS TEXT) FROM workspaces WHERE id = '{ws_id}'"
+                "SELECT CAST({} AS TEXT) FROM workspaces WHERE id = '{ws_id}'",
+                millis_sql("deleted_at")
             ))
             .await
             .expect("read");

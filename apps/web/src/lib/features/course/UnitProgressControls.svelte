@@ -153,7 +153,10 @@
 </script>
 
 {#if canTrack}
-  <div class="flex w-full flex-wrap items-center gap-2" data-testid="unit-progress-controls">
+  <div
+    class={['flex flex-wrap items-center gap-2', editingPosition && 'w-full']}
+    data-testid="unit-progress-controls"
+  >
     <Button
       variant={completed ? 'default' : 'outline'}
       size="sm"
@@ -270,21 +273,27 @@
     {/if}
   </div>
   {#if showingSuggestion}
-    <ReviewIntervalPicker
-      intervals={reviewIntervals}
-      suggested={suggestedDays}
-      title={m.review_suggest_title()}
-      confirmLabel={m.review_suggest_confirm()}
-      skipLabel={m.review_suggest_skip()}
-      busy={reviewStore.reviewsBusy}
-      testId="review-suggest-bar"
-      onConfirm={scheduleSuggested}
-      onSkip={() => {
-        suggestFor = undefined;
-      }}
-    />
+    <div class="order-last w-full">
+      <ReviewIntervalPicker
+        intervals={reviewIntervals}
+        suggested={suggestedDays}
+        title={m.review_suggest_title()}
+        confirmLabel={m.review_suggest_confirm()}
+        skipLabel={m.review_suggest_skip()}
+        busy={reviewStore.reviewsBusy}
+        testId="review-suggest-bar"
+        onConfirm={scheduleSuggested}
+        onSkip={() => {
+          suggestFor = undefined;
+        }}
+      />
+    </div>
   {:else if scheduledNotice?.unitId === unitId}
-    <p class="text-xs text-muted-foreground" role="status" data-testid="review-scheduled-notice">
+    <p
+      class="order-last w-full text-xs text-muted-foreground"
+      role="status"
+      data-testid="review-scheduled-notice"
+    >
       {scheduledNotice.text}
     </p>
   {/if}

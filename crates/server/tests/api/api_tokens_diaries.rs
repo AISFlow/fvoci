@@ -312,3 +312,39 @@ async fn a_token_given_the_own_space_finds_no_diary_through_the_routes_of_a_boar
 
     th.teardown().await;
 }
+
+/// The AI assistant takes a session alone: a token, even one given the space, is
+/// refused it as a person's, about the diary's entry as about the board beside it, and
+/// whether the assistant is there at all.
+#[tokio::test]
+async fn a_token_is_refused_the_assistant_about_the_diary_and_anything_else() {
+    let Space {
+        th,
+        ws,
+        diary_id,
+        entry,
+        board_id,
+        agent,
+        ..
+    } = a_space_with_a_diary().await;
+    let entry_id = last_of(&entry);
+    for (container, block) in [
+        (diary_id.as_str(), entry_id),
+        (diary_id.as_str(), diary_id.as_str()),
+        (board_id.as_str(), UNKNOWN_ID),
+    ] {
+        for action in ["summarize", "improve", "checklist"] {
+            let asked = json!({"containerId": container, "blockId": block, "action": action});
+            check_a_persons(&agent.post(&format!("{ws}/ai/assist"), &asked).await);
+        }
+    }
+    check_a_persons(&agent.get(&format!("{ws}/ai")).await);
+    // The session that made the token is told the space has no assistant, and the
+    // entry is not there for it either.
+    let asked = json!({"containerId": diary_id, "blockId": entry_id, "action": "summarize"});
+    th.client
+        .post(&format!("{ws}/ai/assist"), &asked)
+        .await
+        .check_not_found();
+    th.teardown().await;
+}

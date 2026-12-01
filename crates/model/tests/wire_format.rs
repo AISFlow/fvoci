@@ -572,9 +572,9 @@ fn user_json_hides_credentials_and_carries_the_name() {
             ..PersonName::default()
         },
         email: "alice@example.com".to_owned(),
-        email_verified_at: 0,
+        email_verified_at: None,
         password_hash: "hash".to_owned(),
-        password_locked_at: 7,
+        password_locked_at: Some(7),
         created_at: 0,
         updated_at: 5,
         deleted_at: None,
@@ -693,7 +693,8 @@ fn config_error_and_request_json_members() {
         json!({
             "allowPublicLinks": true,
             "nameDisplay": "username", "featureFlags": {}, "maxFileBytes": 7,
-            "maxImportBytes": 9, "searchEnabled": false, "trashRetentionDays": 0
+            "maxImportBytes": 9, "searchEnabled": false, "trashRetentionDays": 0,
+            "termsUrl": null, "privacyUrl": null, "allowHwpViewer": false
         })
     );
 

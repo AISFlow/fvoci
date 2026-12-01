@@ -153,7 +153,6 @@ describe('what the kind can do', () => {
       sortCards(cards, {
         templates: [RELATION],
         sort: [{ propertyId: 'after', reversed }],
-        cardOrder: [],
         locale: 'en',
         timeZone: 'UTC',
         cardTitle,

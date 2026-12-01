@@ -2,7 +2,7 @@
 //! it until the provider sends the browser back (`oidc_login_flows`).
 
 use crate::Store;
-use crate::db::{FromRow, Id, OptId, Param, Row};
+use crate::db::{FromRow, Id, OptId, OptTime, Param, Row, Time};
 use crate::error::StoreError;
 
 /// The columns of a sign-in under way, in the order [`LoginFlow::from_row`] reads them.
@@ -115,10 +115,10 @@ impl Store {
                 .push_bind(", ", &flow.nonce)
                 .push_bind(", ", &flow.pkce_verifier)
                 .push(", org_id, id")
-                .push_bind(", ", flow.created_at)
-                .push_bind(", ", flow.expires_at)
+                .push_bind(", ", Time(flow.created_at))
+                .push_bind(", ", Time(flow.expires_at))
                 .push_bind(", ", OptId(link_session_id))
-                .push_bind(", ", Param::OptInt(pending_at))
+                .push_bind(", ", OptTime(pending_at))
                 .push_bind(", ", OptId(pending_by))
                 .push_bind(", ", Param::OptText(held_hash.clone()))
                 .push_bind(" FROM oidc_providers WHERE id = ", Id(&flow.provider_id))
@@ -138,7 +138,7 @@ impl Store {
                     " AND EXISTS (SELECT 1 FROM oidc_pending_providers AS pending \
                      WHERE pending.provider_id = oidc_providers.id",
                 )
-                .push_bind(" AND pending.created_at = ", pending_at)
+                .push_bind(" AND pending.created_at = ", Time(pending_at))
                 .push(")");
             }
             if scope.execute(sql).await? == 0 {
@@ -160,9 +160,9 @@ impl FromRow for LoginFlow {
             pkce_verifier: row.text(3)?,
             org_id: row.id(4)?,
             provider_id: row.id(5)?,
-            created_at: row.int(6)?,
-            expires_at: row.int(7)?,
-            purpose: match (row.id(8)?, row.opt_int(9)?, row.opt_text(11)?) {
+            created_at: row.time(6)?,
+            expires_at: row.time(7)?,
+            purpose: match (row.id(8)?, row.opt_time(9)?, row.opt_text(11)?) {
                 (_, _, Some(held_hash)) => FlowPurpose::CarryOver { held_hash },
                 (session_id, Some(pending_at), None) => FlowPurpose::Trial {
                     pending_at,

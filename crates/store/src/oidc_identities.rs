@@ -3,7 +3,7 @@
 //! Signing in through a provider, and the provider itself, are in `oidc.rs`.
 
 use crate::Store;
-use crate::db::{Id, LockRank, RowLock, Scope};
+use crate::db::{Id, LockRank, RowLock, Scope, Time};
 use crate::email_revert;
 use crate::error::StoreError;
 use crate::oidc::Identity;
@@ -32,7 +32,7 @@ impl Store {
                         issuer: row.text(0)?,
                         subject: row.text(1)?,
                         email: row.text(2)?,
-                        created_at: row.int(3)?,
+                        created_at: row.time(3)?,
                     })
                 })
                 .collect()
@@ -79,8 +79,8 @@ impl Store {
             );
             sql.bind(Id(link.session_id))
                 .push_bind(" AND s.token_hash = ", link.token_digest)
-                .push_bind(" AND s.expires_at > ", link.now)
-                .push_bind(" AND s.last_used_at > ", link.idle_since)
+                .push_bind(" AND s.expires_at > ", Time(link.now))
+                .push_bind(" AND s.last_used_at > ", Time(link.idle_since))
                 .push(" AND u.deleted_at IS NULL");
             // The account stays while its identity is stored.
             let Some((user_id, email)) = scope
@@ -119,7 +119,7 @@ impl Store {
                 .push_bind(", ", identity.subject)
                 .push_bind(", ", Id(&user_id))
                 .push_bind(", ", provider_email)
-                .push_bind(", ", created)
+                .push_bind(", ", Time(created))
                 .push(") ON CONFLICT (issuer, subject) DO NOTHING");
             let newly = scope.execute(sql).await? > 0;
             let mut sql = scope.sql("SELECT user_id FROM user_identities WHERE issuer = ");
@@ -159,7 +159,7 @@ impl Store {
             sql.bind(Id(user_id))
                 .push_lock(scope.row_lock(LockRank::Users, user_id, RowLock::Update));
             let (password_hash, locked) = match scope.fetch_optional(sql).await? {
-                Some(row) => (row.text(0)?, row.int(1)? != 0),
+                Some(row) => (row.text(0)?, row.opt_time(1)?.is_some()),
                 None => return Ok(Unlinked::AccountChanged),
             };
             // The password was checked against the hash: a lock since leaves it proving
@@ -261,7 +261,7 @@ pub(crate) async fn latest_created_at(
     let mut latest = scope.sql("SELECT MAX(created_at) FROM user_identities WHERE user_id = ");
     latest.bind(Id(user_id));
     match scope.fetch_optional(latest).await? {
-        Some(row) => row.opt_int(0),
+        Some(row) => row.opt_time(0),
         None => Ok(None),
     }
 }
@@ -275,7 +275,8 @@ pub(crate) async fn remove_linked_after(
     after: i64,
 ) -> Result<u64, StoreError> {
     let mut sql = scope.sql("DELETE FROM user_identities WHERE user_id = ");
-    sql.bind(Id(user_id)).push_bind(" AND created_at > ", after);
+    sql.bind(Id(user_id))
+        .push_bind(" AND created_at > ", Time(after));
     scope.execute(sql).await
 }
 
@@ -354,7 +355,7 @@ pub(crate) async fn insert_identity(
         .push_bind(", ", identity.subject)
         .push_bind(", ", Id(user_id))
         .push_bind(", ", email)
-        .push_bind(", ", now)
+        .push_bind(", ", Time(now))
         .push(")");
     match scope.execute(sql).await {
         Ok(_) => Ok(()),

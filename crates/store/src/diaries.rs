@@ -273,7 +273,7 @@ impl Store {
                     date: entry_date(&block).map_or_default(|date| date.to_string()),
                     mood: entry_mood(&block),
                     id: block.id,
-                    deleted_at: row.int(2)?,
+                    deleted_at: row.time(2)?,
                     deleted_by: row.id(1)?,
                 });
             }

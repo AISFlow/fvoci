@@ -18,7 +18,7 @@ use serde_json::Value;
 
 use crate::Store;
 use crate::containers::{fetch_containers, lock_container_of_kind, select_containers_of_user};
-use crate::db::{Dialect, FromRow, Id, LockRank, OptId, Param, Row, RowLock, Scope};
+use crate::db::{Dialect, FromRow, Id, LockRank, OptId, OptTime, Param, Row, RowLock, Scope, Time};
 use crate::error::StoreError;
 use crate::unit_progress::require_live_unit;
 use fvoci_model::PublicContainers;
@@ -402,7 +402,7 @@ async fn lock_active_learner(
     let mut user = scope.sql("SELECT 1 FROM users WHERE id = ");
     user.bind(Id(user_id))
         .push(" AND deleted_at IS NULL")
-        .push_bind(" AND erased_at = ", 0_i64);
+        .push(" AND erased_at IS NULL");
     user.push_lock(scope.row_lock(LockRank::Users, user_id, RowLock::KeyShare));
     if !scope.exists(user).await? {
         return Err(StoreError::not_found("course"));
@@ -441,7 +441,7 @@ pub(crate) async fn upsert_schedule_row(
     } else {
         sql.push_bind(", ", bits);
     }
-    sql.push_bind(", ", now).push_bind(", ", org).push(
+    sql.push_bind(", ", Time(now)).push_bind(", ", org).push(
         ") ON CONFLICT (container_id, org_id) DO UPDATE SET \
              start_date = excluded.start_date, \
              target_date = excluded.target_date, \
@@ -533,28 +533,19 @@ async fn execute_scheduled_date_batch(
     user_id: &str,
     batch: &[(String, String, i64)],
 ) -> Result<(), StoreError> {
-    let mut sql = match scope.dialect() {
-        Dialect::Sqlite => scope.sql(
-            "UPDATE blocks SET fields = json_set(COALESCE(fields, '{}'), '$.scheduledDate', CASE id",
-        ),
-        Dialect::Postgres => scope.sql(
-            "UPDATE blocks SET fields = jsonb_set(COALESCE(fields::jsonb, '{}'::jsonb), '{scheduledDate}', to_jsonb((CASE id",
-        ),
-    };
-    sql.changing_no_access();
+    let set = scope.json_text_set("fields", UNIT_SCHEDULED_DATE_FIELD);
+    let mut sql = scope.sql("UPDATE blocks SET fields = ");
+    sql.changing_no_access().push(&set.open).push("(CASE id");
     for (id, new_date, _) in batch {
         sql.push_bind(" WHEN ", Id(id))
             .push_bind(" THEN ", new_date.as_str());
     }
-    match scope.dialect() {
-        Dialect::Sqlite => sql.push(" END)"),
-        Dialect::Postgres => sql.push(" END)::text), true)::json"),
-    };
+    sql.push(" END)").push(&set.close);
     sql.push_bind(", modified_by = ", OptId(user_id))
         .push(", updated_at = CASE id");
     for (id, _, updated_at) in batch {
         sql.push_bind(" WHEN ", Id(id))
-            .push_bind(" THEN ", *updated_at);
+            .push_bind(" THEN ", Time(*updated_at));
     }
     sql.push(" ELSE updated_at END WHERE container_id = ")
         .bind(Id(course_id))
@@ -574,18 +565,9 @@ async fn upsert_planned_date_row(
     planned_date: Option<String>,
     now: i64,
 ) -> Result<UnitProgress, StoreError> {
-    let (conflict_target, updated_expr, org_guard) = match scope.dialect() {
-        Dialect::Postgres => (
-            "(unit_id, org_id, user_id)",
-            "GREATEST(unit_progress.updated_at, excluded.updated_at)",
-            "",
-        ),
-        Dialect::Sqlite => (
-            "(unit_id, user_id)",
-            "MAX(unit_progress.updated_at, excluded.updated_at)",
-            " WHERE unit_progress.org_id = excluded.org_id",
-        ),
-    };
+    let conflict_target = scope.tenant_conflict(&["unit_id", "user_id"]);
+    let updated_expr = scope.greatest_of("unit_progress.updated_at", "excluded.updated_at");
+    let org_guard = scope.tenant_update_guard("unit_progress");
     let mut sql = scope.sql(
         "INSERT INTO unit_progress \
          (unit_id, container_id, user_id, completed_at, planned_date, last_position, \
@@ -595,20 +577,20 @@ async fn upsert_planned_date_row(
         .bind(Id(unit_id))
         .push_bind(", ", Id(course_id))
         .push_bind(", ", Id(user_id))
-        .push_bind(", ", Param::OptInt(None))
+        .push_bind(", ", OptTime(None))
         .push_bind(", ", Param::OptText(planned_date))
         .push_bind(", ", Param::OptText(None))
-        .push_bind(", ", now)
+        .push_bind(", ", Time(now))
         .push_bind(", ", org)
         .push(") ON CONFLICT ")
-        .push(conflict_target)
+        .push(&conflict_target)
         .push(
             " DO UPDATE SET container_id = excluded.container_id, \
              planned_date = excluded.planned_date, \
              updated_at = ",
         )
-        .push(updated_expr)
-        .push(org_guard)
+        .push(&updated_expr)
+        .push(&org_guard)
         .push(" RETURNING unit_id, completed_at, planned_date, last_position, updated_at");
     scope.first(sql).await?.ok_or(StoreError::NoRows)
 }
@@ -627,16 +609,8 @@ async fn upsert_personal_planned_dates_if_incomplete(
     if assignments.is_empty() {
         return Ok(());
     }
-    let (conflict_target, updated_expr) = match scope.dialect() {
-        Dialect::Postgres => (
-            "(unit_id, org_id, user_id)",
-            "GREATEST(unit_progress.updated_at, excluded.updated_at)",
-        ),
-        Dialect::Sqlite => (
-            "(unit_id, user_id)",
-            "MAX(unit_progress.updated_at, excluded.updated_at)",
-        ),
-    };
+    let conflict_target = scope.tenant_conflict(&["unit_id", "user_id"]);
+    let updated_expr = scope.greatest_of("unit_progress.updated_at", "excluded.updated_at");
     for batch in assignments.chunks(REDISTRIBUTE_BATCH_SIZE) {
         let mut sql = scope.sql(
             "INSERT INTO unit_progress \
@@ -652,21 +626,21 @@ async fn upsert_personal_planned_dates_if_incomplete(
                 .bind(Id(unit_id))
                 .push_bind(", ", Id(course_id))
                 .push_bind(", ", Id(user_id))
-                .push_bind(", ", Param::OptInt(None))
+                .push_bind(", ", OptTime(None))
                 .push_bind(", ", date.to_string())
                 .push_bind(", ", Param::OptText(None))
-                .push_bind(", ", now)
+                .push_bind(", ", Time(now))
                 .push_bind(", ", org.clone())
                 .push(")");
         }
         sql.push(" ON CONFLICT ")
-            .push(conflict_target)
+            .push(&conflict_target)
             .push(
                 " DO UPDATE SET container_id = excluded.container_id, \
                  planned_date = excluded.planned_date, \
                  updated_at = ",
             )
-            .push(updated_expr)
+            .push(&updated_expr)
             .push(
                 " WHERE unit_progress.completed_at IS NULL \
                  AND unit_progress.org_id = excluded.org_id",
@@ -811,8 +785,8 @@ impl FromRow for NodeRow {
             block_type: crate::blocks::block_type_column(row, 2, "type")?,
             title: row.text(3)?,
             fields: fields.clone(),
-            created_at: row.int(5)?,
-            updated_at: row.int(6)?,
+            created_at: row.time(5)?,
+            updated_at: row.time(6)?,
             ..Block::default()
         });
         Ok(NodeRow { node, fields })
@@ -834,7 +808,7 @@ impl FromRow for CourseSchedule {
             start_date: row.text(0)?,
             target_date: row.text(1)?,
             study_days,
-            updated_at: row.int(3)?,
+            updated_at: row.time(3)?,
         })
     }
 }

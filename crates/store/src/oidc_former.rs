@@ -10,7 +10,7 @@ use std::time::Duration;
 use fvoci_model::AuditAction;
 
 use crate::audit::{self, AuditActor, AuditEntry};
-use crate::db::{FromRow, OrganizationHeld, Row, Scope};
+use crate::db::{FromRow, OrganizationHeld, Row, Scope, Time};
 use crate::error::StoreError;
 use crate::oidc::{StoredProvider, hold_provider_of_organization};
 use crate::{Store, Tenant};
@@ -136,12 +136,13 @@ impl Store {
         }
         self.transaction(async |scope| {
             let mut sql = scope.sql("DELETE FROM oidc_former_providers WHERE expires_at <= ");
-            sql.bind(now);
+            sql.bind(Time(now));
             if scope.has_org() {
                 sql.push_bind(" AND org_id = ", scope.org()?);
             }
             sql.push(" RETURNING org_id, issuer");
             let rows = scope.fetch_all(sql).await?;
+            let mut entries = Vec::with_capacity(rows.len());
             for row in &rows {
                 let org_id = row.id(0)?;
                 let entry = AuditEntry::by(
@@ -151,8 +152,9 @@ impl Store {
                     &org_id,
                 )
                 .with_detail(&row.text(1)?);
-                audit::record_entry_in(scope, &org_id, &entry).await?;
+                entries.push((org_id, entry));
             }
+            audit::record_entries_in(scope, &entries).await?;
             Ok(rows.len())
         })
         .await
@@ -169,7 +171,8 @@ pub(crate) async fn read_former(
         FORMER_COLUMNS,
         " FROM oidc_former_providers WHERE org_id = ",
     ]);
-    sql.bind(scope.org()?).push_bind(" AND expires_at > ", now);
+    sql.bind(scope.org()?)
+        .push_bind(" AND expires_at > ", Time(now));
     scope.first(sql).await
 }
 
@@ -197,8 +200,8 @@ pub(crate) async fn keep_after_move<'c>(
         .push_bind(", ", &before.issuer)
         .push_bind(", ", &before.client_id)
         .push_bind(", ", &before.sealed_client_secret)
-        .push_bind(", ", now)
-        .push_bind(", ", now.saturating_add(kept_for))
+        .push_bind(", ", Time(now))
+        .push_bind(", ", Time(now.saturating_add(kept_for)))
         .push(")");
     scope.execute(sql).await?;
     if let Some(actor_id) = keeping.actor_id {
@@ -260,7 +263,7 @@ async fn end_former(
 ) -> Result<(), StoreError> {
     let mut sql = scope.sql("DELETE FROM oidc_former_providers WHERE org_id = ");
     sql.bind(scope.org()?)
-        .push_bind(" AND created_at = ", former.created_at);
+        .push_bind(" AND created_at = ", Time(former.created_at));
     if scope.execute(sql).await? == 0 {
         return Ok(());
     }
@@ -289,8 +292,8 @@ impl FromRow for FormerProvider {
             issuer: row.text(1)?,
             client_id: row.text(2)?,
             sealed_client_secret: row.text(3)?,
-            created_at: row.int(4)?,
-            expires_at: row.int(5)?,
+            created_at: row.time(4)?,
+            expires_at: row.time(5)?,
         })
     }
 }

@@ -129,7 +129,7 @@ fn is_valid_mailto_local(local: &str) -> bool {
 
 /// Checks the part after `https://`: ASCII RFC 3986 URI with a valid authority (no
 /// embedded userinfo) and valid path, query, and fragment segments.
-fn is_valid_https(rest: &str) -> bool {
+pub(super) fn is_valid_https(rest: &str) -> bool {
     if !rest.is_ascii() {
         return false;
     }
@@ -206,7 +206,7 @@ enum UriSegment {
 }
 
 /// Checks the `[path][?query][#fragment]` tail of an `https://` URI per RFC 3986.
-fn is_valid_uri_tail(tail: &str) -> bool {
+pub(super) fn is_valid_uri_tail(tail: &str) -> bool {
     let (before_frag, frag) = tail
         .split_once('#')
         .map_or((tail, None), |(before, f)| (before, Some(f)));

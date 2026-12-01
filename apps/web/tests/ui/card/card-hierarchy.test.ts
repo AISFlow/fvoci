@@ -80,7 +80,6 @@ function hierarchySeed(
           hiddenGroups: [],
           collapsedGroups: [],
           sort: [],
-          cardOrder: [],
           columnWidths: {},
           columnCalculations: {},
           dateProperty: 'due',
@@ -183,8 +182,13 @@ describe('SubcardsSection and CardParentBar with BoardStore', () => {
 
     render(SubcardsSection, { board, card: parent, onOpenCard });
 
+    // Expand folded empty sub-cards trigger, which focuses the inline input.
+    await fireEvent.click(screen.getByTestId('card-subcards-add'));
+    await tick();
+
     // Create a new sub-card inline with Enter.
     const input = screen.getByTestId('subcard-new-input');
+    expect(document.activeElement).toBe(input);
     await fireEvent.input(input, { target: { value: 'Fresh subtask' } });
     await fireEvent.keyDown(input, { key: 'Enter' });
     await settle();
@@ -247,9 +251,10 @@ describe('SubcardsSection and CardParentBar with BoardStore', () => {
     await fireEvent.click(mustQuery(breadcrumb, `[data-parent-crumb="${epic.id}"]`));
     expect(onOpenCard).toHaveBeenCalledWith(epic.id);
 
-    // Depth-3 card has no add sub-card section.
+    // Depth-3 card has no add sub-card section or trigger.
     render(SubcardsSection, { board, card: grand, onOpenCard });
     expect(screen.queryByTestId('card-subcards')).toBeNull();
+    expect(screen.queryByTestId('card-subcards-add')).toBeNull();
 
     // Clear parent via button and undo.
     await fireEvent.click(screen.getByTestId('card-parent-clear'));

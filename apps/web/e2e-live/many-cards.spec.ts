@@ -71,7 +71,7 @@ test('every card of a board of more than a thousand is shown', async ({ page, ba
   expect((await lastPage).ok(), 'the second page of cards').toBe(true);
   await expect(page.getByTestId('board-page')).toBeVisible();
   const column = page.locator('[data-column]').filter({
-    has: page.locator('h3').filter({ hasText: /^\s*Doing\s*$/ }),
+    has: page.locator('h2').filter({ hasText: /^\s*Doing\s*$/ }),
   });
   await expect(column.locator('[data-column-count] [aria-hidden="true"]')).toHaveText(String(MANY));
   expect(errors).toEqual([]);

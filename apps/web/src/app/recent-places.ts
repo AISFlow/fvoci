@@ -119,7 +119,7 @@ export async function shownRecents(workspace: Workspace): Promise<Favorite[]> {
       const container = workspace.containers.find((one) => one.id === place.id);
       if (!container || container.kind === 'diary' || container.isTemplate) return [];
       const { id, title } = container;
-      const [icon, containerKind] = [container.icon ?? '', container.kind ?? 'board'];
+      const [icon, containerKind] = [container.icon ?? '', container.kind];
       return [{ targetId: id, kind: 'container', title, icon, containerId: id, containerKind }];
     }
     const block = blocks.get(place.id);

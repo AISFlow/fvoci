@@ -74,7 +74,6 @@ test('a gallery shows each card’s first picture and the start of its text, rea
           viewType: 'gallery',
           sort: [],
           shownProperties: [],
-          cardOrder: [],
           filter: { operation: 'and', filters: [] },
         },
       },
@@ -83,15 +82,18 @@ test('a gallery shows each card’s first picture and the start of its text, rea
 
   const errors = watchErrors(page);
   const asked: string[] = [];
+  // The previews are a read of their own (getBoardCardPreviews), not the cards'.
+  const previewsRead = (url: string): boolean =>
+    url.includes('/card-previews') || url.includes('preview=true');
   page.on('request', (request) => {
-    if (request.url().includes('/cards?')) asked.push(request.url());
+    if (previewsRead(request.url())) asked.push(request.url());
   });
 
   // The board's other view asks for no previews.
   await page.goto(boardPath(board, board.viewId));
   await signInOnPage(page, owner);
   await expect(page.locator(`[data-card="${sunset}"]`)).toBeVisible();
-  expect(asked.some((url) => url.includes('preview=true'))).toBe(false);
+  expect(asked).toEqual([]);
 
   await page.goto(boardPath(board, gallery.id));
   const card = page.getByTestId('gallery').locator(`[data-card="${sunset}"]`);
@@ -103,7 +105,8 @@ test('a gallery shows each card’s first picture and the start of its text, rea
   await expect
     .poll(() => picture.evaluate((image: HTMLImageElement) => image.naturalWidth))
     .toBe(1);
-  expect(asked.filter((url) => url.includes('preview=true'))).toHaveLength(1);
+  expect(asked).toHaveLength(1);
+  expect(asked[0]).toContain(`/boards/${board.boardId}/card-previews`);
   // A card without a body shows none.
   await expect(
     page.locator(`[data-card="${board.cards.Plain ?? ''}"] [data-slot="card-preview"]`),

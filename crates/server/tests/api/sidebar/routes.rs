@@ -1,6 +1,7 @@
 //! The category routes: what each takes and refuses, and the exact answers.
 
 use super::*;
+use fvoci_model::MAX_TIME_MILLIS;
 
 // ---------------------------------------------------------------------------------------
 // Category route validation and exact HTTP responses
@@ -236,6 +237,78 @@ async fn create_category_answers_the_stored_category() {
         );
     }
 
+    th.teardown().await;
+}
+
+/// A new category's times and place are the client's to choose within what the store
+/// keeps whole: a time from the epoch to `MAX_TIME_MILLIS` (`i64::MAX` would be stored as
+/// `infinity` on PostgreSQL), and a place that moving every category down by 10 does not
+/// overflow. Nothing of a refused one is stored, and one made at the ends still moves.
+#[tokio::test]
+async fn create_category_refuses_times_and_places_past_what_is_kept() {
+    let th = Setup::native().start().await.init_basic().await;
+    let user = th.client.me().await;
+    let path = &format!("{ROOT_WS}/categories");
+    let body = |name: &str, member: &str, value: Value| {
+        let mut body = json!({
+            "name": name, "userId": user.id, "workspaceId": ROOT_WORKSPACE_ID,
+            "createdAt": 1, "updatedAt": 1,
+        });
+        body[member] = value;
+        body
+    };
+    let listed = || async {
+        th.client
+            .get(path)
+            .await
+            .ok_json::<Vec<CategoryContainers>>()
+            .len()
+    };
+    let before = listed().await;
+    for (member, value) in [
+        ("createdAt", json!(i64::MAX)),
+        ("createdAt", json!(i64::MIN)),
+        ("createdAt", json!(-1)),
+        ("createdAt", json!(MAX_TIME_MILLIS + 1)),
+        ("updatedAt", json!(i64::MAX)),
+        ("updatedAt", json!(-1)),
+        ("sortOrder", json!(i64::MAX)),
+        ("sortOrder", json!(2_147_483_648_i64)),
+    ] {
+        let response = th
+            .client
+            .post(path, &body("x", member, value.clone()))
+            .await;
+        response.check_bad_request();
+        assert_eq!(
+            response.refused_at(),
+            format!("/{member}"),
+            "{member}: {value}"
+        );
+    }
+    assert_eq!(listed().await, before, "no refused category is stored");
+
+    let mut at_the_ends = body("Ends", "createdAt", json!(MAX_TIME_MILLIS));
+    at_the_ends["updatedAt"] = json!(MAX_TIME_MILLIS);
+    at_the_ends["sortOrder"] = json!(2_147_483_647_i64);
+    let kept: Category = th.client.post(path, &at_the_ends).await.created_json();
+    assert_eq!(
+        (kept.created_at, kept.updated_at),
+        (MAX_TIME_MILLIS, MAX_TIME_MILLIS),
+        "the last time is kept as it is"
+    );
+    let next: Category = th
+        .client
+        .post(path, &body("Next", "sortOrder", json!(0)))
+        .await
+        .created_json();
+    let ends = th.app.category(&kept.id).await.expect("it is stored");
+    assert!(
+        ends.sort_order > kept.sort_order && next.sort_order < ends.sort_order,
+        "a category made after it moves it down: {} then {}",
+        kept.sort_order,
+        ends.sort_order
+    );
     th.teardown().await;
 }
 

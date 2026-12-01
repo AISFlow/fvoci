@@ -187,7 +187,7 @@ export function checkRelations(
 /**
  * Renames, in a block copied from the board `source`, what it names of the
  * blocks copied with it (`renamed`, old identifier to new): a view's
- * `cardOrder` and `contentOrder` and `defaultTemplateId`, as the server does
+ * `contentOrder` and `defaultTemplateId`, as the server does
  * (anything else keeps naming the source), what a body names (what was not
  * copied it names as before), and what a card's relations name (preserving
  * `kind` and `lagDays`).
@@ -203,13 +203,11 @@ export function renameCopied(
 ): void {
   const rename = (id: string): string => renamed.get(id) ?? id;
   const fields = block.fields;
-  for (const name of ['cardOrder', 'contentOrder']) {
-    const value = fields[name];
-    if (Array.isArray(value)) {
-      fields[name] = (value as unknown[]).map((item) =>
-        typeof item === 'string' ? rename(item) : item,
-      );
-    }
+  const contentOrder = fields.contentOrder;
+  if (Array.isArray(contentOrder)) {
+    fields.contentOrder = (contentOrder as unknown[]).map((item) =>
+      typeof item === 'string' ? rename(item) : item,
+    );
   }
   if (typeof fields.defaultTemplateId === 'string') {
     fields.defaultTemplateId = rename(fields.defaultTemplateId);

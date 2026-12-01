@@ -7,6 +7,7 @@
 
 use axum::body::Bytes;
 use axum::extract::Path;
+use axum::http::HeaderMap;
 use fvoci_model::{
     CourseScheduleUpdate, CourseScheduleView, RedistributeScheduleRequest, UnitProgress,
     UnitScheduleUpdate, WorkspaceLearningToday,
@@ -14,12 +15,12 @@ use fvoci_model::{
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use super::contract::params::{CourseId, MemberWorkspaceId, UnitId};
+use super::contract::params::{CourseId, DeviceTimeZone, MemberWorkspaceId, UnitId};
 use super::contract::tag;
 use super::unit_progress::course_view_access;
 use super::workspace::InCourse;
 use super::{
-    ApiResult, decode_object, json_response, no_content, require_container_permission,
+    ApiResult, decode_object, device, json_response, no_content, require_container_permission,
     require_granted,
 };
 use super::{Delegated, Read};
@@ -67,8 +68,8 @@ async fn course_edit_access(
 /// Schedule of a course
 ///
 /// Returns the course's shared schedule settings (`schedule`, or `null` if unset),
-/// today's calendar date (`today`) computed in the caller's configured `timeZone` (UTC
-/// when set to `auto`), `todayCount`, `overdueCount`, and every live unit in outline
+/// today's calendar date (`today`) computed in the caller's configured `timeZone` (when
+/// set to `auto`, in the device's `X-Fvoci-Time-Zone`, else UTC), `todayCount`, `overdueCount`, and every live unit in outline
 /// tree order (chapters and trashed units excluded). For enrolled members and
 /// personal-space owners, each unit includes the caller's own `myPlannedDate`,
 /// `effectiveDate` (`myPlannedDate ?? scheduledDate`), `completed`, and `overdue`
@@ -80,12 +81,13 @@ async fn course_edit_access(
     path = "/w/{workspaceId}/courses/{courseId}/schedule",
     operation_id = "getCourseSchedule",
     tag = tag::COURSES,
-    params(MemberWorkspaceId, CourseId),
+    params(MemberWorkspaceId, CourseId, DeviceTimeZone),
     responses((status = 200, description = "The course schedule and live unit dates for the caller.", body = CourseScheduleView)),
 )]
 async fn handle_get_course_schedule(
     Delegated(InCourse(ws), ..): Delegated<Read, InCourse>,
     Path((_, course_id)): Path<(String, String)>,
+    headers: HeaderMap,
 ) -> ApiResult {
     let user_id = ws.caller.user_id.as_str();
     let access = course_view_access(
@@ -97,7 +99,12 @@ async fn handle_get_course_schedule(
     .await?;
     let view = ws
         .app
-        .course_schedule_view(&course_id, user_id, enrollment_of(&access))
+        .course_schedule_view(
+            &course_id,
+            user_id,
+            enrollment_of(&access),
+            &device(&headers),
+        )
         .await?;
     Ok(json_response(&view))
 }
@@ -116,13 +123,14 @@ async fn handle_get_course_schedule(
     path = "/w/{workspaceId}/courses/{courseId}/schedule",
     operation_id = "putCourseSchedule",
     tag = tag::COURSES,
-    params(MemberWorkspaceId, CourseId),
+    params(MemberWorkspaceId, CourseId, DeviceTimeZone),
     request_body = CourseScheduleUpdate,
     responses((status = 200, description = "The updated course schedule view.", body = CourseScheduleView)),
 )]
 async fn handle_put_course_schedule(
     InCourse(ws): InCourse,
     Path((_, course_id)): Path<(String, String)>,
+    headers: HeaderMap,
     body: Bytes,
 ) -> ApiResult {
     let user_id = ws.caller.user_id.as_str();
@@ -137,7 +145,13 @@ async fn handle_put_course_schedule(
     let validated = update.check_request()?;
     let view = ws
         .app
-        .put_course_schedule(&course_id, &validated, user_id, enrollment)
+        .put_course_schedule(
+            &course_id,
+            &validated,
+            user_id,
+            enrollment,
+            &device(&headers),
+        )
         .await?;
     Ok(json_response(&view))
 }
@@ -174,24 +188,25 @@ async fn handle_delete_course_schedule(
 /// Redistribute a course's shared schedule
 ///
 /// Explicitly redistributes the shared `scheduledDate` of all live units in outline tree
-/// order from `fromDate` (default: caller's today in their configured `timeZone`) to
-/// `targetDate` (default: course's saved `targetDate`) across `studyDays` (default:
-/// course's saved `studyDays`), weighted by each unit's study `amount` (default 1). For
-/// editors and admins of the course (and personal-space owners); viewers and unjoined
-/// readers are refused with 403. Announces modified blocks to websocket listeners and
+/// order from `fromDate` (default: caller's today in their configured `timeZone`, or the
+/// device's when it is `auto`) to `targetDate` (default: course's saved `targetDate`)
+/// across `studyDays` (default: course's saved `studyDays`), weighted by each unit's
+/// study `amount` (default 1). For editors and admins of the course (and personal-space
+/// owners); viewers and unjoined readers are refused with 403. Announces modified blocks to websocket listeners and
 /// webhooks in the background and never reads any user's personal progress.
 #[utoipa::path(
     post,
     path = "/w/{workspaceId}/courses/{courseId}/schedule/redistribute",
     operation_id = "redistributeCourseSchedule",
     tag = tag::COURSES,
-    params(MemberWorkspaceId, CourseId),
+    params(MemberWorkspaceId, CourseId, DeviceTimeZone),
     request_body = RedistributeScheduleRequest,
     responses((status = 200, description = "The course schedule view after shared redistribution.", body = CourseScheduleView)),
 )]
 async fn handle_redistribute_course_schedule(
     InCourse(ws): InCourse,
     Path((_, course_id)): Path<(String, String)>,
+    headers: HeaderMap,
     body: Bytes,
 ) -> ApiResult {
     let user_id = ws.caller.user_id.as_str();
@@ -205,7 +220,7 @@ async fn handle_redistribute_course_schedule(
     let request: RedistributeScheduleRequest = decode_object(&body)?;
     let view = ws
         .app
-        .redistribute_course_schedule(&course_id, &request, user_id, enrollment)
+        .redistribute_course_schedule(&course_id, &request, user_id, enrollment, &device(&headers))
         .await?;
     Ok(json_response(&view))
 }
@@ -213,10 +228,10 @@ async fn handle_redistribute_course_schedule(
 /// Redistribute my personal schedule in a course
 ///
 /// Explicitly redistributes only the caller's incomplete live units in outline tree order
-/// from `fromDate` (default: caller's today in their configured `timeZone`) to
-/// `targetDate` (default: course's saved `targetDate`) across `studyDays` (default:
-/// course's saved `studyDays`), updating only the caller's own `unit_progress.plannedDate`
-/// rows. Completed units and shared unit `scheduledDate` values are untouched. Available
+/// from `fromDate` (default: caller's today in their configured `timeZone`, or the device's
+/// when it is `auto`) to `targetDate` (default: course's saved `targetDate`) across
+/// `studyDays` (default: course's saved `studyDays`), updating only the caller's own
+/// `unit_progress.plannedDate` rows. Completed units and shared unit `scheduledDate` values are untouched. Available
 /// to any enrolled course member (including viewers and invited guests) and
 /// personal-space owners; unjoined readers of an open course are refused with 403.
 /// Personal redistributions never broadcast over websockets, never enter search indexes
@@ -226,13 +241,14 @@ async fn handle_redistribute_course_schedule(
     path = "/w/{workspaceId}/courses/{courseId}/my-schedule/redistribute",
     operation_id = "redistributeMyCourseSchedule",
     tag = tag::COURSES,
-    params(MemberWorkspaceId, CourseId),
+    params(MemberWorkspaceId, CourseId, DeviceTimeZone),
     request_body = RedistributeScheduleRequest,
     responses((status = 200, description = "The course schedule view after personal redistribution.", body = CourseScheduleView)),
 )]
 async fn handle_redistribute_my_course_schedule(
     InCourse(ws): InCourse,
     Path((_, course_id)): Path<(String, String)>,
+    headers: HeaderMap,
     body: Bytes,
 ) -> ApiResult {
     let user_id = ws.caller.user_id.as_str();
@@ -251,7 +267,7 @@ async fn handle_redistribute_my_course_schedule(
     let request: RedistributeScheduleRequest = decode_object(&body)?;
     let view = ws
         .app
-        .redistribute_my_course_schedule(&course_id, &request, user_id)
+        .redistribute_my_course_schedule(&course_id, &request, user_id, &device(&headers))
         .await?;
     Ok(json_response(&view))
 }
@@ -307,7 +323,8 @@ async fn handle_put_unit_schedule(
 /// Returns the caller's incomplete units due today (`effectiveDate == today`) and
 /// overdue (`effectiveDate < today`) across all live courses in this workspace that the
 /// caller is enrolled in (direct membership or inherited group role), evaluated in the
-/// caller's configured `timeZone` (UTC when set to `auto`). `todayUnits` are ordered by
+/// caller's configured `timeZone` (when set to `auto`, in the device's
+/// `X-Fvoci-Time-Zone`, else UTC). `todayUnits` are ordered by
 /// course creation order (`createdAt`, `courseId`) and then outline order within each
 /// course; `overdueUnits` are ordered by `effectiveDate` ascending (oldest first), then
 /// course creation order, then outline order. Never includes private courses the caller
@@ -318,15 +335,16 @@ async fn handle_put_unit_schedule(
     path = "/w/{workspaceId}/learning/today",
     operation_id = "getWorkspaceLearningToday",
     tag = tag::COURSES,
-    params(MemberWorkspaceId),
+    params(MemberWorkspaceId, DeviceTimeZone),
     responses((status = 200, description = "The caller's incomplete units due today and overdue in this workspace.", body = WorkspaceLearningToday)),
 )]
 async fn handle_get_workspace_learning_today(
     Delegated(InCourse(ws), ..): Delegated<Read, InCourse>,
+    headers: HeaderMap,
 ) -> ApiResult {
     let feed = ws
         .app
-        .workspace_learning_today(&ws.workspace_id, &ws.caller.user_id)
+        .workspace_learning_today(&ws.workspace_id, &ws.caller.user_id, &device(&headers))
         .await?;
     Ok(json_response(&feed))
 }

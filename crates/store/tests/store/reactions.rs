@@ -13,6 +13,7 @@ use fvoci_store::{DbType, Departure, MembershipChange, Reacted, Store, StoreErro
 
 use crate::common::{self, TestStore, db_type};
 use crate::lock_gate::{Gate, ended};
+use fvoci_store::testing::time_sql;
 
 fn emoji(text: &str) -> Emoji {
     text.parse().expect("an emoji")
@@ -202,7 +203,8 @@ async fn whoever_is_not_in_the_workspace_reacts_to_nothing() {
         "not found"
     );
     test.execute_unchecked(&format!(
-        "UPDATE users SET deleted_at = 1 WHERE id = '{gone}'"
+        "UPDATE users SET deleted_at = {} WHERE id = '{gone}'",
+        time_sql(1)
     ))
     .await
     .expect("the account is put out of use");
@@ -255,8 +257,9 @@ async fn reactions_go_into_the_trash_with_the_block_and_come_back() {
         .await
         .expect("to the trash again");
     test.execute_unchecked(&format!(
-        "UPDATE users SET deleted_at = 1, erase_started_at = 1, erased_at = 1 \
-         WHERE id = '{erased}'"
+        "UPDATE users SET deleted_at = {at}, erase_started_at = {at}, erased_at = {at} \
+         WHERE id = '{erased}'",
+        at = time_sql(1)
     ))
     .await
     .expect("the account is erased");
@@ -398,7 +401,8 @@ async fn reactions_come_back_of_those_still_here_alone() {
         .await
         .expect("to the trash");
     test.execute_unchecked(&format!(
-        "UPDATE users SET deleted_at = 1 WHERE id = '{going}'"
+        "UPDATE users SET deleted_at = {} WHERE id = '{going}'",
+        time_sql(1)
     ))
     .await
     .expect("the account is asked to go");

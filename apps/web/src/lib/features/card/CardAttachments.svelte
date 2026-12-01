@@ -36,21 +36,36 @@
   interface Props {
     board: BoardStore;
     card: CardStore;
+    onExpandWithFocus?: (() => void) | undefined;
+    takeExpandedFocus?: (() => boolean) | undefined;
   }
 
-  let { board, card }: Props = $props();
+  let { board, card, onExpandWithFocus, takeExpandedFocus }: Props = $props();
 
   const uid = $props.id();
   const editable = $derived(board.canEdit);
+  const hasItems = $derived(card.attachments.length > 0 || card.uploads.length > 0);
 
+  let root = $state<HTMLElement>();
   let input = $state<HTMLInputElement>();
+  let focusSelf = false;
   /** Files are being dragged over this part of the card. */
   let over = $state(false);
   /** How many elements of this part the drag is inside of: it enters a child before it leaves the parent. */
   let inside = 0;
 
-  function attach(files: Iterable<File> | null | undefined): void {
-    for (const file of files ?? []) void card.attach(file);
+  function resetDrag(): void {
+    inside = 0;
+    over = false;
+  }
+
+  function attach(files: Iterable<File> | null | undefined): boolean {
+    let added = false;
+    for (const file of files ?? []) {
+      added = true;
+      void card.attach(file);
+    }
+    return added;
   }
 
   const carriesFiles = (event: DragEvent): boolean =>
@@ -58,6 +73,7 @@
 
   function ondragenter(event: DragEvent): void {
     if (!carriesFiles(event)) return;
+    event.preventDefault();
     inside += 1;
     over = true;
   }
@@ -76,8 +92,7 @@
   function ondrop(event: DragEvent): void {
     if (!carriesFiles(event)) return;
     event.preventDefault();
-    inside = 0;
-    over = false;
+    resetDrag();
     attach(event.dataTransfer?.files);
   }
 
@@ -125,7 +140,61 @@
     upload.total > 0 ? Math.min(100, Math.round((upload.done / upload.total) * 100)) : 0;
 </script>
 
-{#if editable || card.attachments.length > 0}
+<svelte:window ondragend={resetDrag} ondrop={resetDrag} />
+
+{#if !hasItems && editable}
+  <div
+    bind:this={root}
+    role="group"
+    aria-label={m.card_attachments()}
+    class={[
+      'relative inline-flex items-center',
+      over && 'rounded-md bg-accent/50 outline-2 outline-offset-2 outline-ring outline-dashed',
+    ]}
+    data-testid="card-attachments"
+    data-over={over ? '' : undefined}
+    {ondragenter}
+    {ondragover}
+    {ondragleave}
+    {ondrop}
+  >
+    <Button
+      variant="ghost"
+      size="sm"
+      class="text-muted-foreground roomy:min-h-touch"
+      data-testid="attach"
+      onclick={() => input?.click()}
+    >
+      <PaperclipIcon data-icon="inline-start" aria-hidden="true" />
+      {m['CardDetail.Attach']()}
+    </Button>
+    {#if over}
+      <span
+        class="pointer-events-none absolute top-full left-0 z-10 mt-1.5 w-max max-w-52 rounded-md border bg-popover px-2.5 py-1 text-xs text-popover-foreground shadow-sm"
+      >
+        {m.card_attachment_drop()}
+      </span>
+    {/if}
+    <input
+      bind:this={input}
+      type="file"
+      multiple
+      class="sr-only"
+      tabindex="-1"
+      aria-hidden="true"
+      data-testid="attach-input"
+      onchange={(event) => {
+        const hadFocus = root?.contains(document.activeElement) ?? false;
+        const added = attach(event.currentTarget.files);
+        event.currentTarget.value = '';
+        if (hadFocus && added) {
+          if (onExpandWithFocus) onExpandWithFocus();
+          else focusSelf = true;
+        }
+      }}
+    />
+  </div>
+{:else if hasItems}
   <section
     aria-labelledby="{uid}-heading"
     class={[
@@ -150,6 +219,11 @@
           class="roomy:min-h-touch"
           data-testid="attach"
           onclick={() => input?.click()}
+          {@attach (node: HTMLElement) => {
+            const take = focusSelf || (takeExpandedFocus?.() ?? false);
+            focusSelf = false;
+            if (take) node.focus();
+          }}
         >
           <PaperclipIcon data-icon="inline-start" aria-hidden="true" />
           {m['CardDetail.Attach']()}

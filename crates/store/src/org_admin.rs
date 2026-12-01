@@ -13,7 +13,7 @@ use fvoci_model::{
 };
 
 use crate::audit::{self, AuditActor, AuditEntry};
-use crate::db::{Id, LockRank, OptId, OrganizationHeld, Row, RowLock, Scope};
+use crate::db::{Id, LockRank, OptId, OrganizationHeld, Row, RowLock, Scope, Time};
 use crate::error::{StoreError, Taken};
 use crate::trash::{self, Purged, Trashed};
 use crate::{Paging, Store, directory, joinings, person_names, users, workspaces};
@@ -93,7 +93,7 @@ impl Store {
             if !changes_public_links && !changes_allow_copy_out && !changes_allow_api_tokens {
                 sql.changing_no_access();
             }
-            sql.bind(scope.now_millis());
+            sql.bind(Time(scope.now_millis()));
             if let Some(name) = &patch.name {
                 sql.push_bind(", name = ", name);
             }
@@ -179,7 +179,7 @@ impl Store {
                 "SELECT om.user_id, u.username, u.display_name, om.role, ",
                 person_names::name_columns!(),
                 " FROM organization_members AS om JOIN users AS u ON u.id = om.user_id \
-                 WHERE (u.deleted_at IS NULL OR (u.delete_after > 0 AND u.erase_started_at = 0)) \
+                 WHERE (u.deleted_at IS NULL OR (u.delete_after IS NOT NULL AND u.erase_started_at IS NULL)) \
                  AND om.org_id = ",
             ));
             sql.bind(scope.org()?)
@@ -284,7 +284,7 @@ impl Store {
                     Ok(OrgWorkspace {
                         id: row.id(0)?,
                         name: row.text(1)?,
-                        deleted_at: row.opt_int(2)?,
+                        deleted_at: row.opt_time(2)?,
                         is_default: row.int(3)? == 1,
                         member_count: row.int(4)?,
                         role: if my_role.is_empty() {
@@ -344,7 +344,7 @@ impl Store {
             sql.changing_no_access()
                 .bind(name)
                 .push_bind(", modified_by = ", OptId(actor_id))
-                .push_bind(", updated_at = ", scope.now_millis())
+                .push_bind(", updated_at = ", Time(scope.now_millis()))
                 .push_bind(" WHERE id = ", Id(workspace_id))
                 .push_bind(" AND org_id = ", scope.org()?)
                 .push(" AND deleted_at IS NULL");
@@ -376,7 +376,7 @@ impl Store {
                 return Ok(WorkspaceTrashing::Default);
             }
             let mut sql = scope.sql("UPDATE workspaces SET deleted_at = ");
-            sql.bind(scope.now_millis())
+            sql.bind(Time(scope.now_millis()))
                 .push_bind(", modified_by = ", OptId(actor_id))
                 .push_bind(" WHERE id = ", Id(workspace_id))
                 .push_bind(" AND org_id = ", scope.org()?)
@@ -412,7 +412,7 @@ impl Store {
             // the workspace the first left: the removal holds the row.
             let mut sql = scope.sql("UPDATE workspaces SET deleted_at = NULL");
             sql.push_bind(", modified_by = ", OptId(actor_id))
-                .push_bind(", updated_at = ", scope.now_millis())
+                .push_bind(", updated_at = ", Time(scope.now_millis()))
                 .push_bind(" WHERE id = ", Id(workspace_id))
                 .push_bind(" AND org_id = ", scope.org()?)
                 .push(" AND deleted_at IS NOT NULL");
@@ -451,7 +451,7 @@ impl Store {
             sql.bind(Id(workspace_id))
                 .push_bind(" AND org_id = ", scope.org()?)
                 .push(" AND deleted_at IS NOT NULL")
-                .push_bind(" AND deleted_at < ", deleted_before);
+                .push_bind(" AND deleted_at < ", Time(deleted_before));
             sql.push_lock(scope.row_lock(LockRank::Workspace, workspace_id, RowLock::Update));
             if !scope.exists(sql).await? {
                 return Ok(Purged::default());
@@ -512,7 +512,7 @@ impl Store {
                     .push_bind(", ", WorkspaceRole::Admin.as_str())
                     .push_bind(", ", true)
                     .push_bind(", ", held.as_str())
-                    .push_bind(", ", scope.now_millis())
+                    .push_bind(", ", Time(scope.now_millis()))
                     .push(")");
                 scope.execute(sql).await?;
             }
@@ -678,7 +678,7 @@ pub(crate) async fn hold_organization_row<'c>(
 /// Holds the handle's organization's row as [`lock_organization`] does, for a change
 /// `actor_id` makes as its administrator: one who stopped being one meanwhile changes
 /// nothing, as if the organization were not there.
-async fn held_by_admin<'c>(
+pub(crate) async fn held_by_admin<'c>(
     scope: &mut Scope<'c>,
     actor_id: &str,
 ) -> Result<(Organization, OrganizationHeld<'c>), StoreError> {
@@ -901,6 +901,12 @@ async fn end_joining(
             .await?;
         crate::unit_reviews::forget_user_in_workspace_unjoined(scope, workspace_id, user_id)
             .await?;
+        // A guest again: their stars on the open boards they are not invited to go, as
+        // becoming one takes them. One who works there still reads those boards.
+        if joined.prior == Some(WorkspaceRole::Guest) {
+            crate::favorites::forget_user_in_workspace_unjoined(scope, workspace_id, user_id)
+                .await?;
+        }
     }
     Ok(())
 }

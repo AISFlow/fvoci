@@ -29,7 +29,7 @@ use crate::api::query::PagingQuery;
 use crate::api::unit_progress::my_progress_in;
 use crate::api::wikis::{READ_DENIED as PAGE_READ_DENIED, page_tree_read, page_with_permission};
 use crate::api::workspace::InWorkspace;
-use crate::app::{App, BodyInMarkdown, Caller};
+use crate::app::{App, BodyInMarkdown, Caller, Device};
 use crate::error::AppError;
 use crate::permissions::ContainerPermission;
 
@@ -649,9 +649,10 @@ pub(super) async fn today(
     )
     .await?
     .require_no_guest()?;
+    // A tool call says nothing of a device: the day of the zone of the settings.
     let today = ws
         .app
-        .workspace_today(&ws.workspace_id, &ws.caller.user_id)
+        .workspace_today(&ws.workspace_id, &ws.caller.user_id, &Device::default())
         .await?;
     Ok(to_json(&today)?)
 }

@@ -10,9 +10,9 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use super::auth::address_of;
-use super::contract::params::{AcceptLanguage, MemberOrgId};
+use super::contract::params::{AcceptLanguage, DeviceTimeZone, MemberOrgId};
 use super::contract::tag;
-use super::{ApiResult, RequiredSession, accept_language, created, decode_object, no_content};
+use super::{ApiResult, RequiredSession, created, decode_object, device, no_content};
 use crate::app::App;
 use crate::client_address::ClientAddress;
 
@@ -43,7 +43,7 @@ pub(super) fn routes() -> OpenApiRouter<App> {
     path = "/org",
     operation_id = "createOrganization",
     tag = tag::ORGANIZATION,
-    params(AcceptLanguage),
+    params(AcceptLanguage, DeviceTimeZone),
     request_body = NewOrganization,
     responses(
         (status = 201, description = "The first workspace of the organization that was made.", body = UserWorkspace),
@@ -66,12 +66,7 @@ async fn handle_create_organization(
     let request: NewOrganization = decode_object(&body)?;
     let name = request.stored_name()?;
     let workspace = app
-        .start_organization_with_language(
-            &session,
-            &name,
-            address_of(client),
-            accept_language(&headers),
-        )
+        .start_organization_on(&session, &name, address_of(client), &device(&headers))
         .await?;
     Ok(created(&workspace))
 }

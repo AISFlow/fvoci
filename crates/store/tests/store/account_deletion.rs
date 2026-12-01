@@ -5,6 +5,7 @@ use fvoci_model::{Leaving, OrgRole, Session, new_id};
 use fvoci_store::{DbType, DeletionAsking, Store, StoreError};
 
 use crate::common::{self, TestStore};
+use fvoci_store::testing::time_sql;
 
 /// A time in milliseconds that the tests count from.
 const T0: i64 = 1_800_000_000_000;
@@ -352,8 +353,14 @@ async fn nothing_is_taken_back_once_the_erasing_began() {
     ));
     assert!(open(&test, &erasing, "meanwhile").await);
     for statement in [
-        format!("UPDATE users SET erase_started_at = {T0} WHERE id = '{erasing}'"),
-        format!("UPDATE users SET deleted_at = {T0} WHERE id = '{deactivated}'"),
+        format!(
+            "UPDATE users SET erase_started_at = {} WHERE id = '{erasing}'",
+            time_sql(T0)
+        ),
+        format!(
+            "UPDATE users SET deleted_at = {} WHERE id = '{deactivated}'",
+            time_sql(T0)
+        ),
     ] {
         test.execute_unchecked(&statement).await.expect("set");
     }

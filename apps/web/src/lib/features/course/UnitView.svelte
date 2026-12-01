@@ -171,8 +171,16 @@
         </div>
       {/if}
     </div>
-    <UnitProgressControls {course} unitId={unit.id} />
-    <UnitScheduleControls {course} {unit} {openings} />
+    <div
+      class="flex w-full flex-wrap items-center gap-2 text-xs empty:hidden"
+      data-testid="unit-meta-row"
+    >
+      <UnitProgressControls {course} unitId={unit.id} /><UnitScheduleControls
+        {course}
+        {unit}
+        {openings}
+      />
+    </div>
   </header>
   {@render body(store)}
 </article>

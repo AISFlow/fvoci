@@ -354,7 +354,7 @@ export class MemoryNotifications implements Notifications {
           people: one.doers.length,
           workspaceId: container.workspaceId,
           containerId: container.id,
-          containerKind: container.kind ?? 'board',
+          containerKind: container.kind,
           blockId: '',
           blockKind:
             container.kind === 'wiki' ? 'page' : container.kind === 'course' ? 'unit' : 'card',
@@ -377,7 +377,7 @@ export class MemoryNotifications implements Notifications {
       people: one.doers.length,
       workspaceId: container.workspaceId,
       containerId: container.id,
-      containerKind: container.kind ?? 'board',
+      containerKind: container.kind,
       blockId: block.id,
       blockKind:
         block.type === 'page'

@@ -9,8 +9,8 @@ use fvoci_model::{
 };
 use fvoci_store::{ConfirmedPassword, SignupLookup, StoreError, Taken};
 
-use super::App;
 use super::oidc_pending::require_fresh_sign_in;
+use super::{App, Device};
 use crate::auth::hash_queue::QueueError;
 use crate::auth::limiter::RetryAfter;
 use crate::auth::now_millis;
@@ -371,11 +371,14 @@ impl App {
         request: &Registration,
         address: Option<IpAddr>,
     ) -> Result<User, AppError> {
-        self.sign_up_with_language(request, address, None).await
+        self.sign_up_with_language(request, address, &Device::default())
+            .await
     }
 
-    /// [`App::sign_up`], passing `accept_language` (`Accept-Language`) for choosing the
-    /// welcome board language when the registration's language is empty or unsupported.
+    /// [`App::sign_up`], passing `device`: its `Accept-Language` chooses the welcome
+    /// board's language when the registration's language is empty or unsupported, and
+    /// its time zone the day its dates are moved to, as a new account's settings leave
+    /// the zone to the device.
     ///
     /// # Errors
     ///
@@ -384,18 +387,17 @@ impl App {
         &self,
         request: &Registration,
         address: Option<IpAddr>,
-        accept_language: Option<&str>,
+        device: &Device,
     ) -> Result<User, AppError> {
         // A registration costs a hash like a login, and is counted against where it
         // comes from like one. The turn is held until the user is stored.
         let attempt = self.admit_registration(address)?;
-        let preferred_language = super::language::Language::written_in(request.language())
-            .map(super::language::Language::tag)
-            .or(accept_language);
+        let device = device.written_to_in(
+            super::language::Language::written_in(request.language())
+                .map(super::language::Language::tag),
+        );
         let Some(name) = request.organization() else {
-            return self
-                .sign_up_alone(request, preferred_language, attempt)
-                .await;
+            return self.sign_up_alone(request, &device, attempt).await;
         };
         let mut user = self.new_account(request.account(), None).await?;
         let policy = if self.settings().takes_several_organizations() {
@@ -425,11 +427,7 @@ impl App {
                     for ws in workspaces {
                         if ws.id == workspace_id || ws.kind == fvoci_model::OrgKind::Personal {
                             self.welcome_workspace_in(
-                                &ws.org_id,
-                                &user.id,
-                                &ws.id,
-                                ws.kind,
-                                preferred_language,
+                                &ws.org_id, &user.id, &ws.id, ws.kind, &device,
                             )
                             .await;
                         }
@@ -449,7 +447,7 @@ impl App {
     async fn sign_up_alone(
         &self,
         request: &Registration,
-        preferred_language: Option<&str>,
+        device: &Device,
         attempt: crate::auth::limiter::Attempt,
     ) -> Result<User, AppError> {
         self.require_organization_of_first(request).await?;
@@ -470,7 +468,7 @@ impl App {
             &user.id,
             &own_space.workspace_id,
             fvoci_model::OrgKind::Personal,
-            preferred_language,
+            device,
         )
         .await;
         Ok(user)

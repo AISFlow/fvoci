@@ -273,6 +273,130 @@ describe('MyTimeScreen', () => {
     workspace.close();
   });
 
+  it('keeps previous period day headings while the next period fetch is in flight, then groups spanning entries under the new period start', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2026, 10, 15, 12, 0, 0) });
+    const { world, readerId } = seedWorld([]);
+    const backend = new MemoryBackend(world, readerId);
+    const workspace = new Workspace({ backend, locale: () => 'en' });
+    await workspace.load(world.workspace.id);
+
+    // Entry on Nov 15, plus an overnight entry spanning Nov 30 23:30Z -> Dec 1 00:30Z.
+    await backend.time.createTimeEntry({
+      kind: 'work',
+      startedAt: Date.UTC(2026, 10, 15, 10, 0, 0),
+      endedAt: Date.UTC(2026, 10, 15, 11, 0, 0),
+      note: 'November work',
+    });
+    await backend.time.createTimeEntry({
+      kind: 'study',
+      startedAt: Date.UTC(2026, 10, 30, 23, 30, 0),
+      endedAt: Date.UTC(2026, 11, 1, 0, 30, 0),
+      note: 'Cross-month study',
+    });
+
+    const tracker = timeTracker(workspace);
+    if (!tracker) throw new Error('expected tracker');
+
+    render(MyTimeScreen, {
+      props: {
+        tracker,
+        locale: 'en',
+        regional: { timeZone: 'UTC', weekStart: 1, hourCycle: 'h23' },
+        targetHref: () => undefined,
+        onOpenTarget: () => undefined,
+      },
+    });
+
+    await fireEvent.click(screen.getByTestId('time-period-month'));
+    await waitFor(() => {
+      expect(screen.getAllByTestId('time-entry-row')).toHaveLength(2);
+    });
+    const novHeadings = screen
+      .getAllByRole('heading', { level: 3 })
+      .map((heading) => heading.textContent);
+    expect(novHeadings.some((text) => text.includes('Nov') && text.includes('15'))).toBe(true);
+    expect(novHeadings.some((text) => text.includes('Dec'))).toBe(false);
+
+    // Gate the December fetch so `entries` still holds November rows while `bounds.from` is Dec 1.
+    const origList = backend.time.listTimeEntries.bind(backend.time);
+    let releaseDec: (() => void) | undefined;
+    vi.spyOn(backend.time, 'listTimeEntries').mockImplementation(async (query) => {
+      const res = await origList(query);
+      if (query?.from === Date.UTC(2026, 11, 1, 0, 0, 0)) {
+        await new Promise<void>((resolve) => {
+          releaseDec = resolve;
+        });
+      }
+      return res;
+    });
+
+    await fireEvent.click(screen.getByTestId('time-period-next'));
+    await waitFor(() => {
+      expect(releaseDec).toBeDefined();
+    });
+    // While December is still loading, November rows must NOT be regrouped under Dec 1.
+    const inFlightHeadings = screen
+      .getAllByRole('heading', { level: 3 })
+      .map((heading) => heading.textContent);
+    expect(inFlightHeadings).toEqual(novHeadings);
+    expect(inFlightHeadings.some((text) => text.includes('Dec'))).toBe(false);
+
+    releaseDec?.();
+    await waitFor(() => {
+      expect(screen.getAllByTestId('time-entry-row')).toHaveLength(1);
+    });
+    const decHeadings = screen
+      .getAllByRole('heading', { level: 3 })
+      .map((heading) => heading.textContent);
+    expect(decHeadings).toHaveLength(1);
+    expect(decHeadings[0]).toContain('Dec');
+    expect(decHeadings[0]).toContain('1');
+
+    workspace.close();
+  });
+
+  it('re-fetches entries once when midnight crosses into a manually selected future period with a running timer', async () => {
+    vi.useFakeTimers({ now: Date.UTC(2026, 10, 24, 23, 59, 58) });
+    const { world, readerId } = seedWorld([]);
+    world.now = () => Date.now();
+    const backend = new MemoryBackend(world, readerId);
+    const workspace = new Workspace({ backend, locale: () => 'en' });
+    await workspace.load(world.workspace.id);
+    const tracker = timeTracker(workspace);
+    if (!tracker) throw new Error('expected tracker');
+
+    await tracker.startTimer({ kind: 'work', note: 'Late shift' });
+
+    render(MyTimeScreen, {
+      props: {
+        tracker,
+        locale: 'en',
+        regional: { timeZone: 'UTC', weekStart: 1, hourCycle: 'h23' },
+        targetHref: () => undefined,
+        onOpenTarget: () => undefined,
+      },
+    });
+
+    await vi.waitFor(() => {
+      expect(screen.getByTestId('time-entry-note').textContent).toBe('Late shift');
+    });
+
+    // Manually select tomorrow (Nov 25) before midnight: running timer is excluded until Nov 25 begins.
+    await fireEvent.click(screen.getByTestId('time-period-next'));
+    await vi.waitFor(() => {
+      expect(screen.getByTestId('time-empty-state')).toBeTruthy();
+    });
+
+    // Cross midnight into Nov 25 (`tracker.now > bounds.from`): reload triggers and lists the active timer.
+    await vi.advanceTimersByTimeAsync(5_000);
+    await vi.waitFor(() => {
+      expect(screen.getByTestId('time-entry-note').textContent).toBe('Late shift');
+    });
+    expect(screen.getByTestId('time-summary-total').textContent).not.toBe('0m');
+
+    workspace.close();
+  });
+
   it('reports signed-out 401 on list and manual create without getting stuck in error UI', async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2026, 10, 24, 14, 0, 0) });
     const { world, readerId } = seedWorld([]);
@@ -327,6 +451,86 @@ describe('MyTimeScreen', () => {
     await waitFor(() => {
       expect(workspace.status).toBe('signedOut');
       expect(screen.queryByTestId('time-entry-dialog')).toBeNull();
+    });
+
+    workspace.close();
+  });
+
+  it('disables and blocks loadMore while status is not ready during a period reload', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2026, 10, 24, 14, 0, 0) });
+    const { world, readerId } = seedWorld([]);
+    const backend = new MemoryBackend(world, readerId);
+    const workspace = new Workspace({ backend, locale: () => 'en' });
+    await workspace.load(world.workspace.id);
+    const tracker = timeTracker(workspace);
+    if (!tracker) throw new Error('expected tracker');
+
+    const makePage = (prefix: string, count: number): TimeEntry[] =>
+      Array.from({ length: count }, (_, idx) => ({
+        ...SAMPLE_ENTRY,
+        id: `01930000-0000-7000-8000-${prefix}${String(idx).padStart(8, '0')}`,
+        startedAt: Date.UTC(2026, 10, 24, 1, 0, 0) + idx * 60_000,
+        endedAt: Date.UTC(2026, 10, 24, 1, 0, 30) + idx * 60_000,
+        note: `${prefix}-${String(idx)}`,
+      }));
+
+    let releaseNextPeriod: (() => void) | undefined;
+    const listSpy = vi.spyOn(backend.time, 'listTimeEntries').mockImplementation(async (query) => {
+      const nextDayFrom = Date.UTC(2026, 10, 25, 0, 0, 0);
+      if (query?.from === nextDayFrom && (query.page ?? 0) === 0 && !releaseNextPeriod) {
+        await new Promise<void>((resolve) => {
+          releaseNextPeriod = resolve;
+        });
+      }
+      const page = query?.page ?? 0;
+      const entries =
+        page === 0
+          ? makePage(query?.from === nextDayFrom ? 'bbbb' : 'aaaa', 50)
+          : makePage('cccc', 10);
+      return {
+        entries,
+        summary: {
+          totalMs: 1_800_000,
+          byKind: { lecture: 0, study: 1_800_000, work: 0, other: 0 },
+          count: 60,
+        },
+      };
+    });
+
+    render(MyTimeScreen, {
+      props: {
+        tracker,
+        locale: 'en',
+        regional: { timeZone: 'UTC', weekStart: 1, hourCycle: 'h23' },
+        targetHref: () => undefined,
+        onOpenTarget: () => undefined,
+      },
+    });
+
+    const loadMoreBtn = await screen.findByTestId('time-load-more');
+    expect(loadMoreBtn).not.toBeDisabled();
+
+    // Switch period to Nov 25: `status` flips to `'loading'` while previous 50 entries stay rendered.
+    await fireEvent.click(screen.getByTestId('time-period-next'));
+    await waitFor(() => {
+      expect(releaseNextPeriod).toBeDefined();
+      expect(screen.getByTestId('time-load-more')).toBeDisabled();
+    });
+
+    // Even if `disabled` is bypassed in the DOM, `loadMore()` returns immediately while `status !== 'ready'`.
+    const inFlightBtn = screen.getByTestId<HTMLButtonElement>('time-load-more');
+    inFlightBtn.disabled = false;
+    await fireEvent.click(inFlightBtn);
+    inFlightBtn.disabled = true;
+    expect(listSpy.mock.calls.some(([q]) => (q?.page ?? 0) > 0)).toBe(false);
+
+    // Once Nov 25 finishes loading (`status === 'ready'`), `loadMore` is re-enabled and fetches page 1.
+    releaseNextPeriod?.();
+    await screen.findByText('bbbb-0');
+    expect(screen.getByTestId('time-load-more')).not.toBeDisabled();
+    await fireEvent.click(screen.getByTestId('time-load-more'));
+    await waitFor(() => {
+      expect(listSpy.mock.calls.some(([q]) => q?.page === 1)).toBe(true);
     });
 
     workspace.close();

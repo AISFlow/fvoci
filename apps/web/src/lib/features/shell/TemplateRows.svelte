@@ -30,7 +30,7 @@
   const grouped = $derived(
     GROUPS.map((group) => ({
       ...group,
-      list: templates.filter((template) => (template.kind ?? 'board') === group.kind),
+      list: templates.filter((template) => template.kind === group.kind),
     })).filter((group) => group.list.length > 0),
   );
 

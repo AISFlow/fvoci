@@ -253,10 +253,11 @@ async fn the_paths_from_before_the_workspace_are_not_there() {
     }
     ts.teardown().await;
     // 77 since the reactions (addReaction, removeReaction) came, after the move, 78 with
-    // the activity of cards (getCardActivity), and 79 with the export in Markdown
-    // (exportContainerMarkdown).
+    // the activity of cards (getCardActivity), 79 with the export in Markdown
+    // (exportContainerMarkdown), and 81 with the cards set back in one request
+    // (revertCards) and the previews of a board's cards (getBoardCardPreviews).
     assert_eq!(
-        count, 79,
+        count, 81,
         "the operations that moved or came after under the workspace, and the two that went"
     );
     assert!(violations.is_empty(), "{}", violations.join("\n"));

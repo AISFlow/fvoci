@@ -36,7 +36,9 @@ use fvoci_model::{
 use crate::account_deletion::{self, DeletionStanding, Held};
 use crate::audit::{self, AuditActor, AuditEntry};
 use crate::containers::{delete_member, find_member, save_member};
-use crate::db::{DeletedContainersHeld, Id, LockRank, OrganizationHeld, Param, RowLock, Scope};
+use crate::db::{
+    DeletedContainersHeld, Id, LockRank, OrganizationHeld, Param, RowLock, Scope, Time,
+};
 use crate::error::StoreError;
 use crate::sessions::{self, EndedSessionScope, SessionsEnded};
 use crate::trash::{self, Purged, TrashedRoles};
@@ -137,10 +139,12 @@ impl Store {
     pub async fn accounts_to_erase(&self, now: i64) -> Result<Vec<String>, StoreError> {
         self.with_conn(async |scope| {
             let mut sql = scope.sql(
-                "SELECT id FROM users WHERE deleted_at IS NOT NULL AND erased_at = 0 \
-                 AND (erase_started_at > 0 OR (delete_after > 0 AND delete_after <= ",
+                "SELECT id FROM users WHERE deleted_at IS NOT NULL AND erased_at IS NULL \
+                 AND (erase_started_at IS NOT NULL OR delete_after <= ",
             );
-            sql.bind(now).push(")) ORDER BY delete_after, id");
+            // One the operator erases at once, with no wait, first.
+            sql.bind(Time(now))
+                .push(") ORDER BY delete_after NULLS FIRST, id");
             scope.all(sql).await
         })
         .await
@@ -174,17 +178,17 @@ impl Store {
                 let held_instance = users::lock_instance(scope).await?;
                 let mut sql = scope.sql(
                     "SELECT delete_after, erase_started_at FROM users \
-                     WHERE erased_at = 0 AND id = ",
+                     WHERE erased_at IS NULL AND id = ",
                 );
                 sql.bind(Id(user_id));
                 let Some(row) = scope.fetch_optional(sql).await? else {
                     return Ok(ErasureStart::NotThere);
                 };
-                let (delete_after, started_at) = (row.int(0)?, row.int(1)?);
-                if started_at > 0 {
+                let (delete_after, started_at) = (row.opt_time(0)?, row.opt_time(1)?);
+                if started_at.is_some() {
                     return Ok(ErasureStart::Begun(SessionsEnded::none()));
                 }
-                let due = delete_after > 0 && delete_after <= now;
+                let due = delete_after.is_some_and(|after| after <= now);
                 if erasing == Erasing::AfterTheWait && !due {
                     return Ok(ErasureStart::Waits);
                 }
@@ -373,10 +377,10 @@ impl Store {
                 let Some(row) = scope.fetch_optional(sql).await? else {
                     return Ok(ErasureEnd::NotBegun);
                 };
-                if row.int(1)? > 0 {
+                if row.opt_time(1)?.is_some() {
                     return Ok(ErasureEnd::ErasedBefore);
                 }
-                if row.int(0)? == 0 {
+                if row.opt_time(0)?.is_none() {
                     return Ok(ErasureEnd::NotBegun);
                 }
                 if has_a_place(scope, user_id).await? {
@@ -403,15 +407,15 @@ impl Store {
                     scope.execute(sql).await?;
                 }
                 let mut sql = scope.sql(
-                    "UPDATE users SET username = '', email = '', email_verified_at = 0, \
+                    "UPDATE users SET username = '', email = '', email_verified_at = NULL, \
                      display_name = '', custom_name = '', first_name = '', last_name = '', \
                      latin_first_name = '', latin_last_name = '', title = '', \
                      credentials = '', name_shown = 'name', password_hash = '', \
-                     delete_after = 0, is_admin = ",
+                     delete_after = NULL, is_admin = ",
                 );
                 sql.bind(false)
-                    .push_bind(", erased_at = ", now)
-                    .push_bind(", updated_at = ", now)
+                    .push_bind(", erased_at = ", Time(now))
+                    .push_bind(", updated_at = ", Time(now))
                     .push_bind(" WHERE id = ", Id(user_id));
                 scope.execute(sql).await?;
                 Ok(ErasureEnd::Erased)
@@ -463,15 +467,15 @@ async fn mark(
     erasing: Erasing,
 ) -> Result<Option<SessionsEnded>, StoreError> {
     let mut sql = scope.sql("UPDATE users SET erase_started_at = ");
-    sql.bind(now)
-        .push_bind(", deleted_at = COALESCE(deleted_at, ", now)
-        .push_bind("), updated_at = ", now)
+    sql.bind(Time(now))
+        .push_bind(", deleted_at = COALESCE(deleted_at, ", Time(now))
+        .push_bind("), updated_at = ", Time(now))
         .push_bind(
-            " WHERE erase_started_at = 0 AND erased_at = 0 AND id = ",
+            " WHERE erase_started_at IS NULL AND erased_at IS NULL AND id = ",
             Id(user_id),
         );
     if erasing == Erasing::AfterTheWait {
-        sql.push_bind(" AND delete_after > 0 AND delete_after <= ", now);
+        sql.push_bind(" AND delete_after <= ", Time(now));
     }
     if scope.execute(sql).await? == 0 {
         return Ok(None);
@@ -519,16 +523,16 @@ async fn wait_for_who_comes_in(
 /// is removed, with the sign-ins under way through it, and its links are revoked.
 async fn put_out_of_use(scope: &mut Scope<'_>, org_id: &str, now: i64) -> Result<(), StoreError> {
     let mut sql = scope.sql("UPDATE organizations SET deleted_at = ");
-    sql.bind(now)
-        .push_bind(", updated_at = ", now)
+    sql.bind(Time(now))
+        .push_bind(", updated_at = ", Time(now))
         .push_bind(" WHERE deleted_at IS NULL AND id = ", Id(org_id));
     scope.execute(sql).await?;
     let mut sql = scope.sql("DELETE FROM oidc_providers WHERE org_id = ");
     sql.bind(Id(org_id));
     scope.execute(sql).await?;
     let mut sql = scope.sql("UPDATE invitations SET revoked_at = ");
-    sql.bind(now)
-        .push_bind(" WHERE revoked_at = 0 AND org_id = ", Id(org_id));
+    sql.bind(Time(now))
+        .push_bind(" WHERE revoked_at IS NULL AND org_id = ", Id(org_id));
     scope.execute(sql).await?;
     Ok(())
 }
@@ -543,8 +547,9 @@ async fn put_back_in_use(scope: &mut Scope<'_>) -> Result<(), StoreError> {
 
 /// Whether the erasing of the account began and did not end.
 async fn is_being_erased(scope: &mut Scope<'_>, user_id: &str) -> Result<bool, StoreError> {
-    let mut sql =
-        scope.sql("SELECT 1 FROM users WHERE erase_started_at > 0 AND erased_at = 0 AND id = ");
+    let mut sql = scope.sql(
+        "SELECT 1 FROM users WHERE erase_started_at IS NOT NULL AND erased_at IS NULL AND id = ",
+    );
     sql.bind(Id(user_id));
     scope.exists(sql).await
 }
@@ -633,7 +638,7 @@ async fn leave_workspace(
     let Some(row) = scope.fetch_optional(sql).await? else {
         return Ok(None);
     };
-    let in_use = row.opt_int(0)?.is_none();
+    let in_use = row.opt_time(0)?.is_none();
     let containers = workspace_membership::hold_containers_of(scope, workspace_id, user_id).await?;
     let held_trashed = trash::hold_deleted_containers(scope, workspace_id).await?;
     let role = workspace_membership::held_role(scope, workspace_id, user_id).await?;
@@ -717,7 +722,7 @@ async fn forget_places_in_the_trash<'c>(
         let kept: Vec<serde_json::Value> =
             places.into_iter().filter(|place| !theirs(place)).collect();
         let mut sql = scope.sql("UPDATE deleted_containers SET places = ");
-        sql.bind(Param::json(&kept)?)
+        sql.bind(Param::jsonb(&kept)?)
             .push_bind(" WHERE id = ", Id(&row.id(0)?));
         scope.execute(sql).await?;
     }
@@ -748,7 +753,7 @@ async fn heir_in(
 
 /// Removes what the user still has in the scope's organization once they are out of
 /// its workspaces: a role left on a board of a workspace they had left before, what
-/// they follow there, their reactions there, the membership of the organization, and the links they made
+/// they follow there, their reactions and stars there, the membership of the organization, and the links they made
 /// that nobody used. A link another was made like stays, and so do those made like it
 /// that were used and the registrations made by them, which the schema would take
 /// along: such a link lets nobody in, for its maker is no member of the organization.
@@ -788,6 +793,9 @@ pub(crate) async fn leave_organization<'c>(
     crate::users::hold_user_for_cleanup(scope, user_id).await?;
     crate::reactions::forget_user_in_organization(scope, user_id).await?;
     crate::unit_reviews::forget_user_in_organization(scope, user_id).await?;
+    // Their stars on every workspace of it, as soon as they leave it: not only once
+    // the account is erased for good (`PERSONAL_DELETES`).
+    crate::favorites::forget_user_in_organization(scope, user_id).await?;
     let mut due_sql = scope.sql("DELETE FROM card_due_notices WHERE user_id = ");
     due_sql
         .bind(Id(user_id))

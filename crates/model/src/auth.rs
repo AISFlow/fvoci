@@ -42,8 +42,25 @@ const INVISIBLE: [std::ops::RangeInclusive<char>; 13] = [
     '\u{FFF9}'..='\u{FFFB}',
 ];
 
-fn is_invisible_or_control(c: char) -> bool {
+/// The tag characters: invisible, and made to carry text unseen (the flags of
+/// subdivisions are written with them, in emoji).
+const TAGS: std::ops::RangeInclusive<char> = '\u{E0000}'..='\u{E007F}';
+
+/// Whether `c` is refused in a name a person has: a control character, or one of the
+/// [`INVISIBLE`] ones. The tag characters are not (a name may hold the flag of a region),
+/// as the web app's check of the same name has it.
+fn is_hidden_in_name(c: char) -> bool {
     c.is_control() || INVISIBLE.iter().any(|range| range.contains(&c))
+}
+
+/// Whether `c` has no place in a line that another's text is put into (the subject of a
+/// message, say): a control character, anything a display name refuses (the zero-width
+/// and bidirectional marks, the Hangul fillers, the blank Braille pattern, the soft
+/// hyphen and the like), and the tag characters, with which text can be hidden from who
+/// reads the line.
+#[must_use]
+pub fn is_invisible_or_control(c: char) -> bool {
+    is_hidden_in_name(c) || TAGS.contains(&c)
 }
 
 /// Reads a display name a user chooses: without the white space around it, empty for
@@ -64,7 +81,7 @@ pub fn display_name(raw: &str) -> Result<String, AuthParamError> {
             format!("a display name has at most {DISPLAY_NAME_MAX_LENGTH} characters"),
         ));
     }
-    if name.chars().any(is_invisible_or_control) {
+    if name.chars().any(is_hidden_in_name) {
         return Err(AuthParamError::new(
             "displayName",
             RefusalReason::InvalidCharacters,
@@ -438,7 +455,7 @@ impl NewAccount {
     #[must_use]
     pub fn tidied(mut self) -> Self {
         self.email = self.email.trim().to_owned();
-        if !self.username.chars().any(is_invisible_or_control) {
+        if !self.username.chars().any(is_hidden_in_name) {
             self.username = self.username.trim().to_owned();
         }
         if let Ok(name) = display_name(&self.display_name) {
@@ -467,8 +484,7 @@ impl NewAccount {
         let trimmed_username = self.username.trim();
         if trimmed_username.is_empty() {
             refused.refuse("username", RefusalReason::Required, "username is required");
-        } else if self.username.contains('@') || self.username.chars().any(is_invisible_or_control)
-        {
+        } else if self.username.contains('@') || self.username.chars().any(is_hidden_in_name) {
             refused.refuse(
                 "username",
                 RefusalReason::InvalidCharacters,

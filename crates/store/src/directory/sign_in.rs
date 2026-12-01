@@ -4,7 +4,7 @@
 use fvoci_model::LoginOrganization;
 
 use crate::Store;
-use crate::db::Id;
+use crate::db::{Id, Time};
 use crate::error::StoreError;
 use crate::oidc_flows::{FLOW_COLUMNS, LoginFlow};
 
@@ -64,10 +64,10 @@ impl Store {
         self.system()
             .transaction(async |scope| {
                 let mut sql = scope.sql("DELETE FROM oidc_held_sign_ins WHERE expires_at <= ");
-                sql.bind(now);
+                sql.bind(Time(now));
                 scope.execute(sql).await?;
                 let mut sql = scope.sql("DELETE FROM oidc_login_flows WHERE expires_at <= ");
-                sql.bind(now);
+                sql.bind(Time(now));
                 scope.execute(sql).await
             })
             .await

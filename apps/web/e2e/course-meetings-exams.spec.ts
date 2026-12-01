@@ -6,18 +6,22 @@
 import { expect, test, type Page } from '@playwright/test';
 
 import { WORKSPACE } from './address.ts';
-import { chooseFromMenu, openApp } from './shell.support.ts';
+import { openApp, pressInBar } from './shell.support.ts';
 import { goInside } from './wiki.support.ts';
 
 test.describe.configure({ mode: 'parallel', timeout: 90_000 });
 
-/** Presses a line of the course's menu, at the head of its units: in their drawer on a phone. */
-async function fromCourseMenu(page: Page, action: string): Promise<void> {
+/** Presses a line of the course's menu in the top bar (closing the unit drawer on a phone). */
+async function fromCourseMenu(
+  page: Page,
+  action: 'add-meeting' | 'add-exam' | 'edit-course' | 'delete-course',
+): Promise<void> {
   const opener = page.getByTestId('open-unit-tree');
-  if ((await opener.isVisible()) && (await opener.getAttribute('aria-expanded')) !== 'true') {
-    await opener.click();
+  if ((await opener.isVisible()) && (await opener.getAttribute('aria-expanded')) === 'true') {
+    await page.getByTestId('unit-tree-panel').press('Escape');
+    await expect(opener).toHaveAttribute('aria-expanded', 'false');
   }
-  await chooseFromMenu(page, page.getByTestId('course-menu'), action);
+  await pressInBar(page, action);
 }
 
 interface DevCourse {

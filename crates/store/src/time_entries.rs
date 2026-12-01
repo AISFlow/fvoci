@@ -18,7 +18,7 @@ use fvoci_model::{
 use crate::Store;
 use crate::blocks::Paging;
 use crate::container_team_access;
-use crate::db::{Dialect, FromRow, Id, OptId, Param, Row, Scope, Sql};
+use crate::db::{Dialect, FromRow, Id, OptId, OptTime, Param, Row, Scope, Sql, Time};
 use crate::directory::{IN_USE, Making, SessionTaken};
 use crate::error::StoreError;
 use crate::snapshot::Snapshot;
@@ -94,7 +94,7 @@ impl TimeReader<'_> {
         let mut open = Vec::new();
         for row in scope.fetch_all(sql).await? {
             let kind = parse_org_kind(&row.text(1)?)?;
-            let deleted = row.opt_int(2)?.is_some();
+            let deleted = row.opt_time(2)?.is_some();
             let required = opt_id(&row, 3)?;
             let password = row.text(4)?;
             let present = row.bool(5)?;
@@ -128,9 +128,13 @@ pub struct NewStoredTimeEntry<'a> {
 /// Filters for [`Store::list_time_entries`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct TimeEntryFilter<'a> {
-    /// Inclusive lower bound on `started_at` (epoch ms).
+    /// Inclusive start of the window (epoch ms): an entry is in it if it started in it,
+    /// ran into it (`ended_at > from`) or is running since before it, when the window
+    /// began before [`TimeEntryFilter::now`]; the summary counts only the part of each
+    /// entry from `from` on.
     pub from: Option<i64>,
-    /// Inclusive upper bound on `started_at` (epoch ms).
+    /// Inclusive end of the window (epoch ms): an entry is in it if it started by `to`;
+    /// the summary counts only the part of each entry up to `to`.
     pub to: Option<i64>,
     /// Optional activity kind filter.
     pub kind: Option<TimeEntryKind>,
@@ -138,6 +142,10 @@ pub struct TimeEntryFilter<'a> {
     pub block_id: Option<&'a str>,
     /// Optional target container identifier filter.
     pub container_id: Option<&'a str>,
+    /// The time of the request (epoch ms), up to which a running timer runs: it meets no
+    /// window that begins at `now` or later, wherever its start is. `None` counts every
+    /// such window as met.
+    pub now: Option<i64>,
 }
 
 /// Outcome of [`Store::patch_time_entry`].
@@ -410,10 +418,10 @@ impl Store {
                 let mut update = scope.sql("UPDATE time_entries SET kind = ");
                 update
                     .bind(entry.kind.as_str())
-                    .push_bind(", started_at = ", entry.started_at)
-                    .push_bind(", ended_at = ", Param::OptInt(entry.ended_at))
+                    .push_bind(", started_at = ", Time(entry.started_at))
+                    .push_bind(", ended_at = ", OptTime(entry.ended_at))
                     .push_bind(", note = ", entry.note.as_str())
-                    .push_bind(", updated_at = ", entry.updated_at)
+                    .push_bind(", updated_at = ", Time(entry.updated_at))
                     .push_bind(" WHERE id = ", Id(&entry.id))
                     .push_bind(" AND user_id = ", Id(reader.user_id));
                 scope.execute(update).await?;
@@ -526,10 +534,7 @@ fn target_block_workspace_sql(
     block_id: &str,
     container_id: Option<&str>,
 ) -> Sql {
-    let no_card_template = match scope.dialect() {
-        Dialect::Sqlite => "json_type(bl.fields, '$.isTemplate') IS NOT 'true'",
-        Dialect::Postgres => "(bl.fields->'isTemplate')::text IS DISTINCT FROM 'true'",
-    };
+    let no_card_template = scope.json_is_not_true("bl.fields", fvoci_model::TEMPLATE_FIELD);
     let mut sql = scope.sql(
         "SELECT t.id FROM blocks AS bl \
          JOIN containers AS b ON b.id = bl.container_id \
@@ -544,7 +549,7 @@ fn target_block_workspace_sql(
         .push_bind(" AND ((bl.type = ", BlockType::Card.as_str())
         .push_bind(" AND b.kind = ", ContainerKind::Board.as_str())
         .push(" AND ")
-        .push(no_card_template)
+        .push(&no_card_template)
         .push_bind(") OR (bl.type = ", BlockType::Unit.as_str())
         .push_bind(" AND b.kind = ", ContainerKind::Course.as_str())
         .push("))");
@@ -668,8 +673,8 @@ async fn stop_active_row(
     updated_at: i64,
 ) -> Result<(), StoreError> {
     let mut sql = scope.sql("UPDATE time_entries SET ended_at = ");
-    sql.bind(ended_at)
-        .push_bind(", updated_at = ", updated_at)
+    sql.bind(Time(ended_at))
+        .push_bind(", updated_at = ", Time(updated_at))
         .push_bind(" WHERE id = ", Id(entry_id))
         .push_bind(" AND user_id = ", Id(user_id))
         .push(" AND ended_at IS NULL");
@@ -737,11 +742,11 @@ async fn insert_row(
         )
         .push_bind(", ", Param::OptText(entry.target_title.clone()))
         .push_bind(", ", entry.kind.as_str())
-        .push_bind(", ", entry.started_at)
-        .push_bind(", ", Param::OptInt(entry.ended_at))
+        .push_bind(", ", Time(entry.started_at))
+        .push_bind(", ", OptTime(entry.ended_at))
         .push_bind(", ", entry.note.as_str())
-        .push_bind(", ", entry.created_at)
-        .push_bind(", ", entry.updated_at)
+        .push_bind(", ", Time(entry.created_at))
+        .push_bind(", ", Time(entry.updated_at))
         .push(")");
     scope.execute(sql).await?;
     Ok(())
@@ -752,11 +757,20 @@ fn push_filter(user_id: &str, open: &[String], filter: &TimeEntryFilter<'_>, sql
         .push(" AND org_id IN (")
         .bind_list(open.iter().map(|org_id| Id(org_id)))
         .push(")");
+    // The entries that meet the window: a finished one that started in it, one that ran
+    // into it from before, and the running one, which runs until now, if the window began
+    // by then. A running one meets no window to come by its start: a patch may have moved
+    // the start past now, and it has run no time yet.
     if let Some(from) = filter.from {
-        sql.push_bind(" AND started_at >= ", from);
+        sql.push_bind(" AND ((started_at >= ", Time(from))
+            .push_bind(" AND ended_at IS NOT NULL) OR ended_at > ", Time(from));
+        if filter.now.is_none_or(|now| now > from) {
+            sql.push(" OR ended_at IS NULL");
+        }
+        sql.push(")");
     }
     if let Some(to) = filter.to {
-        sql.push_bind(" AND started_at <= ", to);
+        sql.push_bind(" AND started_at <= ", Time(to));
     }
     if let Some(kind) = filter.kind {
         sql.push_bind(" AND kind = ", kind.as_str());
@@ -776,23 +790,24 @@ async fn read_summary(
     filter: &TimeEntryFilter<'_>,
 ) -> Result<TimeEntrySummary, StoreError> {
     let dialect = scope.dialect();
-    let select = match dialect {
+    let mut sql = scope.sql("SELECT kind, CAST(COUNT(*) AS BIGINT), ");
+    match dialect {
         Dialect::Postgres => {
-            "SELECT kind, CAST(COUNT(*) AS BIGINT), \
-             CAST(LEAST(COALESCE(SUM(CASE WHEN ended_at IS NOT NULL THEN ended_at - started_at \
-             ELSE 0 END), 0), 9223372036854775807) AS BIGINT) \
-             FROM time_entries WHERE user_id = "
+            sql.push("CAST(LEAST(COALESCE(SUM(CASE WHEN ended_at IS NOT NULL THEN ");
+            push_ms_in_window(&mut sql, dialect, filter);
+            sql.push(" ELSE 0 END), 0), 9223372036854775807) AS BIGINT)");
         }
+        // SQLite's SUM fails on an overflow: the sum is read in two parts.
         Dialect::Sqlite => {
-            "SELECT kind, CAST(COUNT(*) AS BIGINT), \
-             COALESCE(SUM(CASE WHEN ended_at IS NOT NULL \
-             THEN (ended_at - started_at) / 1000000000 ELSE 0 END), 0), \
-             COALESCE(SUM(CASE WHEN ended_at IS NOT NULL \
-             THEN (ended_at - started_at) % 1000000000 ELSE 0 END), 0) \
-             FROM time_entries WHERE user_id = "
+            sql.push("COALESCE(SUM(CASE WHEN ended_at IS NOT NULL THEN (");
+            push_ms_in_window(&mut sql, dialect, filter);
+            sql.push(") / 1000000000 ELSE 0 END), 0), ")
+                .push("COALESCE(SUM(CASE WHEN ended_at IS NOT NULL THEN (");
+            push_ms_in_window(&mut sql, dialect, filter);
+            sql.push(") % 1000000000 ELSE 0 END), 0)");
         }
-    };
-    let mut sql = scope.sql(select);
+    }
+    sql.push(" FROM time_entries WHERE user_id = ");
     push_filter(user_id, open, filter, &mut sql);
     sql.push(" GROUP BY kind");
 
@@ -816,6 +831,42 @@ async fn read_summary(
         by_kind,
         count,
     })
+}
+
+/// Pushes the milliseconds of an ended entry that fall in the filter's window: its
+/// `[started_at, ended_at)` cut to `[from, to + 1)`, and none if they do not meet. A
+/// day's total is so the time spent in that day, of an entry that ran over midnight too.
+/// SQLite subtracts the milliseconds it keeps; PostgreSQL subtracts two `timestamptz`
+/// into an interval, whose seconds (`EXTRACT(EPOCH ...)`, exact) are counted in
+/// milliseconds.
+fn push_ms_in_window(sql: &mut Sql, dialect: Dialect, filter: &TimeEntryFilter<'_>) {
+    let (greatest, least) = match dialect {
+        Dialect::Postgres => ("GREATEST(", "LEAST("),
+        Dialect::Sqlite => ("MAX(", "MIN("),
+    };
+    sql.push(greatest).push("0, ");
+    if dialect == Dialect::Postgres {
+        sql.push("EXTRACT(EPOCH FROM (");
+    }
+    match filter.to {
+        Some(to) => sql
+            .push(least)
+            .push_bind("ended_at, ", Time(to.saturating_add(1)))
+            .push(")"),
+        None => sql.push("ended_at"),
+    };
+    sql.push(" - ");
+    match filter.from {
+        Some(from) => sql
+            .push(greatest)
+            .push_bind("started_at, ", Time(from))
+            .push(")"),
+        None => sql.push("started_at"),
+    };
+    if dialect == Dialect::Postgres {
+        sql.push(")) * 1000");
+    }
+    sql.push(")");
 }
 
 fn empty_list() -> TimeEntryList {
@@ -843,7 +894,7 @@ fn row_to_visible(row: &Row, making: Making<&str>) -> Result<VisibleRow, StoreEr
     let visible = match row.opt_text(13)? {
         Some(kind_text) => {
             let kind = parse_org_kind(&kind_text)?;
-            let deleted = row.opt_int(14)?.is_some();
+            let deleted = row.opt_time(14)?.is_some();
             let required = opt_id(row, 15)?;
             let password = row.text(16)?;
             let present = row.bool(17)?;
@@ -879,11 +930,11 @@ impl FromRow for TimeEntry {
             target_kind,
             target_title: row.opt_text(6)?,
             kind: parse_entry_kind(&row.text(7)?)?,
-            started_at: row.int(8)?,
-            ended_at: row.opt_int(9)?,
+            started_at: row.time(8)?,
+            ended_at: row.opt_time(9)?,
             note: row.text(10)?,
-            created_at: row.int(11)?,
-            updated_at: row.int(12)?,
+            created_at: row.time(11)?,
+            updated_at: row.time(12)?,
         })
     }
 }

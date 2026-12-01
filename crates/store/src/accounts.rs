@@ -11,7 +11,7 @@
 
 use fvoci_model::{InstanceRole, OrgRole, User, Workspace, WorkspaceRole, new_id};
 
-use crate::db::{Id, Scope, Sql};
+use crate::db::{Id, Scope, Sql, Time};
 use crate::error::{StoreError, Taken};
 use crate::users;
 use crate::{Store, Tenant};
@@ -515,7 +515,7 @@ pub(crate) async fn join_organization(
     sql.bind(scope.org()?)
         .push_bind(", ", Id(user_id))
         .push_bind(", ", role.as_str())
-        .push_bind(", ", now)
+        .push_bind(", ", Time(now))
         .push(") ON CONFLICT DO NOTHING");
     Ok(scope.execute(sql).await? > 0)
 }
@@ -540,7 +540,7 @@ pub(crate) async fn join_workspace(
     );
     sql.bind(Id(user_id))
         .push_bind(", ", role.as_str())
-        .push_bind(", ", now)
+        .push_bind(", ", Time(now))
         .push(" FROM ");
     push_workspace(&mut sql, scope, which)?;
     sql.push(" ON CONFLICT DO NOTHING");
@@ -591,7 +591,7 @@ async fn name_organization(
     let now = scope.now_millis();
     let mut sql = scope.sql("UPDATE organizations SET name = ");
     sql.bind(organization_name)
-        .push_bind(", updated_at = ", now)
+        .push_bind(", updated_at = ", Time(now))
         .push_bind(" WHERE id = ", scope.org()?)
         .push(" AND deleted_at IS NULL");
     if scope.execute(sql).await? == 0 {
@@ -599,7 +599,7 @@ async fn name_organization(
     }
     let mut sql = scope.sql("UPDATE workspaces SET name = ");
     sql.bind(organization_name)
-        .push_bind(", updated_at = ", now)
+        .push_bind(", updated_at = ", Time(now))
         .push_bind(
             " WHERE id = (SELECT default_workspace_id FROM organizations WHERE id = ",
             scope.org()?,

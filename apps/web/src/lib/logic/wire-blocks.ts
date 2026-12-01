@@ -136,6 +136,14 @@ export type CardFields = {
   recurrence?: Recurrence;
   /** Of a card done that repeated: the card the server made after it. */
   recurredTo?: string;
+  /** The number of {@link CardFields.recurredTo}, which the server gave it. */
+  recurredToNumber?: number;
+  /**
+   * The card's place in its board's manual order, which the server gives
+   * (`logic/card-places.ts`); none for a template, and for a card the order
+   * does not place, which comes after every placed one.
+   */
+  order?: string;
 };
 
 export type Card = Block & { fields: CardFields; lastCommentAt?: number };
@@ -157,6 +165,9 @@ export function createCard(source?: Block): Card {
   if (isTemplate) delete base.number;
   const recurrence = readRecurrence(fields.recurrence);
   const recurredTo = typeof fields.recurredTo === 'string' ? fields.recurredTo : undefined;
+  const recurredToNumber =
+    recurredTo && typeof fields.recurredToNumber === 'number' ? fields.recurredToNumber : undefined;
+  const order = !isTemplate && typeof fields.order === 'string' ? fields.order : '';
   return {
     ...base,
     type: 'card',
@@ -167,6 +178,8 @@ export function createCard(source?: Block): Card {
       isTemplate,
       ...(recurrence ? { recurrence } : {}),
       ...(recurredTo ? { recurredTo } : {}),
+      ...(recurredToNumber === undefined ? {} : { recurredToNumber }),
+      ...(order ? { order } : {}),
     },
   };
 }
@@ -175,6 +188,16 @@ export function createCard(source?: Block): Card {
 export const cardRecurrence = (card: Card): Recurrence | undefined => card.fields.recurrence;
 /** The card made after this one, done, when it repeated. */
 export const cardRecurredTo = (card: Card): string | undefined => card.fields.recurredTo;
+/** The number of the card made after this one, done, when it repeated. */
+export const cardRecurredToNumber = (card: Card): number | undefined =>
+  card.fields.recurredToNumber;
+/** The card's place in its board's manual order; undefined where it has none. */
+export const cardPlace = (card: Card): string | undefined => card.fields.order || undefined;
+/** The card at `order` in its board's manual order (`''` for none). */
+export function withCardPlace<T extends Card>(card: T, order: string): T {
+  const { order: _old, ...fields } = card.fields;
+  return { ...card, fields: order ? { ...fields, order } : fields };
+}
 /** The card repeating as `recurrence` says, or not at all. */
 export function withCardRecurrence<T extends Card>(card: T, recurrence: Recurrence | undefined): T {
   const { recurrence: _old, ...fields } = card.fields;
@@ -270,7 +293,6 @@ export type BoardViewFields = {
   hiddenGroups: string[];
   collapsedGroups: string[];
   filter: FilterGroup;
-  cardOrder: string[];
   columnWidths: Record<string, number>;
   columnCalculations: Record<string, string>;
   groupCalculations: Record<string, GroupCalculation>;
@@ -296,7 +318,6 @@ export function createBoardView(source?: Block): BoardView {
       hiddenGroups: copyList(fields.hiddenGroups),
       collapsedGroups: copyList(fields.collapsedGroups),
       filter: createFilterGroup(fields.filter),
-      cardOrder: copyList(fields.cardOrder),
       columnWidths: { ...fields.columnWidths },
       columnCalculations: { ...fields.columnCalculations },
       groupCalculations: { ...fields.groupCalculations },
@@ -309,7 +330,6 @@ export interface ViewQuery {
   viewType: ViewType;
   filter: FilterGroup;
   sort: readonly SortOption[];
-  cardOrder: readonly string[];
   shownProperties: readonly string[];
   dateProperty: string | undefined;
 }
@@ -320,7 +340,6 @@ export function viewQuery(view: BoardView): ViewQuery {
     viewType: fields.viewType,
     filter: fields.filter,
     sort: fields.sort,
-    cardOrder: fields.cardOrder,
     shownProperties: fields.shownProperties,
     dateProperty: fields.dateProperty,
   };
@@ -425,10 +444,6 @@ export function normalizeBlocks(blocks: readonly Block[]): Block[] {
 
 export function remapBlockReferences(block: Block, idMap: Readonly<Record<string, string>>): void {
   const mapped = (id: string): string => idMap[id] ?? id;
-  if (block.type === 'view') {
-    const view = block as BoardView;
-    view.fields.cardOrder = view.fields.cardOrder.map(mapped);
-  }
   if (block.type === 'card') {
     const card = block as Card;
     card.fields.contentOrder = card.fields.contentOrder.map((entry) =>

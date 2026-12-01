@@ -12,9 +12,14 @@
   The parts: HeaderCell (the menu and the width of a column), Row (a card),
   GroupHeader, CalculationCell. What they need of the table is in the
   controller, table-controller.svelte.ts; this file lays them out and reads the keys.
+
+  A long table draws a window of its rows (table-window.ts): those near what
+  is in sight, the focus, the editor, a drag and the card opened last, and in
+  each group a blank for every run of the others. It then tells a screen
+  reader how many rows there are and where each drawn one stands.
 -->
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
 
   import { isComposing, isLetterKey, primaryModifier } from '$lib/keys.ts';
   import { m } from '$lib/i18n/paraglide/messages.js';
@@ -29,12 +34,13 @@
   import CalculationCell from './CalculationCell.svelte';
   import { calculationOf, calculationOptions, calculationResult } from './calculation-names.ts';
   import { gridTemplate, sortDirection } from './columns.ts';
-  import { isMoveKey } from './grid-focus.ts';
+  import { isMoveKey, movesAcross, rowTo, type MoveKey } from './grid-focus.ts';
   import GroupHeader from './GroupHeader.svelte';
   import HeaderCell from './HeaderCell.svelte';
   import { CELL_FOCUS, DROP_LINE_ROW, ROW, ROW_HEIGHT } from './host.ts';
   import Row from './Row.svelte';
   import { TableController, type RowList } from './table-controller.svelte.ts';
+  import { TableWindow } from './table-window.svelte.ts';
 
   let { board, view, cards, cardHref, onOpenCard }: ViewProps = $props();
 
@@ -50,6 +56,18 @@
   });
   const { editing, grid, keeper, rows, columnSort, host, selection } = table;
   const selecting = $derived(selection.ids.length > 0 || selection.selecting);
+  const win = new TableWindow({
+    lists: () => table.shownLists,
+    canAddTo: (list) => table.canAddTo(list),
+    looseAdd: () => table.canAddLoose,
+    opened: () => board.openCard?.cardId,
+    pins: () => [editing.current?.rowId, table.rowMarker?.before],
+    dragged: () => table.rows.active?.itemIds ?? [],
+  });
+  const windowed = $derived(win.windowed);
+  $effect(() => {
+    win.keepOpened(board.openCard?.cardId);
+  });
 
   const rowDrag = $derived(rows.active);
   const columnDrag = $derived(columnSort.active);
@@ -74,6 +92,7 @@
     untrack(() => {
       if (shown === '') return;
       keeper.reset();
+      win.reset();
       editing.stop();
       table.resetCollapsed();
       selection.clear();
@@ -99,6 +118,29 @@
       scroller.querySelector<HTMLElement>('[data-cell][data-kind="add"]') ??
       scroller.querySelector<HTMLElement>('[data-cell][data-kind="header"]');
     if (cell) grid.focus(cell);
+  }
+
+  /**
+   * Moves the focus from `cell` as `key` says. Up and down a table drawn in
+   * part, by every row it has: a row not drawn is drawn first where it is,
+   * and focused once it is.
+   */
+  async function move(cell: HTMLElement, key: MoveKey, whole: boolean): Promise<void> {
+    const from = grid.rowOf(cell);
+    if (!windowed || !movesAcross(key, whole) || from === undefined) {
+      const next = grid.next(cell, key, whole);
+      if (next && next !== cell) grid.focus(next);
+      return;
+    }
+    const to = rowTo(win.rowIds, from, key);
+    if (to === undefined || to === from) return;
+    if (!grid.row(to)) {
+      win.reach(to);
+      await tick();
+    }
+    const row = grid.row(to);
+    const next = row && grid.cellIn(row, cell, key);
+    if (next) grid.focus(next);
   }
 
   /** Enter on a cell does what a press on it does. */
@@ -133,8 +175,8 @@
     if ((event.ctrlKey || event.metaKey) && !primary) return;
     if (isMoveKey(event.key)) {
       event.preventDefault();
-      const next = grid.next(cell, event.key, primary);
-      if (next && next !== cell) grid.focus(next);
+      // A row gone before it was drawn leaves the focus where it is.
+      void move(cell, event.key, primary).catch(() => undefined);
     } else if (primary) {
       return;
     } else if (isLetterKey(event, 'x') && table.canEdit) {
@@ -158,10 +200,12 @@
   }
 </script>
 
-{#snippet addRow(list: RowList | undefined)}
+{#snippet addRow(list: RowList | undefined, rowIndex: number)}
   {@const dropHere = list !== undefined && table.rowMarker?.endOf === list.id}
   <div
     role="row"
+    aria-rowindex={windowed ? rowIndex : undefined}
+    {@attach win.measure(`add:${list?.id ?? ''}`)}
     data-nav-row
     data-row="add:{list?.id ?? ''}"
     data-drop-before={dropHere ? '' : undefined}
@@ -208,6 +252,7 @@
     aria-describedby="{uid}-help"
     aria-readonly={table.canEdit ? undefined : 'true'}
     aria-multiselectable={table.canEdit ? 'true' : undefined}
+    aria-rowcount={windowed ? win.layout.rowCount : undefined}
     data-testid="table"
     data-scrolled={table.sideways ? '' : undefined}
     data-drag-scroll={columnDrag ? 'x' : 'y'}
@@ -215,6 +260,8 @@
     class={[
       'group/table h-full scroll-py-9 overflow-auto overscroll-contain [--table-title:10rem] @columns/pane:[--table-title:14rem] @header/pane:[--table-title:22rem] webkit:[overflow-anchor:none] roomy:scroll-py-11',
       (rowDrag ?? columnDrag)?.mode === 'pointer' && 'cursor-grabbing',
+      // Rows measured above what is in sight scroll the table themselves (table-window.svelte.ts).
+      windowed && 'relative [overflow-anchor:none]',
     ]}
     style:--table-columns={table.template}
     style:--table-title={table.liveTitleWidth === undefined
@@ -225,12 +272,14 @@
     {@attach grid.attach}
     {@attach rows.attach}
     {@attach columnSort.attach}
+    {@attach win.attach}
   >
     <div class="w-max min-w-full">
       <!-- The rows draw the line above them; the first one's lies under the line of the headings. -->
       <div role="rowgroup" data-sticky="top" class="sticky top-0 z-20 -mb-px">
         <div
           role="row"
+          aria-rowindex={windowed ? 1 : undefined}
           data-nav-row
           data-row="header"
           data-drag-list="columns"
@@ -266,7 +315,8 @@
         </div>
       </div>
 
-      {#each table.shownLists as list (list.id)}
+      {#each table.shownLists as list, listAt (list.id)}
+        {@const shape = win.layout.lists[listAt]}
         <div role="rowgroup" data-drag-list={list.id} data-list={list.id}>
           {#if list.group}
             <GroupHeader
@@ -281,44 +331,60 @@
                 table.toggleGroup(list);
               }}
               onAdd={() => void table.addCard(list)}
+              rowIndex={windowed ? shape?.headerIndex : undefined}
+              measure={win.measure(`group:${list.id}`)}
             />
           {/if}
-          {#each list.rows as entry (entry.card.id)}
-            {@const card = entry.card}
-            {@const editingColumn =
-              editing.current?.rowId === card.id ? editing.current.columnId : undefined}
-            {@const dragging = rowDrag?.mode === 'pointer' && rowDrag.itemIds.includes(card.id)}
-            {@const carried = rowDrag?.mode === 'keyboard' && rowDrag.itemId === card.id}
-            {@const dropBefore = table.rowMarker?.before === card.id}
-            <Row
-              {board}
-              {card}
-              columns={table.columns}
-              {host}
-              {editingColumn}
-              draggable={table.canDragRows}
-              {dragging}
-              {carried}
-              {dropBefore}
-              level={entry.level}
-              hasChildren={entry.hasChildren}
-              collapsed={entry.collapsed}
-              showIndent={table.hasHierarchy}
-              selected={selection.has(card.id)}
-              {selecting}
-            />
+          {#each shape?.pieces ?? [] as piece (piece.kind === 'row' ? list.rows[piece.index]?.card.id : ` ${piece.key}`)}
+            {@const entry = piece.kind === 'row' ? list.rows[piece.index] : undefined}
+            {#if piece.kind === 'blank'}
+              <div role="presentation" style:height="{piece.height}px"></div>
+            {:else if entry}
+              {@const card = entry.card}
+              {@const editingColumn =
+                editing.current?.rowId === card.id ? editing.current.columnId : undefined}
+              {@const dragging = rowDrag?.mode === 'pointer' && rowDrag.itemIds.includes(card.id)}
+              {@const carried = rowDrag?.mode === 'keyboard' && rowDrag.itemId === card.id}
+              {@const dropBefore = table.rowMarker?.before === card.id}
+              <Row
+                {board}
+                {card}
+                columns={table.columns}
+                {host}
+                {editingColumn}
+                draggable={table.canDragRows}
+                {dragging}
+                {carried}
+                {dropBefore}
+                level={entry.level}
+                hasChildren={entry.hasChildren}
+                collapsed={entry.collapsed}
+                showIndent={table.hasHierarchy}
+                selected={selection.has(card.id)}
+                {selecting}
+                dragAt={windowed ? piece.at : undefined}
+                rowIndex={windowed ? piece.rowIndex : undefined}
+                measure={win.measure(card.id)}
+              />
+            {/if}
           {/each}
           {#if !list.collapsed && table.canAddTo(list)}
-            {@render addRow(list)}
+            {@render addRow(list, shape?.addIndex ?? 0)}
           {/if}
         </div>
       {/each}
       {#if table.canAddLoose}
-        <div role="rowgroup">{@render addRow(undefined)}</div>
+        <div role="rowgroup">{@render addRow(undefined, win.layout.looseAddIndex)}</div>
       {/if}
 
       <div role="rowgroup" data-sticky="bottom" class="sticky bottom-0 z-20">
-        <div role="row" data-nav-row data-row="calculations" class={['group/calculations', ROW]}>
+        <div
+          role="row"
+          aria-rowindex={windowed ? win.layout.totalsIndex : undefined}
+          data-nav-row
+          data-row="calculations"
+          class={['group/calculations', ROW]}
+        >
           {#each [table.titleColumn, ...table.columns] as column (column.id)}
             {@const option = calculationOf(view.fields.columnCalculations, column.template)}
             <CalculationCell
@@ -356,8 +422,13 @@
     {columnSort.announcement}
   </div>
   <div class="sr-only" role="status" data-testid="table-status">{table.said}</div>
+  <p data-testid="selection-status" class="sr-only" role="status">
+    {selection.ids.length > 0 && table.canEdit
+      ? m.bulk_selected_count({ count: selection.ids.length })
+      : ''}
+  </p>
   {#if selection.ids.length > 0 && table.canEdit}
-    <BulkBar {board} {view} {selection} onLeave={backToGrid} />
+    <BulkBar {board} {view} {selection} liveCount={false} onLeave={backToGrid} />
   {/if}
 </div>
 

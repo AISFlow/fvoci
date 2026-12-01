@@ -6,8 +6,9 @@
   let {
     board,
     cardId,
+    id,
     class: className,
-  }: { board: BoardStore; cardId: string; class?: string } = $props();
+  }: { board: BoardStore; cardId: string; id?: string | undefined; class?: string } = $props();
   /** Who else has the card open: O(1) indexed lookup with frozen empty identity (§1.2.1). */
   const people = $derived(boardPresence(board).forCard(cardId));
   const names = $derived(
@@ -20,6 +21,7 @@
 
 {#if people.length > 0}
   <span
+    {id}
     data-testid="card-presence"
     role="img"
     aria-label={label}

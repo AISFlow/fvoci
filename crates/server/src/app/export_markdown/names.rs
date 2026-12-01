@@ -24,7 +24,7 @@ const DEVICES: &[&str] = &[
 /// Whether a character is one of format, invisible: a mark that turns the text
 /// (U+202E), a joiner, a byte order mark, a tag; or a separator of lines or paragraphs
 /// (U+2028, U+2029), which ends a line where a YAML or a Markdown reader reads one.
-pub(super) fn is_format(character: char) -> bool {
+fn is_format(character: char) -> bool {
     matches!(
         character,
         '\u{00AD}'

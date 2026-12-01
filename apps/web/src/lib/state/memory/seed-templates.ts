@@ -90,7 +90,13 @@ export interface SeedTemplate {
   cards: {
     id: string;
     title: string;
-    fields: { icon: string; isTemplate: boolean; properties: Record<string, PropertyValue> };
+    fields: {
+      icon: string;
+      isTemplate: boolean;
+      /** The card's place in the board's order; a template has none. */
+      order?: string;
+      properties: Record<string, PropertyValue>;
+    };
     body: DocNode | null;
   }[];
   chapters?: SeedCourseChapter[];
@@ -278,9 +284,6 @@ function seedBoardViews(
   for (const view of views) {
     const made = world.now();
     const fields = structuredClone(view.fields);
-    if (Array.isArray(fields.cardOrder)) {
-      fields.cardOrder = (fields.cardOrder as string[]).map((id) => cardIdOf.get(id) ?? id);
-    }
     if (typeof fields.defaultTemplateId === 'string' && fields.defaultTemplateId !== '') {
       fields.defaultTemplateId = cardIdOf.get(fields.defaultTemplateId) ?? '';
     }
@@ -345,7 +348,12 @@ export function seedBoardBlocks(
       modifiedBy: author.id,
       type: 'card',
       title: card.title,
-      fields: { icon: card.fields.icon, isTemplate: card.fields.isTemplate, properties },
+      fields: {
+        icon: card.fields.icon,
+        isTemplate: card.fields.isTemplate,
+        ...(card.fields.order && !card.fields.isTemplate ? { order: card.fields.order } : {}),
+        properties,
+      },
       createdAt: made,
       updatedAt: made,
       body: remapBody(card.body, cardIdOf, assetIdOf),

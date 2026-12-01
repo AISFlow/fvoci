@@ -3,7 +3,16 @@ import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { openSsoForm } from './sso-support.ts';
-import { ADMIN, invitation, signedIn, signInOnPage, uniqueName, type Schemas } from './support.ts';
+import {
+  ADMIN,
+  apiClient,
+  invitation,
+  ORG_NAME,
+  signedIn,
+  signInOnPage,
+  uniqueName,
+  type Schemas,
+} from './support.ts';
 
 test.use({ locale: 'en-US', ignoreHTTPSErrors: true });
 const port = Number(process.env.FVOCI_LIVE_PORT ?? 18510);
@@ -14,8 +23,9 @@ const secret = 'fvoci test secret: not one to keep';
 test('an administrator configures SSO without exposing its secret or locking out password sessions', async ({
   page,
   baseURL,
+  browser,
 }) => {
-  await invitation(baseURL ?? '');
+  const link = await invitation(baseURL ?? '');
   const api = await signedIn(baseURL ?? '', ADMIN);
   const [workspace] = (await (
     await api.get('/api/v1/users/me/workspaces')
@@ -47,6 +57,11 @@ test('an administrator configures SSO without exposing its secret or locking out
     );
     await expect(section.getByTestId('sso-required-switch')).toBeDisabled();
     await expect(section.getByTestId('sso-sign-in')).toBeEnabled();
+    // The address that leads the organization's people to its single sign-on, to copy.
+    await expect(section.getByTestId('sso-login-url')).toHaveValue(`${baseURL}/login?org=${orgId}`);
+    await expect(section.getByTestId('sso-login-copy')).toBeVisible();
+    // The link of an invitation says nothing yet of a wall: passwords still open the organization.
+    await expectLinkPreview(baseURL ?? '', link, { ssoRequired: false });
     const read = await api.get(endpoint);
     expect(await read.text()).not.toContain(secret);
     const unproven = await api.put(endpoint, { data: { issuer, clientId, ssoRequired: true } });
@@ -74,6 +89,27 @@ test('an administrator configures SSO without exposing its secret or locking out
     await section.getByTestId('sso-save').click();
     await expect(section.getByTestId('sso-save')).toBeEnabled();
     await expect(section.getByTestId('sso-delete')).toBeDisabled();
+    // Now the link says it, and its page leads to the provider before any form.
+    await expectLinkPreview(baseURL ?? '', link, { ssoRequired: true, organizationId: orgId });
+    const guest = await browser.newPage({ baseURL: baseURL ?? '', locale: 'en-US' });
+    try {
+      await guest.goto(`/invite/${link}`);
+      await expect(guest.getByTestId('invite-sso')).toBeVisible();
+      await expect(guest.getByTestId('invite-sso-continue')).toBeEnabled();
+      await expect(guest.getByTestId('invite-register-form')).toHaveCount(0);
+      await expect(guest.getByTestId('invite-summary')).toContainText(`invited you to ${ORG_NAME}`);
+      // Nobody is signed in another way here: the page says only what the organization takes.
+      await expect(guest.getByTestId('invite-sso')).toContainText(
+        'opens only for its own single sign-on',
+      );
+      await expect(guest.getByTestId('invite-sso')).not.toContainText('signed in another way');
+      // The address given to the organization's people: the sign-in page, with the button for its provider.
+      await guest.goto(`/login?org=${orgId}`);
+      await expect(guest.getByTestId('oidc-continue')).toBeVisible();
+      await expect(guest.getByTestId('sign-in-form')).toBeVisible();
+    } finally {
+      await guest.close();
+    }
     // Another issuer may be typed: saved now it waits aside as pending settings.
     await expect(section.getByTestId('sso-issuer')).toBeEnabled();
     await expect(section.getByTestId('sso-pending-hint')).toBeVisible();
@@ -124,6 +160,24 @@ test('an administrator configures SSO without exposing its secret or locking out
     await api.dispose();
   }
 });
+
+/** What the link of an invitation says of its organization's wall, as somebody with no session reads it. */
+async function expectLinkPreview(
+  baseURL: string,
+  token: string,
+  expected: { ssoRequired: boolean; organizationId?: string },
+): Promise<void> {
+  const anonymous = await apiClient(baseURL);
+  try {
+    const answer = await anonymous.post('/api/v1/invitations/preview', { data: { token } });
+    expect(answer.status()).toBe(200);
+    const preview = (await answer.json()) as Schemas['InvitationPreview'];
+    expect(preview.ssoRequired).toBe(expected.ssoRequired);
+    expect(preview.organizationId ?? undefined).toBe(expected.organizationId);
+  } finally {
+    await anonymous.dispose();
+  }
+}
 
 async function pictures(page: Page): Promise<void> {
   const directory = path.resolve('../../target/screens/sso');

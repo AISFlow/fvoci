@@ -1,5 +1,6 @@
 <script lang="ts">
   import { m } from '$lib/i18n/paraglide/messages.js';
+  import { nameWindow } from '$lib/layout/window-title.svelte.ts';
   import { isBackendError } from '$lib/state/index.ts';
   import { Button } from '$lib/ui/button/index.js';
   import { Input } from '$lib/ui/input/index.js';
@@ -17,6 +18,7 @@
   } = $props();
 
   let password = $state('');
+  nameWindow(() => [m.reset_title()]);
   let working = $state(false);
   let done = $state(false);
   let problem = $state<string | undefined>(undefined);

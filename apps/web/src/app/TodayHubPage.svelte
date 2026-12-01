@@ -1,8 +1,8 @@
 <!--
-  The account's hub of today (`/today`), across the spaces open: a line for
-  each diary of the reader's own space, the cards due (by board, each made done
-  at a press), the units due (each put off at a press), the reviews and the
-  meetings. Only what has something in it is shown.
+  The account's hub of today (`/today`), across the spaces open: a 3-tab
+  switcher (`All`, `Today's learning`, `Today's reviews`) when courses are
+  available in the active workspace, plus the unified feed of diaries, due
+  cards, due units, reviews, and meetings.
 -->
 <script lang="ts">
   import { untrack } from 'svelte';
@@ -29,7 +29,11 @@
 
   import { goToPlace } from './places.ts';
   import type { Router } from './router.svelte.ts';
+  import TodayHubLearningTab from './TodayHubLearningTab.svelte';
+  import TodayHubReviewsTab from './TodayHubReviewsTab.svelte';
   import { askToWriteToday } from './write-today.ts';
+
+  type TodayTab = 'all' | 'learning' | 'reviews';
 
   interface Props {
     workspace: Workspace;
@@ -38,14 +42,86 @@
 
   let { workspace, router }: Props = $props();
 
+  const uid = $props.id();
   const store = $derived(new TodayHubStore(workspace));
-  nameWindow(() => [m.today_hub_title()]);
+
+  const workspaceId = $derived(
+    workspace.backend.course && workspace.info?.id && workspace.me?.id
+      ? workspace.info.id
+      : undefined,
+  );
+  const activeTab = $derived<TodayTab>(
+    !workspaceId
+      ? 'all'
+      : router.route.kind === 'learningToday'
+        ? 'learning'
+        : router.route.kind === 'reviewsToday'
+          ? 'reviews'
+          : 'all',
+  );
+  nameWindow(() =>
+    activeTab === 'learning'
+      ? [m.learning_today_title(), m.today_hub_title()]
+      : activeTab === 'reviews'
+        ? [m.today_reviews_title(), m.today_hub_title()]
+        : [m.today_hub_title()],
+  );
+
+  const tabs = $derived<readonly { id: TodayTab; label: string }[]>([
+    { id: 'all', label: m.time_filter_all() },
+    { id: 'learning', label: m.learning_today_title() },
+    { id: 'reviews', label: m.today_reviews_title() },
+  ]);
+
+  function selectTab(next: TodayTab, options?: { replace?: boolean }): void {
+    if (next === activeTab || !workspaceId) return;
+    if (next === 'learning') {
+      router.go({ workspaceId, learningToday: true }, options);
+    } else if (next === 'reviews') {
+      router.go({ workspaceId, reviewsToday: true }, options);
+    } else {
+      router.go({ todayHub: true }, options);
+    }
+  }
+
+  function onTabKeydown(event: KeyboardEvent): void {
+    const order = tabs.map((tab) => tab.id);
+    const index = order.indexOf(activeTab);
+    if (index === -1) return;
+    const moves: Partial<Record<string, number>> = {
+      ArrowRight: (index + 1) % order.length,
+      ArrowLeft: (index - 1 + order.length) % order.length,
+      Home: 0,
+      End: order.length - 1,
+    };
+    const at = moves[event.key];
+    const next = at === undefined ? undefined : order[at];
+    if (!next) return;
+    event.preventDefault();
+    selectTab(next, { replace: true });
+    const parent = (event.currentTarget as HTMLElement | null)?.parentElement;
+    parent?.querySelector<HTMLButtonElement>(`[data-testid="today-tab-${next}"]`)?.focus();
+  }
 
   $effect(() => {
     const current = store;
     return () => {
       current.close();
     };
+  });
+
+  let previousTab: TodayTab = untrack(() => activeTab);
+  let previousStore: TodayHubStore | undefined;
+  $effect(() => {
+    const tab = activeTab;
+    const current = store;
+    untrack(() => {
+      if (current === previousStore && tab === 'all' && previousTab !== 'all') {
+        void current.load({ diaries: false });
+      }
+      previousStore = current;
+      previousTab = tab;
+    });
   });
 
   $effect(() => {
@@ -92,8 +168,8 @@
     router.go({ workspaceId: diary.workspaceId, diaryId: diary.diaryId });
   }
 
-  function openUnit(workspaceId: string, containerId: string, unitId: string): void {
-    goToPlace(router, { kind: 'unit', id: unitId, containerId, workspaceId });
+  function openUnit(targetWorkspaceId: string, containerId: string, unitId: string): void {
+    goToPlace(router, { kind: 'unit', id: unitId, containerId, workspaceId: targetWorkspaceId });
   }
 </script>
 
@@ -101,122 +177,172 @@
   class="h-full overflow-y-auto overscroll-contain p-4 @columns/pane:p-6"
   data-testid="today-hub-page"
 >
-  <div class="mx-auto grid max-w-4xl gap-6">
-    <div class="flex flex-wrap items-start justify-between gap-3">
-      <div>
-        <h2 class="text-xl font-semibold">{m.today_hub_title()}</h2>
-        <p class="text-sm text-muted-foreground">{m.today_hub_subtitle()}</p>
+  <div class="mx-auto grid max-w-4xl gap-5">
+    {#if workspaceId}
+      <div
+        role="tablist"
+        aria-label={m.today_hub_title()}
+        class="inline-flex justify-self-start rounded-lg border bg-muted/50 p-0.5"
+        data-testid="today-hub-tabs"
+      >
+        {#each tabs as tab (tab.id)}
+          {@const selected = activeTab === tab.id}
+          <button
+            type="button"
+            role="tab"
+            id="{uid}-tab-{tab.id}"
+            aria-selected={selected}
+            aria-controls="{uid}-panel-{tab.id}"
+            tabindex={selected ? 0 : -1}
+            data-testid="today-tab-{tab.id}"
+            class={[
+              'min-h-8 rounded-md px-3 text-sm font-medium transition-colors roomy:min-h-touch',
+              selected
+                ? 'bg-background text-foreground shadow-xs'
+                : 'text-muted-foreground hover:text-foreground',
+            ]}
+            onclick={() => {
+              selectTab(tab.id);
+            }}
+            onkeydown={onTabKeydown}
+          >
+            {tab.label}
+          </button>
+        {/each}
       </div>
-      <Button
-        variant="outline"
-        size="sm"
-        class="roomy:min-h-touch"
-        disabled={store.status === 'loading'}
-        onclick={() => void store.load()}
-        data-testid="today-hub-refresh"
-      >
-        <RefreshCwIcon class="size-4" aria-hidden="true" />
-        {m.learning_today_refresh()}
-      </Button>
-    </div>
-
-    {#if data && data.lockedWorkspaceCount > 0}
-      <p
-        class="rounded-md border bg-muted/60 px-3 py-2 text-sm text-muted-foreground"
-        data-testid="today-hub-locked"
-      >
-        {m.today_hub_locked_notice({ count: data.lockedWorkspaceCount })}
-      </p>
     {/if}
 
-    {#if store.diaries.length > 0}
-      <TodayDiaries
-        diaries={store.diaries}
-        onWrite={(diary: TodayDiary) => {
-          openDiary(diary, true);
-        }}
-        onOpen={(diary: TodayDiary) => {
-          openDiary(diary, false);
-        }}
-      />
-    {/if}
+    {#if activeTab === 'learning' && workspaceId}
+      <div role="tabpanel" id="{uid}-panel-learning" aria-labelledby="{uid}-tab-learning">
+        <TodayHubLearningTab {workspace} {workspaceId} {router} />
+      </div>
+    {:else if activeTab === 'reviews' && workspaceId}
+      <div role="tabpanel" id="{uid}-panel-reviews" aria-labelledby="{uid}-tab-reviews">
+        <TodayHubReviewsTab {workspace} {workspaceId} {router} />
+      </div>
+    {:else}
+      <div
+        role={workspaceId ? 'tabpanel' : undefined}
+        id={workspaceId ? `${uid}-panel-all` : undefined}
+        aria-labelledby={workspaceId ? `${uid}-tab-all` : undefined}
+        class="grid gap-5"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <p class="text-sm text-muted-foreground">{m.today_hub_subtitle()}</p>
+          <Button
+            variant="outline"
+            size="sm"
+            class="shrink-0 roomy:min-h-touch"
+            disabled={store.status === 'loading'}
+            onclick={() => void store.load()}
+            data-testid="today-hub-refresh"
+          >
+            <RefreshCwIcon class="size-4" aria-hidden="true" />
+            {m.learning_today_refresh()}
+          </Button>
+        </div>
 
-    {#if store.status === 'loading' && !data}
-      <p class="py-8 text-center text-muted-foreground" role="status">{m.app_loading()}</p>
-    {:else if store.status === 'failed' && !data}
-      <p class="py-8 text-center text-muted-foreground" role="alert">{m.app_problem_load()}</p>
-    {:else if isEmpty}
-      <p class="py-8 text-center text-muted-foreground" data-testid="today-hub-empty">
-        {m.today_hub_empty()}
-      </p>
-    {:else if data}
-      <TodayCards {store} {spaceOf} onOpen={openCard} />
-      <TodayUnits
-        {store}
-        {spaceOf}
-        onOpen={(unit: TodayUnitEntry) => {
-          openUnit(unit.workspace.workspaceId, unit.courseId, unit.unitId);
-        }}
-      />
+        {#if data && data.lockedWorkspaceCount > 0}
+          <p
+            class="rounded-md border bg-muted/60 px-3 py-2 text-sm text-muted-foreground"
+            data-testid="today-hub-locked"
+          >
+            {m.today_hub_locked_notice({ count: data.lockedWorkspaceCount })}
+          </p>
+        {/if}
 
-      {#if data.reviews.length > 0}
-        <section class="grid gap-2" data-testid="today-hub-reviews">
-          <h3 class="text-sm font-semibold text-muted-foreground">{m.today_hub_reviews()}</h3>
-          <ul class="grid gap-1.5">
-            {#each data.reviews as review (review.id)}
-              <li>
-                <button
-                  type="button"
-                  class="flex w-full items-center justify-between gap-3 rounded-md border px-3 py-2 text-left hover:bg-accent/50 roomy:min-h-touch"
-                  onclick={() => {
-                    openUnit(review.workspace.workspaceId, review.containerId, review.unitId);
-                  }}
-                >
-                  <span class="min-w-0 flex-1 truncate font-medium">
-                    {review.unitTitle || m.course_unit_untitled()}
-                  </span>
-                  <span class="shrink-0 text-xs text-muted-foreground">
-                    {spaceOf(review)} · {review.courseTitle || m.course_untitled()} · {review.scheduledDate}
-                  </span>
-                </button>
-              </li>
-            {/each}
-          </ul>
-        </section>
-      {/if}
+        {#if store.diaries.length > 0}
+          <TodayDiaries
+            diaries={store.diaries}
+            onWrite={(diary: TodayDiary) => {
+              openDiary(diary, true);
+            }}
+            onOpen={(diary: TodayDiary) => {
+              openDiary(diary, false);
+            }}
+          />
+        {/if}
 
-      {#if data.meetings.length > 0}
-        <section class="grid gap-2" data-testid="today-hub-meetings">
-          <h3 class="text-sm font-semibold text-muted-foreground">{m.today_hub_meetings()}</h3>
-          <ul class="grid gap-1.5">
-            {#each data.meetings as meeting (meeting.meetingId)}
-              <li>
-                <button
-                  type="button"
-                  class="flex w-full items-center justify-between gap-3 rounded-md border px-3 py-2 text-left hover:bg-accent/50 roomy:min-h-touch"
-                  onclick={() => {
-                    goToPlace(router, {
-                      kind: 'meeting',
-                      id: meeting.meetingId,
-                      containerId: meeting.containerId,
-                      workspaceId: meeting.workspace.workspaceId,
-                    });
-                  }}
-                >
-                  <span class="min-w-0 flex-1 truncate font-medium">{meeting.title}</span>
-                  <span class="shrink-0 text-xs text-muted-foreground">
-                    {spaceOf(meeting)} · {displayDateTime(meeting.startsAt, {
-                      locale: workspace.locale,
-                      timeZone: workspace.regional.timeZone,
-                      hourCycle: workspace.regional.hourCycle,
-                    })}
-                  </span>
-                </button>
-              </li>
-            {/each}
-          </ul>
-        </section>
-      {/if}
+        {#if store.status === 'loading' && !data}
+          <p class="py-8 text-center text-muted-foreground" role="status">{m.app_loading()}</p>
+        {:else if store.status === 'failed' && !data}
+          <p class="py-8 text-center text-muted-foreground" role="alert">{m.app_problem_load()}</p>
+        {:else if isEmpty}
+          <p class="py-8 text-center text-muted-foreground" data-testid="today-hub-empty">
+            {m.today_hub_empty()}
+          </p>
+        {:else if data}
+          <TodayCards {store} {spaceOf} onOpen={openCard} />
+          <TodayUnits
+            {store}
+            {spaceOf}
+            onOpen={(unit: TodayUnitEntry) => {
+              openUnit(unit.workspace.workspaceId, unit.courseId, unit.unitId);
+            }}
+          />
+
+          {#if data.reviews.length > 0}
+            <section class="grid gap-2" data-testid="today-hub-reviews">
+              <h3 class="text-sm font-semibold text-muted-foreground">{m.today_hub_reviews()}</h3>
+              <ul class="grid gap-1.5">
+                {#each data.reviews as review (review.id)}
+                  <li>
+                    <button
+                      type="button"
+                      class="flex w-full flex-col items-start gap-0.5 rounded-md border px-3 py-2 text-left hover:bg-accent/50 sm:flex-row sm:items-center sm:justify-between sm:gap-3 roomy:min-h-touch"
+                      onclick={() => {
+                        openUnit(review.workspace.workspaceId, review.containerId, review.unitId);
+                      }}
+                    >
+                      <span class="w-full truncate font-medium sm:w-auto sm:min-w-0 sm:flex-1">
+                        {review.unitTitle || m.course_unit_untitled()}
+                      </span>
+                      <span class="max-w-full truncate text-xs text-muted-foreground sm:shrink-0">
+                        {spaceOf(review)} · {review.courseTitle || m.course_untitled()} · {review.scheduledDate}
+                      </span>
+                    </button>
+                  </li>
+                {/each}
+              </ul>
+            </section>
+          {/if}
+
+          {#if data.meetings.length > 0}
+            <section class="grid gap-2" data-testid="today-hub-meetings">
+              <h3 class="text-sm font-semibold text-muted-foreground">{m.today_hub_meetings()}</h3>
+              <ul class="grid gap-1.5">
+                {#each data.meetings as meeting (meeting.meetingId)}
+                  <li>
+                    <button
+                      type="button"
+                      class="flex w-full flex-col items-start gap-0.5 rounded-md border px-3 py-2 text-left hover:bg-accent/50 sm:flex-row sm:items-center sm:justify-between sm:gap-3 roomy:min-h-touch"
+                      onclick={() => {
+                        goToPlace(router, {
+                          kind: 'meeting',
+                          id: meeting.meetingId,
+                          containerId: meeting.containerId,
+                          workspaceId: meeting.workspace.workspaceId,
+                        });
+                      }}
+                    >
+                      <span class="w-full truncate font-medium sm:w-auto sm:min-w-0 sm:flex-1">
+                        {meeting.title}
+                      </span>
+                      <span class="max-w-full truncate text-xs text-muted-foreground sm:shrink-0">
+                        {spaceOf(meeting)} · {displayDateTime(meeting.startsAt, {
+                          locale: workspace.locale,
+                          timeZone: workspace.regional.timeZone,
+                          hourCycle: workspace.regional.hourCycle,
+                        })}
+                      </span>
+                    </button>
+                  </li>
+                {/each}
+              </ul>
+            </section>
+          {/if}
+        {/if}
+      </div>
     {/if}
   </div>
 </div>

@@ -305,7 +305,6 @@ test('a reader who may not change the view zooms for the visit, and the view sta
       hiddenGroups: [],
       collapsedGroups: [],
       filter: { operation: 'and', filters: [] },
-      cardOrder: [],
       columnWidths: {},
       columnCalculations: {},
       groupCalculations: {},

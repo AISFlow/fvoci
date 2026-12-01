@@ -9,7 +9,7 @@ use fvoci_model::{PublicLink, PublicLinkChange};
 
 use crate::Store;
 use crate::containers;
-use crate::db::{Id, OptId, Scope};
+use crate::db::{Id, OptId, Scope, Time};
 use crate::error::StoreError;
 
 impl Store {
@@ -124,7 +124,7 @@ async fn upsert_public_link(
         sql.push_bind(", ", &public_link.token);
     }
     sql.push_bind(", ", OptId(&public_link.modified_by))
-        .push_bind(", ", public_link.updated_at)
+        .push_bind(", ", Time(public_link.updated_at))
         .push(
             ") ON CONFLICT (container_id) DO UPDATE SET enabled = EXCLUDED.enabled, \
              token = EXCLUDED.token, modified_by = EXCLUDED.modified_by, \
@@ -151,6 +151,6 @@ async fn find_public_link(
         enabled: row.bool(1)?,
         token: row.text(2)?,
         modified_by: row.id(3)?,
-        updated_at: row.int(4)?,
+        updated_at: row.time(4)?,
     }))
 }

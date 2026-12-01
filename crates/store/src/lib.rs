@@ -29,6 +29,7 @@ mod card_events;
 mod card_hierarchy;
 mod card_numbers;
 mod card_recurrence;
+mod card_room;
 mod card_values;
 mod categories;
 mod category_containers;
@@ -83,6 +84,7 @@ mod oidc_pending;
 mod open;
 mod operator_records;
 mod org_admin;
+mod org_ai;
 mod org_leaving;
 mod page_copies;
 mod page_places;
@@ -136,7 +138,7 @@ pub use audit::{AuditEntry, AuditPlace};
 pub use blocks::{
     BlockFilter, BodyPreview, CopyChanges, CopyTitles, ListedBlock, Paging, Previews,
 };
-pub use board_ops::PreparedCardDuplicate;
+pub use board_ops::{MovedCards, PreparedCardDuplicate, RevertedCardBlocks};
 pub use body_digest::body_digest;
 pub use body_docs::{DocAsRead, LoggedUpdate, Projection, StoredDoc};
 pub use body_versions::{
@@ -190,6 +192,7 @@ pub use oidc_held::{CarriedOver, CarryOver, CarryOverRefusal, HeldSignIn};
 pub use oidc_identities::{LinkRefusal, Linked, LinkingSession, TiedIdentity, Unlinked};
 pub use oidc_pending::{Applied, Binding, PendingProvider, PendingSettings, Trial, Tried};
 pub use org_admin::{Joining, OrgRoleChange, WorkspaceTrashing};
+pub use org_ai::{AI_PROVIDER_ANTHROPIC, ApiKeyChange, OrgAiChange, OrgAiSettings};
 pub use org_leaving::{Departure, DepartureRefused, MemberRemoval, RemovalRefused};
 pub use pages::Written;
 pub use password_reset::PASSWORD_RESET_LIFETIME_MILLIS;
@@ -300,9 +303,13 @@ impl Tenant {
             Self::Org(org_id) => (org_id.hyphenated().to_string(), "off"),
             Self::System => (String::new(), "on"),
         };
+        let lock_timeout_ms = LOCK_TIMEOUT.as_millis();
+        let idle_timeout_ms = IDLE_IN_TRANSACTION_TIMEOUT.as_millis();
         sqlx::AssertSqlSafe(format!(
             "{begin}; SELECT set_config('{ORG_SETTING}', '{org}', true), \
-             set_config('{SYSTEM_SETTING}', '{system}', true)"
+             set_config('{SYSTEM_SETTING}', '{system}', true), \
+             set_config('lock_timeout', '{lock_timeout_ms}ms', true), \
+             set_config('idle_in_transaction_session_timeout', '{idle_timeout_ms}ms', true)"
         ))
     }
 }
@@ -311,6 +318,25 @@ impl Tenant {
 /// organization whose rows it reaches, and `on` if it reaches those of all.
 pub(crate) const ORG_SETTING: &str = "fvoci.org";
 const SYSTEM_SETTING: &str = "fvoci.system";
+
+/// How long a transaction of the store waits for a lock (a row, a table) before it
+/// fails, on PostgreSQL: for the transaction alone, set with its `BEGIN`. Past it, the
+/// transaction waits on something that is not coming (a writer that holds rows far
+/// longer than a request should, an operator's `ALTER TABLE` left open) and holds a
+/// connection of the pool and what it locked meanwhile. A minute, as an idle
+/// transaction and a streamed import get: a write held up by an operator's lock of a
+/// table may outlast the 15 seconds a shutdown waits for writes, and the server keeps
+/// its lock until it ends (`file_storage_review::lock_handover`). A turn the store's
+/// transactions take one after another is waited for whole
+/// ([`db::Scope::wait_for_turn`]). The migrator and the connection of the server's
+/// lock are no transaction of the store: they wait as long as their own work takes.
+pub(crate) const LOCK_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// How long a transaction of the store may stand open with no statement under way
+/// before PostgreSQL ends its connection, on PostgreSQL: set as [`LOCK_TIMEOUT`] is.
+/// The one transaction that waits on something besides the database, an import that
+/// streams its blocks, is cut whole at the same 60 seconds by the server.
+const IDLE_IN_TRANSACTION_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// How the connection pool of a [`Store`] stands, as [`Store::pool_status`] reads it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -831,20 +857,37 @@ mod tests {
     #[test]
     fn a_transaction_begins_by_saying_whose_rows_it_reaches() {
         let begin = |tenant: Tenant| tenant.begin_on_postgres().0;
+        let limits = "set_config('lock_timeout', '60000ms', true), \
+             set_config('idle_in_transaction_session_timeout', '60000ms', true)";
         assert_eq!(
             begin(Tenant::Unset),
-            "BEGIN; SELECT set_config('fvoci.org', '', true), \
-             set_config('fvoci.system', 'off', true)"
+            format!(
+                "BEGIN; SELECT set_config('fvoci.org', '', true), \
+                 set_config('fvoci.system', 'off', true), {limits}"
+            )
         );
         assert_eq!(
             begin(Tenant::org("01890000-0000-7000-8000-000000000001").expect("an identifier")),
-            "BEGIN; SELECT set_config('fvoci.org', '01890000-0000-7000-8000-000000000001', true), \
-             set_config('fvoci.system', 'off', true)"
+            format!(
+                "BEGIN; SELECT set_config('fvoci.org', '01890000-0000-7000-8000-000000000001', \
+                 true), set_config('fvoci.system', 'off', true), {limits}"
+            )
         );
         assert_eq!(
             begin(Tenant::System),
-            "BEGIN; SELECT set_config('fvoci.org', '', true), \
-             set_config('fvoci.system', 'on', true)"
+            format!(
+                "BEGIN; SELECT set_config('fvoci.org', '', true), \
+                 set_config('fvoci.system', 'on', true), {limits}"
+            )
+        );
+        assert_eq!(
+            Tenant::System.begin_read_snapshot_on_postgres().0,
+            format!(
+                "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; SELECT \
+                 set_config('fvoci.org', '', true), set_config('fvoci.system', 'on', true), \
+                 {limits}"
+            ),
+            "a snapshot is held to the same limits"
         );
     }
 

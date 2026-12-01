@@ -91,7 +91,7 @@ test('creates, links, detaches sub-cards, enforces depth 3, updates progress and
   await page.goto(boardPath(place.boardId, place.kanbanViewId, root.id));
   const dialog = page.getByTestId('card-dialog');
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByTestId('card-subcards')).toBeVisible();
+  await expect(dialog.getByTestId('card-subcards-add')).toBeVisible();
 
   // Mark `existingDone` as Completed on the live backend so progress shows 1/2 (50%).
   await page.evaluate(
@@ -107,8 +107,10 @@ test('creates, links, detaches sub-cards, enforces depth 3, updates progress and
     { boardId: place.boardId, cardId: existingDone.id },
   );
 
-  // 1. Create a new sub-card inline with Enter.
+  // 1. Expand empty sub-cards and create a new sub-card inline with Enter.
+  await dialog.getByTestId('card-subcards-add').click();
   const input = dialog.getByTestId('subcard-new-input');
+  await expect(input).toBeFocused();
   await input.fill('Subtask One');
   await input.press('Enter');
   await expect(dialog.getByTestId('subcards-list')).toContainText('Subtask One');
@@ -127,6 +129,7 @@ test('creates, links, detaches sub-cards, enforces depth 3, updates progress and
     .getByRole('button', { name: /Open sub-card.*Subtask One/ })
     .click();
   await expect(dialog.getByTestId('card-parent-breadcrumb')).toContainText('Open a card');
+  await dialog.getByTestId('card-subcards-add').click();
   await dialog.getByTestId('subcard-new-input').fill('Grandchild Leaf');
   await dialog.getByTestId('subcard-new-input').press('Enter');
   await expect(dialog.getByTestId('subcards-list')).toContainText('Grandchild Leaf');
@@ -140,6 +143,7 @@ test('creates, links, detaches sub-cards, enforces depth 3, updates progress and
   await expect(crumb).toContainText('Open a card');
   await expect(crumb).toContainText('Subtask One');
   await expect(dialog.getByTestId('card-subcards')).toHaveCount(0);
+  await expect(dialog.getByTestId('card-subcards-add')).toHaveCount(0);
 
   // Navigate back to root via breadcrumb click.
   await crumb.locator(`[data-parent-crumb="${root.id}"]`).click();
@@ -290,6 +294,7 @@ test('deleting and restoring a parent card cascades to its sub-cards in the UI',
   await page.goto(boardPath(place.boardId, place.kanbanViewId, root.id));
   const dialog = page.getByTestId('card-dialog');
   await expect(dialog).toBeVisible();
+  await dialog.getByTestId('card-subcards-add').click();
   await dialog.getByTestId('subcard-new-input').fill('Cascade Child');
   await dialog.getByTestId('subcard-new-input').press('Enter');
   await expect(dialog.getByTestId('subcards-list')).toContainText('Cascade Child');

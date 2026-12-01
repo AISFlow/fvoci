@@ -154,7 +154,9 @@ test('completes unit with interval suggestion, manages Today reviews, CRUDs pers
   );
 
   await showSidebar(page);
-  await sidebar(page).getByTestId('open-today-reviews').click();
+  await sidebar(page).getByTestId('open-today-hub').click();
+  await expect(page.getByTestId('today-hub-page')).toBeVisible();
+  await page.getByTestId('today-tab-reviews').click();
   await expect(page.getByTestId('today-reviews-screen')).toBeVisible();
   await expect(page.getByTestId('today-review-item')).toHaveCount(1);
   await expect(page.getByTestId('today-review-overdue')).toContainText('overdue');

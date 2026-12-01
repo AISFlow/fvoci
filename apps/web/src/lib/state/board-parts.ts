@@ -42,7 +42,7 @@ export async function containerOfWorkspace(
   if (board.workspaceId !== workspaceId) {
     throw new BackendError(404, { detail: 'the board is of another workspace' });
   }
-  if ((board.kind ?? 'board') !== kind) {
+  if (board.kind !== kind) {
     throw new BackendError(404, { detail: `the board is no ${kind}` });
   }
   return board;

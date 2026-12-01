@@ -29,4 +29,16 @@ pub struct ClientConfig {
     /// How many whole days deleted items stay in the trash before housekeeping purges
     /// them (`trash_retention_days`, default 30).
     pub trash_retention_days: u32,
+    /// Where the server's terms of service are read (`terms_url`): an `https://` URL, or a
+    /// path of the server's own origin that starts with a single `/`; `null` for none.
+    /// With it or `privacyUrl`, a registration agrees to them, and says its person is 14
+    /// or older.
+    pub terms_url: Option<String>,
+    /// Where the server's privacy policy is read (`privacy_url`), as `termsUrl` is; `null`
+    /// for none.
+    pub privacy_url: Option<String>,
+    /// Whether Hangul (HWP, HWPX) documents are opened in the client, to be read or
+    /// edited (`allow_hwp_viewer`, on unless the server is configured otherwise). Off, a
+    /// client offers them as downloads only.
+    pub allow_hwp_viewer: bool,
 }

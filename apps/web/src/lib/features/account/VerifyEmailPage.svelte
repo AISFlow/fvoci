@@ -8,6 +8,7 @@
 -->
 <script lang="ts">
   import { m } from '$lib/i18n/paraglide/messages.js';
+  import { nameWindow } from '$lib/layout/window-title.svelte.ts';
   import { isBackendError } from '$lib/state/index.ts';
   import type { Confirmed } from '$lib/state/email-verification.ts';
   import { Button } from '$lib/ui/button/index.js';
@@ -34,6 +35,7 @@
   }
 
   let { confirming, homeHref, resend, onPassword }: Props = $props();
+  nameWindow(() => [m.verify_title()]);
 
   /** The refusal of a link without a token, which confirms nothing. */
   const NO_TOKEN = new Error('the link has no token');

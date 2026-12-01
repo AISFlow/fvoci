@@ -50,7 +50,6 @@ function template(overrides: Record<string, unknown> = {}, key = 'table'): SeedT
           hiddenGroups: [],
           collapsedGroups: [],
           sort: [],
-          cardOrder: ['c2', 'c1', 'c3'],
           columnWidths: {},
           columnCalculations: { hours: 'sum' },
           filter: { operation: 'and', filters: [] },
@@ -65,6 +64,7 @@ function template(overrides: Record<string, unknown> = {}, key = 'table'): SeedT
         fields: {
           icon: '',
           isTemplate: false,
+          order: 'W',
           properties: { status: 'todo', note: 'first', hours: '3' },
         },
         body: null,
@@ -75,6 +75,7 @@ function template(overrides: Record<string, unknown> = {}, key = 'table'): SeedT
         fields: {
           icon: '',
           isTemplate: false,
+          order: 'V',
           properties: { status: 'done', hours: '4', ready: 'true' },
         },
         body: null,
@@ -82,7 +83,7 @@ function template(overrides: Record<string, unknown> = {}, key = 'table'): SeedT
       {
         id: 'c3',
         title: 'Gamma',
-        fields: { icon: '', isTemplate: false, properties: { status: 'todo' } },
+        fields: { icon: '', isTemplate: false, order: 'X', properties: { status: 'todo' } },
         body: null,
       },
     ],

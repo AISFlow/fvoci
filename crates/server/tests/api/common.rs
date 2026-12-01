@@ -175,6 +175,7 @@ pub(crate) struct Setup {
     smtp: Option<fvoci_server::config::smtp::SmtpSettings>,
     mail: Option<fvoci_server::config::mail::MailSettings>,
     search: Option<fvoci_server::config::search::SearchSettings>,
+    ai: Option<fvoci_server::config::ai::AiSettings>,
     tls_files: Option<TlsFiles>,
     database_role: DatabaseRole,
     database: Database,
@@ -292,6 +293,12 @@ impl Setup {
         self
     }
 
+    /// Gives the server these keys of the AI assistant.
+    pub(crate) fn ai(mut self, settings: fvoci_server::config::ai::AiSettings) -> Self {
+        self.ai = Some(settings);
+        self
+    }
+
     /// Opens the administration socket at `path` (`serve_admin_socket`).
     pub(crate) fn admin_socket(mut self, path: &Path) -> Self {
         self.admin_socket = Some(path.to_owned());
@@ -372,6 +379,7 @@ impl Setup {
         if let Some(search) = self.search {
             config.search = search;
         }
+        config.ai = self.ai.unwrap_or_default();
         for change in &self.configure {
             change(&mut config);
         }

@@ -19,6 +19,7 @@ use crate::block_derived::{self, Before};
 use crate::body_versions::{self, BodyWrite};
 use crate::card_hierarchy::{self, ParentInfo};
 use crate::card_numbers;
+use crate::card_room::{self, CardRooms};
 use crate::card_values::{self, NamedCards};
 use crate::comment_places;
 use crate::comment_versions::{self, EDITED_AT_COLUMN};
@@ -48,13 +49,15 @@ const LISTED_BLOCK_COLUMNS: &str = "id, parent_id, created_by, modified_by, type
                              fields, created_at, updated_at, container_id, number, NULL, \
                              body IS NOT NULL, body_tasks_total, body_tasks_done";
 
-/// When the last comment on the block `blocks.id` was posted, zero for none: its
-/// comments (blocks of the type `comment` whose parent it is; deleted ones are in the
-/// trash) and their `created_at`, which writing a comment again does not change. Read
-/// after [`LISTED_BLOCK_COLUMNS`], at [`LISTED_LAST_COMMENT_AT`], and alone by
-/// [`Store::get_last_comment_at`]. `blocks_parent_type_created_at_idx` answers it.
-const LAST_COMMENT_AT_COLUMN: &str = "COALESCE((SELECT MAX(c.created_at) FROM blocks c \
-                                      WHERE c.parent_id = blocks.id AND c.type = 'comment'), 0)";
+/// When the last comment on the block `blocks.id` was posted, `NULL` for none (which
+/// the model says as zero): its comments (blocks of the type `comment` whose parent it
+/// is; deleted ones are in the trash) and their `created_at`, which writing a comment
+/// again does not change. Read after [`LISTED_BLOCK_COLUMNS`], at
+/// [`LISTED_LAST_COMMENT_AT`], and alone by [`Store::get_last_comment_at`] (and of many
+/// blocks by [`Store::get_last_comment_at_map`]). `blocks_parent_type_created_at_idx`
+/// answers it.
+const LAST_COMMENT_AT_COLUMN: &str = "(SELECT MAX(c.created_at) FROM blocks c \
+                                      WHERE c.parent_id = blocks.id AND c.type = 'comment')";
 
 /// The column of [`LISTED_BLOCK_COLUMNS`] that says whether there is a body.
 const LISTED_HAS_BODY: usize = 12;
@@ -199,7 +202,7 @@ impl Store {
     ) -> Result<(), StoreError> {
         self.with_write_conn(async |scope| {
             let mut sql = scope.sql("UPDATE blocks SET fields = ");
-            sql.bind(Param::json(fields)?)
+            sql.bind(Param::jsonb(fields)?)
                 .push_bind(" WHERE id = ", Id(block_id));
             scope.execute(sql).await?;
             Ok(())
@@ -246,25 +249,7 @@ impl Store {
                 .fetch_all(sql)
                 .await?
                 .iter()
-                .map(|row| {
-                    let tasks = TaskCount {
-                        total: count_column(row, LISTED_TASKS_TOTAL, "body_tasks_total")?,
-                        done: count_column(row, LISTED_TASKS_DONE, "body_tasks_done")?,
-                    };
-                    let summary = BodySummary {
-                        has_body: row.bool(LISTED_HAS_BODY)?,
-                        tasks,
-                    };
-                    Ok(ListedBlock {
-                        block: block_from_row(row)?,
-                        summary,
-                        last_comment_at: row.int(LISTED_LAST_COMMENT_AT)?,
-                        preview: match previews {
-                            Previews::Without => None,
-                            Previews::With => Some(BodyPreview::from_row(row)?),
-                        },
-                    })
-                })
+                .map(|row| listed_block_from_row(row, previews))
                 .collect()
         })
         .await
@@ -286,7 +271,11 @@ impl Store {
             sql.bind(Id(block_id));
             // No such block has no comments.
             let row = scope.fetch_optional(sql).await?;
-            row.map_or(Ok(0), |row| row.int(0))
+            Ok(row
+                .map(|row| row.opt_time(0))
+                .transpose()?
+                .flatten()
+                .unwrap_or_default())
         })
         .await
     }
@@ -354,8 +343,8 @@ impl Store {
     /// if its board does not exist or a block with the identifier exists on another
     /// board.
     pub async fn insert_block(&self, block: &mut Block, user_id: &str) -> Result<(), StoreError> {
-        self.transaction(async |scope| insert_block(scope, block, user_id).await)
-            .await
+        self.insert_block_renumbering(block, user_id).await?;
+        Ok(())
     }
 
     /// Inserts or updates every block as [`Store::insert_block`] does, all or none. A
@@ -371,11 +360,8 @@ impl Store {
         blocks: &mut [Block],
         user_id: &str,
     ) -> Result<(), StoreError> {
-        self.transaction(async |scope| {
-            let telling = Telling::of(scope);
-            insert_blocks(scope, blocks, user_id, NewBodyFiles::Recorded, telling).await
-        })
-        .await
+        self.insert_blocks_renumbering(blocks, user_id).await?;
+        Ok(())
     }
 
     /// Applies `patch` to the block with the given identifier and returns the updated
@@ -391,11 +377,10 @@ impl Store {
         patch: &BlockPatch,
         user_id: &str,
     ) -> Result<Block, StoreError> {
-        self.transaction(async |scope| {
-            let telling = Telling::of(scope);
-            patch_block(scope, block_id, patch, user_id, BodyWrite::Whole, telling).await
-        })
-        .await
+        let (block, _) = self
+            .patch_block_renumbering(block_id, patch, user_id, None)
+            .await?;
+        Ok(block)
     }
 
     /// Gives blocks of a board the bodies in `bodies` (by block identifier; `None` for
@@ -445,7 +430,8 @@ impl Store {
         .await
     }
 
-    /// Applies each patch of `batch` to the block at the same position, all or none.
+    /// Applies each patch of `batch` to the block at the same position, all or none. The
+    /// cards the patches' relation values name are checked once every patch is applied.
     ///
     /// # Errors
     ///
@@ -456,23 +442,8 @@ impl Store {
         batch: &BlockPatchBatch,
         user_id: &str,
     ) -> Result<(), StoreError> {
-        self.transaction(async |scope| {
-            // Which boards the blocks are on is read first, so that the boards are
-            // locked in one order whatever the order of the blocks.
-            // A block that does not exist is reported where it is patched, below.
-            let container_ids = find_container_ids(scope, &batch.block_ids).await?;
-            containers::lock_containers(scope, container_ids.iter().map(String::as_str)).await?;
-            for (index, block_id) in batch.block_ids.iter().enumerate() {
-                let patch = batch
-                    .block_patches
-                    .get(index)
-                    .ok_or(fvoci_model::ContainersAndBlocksError::BlockIdsAndPatchesMismatch)?;
-                let telling = Telling::of(scope);
-                patch_block(scope, block_id, patch, user_id, BodyWrite::Whole, telling).await?;
-            }
-            Ok(())
-        })
-        .await
+        self.patch_blocks_renumbering(batch, user_id).await?;
+        Ok(())
     }
 
     /// Returns how many blocks of each type exist.
@@ -581,7 +552,9 @@ pub(crate) async fn fetch_blocks(
         .iter()
         .map(|row| {
             let mut block = block_from_row(row)?;
-            block.edited_at = row.int(EDITED_AT)?;
+            // A block that is no comment, and a comment never written again, has none:
+            // the model says zero.
+            block.edited_at = row.opt_time(EDITED_AT)?.unwrap_or_default();
             Ok(block)
         })
         .collect()
@@ -612,8 +585,8 @@ fn block_from_row(row: &Row) -> Result<Block, StoreError> {
         block_type: block_type_column(row, 4, "type")?,
         title: row.text(5)?,
         fields: row.json_map(6, "fields")?,
-        created_at: row.int(7)?,
-        updated_at: row.int(8)?,
+        created_at: row.time(7)?,
+        updated_at: row.time(8)?,
         // A block that exists is not deleted.
         deleted_at: None,
         container_id: row.id(9)?,
@@ -642,6 +615,28 @@ pub(crate) async fn get_blocks(
 ) -> Result<Vec<Block>, StoreError> {
     let sql = filtered_blocks(scope, filter, &[BLOCK_COLUMNS, ", ", EDITED_AT_COLUMN]);
     fetch_blocks(scope, sql).await
+}
+
+/// The listed block of a row read with [`LISTED_BLOCK_COLUMNS`], then
+/// [`LAST_COMMENT_AT_COLUMN`] and, with `previews`, [`PREVIEW_COLUMNS`].
+fn listed_block_from_row(row: &Row, previews: Previews) -> Result<ListedBlock, StoreError> {
+    let tasks = TaskCount {
+        total: count_column(row, LISTED_TASKS_TOTAL, "body_tasks_total")?,
+        done: count_column(row, LISTED_TASKS_DONE, "body_tasks_done")?,
+    };
+    let summary = BodySummary {
+        has_body: row.bool(LISTED_HAS_BODY)?,
+        tasks,
+    };
+    Ok(ListedBlock {
+        block: block_from_row(row)?,
+        summary,
+        last_comment_at: row.opt_time(LISTED_LAST_COMMENT_AT)?.unwrap_or_default(),
+        preview: match previews {
+            Previews::Without => None,
+            Previews::With => Some(BodyPreview::from_row(row)?),
+        },
+    })
 }
 
 /// A count the store wrote, read back.
@@ -749,6 +744,8 @@ pub(crate) async fn insert_block(
         telling: Telling::of(scope),
     };
     let named = insert_block_at(scope, block, user_id, None, how).await?;
+    // The next card of one it completes may have numbered the board anew.
+    card_room::refresh_renumbered(scope, std::slice::from_mut(block)).await?;
     card_values::check_named_cards(scope, &named).await
 }
 
@@ -806,7 +803,21 @@ pub(crate) async fn insert_block_at(
     at: Option<i64>,
     how: Written<'_>,
 ) -> Result<Vec<NamedCards>, StoreError> {
-    insert_block_inner(scope, block, user_id, at, how, None).await
+    let mut rooms = CardRooms::default();
+    insert_block_inner(scope, block, user_id, at, how, None, &mut rooms).await
+}
+
+/// Stores a block as [`insert_block_at`] does, one of many blocks of one write: the room
+/// of a board for the cards they add is read once, in `rooms`.
+pub(crate) async fn insert_block_among(
+    scope: &mut Scope<'_>,
+    block: &mut Block,
+    user_id: &str,
+    at: Option<i64>,
+    how: Written<'_>,
+    rooms: &mut CardRooms,
+) -> Result<Vec<NamedCards>, StoreError> {
+    insert_block_inner(scope, block, user_id, at, how, None, rooms).await
 }
 
 async fn insert_block_inner(
@@ -816,6 +827,7 @@ async fn insert_block_inner(
     at: Option<i64>,
     how: Written<'_>,
     preloaded: Option<(ContainerKind, Block)>,
+    rooms: &mut CardRooms,
 ) -> Result<Vec<NamedCards>, StoreError> {
     let invalid = |block: &Block, source| StoreError::InvalidBlock {
         id: block.id.clone(),
@@ -864,8 +876,14 @@ async fn insert_block_inner(
     card_hierarchy::check_write(scope, block, kind, parent.as_ref(), existing.as_ref()).await?;
     let named = card_values::check_written(scope, block, existing.as_ref()).await?;
     card_numbers::number_written(scope, block, existing.as_ref()).await?;
+    if let Some(stored) = &existing {
+        card_room::keep_stored_order(block, stored);
+    }
+    if card_room::adds_card(block, existing.as_ref()) {
+        rooms.take(scope, block).await?;
+    }
     if let Some(existing) = existing {
-        write::update_existing_block_row(scope, &existing, block, user_id, now, how).await?;
+        write::update_existing_block_row(scope, &existing, block, user_id, now, how, rooms).await?;
     } else {
         user_id.clone_into(&mut block.created_by);
         block.created_at = now;
@@ -879,9 +897,15 @@ async fn insert_block_inner(
     Ok(named)
 }
 
+mod last_comments;
+mod listed;
+mod previews;
+mod renumbering;
 mod write;
 use write::{BodyColumns, push_body};
-pub(crate) use write::{insert_block_row, insert_blocks, parents_first, patch_block};
+pub(crate) use write::{
+    insert_block_row, insert_blocks, parents_first, patch_block, patch_block_naming,
+};
 
 #[cfg(test)]
 mod tests;

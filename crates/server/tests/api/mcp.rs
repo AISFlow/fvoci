@@ -682,6 +682,24 @@ fn calls_on_a_diary(
             "list_comments",
             json!({"workspaceId": own, "kind": "page", "containerId": diary_id, "itemId": entry_id}),
         ),
+        // A diary entry is no card and a diary is no board: none of these reads or writes
+        // anything of it.
+        (
+            "list_activity",
+            json!({"workspaceId": own, "cardId": entry_id}),
+        ),
+        (
+            "save_card",
+            json!({"workspaceId": own, "boardId": diary_id, "title": "in"}),
+        ),
+        (
+            "save_card",
+            json!({"workspaceId": own, "cardId": entry_id, "title": "in"}),
+        ),
+        (
+            "save_cards",
+            json!({"workspaceId": own, "boardId": diary_id, "cardIds": [entry_id]}),
+        ),
         (
             "post_comment",
             json!({"workspaceId": own, "kind": "page", "containerId": diary_id,

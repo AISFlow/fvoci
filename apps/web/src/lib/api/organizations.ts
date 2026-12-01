@@ -17,10 +17,13 @@ import type {
 
 import type { OrgApiTokens } from '../state/api-tokens.ts';
 
+import type { OrgAi } from '../state/assistant.ts';
+
+import { ServerOrgAi } from './ai.ts';
 import { ServerOrgApiTokens } from './api-tokens.ts';
 import { personNameOf, workspaceOf, type Schemas } from './convert.ts';
 import type { Http } from './http.ts';
-import type { OidcProvider, OidcSettings } from '../state/oidc.ts';
+import { safeOidcAuthorizationUrl, type OidcProvider, type OidcSettings } from '../state/oidc.ts';
 import type { WorkspaceInfo } from '../state/workspace-types.ts';
 
 /** How many of the newest audit records a screen shows: one page of that many. */
@@ -29,10 +32,12 @@ const RECENT_RECORDS = { page: 0, perPage: 200 };
 export class ServerOrganizations implements Organizations {
   readonly #http: Http;
   readonly apiTokens: OrgApiTokens;
+  readonly ai: OrgAi;
 
   constructor(http: Http) {
     this.#http = http;
     this.apiTokens = new ServerOrgApiTokens(http);
+    this.ai = new ServerOrgAi(http);
   }
 
   async administered(workspaces: readonly WorkspaceInfo[]): Promise<string | undefined> {
@@ -110,7 +115,7 @@ export class ServerOrganizations implements Organizations {
       { orgId },
       { method: 'POST' },
     );
-    return started.authorizationUrl;
+    return safeOidcAuthorizationUrl(started.authorizationUrl);
   }
 
   changeOrganization(orgId: string, patch: OrganizationPatch): Promise<Organization> {

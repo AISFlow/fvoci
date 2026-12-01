@@ -183,6 +183,45 @@ async fn a_star_on_what_the_user_does_not_read_now_is_left_out_until_they_do() {
     th.teardown().await;
 }
 
+/// The board a star is on is made private, for its members alone, whoever put the star
+/// on it and whenever: nothing of the change is held by a star, nor need be, for the
+/// list asks of each star whether its person reads what it is on now. The board and its
+/// card are left out, and starred again by nobody who is not on the board, and listed
+/// again once the board is open again: the stars stayed in the table all along.
+#[tokio::test]
+async fn a_star_on_a_board_made_private_is_left_out_until_it_is_open_again() {
+    let th = Setup::local_mode().start().await.init_basic().await;
+    let owner = &th.client;
+    let board = th
+        .create_board(TEST_WORKSPACE_ID, ContainerVisibility::Open)
+        .await;
+    let card = card_on(owner, &board.id, "kept").await;
+    let reader = th.add_user("reader").await;
+    star(&reader, TEST_WS, &board.id).await.check_no_content();
+    star(&reader, TEST_WS, &card).await.check_no_content();
+    let both = [board.id.clone(), card.clone()];
+    assert_eq!(starred(&reader, TEST_WS).await, both);
+    let visibility = async |visibility: &str| {
+        owner
+            .patch(
+                &format!("{TEST_WS}/containers/{}", board.id),
+                &json!({"visibility": visibility}),
+            )
+            .await
+            .check_ok();
+    };
+
+    visibility("private").await;
+    assert_eq!(starred(&reader, TEST_WS).await, Vec::<String>::new());
+    star(&reader, TEST_WS, &board.id).await.check_not_found();
+    star(&reader, TEST_WS, &card).await.check_not_found();
+
+    visibility("open").await;
+    assert_eq!(starred(&reader, TEST_WS).await, both);
+
+    th.teardown().await;
+}
+
 #[tokio::test]
 async fn no_star_goes_on_a_diary_nor_on_an_entry_and_no_token_reaches_the_stars() {
     let Space {

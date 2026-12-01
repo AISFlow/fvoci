@@ -18,6 +18,7 @@ import {
   pressInBar,
   showSidebar,
   sidebar,
+  topBar,
 } from './shell.support.ts';
 import {
   deleteBySomebodyElse,
@@ -172,7 +173,6 @@ test.describe('a wiki looked after', () => {
     await page.keyboard.press(await primaryKey(page, 'Enter'));
     await expect(field).toHaveCount(0);
     await expect(about).toBeFocused();
-    await expect(page.getByTestId('wiki-header-description')).toHaveText('How we work.');
     await expect(about).toHaveAccessibleName('Description');
 
     await page.keyboard.press('Enter');
@@ -181,7 +181,7 @@ test.describe('a wiki looked after', () => {
     await page.keyboard.press('Escape');
     await expect(field).toHaveCount(0);
     await expect(about).toBeFocused();
-    await expect(page.getByTestId('wiki-header-description')).toHaveText('How we work.');
+    await expect(about).toHaveAccessibleName('Description');
   });
 
   test('a board’s description being written is saved to the board when the reader goes back to a wiki, whose bar then follows the wiki', async ({
@@ -229,7 +229,6 @@ test.describe('a wiki looked after', () => {
     await field.fill('How we work.');
     await page.keyboard.press(await primaryKey(page, 'Enter'));
     await expect(about).toHaveAccessibleName('Description');
-    await expect(page.getByTestId('wiki-header-description')).toHaveText('How we work.');
   });
 
   test('the wiki’s name, description and icon are changed, undone, and the wiki deleted and restored', async ({
@@ -237,19 +236,15 @@ test.describe('a wiki looked after', () => {
   }) => {
     await openApp(page);
     const wikiId = await wikiWithPages(page);
-    await showTree(page);
-    await page.getByTestId('wiki-menu').click();
-    await page.locator('[data-action="edit-wiki"]').click();
+    await hideTree(page);
+    await pressInBar(page, 'edit-wiki');
     const settings = page.getByTestId('wiki-settings');
     await settings.getByTestId('wiki-settings-name').fill('Guide');
     await settings.getByTestId('wiki-settings-description').fill('How we work.');
     await settings.getByTestId('wiki-settings-random-icon').click();
     await settings.getByTestId('wiki-settings-save').click();
-    await expect(page.getByTestId('wiki-header-title')).toHaveText('Guide');
-    await expect(page.getByTestId('wiki-header-description')).toHaveText('How we work.');
-    await expect(page.getByTestId('wiki-header-icon')).not.toBeEmpty();
-    // The tree's drawer is put away first: the bar above is kept away while it is out.
-    await hideTree(page);
+    await expect(topBar(page).getByTestId('board-title-text')).toHaveText('Guide');
+    await expect(topBar(page).locator('[data-board-icon="icon"]')).toBeVisible();
     await showSidebar(page);
     await expect(sidebar(page).getByRole('link', { name: 'Guide, wiki' })).toBeVisible();
     await hideSidebar(page);
@@ -258,14 +253,11 @@ test.describe('a wiki looked after', () => {
     await showSidebar(page);
     await expect(sidebar(page).getByRole('link', { name: 'Handbook, wiki' })).toBeVisible();
     await hideSidebar(page);
-    await showTree(page);
-    await expect(page.getByTestId('wiki-header-description')).toHaveCount(0);
-    await expect(page.getByTestId('wiki-header-icon')).toHaveCount(0);
+    await expect(topBar(page).getByTestId('board-title-text')).toHaveText('Handbook');
+    await expect(topBar(page).locator('[data-board-icon="wiki"]')).toBeVisible();
 
     // Deleted from its own menu: to the first of the sidebar, and back from the trash.
-    await showTree(page);
-    await page.getByTestId('wiki-menu').click();
-    await page.locator('[data-action="delete-wiki"]').click();
+    await pressInBar(page, 'delete-wiki');
     await page.getByTestId('confirm-dialog').getByRole('button', { name: 'Delete' }).click();
     await expect(wikiScreen(page)).toHaveCount(0);
     await showSidebar(page);
@@ -302,13 +294,11 @@ test.describe('a wiki looked after', () => {
     await expect(waiting.getByRole('link', { name: 'Design notes, wiki' })).toBeVisible();
     await hideSidebar(page);
     // Its members are there to see, not to change.
-    await showTree(page);
-    await wikiScreen(page).getByTestId('share-wiki').click();
+    await pressInBar(page, 'share-wiki');
     const dialog = page.getByTestId('share-dialog');
     await expect(dialog.getByTestId('share-members').locator('li')).toHaveCount(1);
     await expect(dialog.getByTestId('share-open')).toHaveCount(0);
     await page.keyboard.press('Escape');
-    await hideTree(page);
     // Pressed, the body joins the wiki, and its room lets the reader in to write.
     const body = pageBody(page);
     await body.click();
@@ -327,8 +317,7 @@ test.describe('a wiki looked after', () => {
   }) => {
     await openApp(page);
     await newWiki(page, 'Shared notes');
-    await showTree(page);
-    await wikiScreen(page).getByTestId('share-wiki').click();
+    await pressInBar(page, 'share-wiki');
     const dialog = page.getByTestId('share-dialog');
     await expect(dialog.getByRole('heading', { name: 'Share wiki' })).toBeVisible();
     // Made open, as "New wiki" makes it; closed and opened again.
@@ -365,9 +354,9 @@ test.describe('a wiki looked after', () => {
         'There is nothing on this page yet.',
       );
       await expect(body).toContainText('You can read this page but not change it.');
+      await expect(topBar(page).getByTestId('wiki-menu')).toHaveCount(0);
       await showTree(page);
       await expect(page.getByTestId('new-page')).toHaveCount(0);
-      await expect(page.getByTestId('wiki-menu')).toHaveCount(0);
       await expect(treeItem(page, 'Read me').getByRole('button', { name: /^Menu of/ })).toHaveCount(
         0,
       );
@@ -588,9 +577,9 @@ test.describe('screens', () => {
       await shot('sidebar');
       await hideSidebar(page);
 
-      // Its people, from the head of the tree.
-      await showTree(page);
-      await wikiScreen(page).getByTestId('share-wiki').click();
+      // Its people, from the top bar.
+      await hideTree(page);
+      await pressInBar(page, 'share-wiki');
       await expect(page.getByTestId('share-dialog')).toBeVisible();
       await shot('share');
       await page.keyboard.press('Escape');

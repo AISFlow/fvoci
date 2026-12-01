@@ -8,16 +8,15 @@
 use std::collections::{HashMap, HashSet};
 
 use fvoci_model::{
-    Block, BlockError, BlockType, Container, ContainerKind, ContainerKinds, ContainerMember,
-    ContainerVisibility, ContainersAndBlocks, CopiedContainerResult,
-    CopyContainerToWorkspaceRequest, CourseScheduleUpdate, OrgKind, PageNode, PageTree, Renewed,
-    Session, TEMPLATE_SCHEDULE_PROPERTY, ValidatedCourseSchedule, WorkspaceRole, add_days, is_id,
-    renew_containers_and_blocks_ids_told,
+    Block, BlockError, BlockType, Container, ContainerCopy, ContainerKind, ContainerKinds,
+    ContainerMember, ContainersAndBlocks, CopiedContainerResult, CopyContainerToWorkspaceRequest,
+    CopyTitle, CourseSchedule, DuplicateAs, OrgKind, PageNode, PageTree, Renewed, Session,
+    ValidatedCourseSchedule, WorkspaceRole, is_id, renew_containers_and_blocks_ids_told,
 };
 use fvoci_store::{CopyChanges, NewContainers, StreamBatch, StreamCreateError};
 use tokio::sync::mpsc;
 
-use super::accept_language::Reader;
+use super::accept_language::{Device, Reader};
 use super::container_copies::{counted_as, titles_in};
 use super::loose_objects::WrittenPlace;
 use super::pages::refused_without_member;
@@ -36,7 +35,8 @@ const COPY_STREAM_BATCH: usize = 64;
 struct SourceSnapshot {
     container: Container,
     blocks: Vec<Block>,
-    schedule: Option<CourseScheduleUpdate>,
+    /// The course's stored schedule, if it is a course that has one.
+    schedule: Option<CourseSchedule>,
     external_titles: HashMap<String, String>,
     member_names: HashMap<String, String>,
 }
@@ -67,7 +67,7 @@ impl App {
         source_ws_id: &str,
         container_id: &str,
         request: &CopyContainerToWorkspaceRequest,
-        accept_language: Option<&str>,
+        device: &Device,
     ) -> Result<CopiedContainerResult, AppError> {
         let auth = self
             .authorize_workspace_copy(session, source_ws_id, container_id, request)
@@ -98,7 +98,7 @@ impl App {
             &auth.target_ws_id,
             &session.user_id,
             request.title.as_deref(),
-            accept_language,
+            device,
             snapshot,
         )
         .await
@@ -199,7 +199,14 @@ impl App {
         blocks.retain(|b| b.block_type != BlockType::Comment && b.deleted_at.is_none());
         blocks.sort_by(|a, b| (a.created_at, &a.id).cmp(&(b.created_at, &b.id)));
 
-        let schedule = read_source_course_schedule(source_app, &container).await?;
+        let schedule = if container.kind == ContainerKind::Course {
+            source_app
+                .store()
+                .get_course_schedule(&container.id)
+                .await?
+        } else {
+            None
+        };
         let internal_ids: HashSet<&str> = blocks.iter().map(|b| b.id.as_str()).collect();
         let mut external_ref_ids = Vec::new();
         let mut seen_refs = HashSet::new();
@@ -266,11 +273,11 @@ impl App {
         target_ws_id: &str,
         user_id: &str,
         custom_title: Option<&str>,
-        accept_language: Option<&str>,
-        snapshot: SourceSnapshot,
+        device: &Device,
+        mut snapshot: SourceSnapshot,
     ) -> Result<CopiedContainerResult, AppError> {
         let now = now_millis();
-        let reader = target_app.reader_at(user_id, accept_language, now).await?;
+        let reader = target_app.reader_at(user_id, device, now).await?;
         let changes = changes_of_copy(&snapshot.container, reader.today.as_deref());
         let source_id = snapshot.container.id.clone();
         let source_is_template = snapshot.container.is_template;
@@ -279,6 +286,7 @@ impl App {
         if kind == ContainerKind::Wiki {
             check_wiki_copy_limits(target_app, &snapshot.blocks)?;
         }
+        let schedules = copied_schedule_and_days(&mut snapshot, changes.days_later);
         let prepared = build_copied_container(
             snapshot.container,
             target_ws_id,
@@ -288,7 +296,6 @@ impl App {
             changes,
             now,
         )?;
-        let schedules = build_copied_schedules(snapshot.schedule, changes.days_later)?;
         let (mut containers, mut blocks, all_copies, new_container_id) =
             renew_copied_stream(prepared, snapshot.blocks)?;
         let referenced_files = collect_referenced_files(&blocks);
@@ -318,7 +325,6 @@ impl App {
             &snapshot.external_titles,
             &snapshot.member_names,
             &present_users,
-            changes.days_later,
             reader.language,
             user_id,
             now,
@@ -475,52 +481,37 @@ async fn finish_workspace_copy(
     })
 }
 
-async fn read_source_course_schedule(
-    source_app: &App,
-    container: &Container,
-) -> Result<Option<CourseScheduleUpdate>, AppError> {
-    if container.kind != ContainerKind::Course {
-        return Ok(None);
-    }
-    if let Some(schedule) = source_app
-        .store()
-        .get_course_schedule(&container.id)
-        .await?
-    {
-        Ok(Some(CourseScheduleUpdate {
-            start_date: schedule.start_date,
-            target_date: schedule.target_date,
-            study_days: i32::from(schedule.study_days),
-            auto_assign: false,
-        }))
-    } else {
-        let Some(raw) = container.properties.get(TEMPLATE_SCHEDULE_PROPERTY) else {
-            return Ok(None);
-        };
-        let mut parsed: CourseScheduleUpdate = serde_json::from_value(raw.clone())
-            .map_err(|err| AppError::bad_request(format_args!("invalid course schedule: {err}")))?;
-        parsed.auto_assign = false;
-        Ok(Some(parsed))
-    }
-}
-
-fn build_copied_schedules(
-    schedule: Option<CourseScheduleUpdate>,
+/// The shared schedule of a course's copy, as the commit stores it (by the index of the
+/// copied container), with the days of the snapshot's blocks moved for the copy: the
+/// cards' and views' by `days_later`, the units' by the schedule's
+/// ([`Container::copied_schedule`], [`fvoci_model::move_copied_days`]). What of the
+/// source's schedule the copy does not take is logged.
+fn copied_schedule_and_days(
+    snapshot: &mut SourceSnapshot,
     days_later: i64,
-) -> Result<Vec<(usize, ValidatedCourseSchedule)>, AppError> {
-    let Some(mut schedule) = schedule else {
-        return Ok(Vec::new());
-    };
-    if days_later != 0 {
-        if let Some(shifted) = add_days(&schedule.start_date, days_later) {
-            schedule.start_date = shifted;
-        }
-        if let Some(shifted) = add_days(&schedule.target_date, days_later) {
-            schedule.target_date = shifted;
-        }
+) -> Vec<(usize, ValidatedCourseSchedule)> {
+    let source = &snapshot.container;
+    let schedule = source.copied_schedule(snapshot.schedule.as_ref(), days_later);
+    if let Some(note) = &schedule.note {
+        tracing::warn!(
+            container_id = %source.id,
+            days_later,
+            %note,
+            "the course is copied without its schedule as it stands"
+        );
     }
-    let validated = schedule.check_request()?;
-    Ok(vec![(0, validated)])
+    let (days, unit_days) = (days_later, schedule.unit_days);
+    fvoci_model::move_copied_days(
+        &mut snapshot.blocks,
+        &source.card_properties,
+        days,
+        unit_days,
+    );
+    schedule
+        .schedule
+        .map(|copied| (0, copied))
+        .into_iter()
+        .collect()
 }
 
 fn build_copied_container(
@@ -532,25 +523,28 @@ fn build_copied_container(
     changes: CopyChanges<'_>,
     now: i64,
 ) -> Result<Container, AppError> {
-    let source_was_template = container.is_template;
-    for mark in changes.without_properties {
-        container.properties.remove(*mark);
-    }
+    let titles = titles_in(reader.language, container.kind);
+    let title = match custom_title.map(str::trim).filter(|t| !t.is_empty()) {
+        Some(given) => CopyTitle::Given(given),
+        None => CopyTitle::Ruled {
+            copy_of: titles.copy_of,
+            new_template: titles.new_template,
+        },
+    };
+    container.make_copy(&ContainerCopy {
+        by: user_id,
+        made_as: DuplicateAs::Copy,
+        without_properties: changes.without_properties,
+        title,
+    });
+    // A copy that leaves its workspace keeps no template mark, of a built-in template or
+    // not, and is a new container of its own in the target: not of the template's
+    // version, modified by its maker, made now.
     for mark in TEMPLATE_MARKS {
         container.properties.remove(mark);
     }
-    let title = match custom_title.map(str::trim).filter(|t| !t.is_empty()) {
-        Some(explicit) => explicit.to_owned(),
-        None if source_was_template => container.title,
-        None => (titles_in(reader.language, container.kind).copy_of)(&container.title),
-    };
     target_ws_id.clone_into(&mut container.workspace_id);
-    container.visibility = ContainerVisibility::Private;
-    container.title = title;
-    container.is_template = false;
-    container.is_builtin = false;
     container.template_version = 0;
-    user_id.clone_into(&mut container.created_by);
     user_id.clone_into(&mut container.modified_by);
     container.created_at = now;
     container.updated_at = now;

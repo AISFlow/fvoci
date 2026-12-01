@@ -47,10 +47,8 @@
     creating?: boolean;
     /** Creates the first unit from the empty state. */
     onCreateFirstUnit: () => void;
-    onEditCourse: () => void;
-    onDeleteCourse: () => void;
-    onOpenTrash: () => void;
-    onShare?: (() => void) | undefined;
+    makingMeeting?: boolean;
+    makingExam?: boolean;
     /** Optional reserved slot for L2 "My progress". */
     progress?: Snippet | undefined;
     /** The outline tree rendered in the left column; receives a callback to close a narrow drawer. */
@@ -92,10 +90,8 @@
     autofocusUnit = false,
     creating = false,
     onCreateFirstUnit,
-    onEditCourse,
-    onDeleteCourse,
-    onOpenTrash,
-    onShare,
+    makingMeeting = $bindable(false),
+    makingExam = $bindable(false),
     progress,
     tree,
     outlineButton,
@@ -120,15 +116,6 @@
     hasUnits && !unit?.missing && shown !== undefined && shown.kind !== 'chapter',
   );
   const narrow = $derived(pane.measured && !pane.columns);
-  let makingMeeting = $state(false);
-  let makingExam = $state(false);
-
-  /** Shows the tab of `tab` with the dialog that makes one more of it. */
-  function startEvent(tab: 'meetings' | 'exams'): void {
-    onSelectTab?.(tab);
-    if (tab === 'meetings') makingMeeting = true;
-    else makingExam = true;
-  }
 
   /** Tabs to choose between: a meeting or an exam, or a tab of them shown (`CourseTabBar`). */
   const tabbed = $derived(
@@ -241,7 +228,7 @@
       'flex min-h-0 flex-col bg-background',
       narrow
         ? 'absolute inset-y-0 left-0 z-30 w-[min(18rem,85%)] border-r shadow-lg'
-        : 'w-64 shrink-0 border-r',
+        : 'w-72 shrink-0 border-r',
       narrow &&
         (drawer
           ? '[transition:translate_200ms_ease-out]'
@@ -256,24 +243,7 @@
         </IconButton>
       </div>
     {/if}
-    <CourseHeader
-      {course}
-      onEdit={onEditCourse}
-      onDelete={onDeleteCourse}
-      onTrash={onOpenTrash}
-      {onShare}
-      onNewMeeting={onSelectTab
-        ? () => {
-            startEvent('meetings');
-          }
-        : undefined}
-      onNewExam={onSelectTab
-        ? () => {
-            startEvent('exams');
-          }
-        : undefined}
-      {progress}
-    />
+    <CourseHeader {progress} />
     {@render tree({
       closeDrawer: (restoreFocus = true) => {
         if (drawerOut) void closeDrawer(restoreFocus);

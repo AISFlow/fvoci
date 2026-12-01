@@ -15,6 +15,7 @@ use serde_json::json;
 use super::common::{ApiResponse, Client, ROOT_WORKSPACE_ID, Setup, TestServer, UNKNOWN_ID};
 use super::fake_oidc::{CLIENT_ID, CLIENT_SECRET, FakeProvider};
 use super::{answer, db_type_of_the_tests};
+use fvoci_store::testing::time_sql;
 
 /// The organization that people work in together and the own space of the account of
 /// `client`, by identifier, as its list of workspaces has them.
@@ -77,7 +78,8 @@ async fn of_another_organization(ts: &TestServer, username: &str, role: &str) ->
         .expect("an identifier")
         .execute_unchecked(&format!(
             "INSERT INTO organization_members (org_id, user_id, role, created_at) \
-             VALUES ('{org_id}', '{user_id}', '{role}', 1)"
+             VALUES ('{org_id}', '{user_id}', '{role}', {})",
+            time_sql(1)
         ))
         .await
         .expect("in the other organization");

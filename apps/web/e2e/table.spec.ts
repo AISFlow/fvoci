@@ -24,7 +24,6 @@ interface StoredView {
     columnCalculations: Record<string, string>;
     collapsedGroups: string[];
     sort: { propertyId: string; reversed: boolean }[];
-    cardOrder: string[];
     groupBy?: string;
   };
 }
@@ -32,7 +31,7 @@ interface StoredView {
 interface StoredCard {
   id: string;
   title: string;
-  fields: { isTemplate: boolean; properties: Record<string, unknown> };
+  fields: { isTemplate: boolean; order?: string; properties: Record<string, unknown> };
 }
 
 interface Dev {
@@ -119,6 +118,17 @@ async function storedCards(page: Page, opened: Opened): Promise<StoredCard[]> {
     const { backend } = (window as unknown as { fvociDev: Dev }).fvociDev;
     return (await backend.cards(boardId)).filter((card) => !card.fields.isTemplate);
   }, opened);
+}
+
+/** The cards of the board that are no templates, in its manual order (by place, then id). */
+async function storedOrder(page: Page, opened: Opened): Promise<string[]> {
+  const byPlace = (first: StoredCard, second: StoredCard): number => {
+    const a = first.fields.order ?? '';
+    const b = second.fields.order ?? '';
+    if (a !== b) return a < b ? -1 : 1;
+    return first.id < second.id ? -1 : first.id > second.id ? 1 : 0;
+  };
+  return (await storedCards(page, opened)).sort(byPlace).map((card) => card.id);
 }
 
 /** Adds cards as somebody else would: they arrive as changes of the board. */
@@ -276,10 +286,12 @@ test.describe('what the table shows', () => {
       await expect(header(page, name)).toHaveCount(1);
     }
 
-    // The view has no sort: the rows stand in its manual order.
+    // The view has no sort: the rows stand in the manual order of the board's cards.
     const cards = await storedCards(page, opened);
     const byId = new Map(cards.map((card) => [card.id, card.title]));
-    expect(await rowTitles(page)).toEqual(fields.cardOrder.map((id) => byId.get(id)));
+    expect(await rowTitles(page)).toEqual(
+      (await storedOrder(page, opened)).map((id) => byId.get(id)),
+    );
 
     const id = await rowId(page, 'Design the screens');
     await expect(cellOf(page, id, await columnId(page, 'Status'))).toHaveText('In progress');
@@ -1019,7 +1031,7 @@ test.describe('moving rows', () => {
     const expected = [titles[1], titles[2], titles[0], ...titles.slice(3)];
     await expect.poll(() => rowTitles(page)).toEqual(expected);
     await expect
-      .poll(async () => (await storedView(page, opened)).cardOrder.slice(0, 5))
+      .poll(async () => (await storedOrder(page, opened)).slice(0, 5))
       .toEqual([ids[1], ids[2], ids[0], ids[3], ids[4]]);
     // The drag was not a click: the title is not being edited.
     await expect(table(page).locator('input')).toHaveCount(0);
@@ -1086,7 +1098,7 @@ test.describe('moving rows', () => {
 
     const expected = [titles[1], titles[2], titles[0], ...titles.slice(3)];
     await expect.poll(() => rowTitles(page)).toEqual(expected);
-    await expect.poll(async () => (await storedView(page, opened)).cardOrder[2]).toBe(first);
+    await expect.poll(async () => (await storedOrder(page, opened))[2]).toBe(first);
     // The long press was not a tap: the title is not being edited.
     await expect(table(page).locator('input')).toHaveCount(0);
   });
@@ -1128,7 +1140,7 @@ test.describe('moving rows', () => {
     await expect
       .poll(() => rowTitles(page))
       .toEqual([titles[1], titles[2], titles[0], ...titles.slice(3)]);
-    await expect.poll(async () => (await storedView(page, opened)).cardOrder[2]).toBe(first);
+    await expect.poll(async () => (await storedOrder(page, opened))[2]).toBe(first);
     await expect(titleCell(page, first)).toBeFocused();
 
     await page.keyboard.press('Space');
@@ -1627,9 +1639,10 @@ test.describe('five hundred rows', () => {
         const started = performance.now();
         history.pushState(null, '', to);
         window.dispatchEvent(new PopStateEvent('popstate'));
-        const rows = (): number =>
-          document.querySelectorAll('[data-testid="table"] [data-kind="title"]').length;
-        while (rows() < 500) await new Promise((resolve) => setTimeout(resolve, 0));
+        // The table draws a window of its rows (table-window.ts): it is drawn once it counts them all.
+        const counted = (): number =>
+          Number(document.querySelector('[data-testid="table"]')?.getAttribute('aria-rowcount'));
+        while (!(counted() >= 503)) await new Promise((resolve) => setTimeout(resolve, 0));
         const drawn = performance.now();
         // Two frames: the rows are laid out and painted.
         await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -1637,7 +1650,8 @@ test.describe('five hundred rows', () => {
       },
       boardPath(target.board, target.view),
     );
-    await expect(cardRows(page)).toHaveCount(500);
+    // The headings, 500 rows, the row that adds one and the totals.
+    await expect(table(page)).toHaveAttribute('aria-rowcount', '503');
 
     const nodes = await table(page).evaluate((element) => element.querySelectorAll('*').length);
     const scroll = await table(page).evaluate(async (element) => {
@@ -1658,11 +1672,12 @@ test.describe('five hundred rows', () => {
         worst: frames.at(-1),
       };
     });
-    // One cell edited among five hundred rows.
+    // One cell edited among five hundred rows: one of those drawn, half way down them.
     const edit = await page.evaluate(async () => {
-      const cell = document.querySelector<HTMLElement>(
-        '[data-testid="table"] [data-nav-row]:nth-of-type(250) [data-kind="value"]',
+      const cells = document.querySelectorAll<HTMLElement>(
+        '[data-testid="table"] [data-nav-row][data-card] [data-kind="value"]',
       );
+      const cell = cells[Math.floor(cells.length / 2)];
       const started = performance.now();
       cell?.click();
       await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));

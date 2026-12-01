@@ -14,6 +14,11 @@
  * are asked again a time later) or to download the file instead (the frame
  * goes as it does past the first).
  *
+ * A Hangul document is opened only where the server lets it be
+ * (`hangul.ts`): it is asked once the bytes say what the file is, before
+ * there is a frame or rhwp's engine is fetched; where it does not, the
+ * document is offered as a download.
+ *
  * A deck with slides hidden from a show opens on the others; the reader may
  * show the hidden ones in place for as long as the viewer is open (it is
  * not kept). Pages are turned past the slides left out (`SlideOrder`).
@@ -26,6 +31,7 @@ import { buildUrl, normalizeBasePath } from '$lib/logic/urls.ts';
 
 import { ENGINE_FETCH_LIMIT, engineBytes } from './engine.ts';
 import { examine, needsEngine, VIEW_LIMIT_BYTES, type FormatId } from './formats.ts';
+import { hangulAllowed } from './hangul.ts';
 import {
   readFromFrame,
   ZOOM_MAX,
@@ -76,6 +82,8 @@ export type Status =
   /** The file is over the limit, or an archive that unpacks past the limits. */
   | { name: 'too-large'; what: 'file' | 'contents' }
   | { name: 'unknown' }
+  /** A Hangul document, which this server does not let the app open (`allowHwpViewer`). */
+  | { name: 'hangul-off' }
   /** `late`: the file was not drawn in its time, and the reader is asked whether to wait on. */
   | { name: 'opening'; format: FormatId; late: boolean }
   | { name: 'shown'; format: FormatId }
@@ -122,6 +130,7 @@ export class ViewerSession {
   readonly #onKey: (key: ViewerKey) => void;
   readonly #onDownload: () => void;
   readonly #engine: () => Promise<ArrayBuffer>;
+  readonly #hangul: () => Promise<boolean>;
   /** Gives up the reading, and stands for "closed". */
   readonly #abort = new AbortController();
   #bytes: ArrayBuffer | undefined;
@@ -142,6 +151,8 @@ export class ViewerSession {
       limits?: Limits;
       /** rhwp's engine, a copy to hand over; the app's own fetch of it unless given. */
       engine?: () => Promise<ArrayBuffer>;
+      /** Whether a Hangul document is opened; the server's word (`hangul.ts`) unless given. */
+      hangul?: () => Promise<boolean>;
     },
   ) {
     this.file = file;
@@ -151,6 +162,7 @@ export class ViewerSession {
     this.#onDownload = options.onDownload;
     this.#limits = options.limits ?? LIMITS;
     this.#engine = options.engine ?? engineBytes;
+    this.#hangul = options.hangul ?? hangulAllowed;
     this.#read().catch(() => {
       // A reader of the bytes that threw rather than answering undefined.
       if (!this.#gone()) this.#fail('unread');
@@ -184,6 +196,13 @@ export class ViewerSession {
       this.status = { name: 'too-large', what: 'contents' };
       return;
     }
+    // Asked by what the bytes are, not by the name: a Hangul document by another name is one.
+    // An answer that could not be read is no.
+    if (needsEngine(examined.format) && !(await this.#hangul().catch(() => false))) {
+      if (!this.#gone()) this.status = { name: 'hangul-off' };
+      return;
+    }
+    if (this.#gone()) return;
     this.#bytes = bytes;
     this.status = { name: 'opening', format: examined.format, late: false };
   }

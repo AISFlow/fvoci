@@ -57,7 +57,7 @@ async fn comes_before(test: &TestStore, first: &str, second: &str) -> bool {
 /// The digests of the tokens of the links that are there and not revoked.
 async fn unrevoked(test: &TestStore) -> Vec<String> {
     let mut conn = common::connect_past_the_store(&test.database_connection()).await;
-    sqlx::query_scalar("SELECT token_hash FROM invitations WHERE revoked_at = 0 ORDER BY 1")
+    sqlx::query_scalar("SELECT token_hash FROM invitations WHERE revoked_at IS NULL ORDER BY 1")
         .fetch_all(&mut conn)
         .await
         .expect("the links are read")
@@ -103,7 +103,7 @@ async fn revoking_a_link_and_deleting_its_board_wait_for_each_other() {
         &test,
         "UPDATE",
         "invitations",
-        "OLD.parent_id IS NULL AND OLD.revoked_at = 0 AND NEW.revoked_at <> 0",
+        "OLD.parent_id IS NULL AND OLD.revoked_at IS NULL AND NEW.revoked_at IS NOT NULL",
     )
     .await;
     let deleter = gate.second_store(&test).await;
@@ -162,7 +162,7 @@ async fn turning_guest_links_off_and_deleting_their_boards_wait_for_each_other()
         &test,
         "UPDATE",
         "invitations",
-        "OLD.revoked_at = 0 AND NEW.revoked_at <> 0",
+        "OLD.revoked_at IS NULL AND NEW.revoked_at IS NOT NULL",
     )
     .await;
     let deleter = gate.second_store(&test).await;

@@ -17,8 +17,9 @@ use std::path::Path;
 use fvoci_model::{
     BLOCK_TITLE_MAX_CHARS, BODY_MAX_NODES, Block, BlockType, CardPropertyDefinition, Container,
     ContainerKind, ContainerVisibility, JsonMap, PropertyColor, PropertyOption, PropertyType,
-    check_date_value, new_id,
+    check_date_value, new_id, spread_view_orders,
 };
+use fvoci_model::{CARD_VALUES_FIELD, CONTENT_ORDER_FIELD, PAGE_ORDER_FIELD};
 use serde_json::{Map, Value, json};
 
 use super::bundle::{check_json_safety, has_url_scheme, read_bounded_file};
@@ -136,7 +137,6 @@ pub(crate) fn convert_trello_bytes(
         &status_prop.id,
         &status_prop.option_ids,
         &shown_properties,
-        &built_cards.order,
     );
 
     let mut blocks = Vec::with_capacity(1 + built_cards.blocks.len() + comment_blocks.len());
@@ -443,7 +443,6 @@ fn group_checklists(checklists: &[TrelloChecklist]) -> ChecklistIndex<'_> {
 struct BuiltCards {
     blocks: Vec<Block>,
     id_map: HashMap<String, String>,
-    order: Vec<String>,
 }
 
 /// What the cards of a Trello board are mapped with: the board they go on, its lists
@@ -487,7 +486,6 @@ fn build_cards(
 
     let mut blocks = Vec::new();
     let mut id_map = HashMap::new();
-    let mut order = Vec::new();
     let mut claimed_checklists: HashSet<&str> = HashSet::new();
 
     for card in cards {
@@ -514,11 +512,10 @@ fn build_cards(
         body_budget.charge(body.as_ref())?;
 
         let mut fields = JsonMap::new();
-        fields.insert("properties".to_owned(), Value::Object(properties));
-        fields.insert("contentOrder".to_owned(), Value::Array(Vec::new()));
+        fields.insert(CARD_VALUES_FIELD.to_owned(), Value::Object(properties));
+        fields.insert(CONTENT_ORDER_FIELD.to_owned(), Value::Array(Vec::new()));
 
         id_map.insert(card.id, card_id.clone());
-        order.push(card_id.clone());
         blocks.push(Block {
             id: card_id,
             container_id: board_id.to_owned(),
@@ -529,11 +526,15 @@ fn build_cards(
             ..Block::default()
         });
     }
-    Ok(BuiltCards {
-        blocks,
-        id_map,
-        order,
-    })
+    // The cards' places on the board, in the order of their lists and of their places
+    // there.
+    let orders = spread_view_orders(blocks.len());
+    for (block, order) in blocks.iter_mut().zip(orders) {
+        block
+            .fields
+            .insert(PAGE_ORDER_FIELD.to_owned(), Value::String(order));
+    }
+    Ok(BuiltCards { blocks, id_map })
 }
 
 fn build_card_properties(
@@ -841,7 +842,6 @@ fn build_board_view(
     status_prop_id: &str,
     visible_groups: &[String],
     shown_properties: &[String],
-    card_order: &[String],
 ) -> Block {
     let fields = json_object(json!({
         "viewType": "board",
@@ -850,7 +850,6 @@ fn build_board_view(
         "hiddenGroups": [],
         "collapsedGroups": [],
         "shownProperties": shown_properties,
-        "cardOrder": card_order,
         "sort": [],
         "filter": {"operation": "and", "filters": []},
         "columnWidths": {},

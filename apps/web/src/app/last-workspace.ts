@@ -6,9 +6,12 @@
  * Only the identifier is kept. Whether it is still theirs is the backend's
  * say (`Workspace.load` enters it only when it is among their workspaces).
  */
+import { forgetCommentDrafts } from '$lib/features/card/comment-drafts.ts';
 import { QUICK_FILTERS_KEY, quickFilters } from '$lib/state/board-quick.svelte.ts';
+import { forgetCopyOut } from '$lib/state/copy-out.svelte.ts';
 
 import { forgetRecentPlaces } from './recent-places.ts';
+import { forgetWriteToday } from './write-today.ts';
 
 const KEY = 'fvoci:last-workspace:';
 
@@ -65,6 +68,9 @@ export function rememberPlace(userId: string, workspaceId: string, boardId: stri
 export function forgetUnscoped(): void {
   quickFilters.forget();
   forgetRecentPlaces();
+  forgetCommentDrafts();
+  forgetCopyOut();
+  forgetWriteToday();
   try {
     for (const key of Object.keys(localStorage)) {
       if (key.startsWith('fvoci.calendar.scale.') || key.startsWith(QUICK_FILTERS_KEY)) {

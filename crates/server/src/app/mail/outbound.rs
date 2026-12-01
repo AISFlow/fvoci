@@ -63,7 +63,7 @@ pub(crate) struct Outgoing {
     pub(crate) from: Mailbox,
     /// The one recipient's address.
     pub(crate) to: Mailbox,
-    pub(crate) subject: &'static str,
+    pub(crate) subject: String,
     pub(crate) plain: String,
     pub(crate) html: String,
     pub(crate) language: Language,

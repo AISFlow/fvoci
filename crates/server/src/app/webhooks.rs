@@ -123,16 +123,20 @@ async fn deliver(webhook: &Webhook, item: QueuedWebhook) {
 }
 
 impl App {
+    /// Whether a block told of may be posted to the operator's webhooks: there are some,
+    /// and this handle is not known to work in an account's own space (whose blocks are
+    /// never posted). For a teller that reads the block whole only to post it.
+    pub(super) fn webhooks_may_hear(&self) -> bool {
+        !self.config().block_change_webhooks.is_empty()
+            && self.org_kind.get() != Some(&OrgKind::Personal)
+    }
+
     /// Queues the block, which is of the organization this handle works in, for the
     /// operator's webhooks on the bounded single-worker channel, without a task of its
     /// own; nothing is posted if the organization is an account's own space, or if the
     /// server cannot tell whose the block is. Asked by [`App::tell`] alone.
     pub(super) fn tell_webhooks(&self, block: &Block) {
-        if self.config().block_change_webhooks.is_empty() {
-            return;
-        }
-        // Fast-path skip when this handle is already known to be a personal space.
-        if self.org_kind.get() == Some(&OrgKind::Personal) {
+        if !self.webhooks_may_hear() {
             return;
         }
         self.inner.webhook_queue.enqueue(

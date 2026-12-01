@@ -159,7 +159,7 @@ async fn a_file_sent_in_parts_is_stored_whole() {
         .as_str()
         .expect("an identifier")
         .to_owned();
-    assert_eq!(upload_id.len(), 43, "256 bits in URL-safe base64");
+    assert!(fvoci_model::is_id(&upload_id), "an identifier: {upload_id}");
 
     put_part(&ts.client, &upload_id, 2, &data[PART..])
         .await

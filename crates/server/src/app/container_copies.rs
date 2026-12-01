@@ -6,7 +6,7 @@ use fvoci_model::{
 };
 use fvoci_store::CopyTitles;
 
-use super::accept_language::Reader;
+use super::accept_language::{Device, Reader};
 use super::language::Language;
 use super::pages::refused_without_member;
 use super::templates::changes_of_copy;
@@ -48,12 +48,13 @@ impl App {
     ///
     /// The titles the copy is given (the source's with `copy` after it, `New board
     /// template`) are in the language the server writes in for the user
-    /// (`App::language_for`, by `accept_language`, the request's `Accept-Language`).
+    /// (`App::language_for`, by the `Accept-Language` of `device`).
     ///
     /// A copy of a built-in template is the user's own board or template: it is made
     /// without the template's marks, and its days are moved by as many days as the day
     /// it is for the user is after the day the template was written for
-    /// (`templates::changes_of_copy`).
+    /// (`templates::changes_of_copy`): the day in the time zone of their settings, or,
+    /// where those leave it to the device, in the one `device` says it is in.
     ///
     /// # Errors
     ///
@@ -66,7 +67,7 @@ impl App {
         user_id: &str,
         to_workspace: &str,
         duplicate_as: DuplicateAs,
-        accept_language: Option<&str>,
+        device: &Device,
     ) -> Result<(ContainersAndBlocks, Vec<ContainerMember>), AppError> {
         let now = crate::auth::now_millis();
         self.duplicate_container_at(
@@ -74,7 +75,7 @@ impl App {
             user_id,
             to_workspace,
             duplicate_as,
-            accept_language,
+            device,
             now,
         )
         .await
@@ -92,10 +93,10 @@ impl App {
         user_id: &str,
         to_workspace: &str,
         duplicate_as: DuplicateAs,
-        accept_language: Option<&str>,
+        device: &Device,
         now: i64,
     ) -> Result<(ContainersAndBlocks, Vec<ContainerMember>), AppError> {
-        let reader = self.reader_at(user_id, accept_language, now).await?;
+        let reader = self.reader_at(user_id, device, now).await?;
         self.copy_container(
             container_id,
             user_id,

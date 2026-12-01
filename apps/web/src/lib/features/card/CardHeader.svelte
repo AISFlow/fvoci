@@ -203,8 +203,10 @@
       {board.board?.title || m['Sidebar.untitled-board']()}
     </span>
     {#if view}
-      <ChevronRightIcon class="size-4 shrink-0" aria-hidden="true" />
-      <span class="min-w-0 shrink-[2] truncate">{view.title || m['Sidebar.untitled-view']()}</span>
+      <ChevronRightIcon class="size-4 shrink-0 @max-card-roomy/card:hidden" aria-hidden="true" />
+      <span class="min-w-0 shrink-[2] truncate @max-card-roomy/card:hidden">
+        {view.title || m['Sidebar.untitled-view']()}
+      </span>
     {/if}
     {#if number !== undefined}
       <ChevronRightIcon class="size-4 shrink-0" aria-hidden="true" />

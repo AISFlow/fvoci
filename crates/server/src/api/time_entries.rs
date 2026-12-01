@@ -122,12 +122,15 @@ async fn handle_stop_time_entry(
 ///
 /// Returns one page of the user's own time entries across every organization open to this
 /// session, newest first (`startedAt DESC, id DESC`), together with `summary` totals over
-/// every matching entry across all pages. Completed entries contribute `endedAt - startedAt`
-/// to `summary`; a running entry (`endedAt` is `null`) is counted in `summary.count` and
-/// contributes `0` milliseconds until stopped.
+/// every matching entry across all pages. A window (`from`, `to`, both inclusive) holds
+/// every entry that meets it, also one that started before it and ran into it, and a
+/// completed entry contributes to `summary` the part of `[startedAt, endedAt)` that falls
+/// in it: a day's total is the time spent in that day, of an entry over midnight too.
+/// Without a window it contributes `endedAt - startedAt`. A running entry (`endedAt` is
+/// `null`) is counted in `summary.count` and contributes `0` milliseconds until stopped.
 ///
-/// Optional filters: `from` (`startedAt >= from`), `to` (`startedAt <= to`), `kind`,
-/// `blockId`, `containerId`, plus standard `page` and `perPage` pagination.
+/// Optional filters: `from`, `to`, `kind`, `blockId`, `containerId`, plus standard `page`
+/// and `perPage` pagination.
 #[utoipa::path(
     get,
     path = "/users/me/time/entries",

@@ -8,6 +8,7 @@
 mod common;
 
 use fvoci_model::{WorkspaceRole, new_id};
+use fvoci_store::testing::time_sql;
 use fvoci_store::{DbType, Tenant};
 
 /// An explicit WITH CHECK is optional for an ALL policy: test the resulting UPDATE
@@ -99,7 +100,8 @@ async fn an_org_cannot_forge_membership_in_another_orgs_workspace() {
     let inserted = test
         .execute_unchecked(&format!(
             "INSERT INTO workspace_members (workspace_id, user_id, role, created_at) \
-         VALUES ('{other_workspace}', '{user_id}', 'member', 0)"
+         VALUES ('{other_workspace}', '{user_id}', 'member', {})",
+            time_sql(0)
         ))
         .await;
     let access = test

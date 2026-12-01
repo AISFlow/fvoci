@@ -24,10 +24,11 @@ pub(crate) mod tag {
     pub(crate) const ORGANIZATION: &str = "organization";
     pub(crate) const API_TOKENS: &str = "api-tokens";
     pub(crate) const MCP: &str = "mcp";
+    pub(crate) const AI: &str = "ai";
 }
 
 /// The tags in the order the document lists them, each with what it is about.
-pub(super) const TAGS: [(&str, &str); 21] = [
+pub(super) const TAGS: [(&str, &str); 22] = [
     (
         tag::SYSTEM,
         "Whether the server is there, and what a client must know before it signs in.",
@@ -122,5 +123,12 @@ pub(super) const TAGS: [(&str, &str); 21] = [
         "The Model Context Protocol server, by which an agent with a personal API token \
          reads and writes what the token reaches through tools, as the operations above \
          do.",
+    ),
+    (
+        tag::AI,
+        "The AI assistant: an organization's settings of it, for its administrators, and \
+         the suggestions it makes about a card or a wiki page its members read. Nothing is \
+         sent to the provider until an administrator turns it on, and nothing of a diary \
+         ever is.",
     ),
 ];

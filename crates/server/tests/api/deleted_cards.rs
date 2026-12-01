@@ -152,3 +152,68 @@ async fn the_deleted_cards_are_those_that_come_back_by_themselves() {
         .await
         .check_error(StatusCode::NOT_FOUND, NO_BOARD);
 }
+
+/// A card that would close a cycle of the board's Gantt dependencies, written while it
+/// was in the trash, is refused coming back (409) and stays there: by the batch, and by
+/// the restore of the one card.
+#[tokio::test]
+async fn a_card_that_would_close_a_dependency_cycle_is_not_restored() {
+    const AFTER: &str = "after";
+    let th = Setup::native().start().await.init_basic().await;
+    let client = &th.client;
+    let board: Value = client
+        .post(
+            &format!("{TEST_WS}/boards"),
+            &json!({
+                "workspaceId": TEST_WORKSPACE_ID, "visibility": "private", "title": "Plan",
+                "cardProperties": [{"id": AFTER, "name": "After", "type": "relation"}],
+            }),
+        )
+        .await
+        .created_json();
+    let board_id = board["id"].as_str().expect("an identifier");
+    client
+        .post(
+            &format!("{TEST_WS}/boards/{board_id}/views"),
+            &json!({"title": "Gantt", "viewType": "gantt", "fields": {"dependencyPropertyId": AFTER}}),
+        )
+        .await
+        .check_status(StatusCode::CREATED);
+    let mut ids = Vec::new();
+    for title in ["first", "second"] {
+        let card: Value = client
+            .post(
+                &format!("{TEST_WS}/boards/{board_id}/cards"),
+                &json!({"title": title}),
+            )
+            .await
+            .created_json();
+        ids.push(card["id"].as_str().expect("an identifier").to_owned());
+    }
+    let after = async |card: &str, on: &str| {
+        client
+            .patch(
+                &format!("{TEST_WS}/cards/{card}"),
+                &json!({"updatedProperties": {AFTER: [{"card": on}]}}),
+            )
+            .await
+    };
+    after(&ids[1], &ids[0]).await.check_ok();
+    crate::blocks::trash_card(client, board_id, &ids[1])
+        .await
+        .check_no_content();
+    // The second is in the trash: this closes no cycle yet.
+    after(&ids[0], &ids[1]).await.check_ok();
+
+    let refused = restore_card(client, board_id, &ids[1]).await;
+    refused.check_status(StatusCode::CONFLICT);
+    assert!(refused.text().contains("cycle"), "{}", refused.text());
+    let deleted: Vec<Value> = client
+        .get(&format!("{TEST_WS}/boards/{board_id}/trash/cards"))
+        .await
+        .ok_json();
+    assert_eq!(deleted.len(), 1, "the card stays in the trash: {deleted:?}");
+    let live = blocks_of(client, board_id).await;
+    assert!(live.iter().all(|block| block.id != ids[1]), "{live:?}");
+    th.teardown().await;
+}

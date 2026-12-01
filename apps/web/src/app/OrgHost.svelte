@@ -57,6 +57,7 @@
   <OrgPage
     admin={orgAdmin}
     onSsoSignIn={() => onSso(closedOrgId)}
+    ssoSignInAddress={`${location.origin}${router.href({}).replace(/\/$/, '')}/login?${new URLSearchParams({ org: closedOrgId })}`}
     locale={workspace.locale}
     meId={workspace.me?.id}
     homeHref={router.href({})}

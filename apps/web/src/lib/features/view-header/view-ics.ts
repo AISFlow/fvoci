@@ -17,18 +17,16 @@ import { parseDateValue, type BoardView, type Card } from '$lib/logic/wire.ts';
 import { fileName, saveBlob } from '$lib/save.ts';
 import type { BoardStore } from '$lib/state/index.ts';
 
+import { canSaveViewIcs } from './view-export.ts';
 import { viewTitle } from './texts.ts';
+
+export { canSaveViewIcs };
 
 /** When a card is, by the property `propertyId` of the board; empty where it has no value of it. */
 function whenOf(card: Card, propertyId: string, type: string): DateValue {
   if (type === 'createdTime') return { from: { instant: card.createdAt } };
   if (type === 'updatedTime') return { from: { instant: cardUpdatedAt(card) } };
   return parseDateValue(card.fields.properties[propertyId]);
-}
-
-/** Whether the view has a property to put its cards on days by. */
-export function canSaveViewIcs(board: BoardStore, view: BoardView): boolean {
-  return displayProperty(view.fields.dateProperty, board.board?.cardProperties ?? []) !== undefined;
 }
 
 /** Saves the cards of the view, as it shows them, as an iCalendar file. */

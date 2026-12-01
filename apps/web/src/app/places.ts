@@ -4,7 +4,7 @@
  * shown, or else over the board's first view; a page at its wiki's address.
  */
 import { parseCalendarDate } from '$lib/logic/dates.ts';
-import type { ContainerKind } from '$lib/logic/wire.ts';
+import { assertNeverContainerKind, type ContainerKind } from '$lib/logic/wire.ts';
 import type { FavoritePlaces } from '$lib/features/shell/favorite-places.ts';
 import type { Favorite } from '$lib/state/index.ts';
 
@@ -32,9 +32,19 @@ export interface Place {
 export function routeOfPlace(router: Router, place: Place): RouteFields {
   const { workspaceId, containerId, id } = place;
   if (place.kind === 'container') {
-    if (place.containerKind === 'wiki') return { workspaceId, wikiId: containerId };
-    if (place.containerKind === 'course') return { workspaceId, courseId: containerId };
-    return { workspaceId, boardId: containerId };
+    const kind = place.containerKind ?? 'board';
+    switch (kind) {
+      case 'board':
+        return { workspaceId, boardId: containerId };
+      case 'wiki':
+        return { workspaceId, wikiId: containerId };
+      case 'course':
+        return { workspaceId, courseId: containerId };
+      case 'diary':
+        return { workspaceId, diaryId: containerId };
+      default:
+        return assertNeverContainerKind(kind);
+    }
   }
   if (place.kind === 'meeting') {
     return { workspaceId, courseId: containerId, courseTab: 'meetings', meetingId: id };
@@ -68,11 +78,21 @@ export function goToPlace(router: Router, place: Place): void {
   const route = routeOfPlace(router, place);
   const now = router.route;
   if (place.kind === 'container') {
-    router.openContainer({
-      id: place.containerId,
-      workspaceId: place.workspaceId ?? '',
-      kind: place.containerKind ?? 'board',
-    });
+    const kind = place.containerKind ?? 'board';
+    switch (kind) {
+      case 'board':
+      case 'wiki':
+      case 'course':
+      case 'diary':
+        router.openContainer({
+          id: place.containerId,
+          workspaceId: place.workspaceId ?? '',
+          kind,
+        });
+        return;
+      default:
+        assertNeverContainerKind(kind);
+    }
   } else if (place.kind === 'page' && now.kind === 'wiki' && now.wikiId === place.containerId) {
     router.openPage(place.id);
   } else if (

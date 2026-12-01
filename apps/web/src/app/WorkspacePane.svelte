@@ -12,11 +12,11 @@
   const diaryPageChunk = new LazyChunk(() => import('./DiaryPage.svelte'));
   const myTimePageChunk = new LazyChunk(() => import('./MyTimePage.svelte'));
   const todayHubChunk = new LazyChunk(() => import('./TodayHubPage.svelte'));
-  const learningTodayChunk = new LazyChunk(() => import('./LearningTodayPage.svelte'));
-  const todayReviewsChunk = new LazyChunk(() => import('./TodayReviewsPage.svelte'));
 </script>
 
 <script lang="ts">
+  import { untrack } from 'svelte';
+
   import OwnSpaceLocked from '$lib/features/account/OwnSpaceLocked.svelte';
   import SignInNotice from '$lib/features/account/SignInNotice.svelte';
   import SsoRequired from '$lib/features/account/SsoRequired.svelte';
@@ -25,18 +25,18 @@
   import {
     confirmPassword,
     isOwnSpace,
-    syncDeviceTimeZone,
+    followDeviceTimeZone,
     type Workspace,
     type WorkspaceInfo,
   } from '$lib/state/index.ts';
   import { Button } from '$lib/ui/button/index.js';
 
-  import BoardPage from './BoardPage.svelte';
   import BoardViewHost from './embedded/BoardViewHost.svelte';
   import { lastPlace, rememberPlace, TODAY_PLACE } from './last-workspace.ts';
   import { recentOfRoute, rememberRecent } from './recent-places.ts';
   import LazyView from './LazyView.svelte';
   import NotFound from './NotFound.svelte';
+  import { boardPageChunk } from './page-chunks.ts';
   import { placeRoute, shownContainerId, workspaceIdOf, type Router } from './router.svelte.ts';
 
   interface Props {
@@ -69,6 +69,21 @@
   );
   const here = $derived(workspace.asked === routeWorkspaceId);
   const placeId = $derived(shownContainerId(router.route));
+  const showingTodayHub = $derived(
+    router.route.kind === 'todayHub' ||
+      ((router.route.kind === 'learningToday' || router.route.kind === 'reviewsToday') &&
+        shown !== undefined &&
+        Boolean(workspace.backend.course)),
+  );
+
+  // Fetch `BoardPage` as soon as the route targets a board, without waiting for `shown`.
+  $effect.pre(() => {
+    if (router.route.kind === 'board') {
+      untrack(() => {
+        boardPageChunk.ensure();
+      });
+    }
+  });
 
   // Without a container or learning screen in the address: the last place in this workspace, or the first.
   $effect(() => {
@@ -85,11 +100,16 @@
 
   // Remember the active container for this workspace, or the hub of today opened from it.
   $effect(() => {
-    const info = workspace.info;
     const me = workspace.me;
-    if (!info || !me) return;
+    if (!me) return;
     if (router.route.kind === 'todayHub') {
-      rememberPlace(me.id, info.id, TODAY_PLACE);
+      if (workspace.entered === 'ready' && workspace.info) {
+        rememberPlace(me.id, workspace.info.id, TODAY_PLACE);
+      }
+      return;
+    }
+    if (showingTodayHub && shown) {
+      rememberPlace(me.id, shown.id, TODAY_PLACE);
       return;
     }
     const listed = workspace.containers.find((container) => container.id === placeId);
@@ -103,10 +123,8 @@
     if (shown && me && opened) rememberRecent(me.id, shown.id, opened);
   });
 
-  // The device's time zone, for who leaves it to follow the device, once the workspace is ready.
-  $effect(() => {
-    if (workspace.entered === 'ready' && workspace.me) void syncDeviceTimeZone(workspace);
-  });
+  // The device's time zone, for who leaves it to follow the device: told once the workspace is ready, and again where it changes.
+  followDeviceTimeZone(() => workspace);
 </script>
 
 <!-- What draws and puts in the board views of the bodies shown here. -->
@@ -120,7 +138,7 @@
       <MyTimePage {workspace} {router} />
     {/snippet}
   </LazyView>
-{:else if router.route.kind === 'todayHub'}
+{:else if showingTodayHub}
   <LazyView chunk={todayHubChunk}>
     {#snippet children(TodayHubPage)}
       <TodayHubPage {workspace} {router} />
@@ -169,7 +187,11 @@
     <p class="text-muted-foreground" role="status">{m.app_loading()}</p>
   </div>
 {:else if router.route.kind === 'board'}
-  <BoardPage {workspace} {router} />
+  <LazyView chunk={boardPageChunk}>
+    {#snippet children(BoardPage)}
+      <BoardPage {workspace} {router} />
+    {/snippet}
+  </LazyView>
 {:else if router.route.kind === 'wiki'}
   <LazyView chunk={wikiPageChunk}>
     {#snippet children(WikiPage)}
@@ -182,18 +204,8 @@
       <CoursePage {workspace} {router} />
     {/snippet}
   </LazyView>
-{:else if router.route.kind === 'reviewsToday'}
-  <LazyView chunk={todayReviewsChunk}>
-    {#snippet children(TodayReviewsPage)}
-      <TodayReviewsPage {workspace} {router} />
-    {/snippet}
-  </LazyView>
-{:else if router.route.kind === 'learningToday'}
-  <LazyView chunk={learningTodayChunk}>
-    {#snippet children(LearningTodayPage)}
-      <LearningTodayPage {workspace} {router} />
-    {/snippet}
-  </LazyView>
+{:else if router.route.kind === 'reviewsToday' || router.route.kind === 'learningToday'}
+  <NotFound {router} />
 {:else if router.route.kind === 'diary'}
   {#key router.route.diaryId}
     <LazyView chunk={diaryPageChunk}>

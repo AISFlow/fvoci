@@ -5,6 +5,8 @@
  */
 import { expect, test, type APIRequestContext, type Browser, type Page } from '@playwright/test';
 
+import { pressInBar, showSidebar, sidebar } from '../e2e/shell.support.ts';
+
 import {
   person,
   register,
@@ -129,8 +131,9 @@ test('saves schedule with auto-assign, preserves overdue units, isolates viewer 
     await adaDialog.getByTestId('schedule-save').click();
     await expect(adaDialog.getByTestId('schedule-dialog-overdue-count')).toHaveText('Overdue 1');
     await expect(adaDialog.getByTestId('schedule-dialog-today-count')).toHaveText('Today 1');
+    await expect(adaDialog.getByTestId('course-schedule-no-auto-shift')).toBeVisible();
     await adaDialog.getByTestId('close-course-schedule').click();
-    await expect(adaPage.getByTestId('course-schedule-no-auto-shift')).toBeVisible();
+    await expect(adaDialog).toBeHidden();
 
     // Reload Ada: schedule & overdue status persist (no auto-shift).
     await adaPage.reload();
@@ -167,8 +170,11 @@ test('saves schedule with auto-assign, preserves overdue units, isolates viewer 
     await expect(adaPage.getByTestId('course-schedule-overdue-count')).toHaveText('Overdue 1');
     await expect(adaPage.getByTestId('unit-my-date-text')).toHaveCount(0);
 
-    // Ada opens "Today's learning" from sidebar button and completes Unit Past.
-    await adaPage.getByTestId('open-learning-today').click();
+    // Ada opens "Today's learning" via Today Hub and completes Unit Past.
+    await showSidebar(adaPage);
+    await sidebar(adaPage).getByTestId('open-today-hub').click();
+    await expect(adaPage.getByTestId('today-hub-page')).toBeVisible();
+    await adaPage.getByTestId('today-tab-learning').click();
     await expect(adaPage.getByTestId('learning-today-view')).toBeVisible();
     await expect(adaPage.getByTestId('learning-overdue-item')).toHaveCount(1);
     await expect(adaPage.getByTestId('learning-overdue-item')).toContainText('Unit Past');
@@ -181,6 +187,8 @@ test('saves schedule with auto-assign, preserves overdue units, isolates viewer 
       .click();
     await expect(adaPage.getByTestId('learning-overdue-item')).toHaveCount(0);
     await adaPage.reload();
+    await expect(adaPage.getByTestId('today-hub-page')).toBeVisible();
+    await adaPage.getByTestId('today-tab-learning').click();
     await expect(adaPage.getByTestId('learning-overdue-item')).toHaveCount(0);
     await expect(adaPage.getByTestId('learning-today-item')).toHaveCount(1);
 
@@ -196,7 +204,8 @@ test('saves schedule with auto-assign, preserves overdue units, isolates viewer 
 
     // Public sharing link makes zero /schedule or /learning/today requests and shows no schedule UI.
     await adaPage.goto(unit1Url);
-    await adaPage.getByTestId('share-course').click();
+    await expect(adaPage.getByTestId('course-screen')).toBeVisible();
+    await pressInBar(adaPage, 'share-course');
     const shareDialog = adaPage.getByTestId('share-dialog');
     await shareDialog.getByTestId('share-public').click();
     const sharedUrl = await shareDialog.getByTestId('share-link').inputValue();

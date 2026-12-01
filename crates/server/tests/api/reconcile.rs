@@ -6,7 +6,6 @@ use fvoci_server::app::{
     Found, Reconciliation, RemovedObjects, UNRECORDED_MIN_AGE_MILLIS, Unrecorded,
 };
 use fvoci_server::auth::now_millis;
-use fvoci_server::auth::secret::new_secret;
 use fvoci_server::config::Configuration;
 
 use crate::common::TEST_WS;
@@ -48,7 +47,7 @@ async fn the_comparison_reports_and_dooms_only_when_asked(ts: &TestServer) {
     ts.app
         .store()
         .create_upload(&Upload {
-            id: new_secret(),
+            id: new_id(),
             user_id: ts.client.me().await.id,
             purpose: UploadPurpose::File,
             container_id: board_id.clone(),

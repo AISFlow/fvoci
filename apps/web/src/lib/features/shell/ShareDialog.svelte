@@ -296,9 +296,12 @@
               {@const person = workspace.user(member.userId)}
               {@const progress = memberProgress?.(member.userId)}
               {@const guest = guestIds.includes(member.userId)}
-              <li class="flex min-h-8 items-center gap-2 roomy:min-h-touch" data-member={name}>
+              <li
+                class="flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1 py-0.5 roomy:min-h-touch"
+                data-member={name}
+              >
                 <Avatar {name} colorKey={member.userId} locale={workspace.locale} decorative />
-                <span class="flex min-w-0 flex-1 items-baseline gap-1">
+                <span class="flex min-w-36 flex-1 items-baseline gap-1">
                   {#if person}
                     <PersonProfile
                       userId={person.id}
@@ -319,45 +322,47 @@
                       {m.share_guest_badge()}
                     </span>{/if}
                 </span>
-                {#if progress}
-                  <span
-                    class="shrink-0 text-xs text-muted-foreground tabular-nums"
-                    data-testid="member-course-progress"
-                  >
-                    {progress}
-                  </span>
-                {/if}
-                {#if readOnly}
-                  <span class="shrink-0 text-muted-foreground" data-testid="share-member-role">
-                    {ROLE_LABELS[memberRole]()}
-                  </span>
-                {:else}
-                  <!-- The reader's own role is another admin's to change: no locking oneself out. -->
-                  <select
-                    class="h-8 rounded-md border border-input-border bg-background px-2 text-base disabled:opacity-60 md:text-sm roomy:h-touch"
-                    aria-label={m.share_role_of({ name })}
-                    title={mine ? m.share_you_note() : undefined}
-                    disabled={mine}
-                    value={memberRole}
-                    onchange={(event) =>
-                      void shareable.setMemberRole(
-                        member.userId,
-                        event.currentTarget.value as ContainerRole,
-                      )}
-                  >
-                    {#each guest ? MINIMUM_ROLES : ROLE_ORDER as role (role)}
-                      <option value={role}>{ROLE_LABELS[role]()}</option>
-                    {/each}
-                  </select>
-                  <IconButton
-                    label={m.share_remove({ name })}
-                    class="text-muted-foreground"
-                    disabled={mine}
-                    onclick={() => void removeMember(member.userId)}
-                  >
-                    <XIcon />
-                  </IconButton>
-                {/if}
+                <span class="ml-auto flex shrink-0 items-center gap-2">
+                  {#if progress}
+                    <span
+                      class="shrink-0 text-xs text-muted-foreground tabular-nums"
+                      data-testid="member-course-progress"
+                    >
+                      {progress}
+                    </span>
+                  {/if}
+                  {#if readOnly}
+                    <span class="shrink-0 text-muted-foreground" data-testid="share-member-role">
+                      {ROLE_LABELS[memberRole]()}
+                    </span>
+                  {:else}
+                    <!-- The reader's own role is another admin's to change: no locking oneself out. -->
+                    <select
+                      class="h-8 rounded-md border border-input-border bg-background px-2 text-base disabled:opacity-60 md:text-sm roomy:h-touch"
+                      aria-label={m.share_role_of({ name })}
+                      title={mine ? m.share_you_note() : undefined}
+                      disabled={mine}
+                      value={memberRole}
+                      onchange={(event) =>
+                        void shareable.setMemberRole(
+                          member.userId,
+                          event.currentTarget.value as ContainerRole,
+                        )}
+                    >
+                      {#each guest ? MINIMUM_ROLES : ROLE_ORDER as role (role)}
+                        <option value={role}>{ROLE_LABELS[role]()}</option>
+                      {/each}
+                    </select>
+                    <IconButton
+                      label={m.share_remove({ name })}
+                      class="text-muted-foreground"
+                      disabled={mine}
+                      onclick={() => void removeMember(member.userId)}
+                    >
+                      <XIcon />
+                    </IconButton>
+                  {/if}
+                </span>
               </li>
             {/each}
           </ul>

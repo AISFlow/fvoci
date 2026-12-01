@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/svelte';
 import { expect, waitFor } from 'storybook/test';
+import { WINDOW_FROM } from '$lib/features/views/table/table-window.ts';
 import ViewSample from './ViewSample.svelte';
 import { clickStory, selectTwo, storyElement } from './interactions.ts';
 
@@ -10,7 +11,20 @@ const meta = {
   play: async ({ canvasElement, args }) => {
     const root = await storyElement(canvasElement, '[data-testid="table-view"]');
     const count = typeof args.count === 'number' ? args.count : 8;
-    await waitFor(() => expect(root.querySelectorAll('[data-card]')).toHaveLength(count));
+    if (count <= WINDOW_FROM) {
+      await waitFor(() => expect(root.querySelectorAll('[data-card]')).toHaveLength(count));
+    } else {
+      // A long table draws a window of its rows, and tells how many there are: every card,
+      // the heading and what else it has.
+      await waitFor(() =>
+        expect(
+          Number(root.querySelector('[aria-rowcount]')?.getAttribute('aria-rowcount')),
+        ).toBeGreaterThan(count),
+      );
+      const drawn = root.querySelectorAll('[data-card]').length;
+      await expect(drawn).toBeGreaterThan(0);
+      await expect(drawn).toBeLessThan(count);
+    }
     if (count > 0) await expect(root).toHaveTextContent('Example card 001');
     if (args.readOnly) await expect(root.querySelectorAll('[data-kind="add"]')).toHaveLength(0);
     else await expect(root.querySelector('[data-kind="add"]')).not.toBeNull();

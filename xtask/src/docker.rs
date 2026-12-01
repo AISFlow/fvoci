@@ -7,7 +7,10 @@
 //! the installation must not do (secrets in the images, a database role past the wall,
 //! ports open to the host, processes as root), reads the profile `tunnel` without
 //! starting it, backs up, restores into new volumes and updates with the scripts of
-//! `docker/`, and takes everything down with its volumes, whatever happened.
+//! `docker/`, and takes everything down with its volumes, whatever happened. Between
+//! them a real provider, Keycloak 26 behind TLS of the trial's own authority, signs in
+//! an organization's people, closes it to passwords and takes its provider to another
+//! realm (`oidc`).
 //! `--push-plan` prints how the images go to GHCR.
 //!
 //! It needs `docker` with compose 2.24 or newer, `curl`, `git` and `tar`. The images are built
@@ -20,6 +23,7 @@ mod checks;
 mod freshness;
 mod images;
 mod mail;
+mod oidc;
 mod pasted;
 mod scenario;
 mod tunnel;
@@ -78,6 +82,8 @@ pub(crate) struct Trial {
     pub(crate) images: images::Names,
     /// The mail providers' keys the trial hands fvoci.
     mail: mail::Keys,
+    /// What the realms of the trial's Keycloak are given: client secrets and passwords.
+    oidc: oidc::Credentials,
 }
 
 impl std::fmt::Debug for Trial {
@@ -194,8 +200,8 @@ impl Drop for Teardown<'_> {
 }
 
 /// Removes leftovers of a trial (or of a previous killed run) under `directory`: its
-/// secrets file, session cookies, and trial backup folders. Each is tried whatever the
-/// others did: all may hold secrets.
+/// secrets file, session cookies, trial backup folders, and the files of the sign-in
+/// through Keycloak. Each is tried whatever the others did: all may hold secrets.
 fn clean_leftovers(directory: &Path) -> Result<()> {
     let cookies = match fs::remove_file(directory.join("cookies.txt")) {
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
@@ -215,7 +221,19 @@ fn clean_leftovers(directory: &Path) -> Result<()> {
             .with_context(|| format!("removing the trial's backups, {}", backups.display())),
         _ => Ok(()),
     };
-    cookies.and(env).and(removed)
+    let provider = oidc::folder(directory);
+    let provider = match fs::remove_dir_all(&provider) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+            Err(error).with_context(|| {
+                format!(
+                    "removing the files of the sign-in through Keycloak, {}",
+                    provider.display()
+                )
+            })
+        }
+        _ => Ok(()),
+    };
+    cookies.and(env).and(removed).and(provider)
 }
 
 /// Removes the trial's files: its secrets, the session of a server that is gone, and
@@ -255,6 +273,7 @@ pub(crate) fn run(root: &Path) -> Result<()> {
     let port = free_port()?;
     let secrets = Secrets::new()?;
     let mail_keys = mail::Keys::new(root)?;
+    let oidc_credentials = oidc::Credentials::new()?;
     let mut env_text = secrets.env_file(&names, port);
     env_text.push_str(&mail_keys.env_lines());
     let env_file = directory.join("smoke.env");
@@ -271,10 +290,12 @@ pub(crate) fn run(root: &Path) -> Result<()> {
             .values()
             .into_iter()
             .chain(mail_keys.secrets())
+            .chain(oidc_credentials.secrets())
             .collect(),
         role_password: secrets.database,
         images: names,
         mail: mail_keys,
+        oidc: oidc_credentials,
     };
     let teardown = Teardown {
         trial: &trial,
@@ -363,6 +384,10 @@ fn try_installation(trial: &Trial, directory: &Path) -> Result<()> {
                 "mail by each provider, and none refused at the start",
                 || mail::providers(trial, directory),
             ),
+            steps::Step::new(
+                "single sign-on through Keycloak 26: set, PKCE, sso_required, provider move",
+                || oidc::single_sign_on(trial, directory),
+            ),
             steps::Step::new("the server's database role", || {
                 checks::database_role(trial)
             }),
@@ -404,8 +429,10 @@ fn take_down(trial: &Trial) -> Result<()> {
     use std::os::unix::process::CommandExt as _;
 
     // It shares fvoci's network, which goes with fvoci; what is left of it is said
-    // once the rest is down.
+    // once the rest is down. Keycloak is on fvoci's network `edge`, which stays while
+    // it is there: it goes first, and what is left of it is said at the end too.
     let fake_left = mail::remove_fake(trial);
+    let keycloak_left = oidc::remove_keycloak(trial);
     let status = trial
         .command(&[
             "--profile",
@@ -414,6 +441,10 @@ fn take_down(trial: &Trial) -> Result<()> {
             "mail",
             "--profile",
             "tunnel",
+            "--profile",
+            "observability",
+            "--profile",
+            "offsite",
             "down",
             "--volumes",
             "--remove-orphans",
@@ -452,7 +483,7 @@ fn take_down(trial: &Trial) -> Result<()> {
             bail!("the trial left a {}: {}", listing[0], left.output);
         }
     }
-    fake_left
+    fake_left.and(keycloak_left)
 }
 
 /// What a script wrote, both streams, and whether it succeeded.
@@ -561,6 +592,21 @@ fn secrets_file(directory: &Path, name: &str) -> Result<PathBuf> {
     Ok(folder.join(name))
 }
 
+/// Builds `curl` arguments with `--disable` first, as curl requires, so a `~/.curlrc`
+/// on the machine (such as `fail`) cannot alter the trial's HTTP probes.
+fn curl_args<'a>(arguments: &[&'a str]) -> Vec<&'a str> {
+    let mut full = Vec::with_capacity(arguments.len() + 1);
+    full.push("--disable");
+    full.extend_from_slice(arguments);
+    full
+}
+
+/// Runs `curl` with `--disable` as its first argument.
+fn curl(arguments: &[&str]) -> Result<Captured> {
+    let full = curl_args(arguments);
+    capture("curl", &full)
+}
+
 /// A port of the loopback interface that nothing listens on now.
 fn free_port() -> Result<u16> {
     let listener =
@@ -624,7 +670,8 @@ impl Secrets {
              FVOCI_SERVER_URL=http://localhost:{port}\nFVOCI_ORG_CREATION=open\n\
              POSTGRES_PASSWORD={}\nFVOCI_DB_PASSWORD={}\nFVOCI_SECRET_KEY={}\n\
              FVOCI_SEARCH_PASSWORD={}\nFVOCI_METRICS_TOKEN={}\n\
-             FVOCI_S3_ACCESS_KEY_ID=\nFVOCI_S3_SECRET_ACCESS_KEY=\nFVOCI_SMTP_PASSWORD=\n",
+             FVOCI_S3_ACCESS_KEY_ID=\nFVOCI_S3_SECRET_ACCESS_KEY=\nFVOCI_SMTP_PASSWORD=\n\
+             FVOCI_ANTHROPIC_API_KEY=\n",
             images.server.local,
             images.search.local,
             self.postgres,
@@ -711,14 +758,71 @@ mod tests {
             role_password: "a-secret-value".to_owned(),
             images: images::Names::for_tests(),
             mail: mail::Keys::for_tests(),
+            oidc: oidc::Credentials::for_tests(),
         };
         let shown = format!("{trial:?}");
         assert!(!shown.contains("a-secret-value"), "{shown}");
     }
 
+    /// The variables the secrets of `docker/compose.yaml` are read from: compose refuses
+    /// to start while one is not set, naming it.
+    fn secret_variables(compose: &str) -> Vec<&str> {
+        let (_, secrets) = compose
+            .rsplit_once("\nsecrets:\n")
+            .expect("the compose file ends with its secrets");
+        secrets
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix("environment:"))
+            .map(str::trim)
+            .collect()
+    }
+
+    #[test]
+    fn the_trials_env_sets_every_secret_the_compose_file_reads_but_the_tunnels() {
+        let compose = fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../docker/compose.yaml"),
+        )
+        .expect("the compose file of the installation");
+        let variables = secret_variables(&compose);
+        assert!(
+            variables.len() >= 12,
+            "secrets read from the compose file: {variables:?}"
+        );
+        let secrets = Secrets::new().expect("random secrets");
+        // As `run` writes it: the secrets' lines, then the mail providers'.
+        let mut env = secrets.env_file(&images::Names::for_tests(), 18080);
+        env.push_str(&mail::Keys::for_tests().env_lines());
+        for variable in variables {
+            // The tunnel's token is read by its profile alone.
+            if variable != "FVOCI_TUNNEL_TOKEN" {
+                assert!(
+                    env.lines()
+                        .any(|line| line.starts_with(&format!("{variable}="))),
+                    "{variable} is read by compose and not set by the trial's .env"
+                );
+            }
+        }
+    }
+
     #[test]
     fn hex_writes_two_digits_a_byte() {
         assert_eq!(hex(&[0, 0xab, 0x10]), "00ab10");
+    }
+
+    #[test]
+    fn curl_places_disable_first() {
+        let args = curl_args(&["--silent", "--show-error", "http://localhost:1/ping"]);
+        assert_eq!(args.first().copied(), Some("--disable"));
+        assert_eq!(
+            args,
+            [
+                "--disable",
+                "--silent",
+                "--show-error",
+                "http://localhost:1/ping"
+            ]
+        );
+        assert_eq!(curl_args(&[]), ["--disable"]);
     }
 
     struct TempDir(PathBuf);
@@ -761,6 +865,7 @@ mod tests {
             role_password: "unused".to_owned(),
             images: images::Names::for_tests(),
             mail: mail::Keys::for_tests(),
+            oidc: oidc::Credentials::for_tests(),
         };
         assert!(no_secret_in(&trial, "clean", "ordinary log output").is_ok());
         assert!(
@@ -802,7 +907,7 @@ mod tests {
     }
 
     #[test]
-    fn clean_leftovers_removes_stale_smoke_env_cookies_and_backups() {
+    fn clean_leftovers_removes_stale_smoke_env_cookies_backups_and_the_keycloak_files() {
         let dir =
             TempDir(std::env::temp_dir().join(format!("fvoci-xtask-clean-{}", std::process::id())));
         let stale_backup = backup::folder(&dir.0).join("old-run");
@@ -810,8 +915,12 @@ mod tests {
         fs::write(dir.0.join("smoke.env"), "FVOCI_SECRET_KEY=stale").expect("env");
         fs::write(dir.0.join("cookies.txt"), "session=stale").expect("cookies");
         fs::write(stale_backup.join("env"), "FVOCI_SECRET_KEY=stale").expect("backup env");
+        let stale_keys = oidc::folder(&dir.0).join("pki");
+        fs::create_dir_all(&stale_keys).expect("keycloak dir");
+        fs::write(stale_keys.join("server.key"), "stale key").expect("key");
 
         clean_leftovers(&dir.0).expect("clean_leftovers");
+        assert!(!oidc::folder(&dir.0).exists());
         assert!(!dir.0.join("smoke.env").exists());
         assert!(!dir.0.join("cookies.txt").exists());
         assert!(!backup::folder(&dir.0).exists());

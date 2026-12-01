@@ -76,6 +76,20 @@ describe("what the viewer shows in the document's place", () => {
     expect(onAnswer).not.toHaveBeenCalled();
   });
 
+  it('says a Hangul document is not shown on this server, and offers it as a download alone', () => {
+    const { onDownload } = shown({ name: 'hangul-off' });
+    const place = screen.getByRole('status');
+    expect(place.textContent).toContain(
+      "Hangul (HWP, HWPX) documents can't be previewed or edited on this server.",
+    );
+    expect(place.textContent).toContain('Download it to open it in another app.');
+    expect(screen.getAllByRole('button').map((button) => button.textContent.trim())).toEqual([
+      'Download',
+    ]);
+    screen.getByRole('button', { name: 'Download' }).click();
+    expect(onDownload).toHaveBeenCalledTimes(1);
+  });
+
   it('shows nothing once the file is shown', () => {
     shown({ name: 'shown', format: 'xlsx' });
     expect(screen.queryByRole('status')).toBeNull();

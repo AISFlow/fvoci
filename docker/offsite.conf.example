@@ -1,0 +1,49 @@
+# The rclone config of docker/offsite.sh and docker/backup.sh --offsite (compose.yaml's
+# header says what they do with it). Copy it to ~/.config/fvoci/offsite.conf (or give
+# --config), chmod 600 it, and fill in the keys: it holds them, and the scripts refuse
+# it while others may read it. It is handed to rclone on a pipe, never on a command
+# line or in a file. Of the remotes the scripts use these three names alone.
+#
+# A password of crypt is obscured, as rclone writes it: type the passphrase, then
+# Ctrl-D, after
+#   docker run --rm -i rclone/rclone:1.76.0 obscure -
+# (never as an argument: the shell's history keeps those).
+
+# source: the object store of fvoci's bucket (which bucket is the .env's
+# FVOCI_FILE_STORAGE_S3_BUCKET). Cloudflare R2: an API token of R2 for that bucket
+# alone, read-only for `files`; `restore-files` writes into the bucket, and needs one
+# that may write for that while.
+[source]
+type = s3
+provider = Cloudflare
+endpoint = https://<ACCOUNT_ID>.r2.cloudflarestorage.com
+region = auto
+access_key_id =
+secret_access_key =
+
+# The store the copies go to: OCI Object Storage of another region (Chuncheon for an
+# installation in Seoul) through its Amazon S3 Compatibility API (path style, which
+# rclone's provider Other uses), with a customer secret key of a user whose policy
+# reaches that bucket alone; `oci os ns get-metadata` says the namespace.
+[oci]
+type = s3
+provider = Other
+endpoint = https://<NAMESPACE>.compat.objectstorage.ap-chuncheon-1.oci.customer-oci.com
+region = ap-chuncheon-1
+access_key_id =
+secret_access_key =
+
+# offsite: where in that store: a bucket of its own (made beforehand; the scripts make
+# none) with versioning on, and lifecycle rules that keep its previous versions and
+# its backups/ at least 35 days, longer than the database's backups are kept.
+[offsite]
+type = alias
+remote = oci:fvoci-offsite
+
+# offsite-env, for --offsite-env and --with-env alone: the .env's copy, encrypted
+# (names and contents) before it leaves, under offsite:env. Without the passphrase it
+# does not open: keep it apart from this file too.
+[offsite-env]
+type = crypt
+remote = offsite:env
+password =

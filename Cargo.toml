@@ -94,6 +94,12 @@ tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.7", features = ["fs", "compression-br", "compression-gzip", "compression-zstd"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["json", "env-filter"] }
+# What a spreadsheet would run as a formula of a CSV cell (`fvoci_model::csv_cell`): the
+# compatibility decomposition (NFKD) and the general category `Cf`, as the web reads them
+# (`normalize('NFKD')`, `\p{Cf}`). Both were in the tree already (`idna`, `stringprep`).
+# License: (MIT OR Apache-2.0) AND Unicode-3.0.
+unicode-normalization = "0.1"
+unicode-properties = { version = "0.1", default-features = false, features = ["general-category"] }
 unicode-segmentation = "1"
 uuid = { version = "1", features = ["v7"] }
 # Pure-Rust ZIP, DEFLATE via flate2/miniz_oxide only (no AES/bzip2/zstd/lzma), for the

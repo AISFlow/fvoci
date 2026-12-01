@@ -1,28 +1,17 @@
 <!--
-  The head of a diary's page: the diary's name and the days written in a row,
-  the day of the year shown (`November 21`), the way to the day before and
-  the day after, back to today, and to any day picked from the diary's
-  calendar of written days (`WrittenDays`; its year shown too, below this
-  year's), and the diary's menu (renaming it, its deleted entries to bring
-  back, deleting it).
-
-  "Today" is the reader's: it says it is the day shown (`aria-current`) and
-  takes them back there from any other, also after midnight came while the
-  page was open.
+  The head of a diary's page: one row holding the day of the year shown
+  (`November 21`), the current writing-streak badge beside it, and the controls
+  for the day before, today (`aria-current` on the reader's today), the day
+  after, and the calendar of written days (`WrittenDays`).
 -->
 <script lang="ts">
   import { tick } from 'svelte';
   import CalendarIcon from '@lucide/svelte/icons/calendar-days';
   import ChevronLeftIcon from '@lucide/svelte/icons/chevron-left';
   import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
-  import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
   import FlameIcon from '@lucide/svelte/icons/flame';
-  import PencilIcon from '@lucide/svelte/icons/pencil';
-  import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
-  import Trash2Icon from '@lucide/svelte/icons/trash-2';
 
   import IconButton from '$lib/components/icon-button/IconButton.svelte';
-  import ActionMenu from '$lib/components/menu/ActionMenu.svelte';
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { insets } from '$lib/layout/room.svelte.ts';
   import type { CalendarDate } from '$lib/logic/dates.ts';
@@ -36,8 +25,6 @@
   import WrittenDays from './WrittenDays.svelte';
 
   interface Props {
-    /** The diary's name as it is shown. */
-    title: string;
     calendar: DiaryCalendar;
     monthDay: MonthDay;
     today: CalendarDate;
@@ -48,26 +35,9 @@
     onToday: () => void;
     /** A day was picked, of any year up to today. */
     onPick: (date: CalendarDate) => void;
-    onRename: () => void;
-    /** Opens the diary's trash. */
-    onTrash: () => void;
-    onDelete: () => void;
   }
 
-  let {
-    title,
-    calendar,
-    monthDay,
-    today,
-    locale,
-    weekStart,
-    onStep,
-    onToday,
-    onPick,
-    onRename,
-    onTrash,
-    onDelete,
-  }: Props = $props();
+  let { calendar, monthDay, today, locale, weekStart, onStep, onToday, onPick }: Props = $props();
 
   /** The day of the year shown, written for this leap year: `02-29` is one of them. */
   const shown = $derived(`2000-${monthDay}` as CalendarDate);
@@ -102,101 +72,82 @@
     picking = false;
     onPick(date);
   }
-
-  const actions = $derived([
-    { id: 'rename', label: m.diary_rename(), icon: PencilIcon, run: onRename },
-    { id: 'trash', label: m.diary_restore_deleted(), icon: RotateCcwIcon, run: onTrash },
-    {
-      id: 'delete',
-      label: m.shell_delete_diary(),
-      icon: Trash2Icon,
-      destructive: true,
-      separated: true,
-      run: onDelete,
-    },
-  ]);
 </script>
 
-<header class="flex flex-col gap-1 border-b pb-3" data-testid="diary-head">
-  <div class="flex items-center gap-2">
-    <p class="min-w-0 flex-1 truncate text-sm text-muted-foreground" data-testid="diary-title">
-      {title}
-    </p>
+<header
+  class="flex flex-col gap-1.5 border-b pb-3 @columns/pane:flex-row @columns/pane:items-center @columns/pane:justify-between @columns/pane:gap-2"
+  data-testid="diary-head"
+>
+  <div class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+    <h1
+      class="min-w-0 truncate text-xl font-semibold tracking-tight @columns/pane:text-2xl"
+      data-testid="diary-day"
+    >
+      {displayDay(shown, locale)}
+    </h1>
     {#if calendar.counted && streak.current > 0}
       <p
-        class="flex shrink-0 items-center gap-1 text-sm text-muted-foreground"
+        class="inline-flex shrink-0 items-center gap-1 rounded-full border bg-muted/50 px-2 py-0.5 text-xs font-medium text-muted-foreground"
         data-testid="diary-streak-badge"
       >
-        <FlameIcon class="size-4" />
+        <FlameIcon class="size-3.5" aria-hidden="true" />
         {m.diary_streak({ count: streak.current })}
       </p>
     {/if}
-    <ActionMenu title={m.diary_menu({ title })} {actions} align="end">
-      {#snippet trigger(props: Record<string, unknown>)}
-        <IconButton {...props} label={m.diary_menu({ title })} data-testid="diary-menu">
-          <EllipsisIcon />
-        </IconButton>
-      {/snippet}
-    </ActionMenu>
   </div>
-  <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-    <h1 class="min-w-0 flex-1 text-2xl font-semibold tracking-tight" data-testid="diary-day">
-      {displayDay(shown, locale)}
-    </h1>
-    <div class="flex items-center gap-1">
-      <IconButton
-        label={m.diary_previous_day()}
-        data-testid="diary-previous"
-        onclick={() => {
-          onStep(-1);
-        }}
+  <div class="flex shrink-0 items-center gap-1">
+    <IconButton
+      label={m.diary_previous_day()}
+      data-testid="diary-previous"
+      onclick={() => {
+        onStep(-1);
+      }}
+    >
+      <ChevronLeftIcon />
+    </IconButton>
+    <Button
+      variant="outline"
+      size="sm"
+      class="roomy:min-h-touch"
+      aria-current={isToday ? 'date' : undefined}
+      data-testid="diary-today"
+      onclick={onToday}
+    >
+      {m.diary_today()}
+    </Button>
+    <IconButton
+      label={m.diary_next_day()}
+      data-testid="diary-next"
+      onclick={() => {
+        onStep(1);
+      }}
+    >
+      <ChevronRightIcon />
+    </IconButton>
+    <Popover.Root
+      bind:open={picking}
+      onOpenChange={(open: boolean) => {
+        if (open) void calendar.showMonth(opening);
+      }}
+    >
+      <Popover.Trigger>
+        {#snippet child({ props }: { props: Record<string, unknown> })}
+          <IconButton {...props} label={m.diary_pick_day()} data-testid="diary-pick">
+            <CalendarIcon />
+          </IconButton>
+        {/snippet}
+      </Popover.Trigger>
+      <Popover.Content
+        align="end"
+        collisionPadding={insets.collisionPadding}
+        aria-label={m.diary_pick_day()}
+        class="w-auto p-1"
+        data-testid="diary-picker"
+        bind:ref={picker}
+        onOpenAutoFocus={focusDay}
       >
-        <ChevronLeftIcon />
-      </IconButton>
-      <Button
-        variant="outline"
-        size="sm"
-        class="roomy:min-h-touch"
-        aria-current={isToday ? 'date' : undefined}
-        data-testid="diary-today"
-        onclick={onToday}
-      >
-        {m.diary_today()}
-      </Button>
-      <IconButton
-        label={m.diary_next_day()}
-        data-testid="diary-next"
-        onclick={() => {
-          onStep(1);
-        }}
-      >
-        <ChevronRightIcon />
-      </IconButton>
-      <Popover.Root
-        bind:open={picking}
-        onOpenChange={(open: boolean) => {
-          if (open) void calendar.showMonth(opening);
-        }}
-      >
-        <Popover.Trigger>
-          {#snippet child({ props }: { props: Record<string, unknown> })}
-            <IconButton {...props} label={m.diary_pick_day()} data-testid="diary-pick">
-              <CalendarIcon />
-            </IconButton>
-          {/snippet}
-        </Popover.Trigger>
-        <Popover.Content
-          align="end"
-          collisionPadding={insets.collisionPadding}
-          aria-label={m.diary_pick_day()}
-          class="w-auto p-1"
-          data-testid="diary-picker"
-          bind:ref={picker}
-          onOpenAutoFocus={focusDay}
-        >
-          <WrittenDays {calendar} {streak} {opening} {today} {locale} {weekStart} onPick={pick} />
-        </Popover.Content>
-      </Popover.Root>
-    </div>
+        <WrittenDays {calendar} {streak} {opening} {today} {locale} {weekStart} onPick={pick} />
+      </Popover.Content>
+    </Popover.Root>
   </div>
 </header>

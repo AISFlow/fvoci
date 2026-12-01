@@ -40,13 +40,9 @@ import { isBackendError, type CardSummary } from './backend.ts';
 import { withCardProperty } from './board-parts.ts';
 import { performBoardAction } from './board-sync.ts';
 import type { BoardStore } from './board.svelte.ts';
+import { revertCardsForUndo, takingBack } from './card-reverts.ts';
 import { sameValue } from './inverse-values.ts';
-import {
-  giveBackNextCards,
-  nextCardNotices,
-  noteNextCards,
-  type MadeNext,
-} from './next-cards.svelte.ts';
+import { nextCardNotices, noteNextCards, type MadeNext } from './next-cards.svelte.ts';
 import { applyCardPatch, cardPatches, isEmptyCardPatch } from './patches.ts';
 
 /** A card's part of a batch: the values to show and send, and those to show again if it fails. */
@@ -213,7 +209,7 @@ async function sendAll(
   let error: Error | undefined;
   answers.forEach((answer, at) => {
     if (answer.status === 'fulfilled') {
-      for (const card of answer.value) store.receiveCard(card);
+      store.receiveCards(answer.value);
       return;
     }
     const batch = batches[at] ?? [];
@@ -328,15 +324,27 @@ export async function setCardsProperty(
       noteNextCards(store, before, made);
     },
     async () => {
-      await writeCards(store, backward(), true);
-      await giveBackNextCards(store, made);
+      if (made.size === 0) {
+        await writeCards(store, backward(), true);
+        return;
+      }
+      // The values and the next cards go back together, a batch at a time.
+      await revertCardsForUndo(
+        store,
+        backward().map(({ cardId, patch }) => ({
+          cardId,
+          ...(patch.updatedProperties ? { updatedProperties: patch.updatedProperties } : {}),
+          ...(patch.deletedProperties ? { deletedProperties: patch.deletedProperties } : {}),
+          ...takingBack(made.get(cardId)),
+        })),
+      );
     },
     'changeProperty',
   );
-  const checkpoint = store.workspace.undo.currentCheckpoint;
+  const step = store.workspace.undo.currentStep;
   await performing;
   if (made.size > 0) {
-    void nextCardNotices(store.workspace).say(store, [...made.values()], checkpoint);
+    nextCardNotices(store.workspace).say([...made.values()], step);
   }
 }
 

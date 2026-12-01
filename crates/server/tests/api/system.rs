@@ -86,8 +86,41 @@ async fn get_client_config() {
             "maxImportBytes": 268_435_456,
             "searchEnabled": true,
             "trashRetentionDays": 30,
+            "termsUrl": null,
+            "privacyUrl": null,
+            "allowHwpViewer": true,
         }),
         "the client configuration"
+    );
+    th.teardown().await;
+}
+
+/// The pages of the terms and the switch of Hangul documents reach the client as the
+/// server was configured: a page given empty is none.
+#[tokio::test]
+async fn the_client_configuration_names_the_terms_and_the_hangul_switch() {
+    let th = Setup::local_mode()
+        .configure(|config| {
+            config.legal.terms_url = Some("https://fvoci.example/terms".to_owned());
+            config.legal.privacy_url = Some(String::new());
+            config.legal.allow_hwp_viewer = false;
+        })
+        .start()
+        .await;
+
+    let config: serde_json::Value = th.anonymous().get("/client-config").await.ok_json();
+    assert_eq!(
+        (
+            &config["termsUrl"],
+            &config["privacyUrl"],
+            &config["allowHwpViewer"]
+        ),
+        (
+            &json!("https://fvoci.example/terms"),
+            &json!(null),
+            &json!(false)
+        ),
+        "{config}"
     );
     th.teardown().await;
 }

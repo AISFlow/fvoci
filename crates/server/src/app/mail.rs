@@ -25,7 +25,7 @@ use crate::config::mail::{MailSettings, Way, is_loopback_url};
 use crate::config::smtp::SmtpSettings;
 use crate::metrics::{MailFailure, MailKind, Metrics, ResetMailDrop};
 
-pub(super) use content::Content;
+pub(super) use content::{Content, Invited, Place};
 use outbound::{Mailbox, Outbound, Outcome, Outgoing};
 pub(super) use secret_link::{SecretLink, SecretPage};
 pub(super) use share::Organizations;
@@ -627,7 +627,10 @@ impl Mailer {
             tried.closed_since = None;
         }
         match outcome {
-            Outcome::Sent => Next::Done(Delivered::Sent),
+            Outcome::Sent => {
+                self.metrics.mail_sent(kind);
+                Next::Done(Delivered::Sent)
+            }
             Outcome::Refused { code } => {
                 tracing::warn!(
                     kind = kind.as_str(),

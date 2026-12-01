@@ -16,6 +16,7 @@ use crate::common::{
 };
 use crate::files::{upload_in, uploaded_id};
 use crate::loose_objects::{exists, remove_doomed};
+use fvoci_store::testing::time_sql;
 
 /// The organization of the test server: the first user administers it.
 pub(crate) async fn org_of(ts: &TestServer) -> String {
@@ -609,7 +610,8 @@ async fn the_housekeeping_removes_a_workspace_in_the_trash_for_good_with_its_fil
         .app
         .store()
         .execute_unchecked(&format!(
-            "UPDATE workspaces SET deleted_at = 1 WHERE id = '{workspace}'"
+            "UPDATE workspaces SET deleted_at = {} WHERE id = '{workspace}'",
+            time_sql(1)
         ))
         .await
         .expect("the deletion is made an old one");

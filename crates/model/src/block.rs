@@ -17,6 +17,13 @@ use crate::relation::RelationError;
 use crate::view_fields::{ViewFieldsError, drop_malformed_view_fields, validate_view_fields};
 
 mod field_kinds;
+mod fields;
+
+pub use fields::{
+    ATTACHMENT_FILE_FIELD, ATTACHMENT_SIZE_FIELD, BlockFields, CARD_VALUES_FIELD,
+    CONTENT_ORDER_FIELD, DEFAULT_TEMPLATE_FIELD, OLD_ATTACHMENT_FILE_FIELD, TEMPLATE_FIELD,
+    VIEW_FILTER_FIELD, VIEW_TYPE_FIELD, drop_attachments,
+};
 
 use field_kinds::{
     CARD_FIELD_KINDS, CHAPTER_FIELD_KINDS, ENTRY_FIELD_KINDS, FieldKind, PAGE_FIELD_KINDS,
@@ -309,6 +316,10 @@ pub enum BlockError {
     /// The title holds U+0000, which PostgreSQL cannot store in text.
     #[error("the title holds the character U+0000")]
     NulInTitle,
+    /// A field's name or a text in its value holds U+0000, which PostgreSQL cannot store
+    /// in `jsonb`.
+    #[error("a field holds the character U+0000")]
+    NulInFields,
     /// A field of a card has a value of the wrong kind: `icon` a string, `isTemplate` a
     /// boolean (or either `null`).
     #[error("the field {field} of a card must be {expected}")]
@@ -429,6 +440,13 @@ pub enum BlockError {
     #[error("the course would have more than {limit} units")]
     TooManyUnits {
         /// The most units the course may have.
+        limit: u32,
+    },
+    /// The board would have more cards than it may ([`crate::CARDS_PER_BOARD`]): its
+    /// cards that are no templates, those in the trash not counted.
+    #[error("the board would have more than {limit} cards")]
+    TooManyCards {
+        /// The most cards the board may have.
         limit: u32,
     },
     /// The parent of a card is no ordinary card of its board.
@@ -557,7 +575,7 @@ pub struct Block {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        deserialize_with = "number_as_sent"
+        deserialize_with = "card_number_as_sent"
     )]
     pub number: Option<u32>,
     /// For a comment whose body was changed: when that last happened, in milliseconds
@@ -574,7 +592,7 @@ pub struct Block {
 /// # Errors
 ///
 /// Returns the deserializer's error if what is there is no JSON.
-pub(crate) fn number_as_sent<'de, D>(deserializer: D) -> Result<Option<u32>, D::Error>
+pub fn card_number_as_sent<'de, D>(deserializer: D) -> Result<Option<u32>, D::Error>
 where
     D: serde::Deserializer<'de>,
 {
@@ -586,14 +604,6 @@ where
 }
 
 impl Block {
-    /// Whether the block's `isTemplate` is the JSON `true`, of a block of any type: for
-    /// a card, that it is a template of its board's cards. A block without the field, or
-    /// with another value, is no template.
-    #[must_use]
-    pub fn is_template(&self) -> bool {
-        self.fields.get("isTemplate") == Some(&Value::Bool(true))
-    }
-
     /// Whether the block has a number on its board: a card that is no template of its
     /// board's cards ([`Block::is_template`]). The first card stored on a board gets 1
     /// and each one stored after it the next number; a card keeps its number while it is
@@ -616,14 +626,18 @@ impl Block {
     }
 
     /// The block as it leaves the server: without a number it does not take now
-    /// ([`Self::takes_number`]). A card template keeps its number in storage, to have it
-    /// again once it is a card again; no response, broadcast, webhook or archive shows
-    /// it until then. Asked where a block leaves, not where it is read.
+    /// ([`Self::takes_number`]), nor a field a block of its type may not have now
+    /// ([`Self::drop_malformed_fields`]: a view's member that no view has any more, as a
+    /// board stored before may hold, or a card's place too long). A card template keeps
+    /// its number in storage, to have it again once it is a card again; no response,
+    /// broadcast, webhook or archive shows it until then, and an archive the server
+    /// writes is one it reads back. Asked where a block leaves, not where it is read.
     #[must_use]
     pub fn outward(mut self) -> Self {
         if !self.takes_number() {
             self.number = None;
         }
+        self.drop_malformed_fields();
         self
     }
 
@@ -632,8 +646,8 @@ impl Block {
     /// # Errors
     ///
     /// Returns a [`BlockError`] if the board identifier is empty, the title or the
-    /// serialized fields exceed their size limits (the latter by type), the title holds
-    /// U+0000, the fields hold `properties` that are not well-formed card property
+    /// serialized fields exceed their size limits (the latter by type), the title or the
+    /// fields hold U+0000, the fields hold `properties` that are not well-formed card property
     /// values, or the block is a card whose `icon` or `isTemplate` is of another kind
     /// (a string and a boolean, or `null`), or an entry without a `date` that is a day
     /// and its title, or with a `mood`, `weather` or `place` it may not have
@@ -706,6 +720,13 @@ impl Block {
                 if fields_json.chars().count() <= self.block_type.fields_max_chars() => {}
             _ => return Err(BlockError::FieldsSizeLimitExceeded),
         }
+        if self
+            .fields
+            .iter()
+            .any(|(name, value)| name.contains('\0') || crate::allowlist::holds_nul(value))
+        {
+            return Err(BlockError::NulInFields);
+        }
         if self.block_type == BlockType::View {
             validate_view_fields(&self.fields)?;
         }
@@ -723,11 +744,11 @@ impl Block {
             let mut dropped = drop_malformed_view_fields(&mut self.fields);
             if self
                 .fields
-                .get("properties")
+                .get(CARD_VALUES_FIELD)
                 .is_some_and(|v| !v.is_object())
             {
-                self.fields.remove("properties");
-                dropped.push("properties".to_owned());
+                self.fields.remove(CARD_VALUES_FIELD);
+                dropped.push(CARD_VALUES_FIELD.to_owned());
             }
             return dropped;
         }
@@ -736,7 +757,7 @@ impl Block {
             .fields
             .iter()
             .filter(|(field, value)| match field.as_str() {
-                "properties" => !value.is_object(),
+                CARD_VALUES_FIELD => !value.is_object(),
                 field => is_card && !is_card_field_of_its_kind(field, value),
             })
             .map(|(field, _)| field.clone())
@@ -759,7 +780,7 @@ impl Block {
         if let Some(body) = self.body.as_mut() {
             body.clear_mentions();
         }
-        if let Some(Value::Object(values)) = self.fields.get_mut("properties") {
+        if let Some(values) = self.card_values_mut() {
             people.hide_values(values);
         }
         if self.block_type == BlockType::View {
@@ -781,9 +802,7 @@ impl Block {
 
     /// The stored names of the files the block shows, each once: the file of an
     /// attachment block (`fileId`, or failing that `attachmentId`), and the images and
-    /// file blocks of the body. The store's migration of file references
-    /// (`0003_file_refs.sql`) put down the same rule in SQL, with the image blocks of
-    /// then.
+    /// file blocks of the body.
     #[must_use]
     pub fn shown_files(&self) -> Vec<String> {
         if self.block_type == BlockType::Attachment {
@@ -796,19 +815,6 @@ impl Block {
         self.body
             .as_ref()
             .map_or_default(|body| body.file_ids().into_iter().map(str::to_owned).collect())
-    }
-
-    /// The stored name of the file of an attachment block: its `fileId`, or failing that
-    /// its `attachmentId`; `None` for an empty name and for a block of another type.
-    #[must_use]
-    pub fn attachment_file(&self) -> Option<&str> {
-        if self.block_type != BlockType::Attachment {
-            return None;
-        }
-        ["fileId", "attachmentId"]
-            .iter()
-            .find_map(|key| self.fields.get(*key).and_then(serde_json::Value::as_str))
-            .filter(|name| !name.is_empty())
     }
 }
 
@@ -867,11 +873,11 @@ impl PropertyChanges {
     /// Applies the changes to the `properties` field of a block's fields, made an empty
     /// object first if it is absent or no object and there is a value to set.
     fn apply_to_fields(&self, fields: &mut JsonMap) {
-        if self.updated.is_empty() && !fields.get("properties").is_some_and(Value::is_object) {
+        if self.updated.is_empty() && fields.card_values().is_none() {
             return;
         }
         let properties = fields
-            .entry("properties")
+            .entry(CARD_VALUES_FIELD)
             .or_insert_with(|| Value::Object(JsonMap::new()));
         if !properties.is_object() {
             *properties = Value::Object(JsonMap::new());

@@ -1,5 +1,6 @@
 /** A small, public world using the same memory backend as the application's tests. */
 import { DEFAULT_ACCOUNT_SETTINGS } from '$lib/logic/account-settings.ts';
+import { spreadOrders } from '$lib/logic/card-places.ts';
 import { createBoardView, relationLink, type Container, type BoardView } from '$lib/logic/wire.ts';
 import { getLocale } from '$lib/i18n/paraglide/runtime.js';
 import { Workspace } from '$lib/state/index.ts';
@@ -79,6 +80,7 @@ export function exampleWorkspace({
     createdBy: 'example-reader',
     modifiedBy: 'example-reader',
     visibility: 'private',
+    kind: 'board',
     minimumRole: 'editor',
     title: 'Example board with a long name · 이름이 긴 예시 보드',
     description: '',
@@ -128,7 +130,6 @@ export function exampleWorkspace({
       shownProperties: ['status', 'due'],
       visibleGroups: ['todo', 'done', ''],
       hiddenGroups: [],
-      cardOrder: Array.from({ length: count }, (_, index) => `example-card-${index + 1}`),
       ...(filtered ? { filter: GROUPED_FILTER } : {}),
     },
   });
@@ -160,8 +161,10 @@ function seedCards(
 ): void {
   let previousDated: string | undefined;
   let variedIndex = 0;
+  const orders = spreadOrders(count);
   for (let index = 1; index <= count; index += 1) {
     const card = exampleCard(index);
+    card.fields.order = orders[index - 1];
     if (index === 1) card.title += ' — Long example / 긴 예시'.repeat(5);
     card.fields.properties.status = index % 3 === 0 ? 'done' : 'todo';
     const dated = index % 5 !== 0;

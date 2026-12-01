@@ -20,3 +20,8 @@ export function takeWriteToday(diaryId: string, now = Date.now()): boolean {
   asked = undefined;
   return ask?.diaryId === diaryId && now - ask.at < ASK_WAITS;
 }
+
+/** Clears any pending write-today diary ask on sign-out or session expiry. */
+export function forgetWriteToday(): void {
+  asked = undefined;
+}

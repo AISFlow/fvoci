@@ -235,7 +235,8 @@ pub async fn keys(fetcher: &Fetcher, discovery: &Discovery) -> Result<Keys, Prov
     ))
 }
 
-/// What the server takes from an ID token that holds.
+/// What the server takes from an ID token that holds. No text of it holds U+0000, which
+/// PostgreSQL keeps in no text and SQLite would: both stores take the same sign-ins.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IdClaims {
     /// The issuer the token names (`iss`), which is the provider's.
@@ -362,20 +363,29 @@ pub fn verify_id_token(
     if claims.sub.len() > MAXIMUM_SUBJECT_BYTES {
         return Err(invalid("subject longer than 255 bytes"));
     }
+    // Who the person is is kept as it came; with U+0000 it could not be kept.
+    if claims.sub.contains('\0') {
+        return Err(invalid("subject holds U+0000"));
+    }
     Ok(IdClaims {
         issuer: claims.iss,
         subject: claims.sub,
         // An address longer than an account's may be is none: it is kept nowhere, and a
         // newcomer without one is refused as one without an address.
-        email: claims
-            .email
-            .filter(|email| email.trim().len() <= MAXIMUM_EMAIL_BYTES),
+        email: kept(claims.email).filter(|email| email.trim().len() <= MAXIMUM_EMAIL_BYTES),
         email_verified: claims.email_verified,
-        name: claims.name,
-        given_name: claims.given_name,
-        family_name: claims.family_name,
-        preferred_username: claims.preferred_username,
+        name: kept(claims.name),
+        given_name: kept(claims.given_name),
+        family_name: kept(claims.family_name),
+        preferred_username: kept(claims.preferred_username),
     })
+}
+
+/// A text the token gives of the person, unless it holds U+0000: then none, as if the
+/// token gave none. A sign-in held while the organization moves to its provider keeps
+/// these texts as they came (`App::hold_if_moving`).
+fn kept(text: Option<String>) -> Option<String> {
+    text.filter(|text| !text.contains('\0'))
 }
 
 /// The key that signed a token of `alg` with the key identifier `kid`: the one with

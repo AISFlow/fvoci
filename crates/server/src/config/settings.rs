@@ -9,7 +9,9 @@ use std::time::Duration;
 use anyhow::bail;
 use fvoci_store::DbType;
 
-use super::{Configuration, ORG_CREATION_FIRST_USER_ONLY, ORG_CREATION_OPEN, TrustedProxies};
+use super::{
+    Configuration, LegalLinks, ORG_CREATION_FIRST_USER_ONLY, ORG_CREATION_OPEN, TrustedProxies,
+};
 use crate::auth::token::{Origins, origin_of};
 
 /// Whether the server holds one organization or takes in several: `org_creation`.
@@ -91,6 +93,7 @@ pub struct Settings {
     trusted_proxies: TrustedProxies,
     largest_file: NonZeroU64,
     largest_import: NonZeroU64,
+    legal: LegalLinks,
     websocket_ping: Option<Duration>,
 }
 
@@ -103,6 +106,7 @@ pub(super) struct Read {
     pub(super) trusted_proxies: TrustedProxies,
     pub(super) largest_file: NonZeroU64,
     pub(super) largest_import: NonZeroU64,
+    pub(super) legal: LegalLinks,
 }
 
 impl Settings {
@@ -120,6 +124,7 @@ impl Settings {
             trusted_proxies: read.trusted_proxies,
             largest_file: read.largest_file,
             largest_import: read.largest_import,
+            legal: read.legal,
             websocket_ping,
         }
     }
@@ -177,6 +182,12 @@ impl Settings {
     #[must_use]
     pub fn largest_import(&self) -> NonZeroU64 {
         self.largest_import
+    }
+
+    /// The pages of the server's terms (`terms_url`, `privacy_url`).
+    #[must_use]
+    pub fn legal(&self) -> &LegalLinks {
+        &self.legal
     }
 
     /// How often the websockets are pinged (`websocket_ping_seconds`); `None` where they

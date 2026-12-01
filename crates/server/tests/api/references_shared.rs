@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
+use crate::blocks::shared_blocks_of;
 use crate::common::{Client, Setup, TEST_WORKSPACE_ID, TEST_WS, TestServer, UNKNOWN_ID};
 use crate::references::{HIDDEN, made};
 use crate::references_to::{body_naming, card_names, card_of, comment_naming};
@@ -116,14 +117,8 @@ async fn a_reader_by_a_link_is_told_of_the_cards_of_the_board_and_of_nothing_els
     };
     let anonymous = th.anonymous();
     for reader in [&anonymous, &th.client2, owner] {
-        let all = reader
-            .get(&format!(
-                "/shared/{board}/blocks?all=true&readToken={token}"
-            ))
-            .await;
-        all.check_ok();
-        tells_nothing(&all.text(), "every block");
-        let blocks = all.value();
+        let blocks = Value::from(shared_blocks_of(reader, board, token).await);
+        tells_nothing(&blocks.to_string(), "every block");
         assert_eq!(
             references_in(&block_of(&blocks, source)["body"]),
             shared.kept

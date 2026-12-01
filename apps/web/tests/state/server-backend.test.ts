@@ -5,9 +5,10 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { serverBackend } from './support.ts';
+import { browserTravelsTo, serverBackend } from './support.ts';
 import { cardOfBlock } from '$lib/api/convert.ts';
-import { Http } from '$lib/api/http.ts';
+import { Http, TIME_ZONE_HEADER } from '$lib/api/http.ts';
+import { browserTimeZone } from '$lib/regional.ts';
 import { isBackendError } from '$lib/state/index.ts';
 
 interface Sent {
@@ -67,6 +68,52 @@ describe('the server backend', () => {
       password: 'secret pass',
     });
     expect(sent[0]?.headers['X-Requested-With']).toBe('XMLHttpRequest');
+  });
+
+  it("tells the server the device's time zone with every request, reading or changing", async () => {
+    const sent = serve(undefined, 204);
+    const backend = serverBackend('/base');
+    await backend.signIn('ann', 'secret pass');
+    await backend.organizations().catch(() => undefined);
+    expect(sent).toHaveLength(2);
+    for (const request of sent) {
+      expect(request.headers[TIME_ZONE_HEADER], request.method).toBe(browserTimeZone());
+    }
+  });
+
+  it('tells no time zone where the browser has none the server takes', async () => {
+    for (const zone of ['', 'auto', 'Mars/Olympus', 'A'.repeat(65)]) {
+      browserTravelsTo(zone);
+      const sent = serve(undefined, 204);
+      await serverBackend('/base').signIn('ann', 'secret pass');
+      expect(sent[0]?.headers[TIME_ZONE_HEADER], JSON.stringify(zone)).toBeUndefined();
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('sends the request all the same where the browser cannot tell its zone', async () => {
+    vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockImplementation(() => {
+      throw new RangeError('no zone');
+    });
+    const sent = serve(undefined, 204);
+    await serverBackend('/base').signIn('ann', 'secret pass');
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.headers[TIME_ZONE_HEADER]).toBeUndefined();
+    expect(sent[0]?.headers['X-Requested-With']).toBe('XMLHttpRequest');
+    vi.restoreAllMocks();
+  });
+
+  it('looks a zone up once while it stays the same', async () => {
+    const created = vi.spyOn(Intl, 'DateTimeFormat');
+    const sent = serve(undefined, 204);
+    const backend = serverBackend('/base');
+    await backend.signIn('ann', 'secret pass');
+    const first = created.mock.calls.length;
+    await backend.signIn('ann', 'secret pass');
+    await backend.signIn('ann', 'secret pass');
+    expect(sent).toHaveLength(3);
+    expect(created.mock.calls.length - first, 'one read of the zone for each request').toBe(2);
+    vi.restoreAllMocks();
   });
 
   it('lists the shared organizations the reader is a member of', async () => {
@@ -640,14 +687,14 @@ describe('the problems of the server', () => {
 
 describe('changing a view on the server', () => {
   it('patches the view in one PATCH request without extra GET round-trips', async () => {
-    const sent = serve({ ...BLOCK, id: 'v', type: 'view', fields: { cardOrder: ['c2', 'c1'] } });
+    const sent = serve({ ...BLOCK, id: 'v', type: 'view', fields: { hiddenGroups: ['o2', 'o1'] } });
     const view = await serverBackend('').patchView('b', 'v', {
-      updatedFields: { cardOrder: ['c2', 'c1'] },
+      updatedFields: { hiddenGroups: ['o2', 'o1'] },
     });
     expect(sent.map((one) => [one.method, one.url, one.body])).toEqual([
-      ['PATCH', '/api/v1/w/w1/boards/b/views/v', { updatedFields: { cardOrder: ['c2', 'c1'] } }],
+      ['PATCH', '/api/v1/w/w1/boards/b/views/v', { updatedFields: { hiddenGroups: ['o2', 'o1'] } }],
     ]);
-    expect(view.fields.cardOrder).toEqual(['c2', 'c1']);
+    expect(view.fields.hiddenGroups).toEqual(['o2', 'o1']);
   });
 
   it('sends a view only what a view patch has', async () => {
@@ -668,7 +715,7 @@ describe('changing a view on the server', () => {
     parentId: '',
     type: 'view',
     title: 'Board',
-    fields: { cardOrder: ['c1', 'c2'] },
+    fields: { hiddenGroups: ['o1', 'o2'] },
   };
 
   it('propagates 404 when the server refuses the view patch', async () => {
@@ -677,7 +724,7 @@ describe('changing a view on the server', () => {
       404,
     );
     const refused = await serverBackend('')
-      .patchView('b', 'v', { updatedFields: { cardOrder: [] } })
+      .patchView('b', 'v', { updatedFields: { hiddenGroups: [] } })
       .catch((error: unknown) => error);
     expect(isBackendError(refused) && refused.status).toBe(404);
     expect(sent.map((one) => one.method)).toEqual(['PATCH']);
@@ -687,13 +734,13 @@ describe('changing a view on the server', () => {
     const backend = serverBackend('');
     serve([VIEW]);
     await backend.views('b');
-    const sent = serve({ ...VIEW, fields: { cardOrder: ['c2', 'c1'] } });
+    const sent = serve({ ...VIEW, fields: { hiddenGroups: ['o2', 'o1'] } });
     const view = await backend.patchView('b', 'v', {
-      updatedFields: { cardOrder: ['c2', 'c1'] },
+      updatedFields: { hiddenGroups: ['o2', 'o1'] },
     });
     expect(sent).toHaveLength(1);
     expect(view.title).toBe('Board');
-    expect(view.fields.cardOrder).toEqual(['c2', 'c1']);
+    expect(view.fields.hiddenGroups).toEqual(['o2', 'o1']);
   });
 
   it('makes a view via the fractional-indexed views route', async () => {
@@ -726,12 +773,12 @@ describe('changing a view on the server', () => {
     });
     const backend = serverBackend('');
     await Promise.all([
-      backend.patchView('b', 'v', { updatedFields: { cardOrder: ['a'] } }),
-      backend.patchView('b', 'v', { updatedFields: { cardOrder: ['b'] } }),
+      backend.patchView('b', 'v', { updatedFields: { hiddenGroups: ['a'] } }),
+      backend.patchView('b', 'v', { updatedFields: { hiddenGroups: ['b'] } }),
     ]);
     expect(order).toEqual([
-      'PATCH {"updatedFields":{"cardOrder":["a"]}}',
-      'PATCH {"updatedFields":{"cardOrder":["b"]}}',
+      'PATCH {"updatedFields":{"hiddenGroups":["a"]}}',
+      'PATCH {"updatedFields":{"hiddenGroups":["b"]}}',
     ]);
   });
 

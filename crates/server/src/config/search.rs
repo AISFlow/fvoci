@@ -1,6 +1,7 @@
-//! The search server what cards and pages say is found through (`search_*`): where it is,
-//! how the server signs in to it, and the index that is the server's there. Without
-//! `search_url` the database is searched. The secrets never appear in diagnostics.
+//! The search server what cards and pages say is found through (`search_*`): which kind
+//! it is, where it is, how the server signs in to it, and the index that is the
+//! server's there. Without `search_url` the database is searched. The secrets never
+//! appear in diagnostics.
 
 use std::fmt;
 use std::time::Duration;
@@ -11,8 +12,9 @@ use serde_json::{Map, Value};
 
 use super::mail::loopback_address;
 
-pub(super) const ENV_KEYS: [(&str, super::EnvKind); 7] = [
+pub(super) const ENV_KEYS: [(&str, super::EnvKind); 8] = [
     ("search_url", super::EnvKind::Text),
+    ("search_engine", super::EnvKind::Text),
     ("search_username", super::EnvKind::Text),
     ("search_password", super::EnvKind::Text),
     ("search_api_key", super::EnvKind::Text),
@@ -31,6 +33,36 @@ const SEARCH_TIMEOUT: Duration = Duration::from_secs(3);
 /// The longest name an index may have here; the search servers take up to 255 bytes.
 const MAX_INDEX_NAME: usize = 100;
 
+/// The name of [`SearchEngine::OpenSearch`] as `search_engine` says it.
+const OPENSEARCH: &str = "opensearch";
+/// The name of [`SearchEngine::Meilisearch`] as `search_engine` says it.
+const MEILISEARCH: &str = "meilisearch";
+
+/// Which kind of search server the keys name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SearchEngine {
+    /// Elasticsearch or `OpenSearch`, with the nori analysis plugin: the default.
+    #[default]
+    OpenSearch,
+    /// Meilisearch, which takes no HTTP Basic and signs requests in by `Bearer`.
+    Meilisearch,
+}
+
+impl SearchEngine {
+    /// The engine `name` says: exactly `opensearch` or `meilisearch`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming the key and the names it takes.
+    fn parse(name: &str) -> anyhow::Result<Self> {
+        match name {
+            OPENSEARCH => Ok(Self::OpenSearch),
+            MEILISEARCH => Ok(Self::Meilisearch),
+            _ => bail!("search_engine must be \"{OPENSEARCH}\" or \"{MEILISEARCH}\""),
+        }
+    }
+}
+
 /// The keys of the search server, flattened into the main configuration file.
 #[derive(Clone, Deserialize)]
 #[cfg_attr(test, derive(serde::Serialize))]
@@ -39,12 +71,17 @@ pub struct SearchSettings {
     /// The scheme, host and port of the search server; empty for searching the
     /// database.
     pub search_url: String,
-    /// The user the server signs in as (HTTP Basic), with `search_password`.
+    /// Which kind of search server it is: `opensearch` (Elasticsearch or
+    /// `OpenSearch`, the default) or `meilisearch`.
+    pub search_engine: String,
+    /// The user the server signs in as (HTTP Basic), with `search_password`. Not for
+    /// Meilisearch.
     pub search_username: String,
     /// That user's password; omitted from debug output.
     pub search_password: String,
-    /// An Elasticsearch API key, in its encoded form, in place of a user and a
-    /// password; omitted from debug output.
+    /// An API key in place of a user and a password, sent as `Authorization: ApiKey`
+    /// to Elasticsearch and `OpenSearch` (its encoded form) and as
+    /// `Authorization: Bearer` to Meilisearch; omitted from debug output.
     pub search_api_key: String,
     /// The index that is this server's, which it makes, and makes again.
     pub search_index: String,
@@ -69,6 +106,7 @@ impl Default for SearchSettings {
     fn default() -> Self {
         Self {
             search_url: String::new(),
+            search_engine: OPENSEARCH.to_owned(),
             search_username: String::new(),
             search_password: String::new(),
             search_api_key: String::new(),
@@ -85,6 +123,7 @@ impl fmt::Debug for SearchSettings {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("SearchSettings")
             .field("search_url", &shown_url(&self.search_url))
+            .field("search_engine", &self.search_engine)
             .field("search_username", &self.search_username)
             .field("search_index", &self.search_index)
             .field("search_ca_file", &self.search_ca_file)
@@ -110,6 +149,8 @@ pub enum SearchCredentials {
     },
     /// `Authorization: ApiKey`, which Elasticsearch takes.
     ApiKey(String),
+    /// `Authorization: Bearer`, which Meilisearch takes.
+    Bearer(String),
 }
 
 impl fmt::Debug for SearchCredentials {
@@ -119,6 +160,7 @@ impl fmt::Debug for SearchCredentials {
             Self::None => "None",
             Self::Basic { .. } => "Basic",
             Self::ApiKey(_) => "ApiKey",
+            Self::Bearer(_) => "Bearer",
         })
     }
 }
@@ -126,6 +168,8 @@ impl fmt::Debug for SearchCredentials {
 /// The search server as the keys name it, checked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SearchServer {
+    /// Which kind of search server it is.
+    pub engine: SearchEngine,
     /// `scheme://host[:port]`, without a trailing slash.
     pub url: String,
     /// How the server signs in.
@@ -146,12 +190,15 @@ impl SearchSettings {
     ///
     /// # Errors
     ///
-    /// Returns an error naming the key, never a secret's value, if the address is not
-    /// `https://host[:port]` (or plain `http` to a loopback address), if both ways of
-    /// signing in are given or one of a user and a password is missing, if the index
-    /// has a name the search servers do not take, or if a key of the search server is
-    /// set without `search_url`.
+    /// Returns an error naming the key, never a secret's value, if `search_engine` names
+    /// no engine, if the address is not `https://host[:port]` (or plain `http` to a
+    /// loopback address), if both ways of signing in are given or one of a user and a
+    /// password is missing, if a user or a password is given for Meilisearch, if the
+    /// index has a name the search servers do not take, if Meilisearch is given no key
+    /// at an address that is not a loopback one, or if a key of the search server is set
+    /// without `search_url`.
     pub fn server(&self) -> anyhow::Result<Option<SearchServer>> {
+        let engine = SearchEngine::parse(&self.search_engine)?;
         if !self.enabled() {
             let set = [
                 ("search_username", &self.search_username),
@@ -164,13 +211,29 @@ impl SearchSettings {
             if let Some((key, _)) = set {
                 bail!("{key} is set, but search_url is not");
             }
+            if engine != SearchEngine::default() {
+                bail!("search_engine is set, but search_url is not");
+            }
             return Ok(None);
         }
         let ca_file =
             (!self.search_ca_file.trim().is_empty()).then(|| self.search_ca_file.trim().to_owned());
+        let (url, loopback) = self.url()?;
+        let credentials = self.credentials(engine)?;
+        if engine == SearchEngine::Meilisearch
+            && credentials == SearchCredentials::None
+            && !loopback
+        {
+            bail!(
+                "search_api_key is not given for search_engine \"{MEILISEARCH}\": a \
+                 Meilisearch without a key is taken only on this machine, at a loopback \
+                 address such as 127.0.0.1"
+            );
+        }
         Ok(Some(SearchServer {
-            url: self.url()?,
-            credentials: self.credentials()?,
+            engine,
+            url,
+            credentials,
             index: self.index()?,
             ca_file,
         }))
@@ -178,8 +241,8 @@ impl SearchSettings {
 
     /// `search_url`, checked as `mail_api_endpoint` is: the requests carry the
     /// server's credentials and what cards and pages say, so plain `http` goes to a loopback
-    /// address only, written as one.
-    fn url(&self) -> anyhow::Result<String> {
+    /// address only, written as one. Returns it, and whether it is a loopback address.
+    fn url(&self) -> anyhow::Result<(String, bool)> {
         let refused = || {
             anyhow!(
                 "search_url must be https://host[:port] (http only to a loopback address \
@@ -187,7 +250,8 @@ impl SearchSettings {
             )
         };
         let url = reqwest::Url::parse(&self.search_url).map_err(|_| refused())?;
-        let plain_to_here = url.scheme() == "http" && loopback_address(&url).is_some();
+        let loopback = loopback_address(&url).is_some();
+        let plain_to_here = url.scheme() == "http" && loopback;
         if !(url.scheme() == "https" || plain_to_here)
             || url.path() != "/"
             || url.query().is_some()
@@ -198,11 +262,18 @@ impl SearchSettings {
         {
             return Err(refused());
         }
-        Ok(url.as_str().trim_end_matches('/').to_owned())
+        Ok((url.as_str().trim_end_matches('/').to_owned(), loopback))
     }
 
-    fn credentials(&self) -> anyhow::Result<SearchCredentials> {
+    fn credentials(&self, engine: SearchEngine) -> anyhow::Result<SearchCredentials> {
         let basic = !self.search_username.is_empty() || !self.search_password.is_empty();
+        if basic && engine == SearchEngine::Meilisearch {
+            bail!(
+                "search_username and search_password are not used with search_engine \
+                 \"{MEILISEARCH}\", which takes no HTTP Basic: give search_api_key, or \
+                 neither for a server on this machine that takes anybody"
+            );
+        }
         if basic && !self.search_api_key.is_empty() {
             bail!("search_api_key is set together with search_username or search_password");
         }
@@ -216,7 +287,11 @@ impl SearchSettings {
             bail!("search_password has a character it cannot have");
         }
         if !self.search_api_key.is_empty() {
-            return Ok(SearchCredentials::ApiKey(self.search_api_key.clone()));
+            let key = self.search_api_key.clone();
+            return Ok(match engine {
+                SearchEngine::OpenSearch => SearchCredentials::ApiKey(key),
+                SearchEngine::Meilisearch => SearchCredentials::Bearer(key),
+            });
         }
         if !basic {
             return Ok(SearchCredentials::None);
@@ -427,6 +502,148 @@ mod tests {
             SearchCredentials::ApiKey("secret-key".to_owned())
         );
         assert_eq!(credentials, "Basic ApiKey");
+        let bearer = SearchSettings {
+            search_engine: "meilisearch".to_owned(),
+            search_api_key: "secret-key".to_owned(),
+            ..settings("https://search.example.test")
+        };
+        assert!(!format!("{bearer:?}").contains("secret"), "{bearer:?}");
+        assert_eq!(
+            format!("{:?}", SearchCredentials::Bearer("secret-key".to_owned())),
+            "Bearer"
+        );
+    }
+
+    #[test]
+    fn the_engine_is_one_of_two_names_and_opensearch_where_none_is_given() {
+        let engine = |name: &str| {
+            SearchSettings {
+                search_engine: name.to_owned(),
+                search_api_key: "secret-key".to_owned(),
+                ..settings("https://search.example.test")
+            }
+            .server()
+            .map(|server| server.expect("a server").engine)
+            .map_err(|error| error.to_string())
+        };
+        assert_eq!(SearchSettings::default().search_engine, "opensearch");
+        assert_eq!(engine("opensearch"), Ok(SearchEngine::OpenSearch));
+        assert_eq!(engine("meilisearch"), Ok(SearchEngine::Meilisearch));
+        assert_eq!(
+            settings("https://search.example.test")
+                .server()
+                .expect("checked")
+                .expect("a server")
+                .engine,
+            SearchEngine::OpenSearch
+        );
+        for refused in ["", "elasticsearch", "Meilisearch", "meilisearch ", "solr"] {
+            let error = engine(refused).expect_err(refused);
+            assert!(error.contains("search_engine"), "{error}");
+            assert!(error.contains("meilisearch"), "{error}");
+        }
+        // A name that is wrong is refused with no search server named too.
+        let alone = SearchSettings {
+            search_engine: "solr".to_owned(),
+            ..SearchSettings::default()
+        };
+        assert!(alone.server().is_err());
+        // And so is a name that is not the default, without an address to apply to.
+        let alone = SearchSettings {
+            search_engine: "meilisearch".to_owned(),
+            ..SearchSettings::default()
+        };
+        let error = alone.server().expect_err("no address");
+        assert!(error.to_string().contains("search_engine"), "{error}");
+    }
+
+    #[test]
+    fn meilisearch_takes_a_bearer_key_or_nothing_and_never_a_user() {
+        let with = |username: &str, password: &str, api_key: &str| {
+            SearchSettings {
+                search_engine: "meilisearch".to_owned(),
+                search_username: username.to_owned(),
+                search_password: password.to_owned(),
+                search_api_key: api_key.to_owned(),
+                ..settings("http://127.0.0.1:7700")
+            }
+            .server()
+            .map(|server| server.expect("a server").credentials)
+            .map_err(|error| error.to_string())
+        };
+        assert_eq!(with("", "", ""), Ok(SearchCredentials::None));
+        // Without a key, a Meilisearch is taken at a loopback address only.
+        let at = |url: &str, api_key: &str| {
+            SearchSettings {
+                search_engine: "meilisearch".to_owned(),
+                search_api_key: api_key.to_owned(),
+                ..settings(url)
+            }
+            .server()
+            .map(|server| server.expect("a server").credentials)
+            .map_err(|error| error.to_string())
+        };
+        for loopback in [
+            "http://127.0.0.1:7700",
+            "http://[::1]:7700",
+            "https://127.0.0.1:7700",
+        ] {
+            assert_eq!(at(loopback, ""), Ok(SearchCredentials::None), "{loopback}");
+        }
+        for elsewhere in ["https://search.example.test", "https://203.0.113.7:7700"] {
+            let error = at(elsewhere, "").expect_err(elsewhere);
+            assert!(error.contains("search_api_key"), "{error}");
+            assert!(error.contains("loopback"), "{error}");
+            assert_eq!(
+                at(elsewhere, "secret-key"),
+                Ok(SearchCredentials::Bearer("secret-key".to_owned())),
+                "{elsewhere}"
+            );
+        }
+        // OpenSearch and Elasticsearch are as they were: no key and no user is taken.
+        assert_eq!(
+            settings("https://search.example.test")
+                .server()
+                .expect("checked")
+                .expect("a server")
+                .credentials,
+            SearchCredentials::None
+        );
+        assert_eq!(
+            with("", "", "secret-key"),
+            Ok(SearchCredentials::Bearer("secret-key".to_owned()))
+        );
+        for (username, password, api_key) in [
+            ("fvoci", "secret-pass", ""),
+            ("fvoci", "", ""),
+            ("", "secret-pass", ""),
+            ("fvoci", "secret-pass", "secret-key"),
+        ] {
+            let error = with(username, password, api_key).expect_err("no HTTP Basic");
+            assert!(error.contains("search_username"), "{error}");
+            assert!(error.contains("HTTP Basic"), "{error}");
+            assert!(!error.contains("secret"), "{error}");
+        }
+        // The same keys of Elasticsearch and OpenSearch are as they were.
+        let opensearch = SearchSettings {
+            search_username: "fvoci".to_owned(),
+            search_password: "secret-pass".to_owned(),
+            ..settings("https://search.example.test")
+        };
+        assert_eq!(
+            opensearch
+                .server()
+                .expect("checked")
+                .expect("a server")
+                .credentials,
+            SearchCredentials::Basic {
+                username: "fvoci".to_owned(),
+                password: "secret-pass".to_owned(),
+            }
+        );
+        let error = with("", "", "secret-key\nX-Other: 1").expect_err("a key with a line break");
+        assert!(error.contains("search_api_key"), "{error}");
+        assert!(!error.contains("secret"), "{error}");
     }
 
     #[test]

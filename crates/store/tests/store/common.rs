@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use fvoci_model::{Block, Container, ContainerVisibility, DuplicateAs, User, Workspace, new_id};
 use fvoci_store::testing::TestDatabase;
+use fvoci_store::testing::millis_sql;
 use fvoci_store::{DbType, Purged, Store, StoreError};
 use sqlx::postgres::PgConnection;
 use sqlx::sqlite::SqliteConnectOptions;
@@ -155,10 +156,12 @@ pub(crate) fn own_space() -> [Vec<String>; 4] {
 pub(crate) async fn own_space_shape(system: &Store, user_id: &str) -> [Vec<String>; 4] {
     let who = "CASE WHEN m.user_id = o.owner_id THEN 'owner' ELSE 'other' END || '|' || m.role";
     let queries = [
-        "SELECT o.kind || '|' || o.name || '|' \
-         || CASE WHEN o.deleted_at IS NULL THEN 'alive' ELSE CAST(o.deleted_at AS TEXT) END \
-         FROM organizations AS o WHERE"
-            .to_owned(),
+        format!(
+            "SELECT o.kind || '|' || o.name || '|' \
+             || CASE WHEN o.deleted_at IS NULL THEN 'alive' ELSE CAST({} AS TEXT) END \
+             FROM organizations AS o WHERE",
+            millis_sql("o.deleted_at")
+        ),
         "SELECT w.name || '|' \
          || CASE WHEN w.id = o.default_workspace_id THEN 'default' ELSE 'other' END || '|' \
          || CASE WHEN w.guest_invitations THEN 'guests' ELSE 'no guests' END \
@@ -265,17 +268,6 @@ impl TestStore {
         raw_connection(&self.database)
     }
 
-    /// A second store on this test's database, as the first is: connected anew (and so
-    /// migrating what the test put back to an older state) and reaching the rows of the
-    /// test's organization.
-    pub(crate) async fn reconnect(&self) -> Store {
-        Store::connect(db_type(), &self.database_connection())
-            .await
-            .expect("the store connects to the database again")
-            .for_org(&self.org_id)
-            .expect("an identifier")
-    }
-
     /// Closes the store and removes its database.
     pub(crate) async fn teardown(self) {
         self.store.close().await;
@@ -368,7 +360,7 @@ pub(crate) async fn duplicate_card(
         .prepare_card_duplicate(board_id, card_id, duplicate_as)
         .await?;
     store
-        .commit_card_duplicate(board_id, prepared.blocks, &[], user_id)
+        .commit_card_duplicate(board_id, card_id, prepared.blocks, &[], user_id)
         .await
 }
 

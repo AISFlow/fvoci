@@ -371,3 +371,147 @@ async fn a_diary_entry_body_is_told_as_its_summary() {
     );
     th.teardown().await;
 }
+
+/// A card of a body with an image, more text than a preview holds (of letters outside
+/// the basic plane too) and task items, on a board of the test workspace; `client2`'s
+/// user is its editor.
+async fn card_of_every_summary(th: &TestServer) -> (String, String) {
+    let board = th
+        .create_board(TEST_WORKSPACE_ID, ContainerVisibility::Private)
+        .await;
+    let image = crate::files::uploaded_id(
+        &crate::files::upload(&th.client, &board.id, "picture.png", b"png").await,
+    );
+    let words = "가나다😀 ".repeat(60);
+    let body = json!({"type": "doc", "content": [
+        {"type": "paragraph", "content": [{"type": "text", "text": words}]},
+        {"type": "image", "attrs": {"fileId": image}},
+        {"type": "taskList", "content": [task(Task::Done, "one"), task(Task::Open, "two")]},
+    ]});
+    let card: Value = th
+        .client
+        .post(
+            &format!("{TEST_WS}/boards/{}/cards", board.id),
+            &json!({"title": "Everything", "body": body}),
+        )
+        .await
+        .created_json();
+    let user2 = th.client2.me().await.id;
+    give(th, &board.id, &user2, "editor").await;
+    (
+        board.id,
+        card["id"].as_str().expect("an identifier").to_owned(),
+    )
+}
+
+/// The room's write tells of the card from what the store worked out of the body when
+/// it was written, without reading the body again: the message is the one the card read
+/// whole makes, image, preview cut where a list cuts it and task items alike, and its
+/// summary is what the card list says.
+#[tokio::test]
+async fn a_body_its_room_writes_is_told_as_the_card_read_whole_is() {
+    let th = Setup::local_mode().start().await.init_basic().await;
+    let me = th.client.me().await.id;
+    let (board_id, card_id) = card_of_every_summary(&th).await;
+    let mut listener = Socket::connect_as(&th.client).await;
+    subscribe_to_workspace(&th, &mut listener, TEST_WORKSPACE_ID, &me).await;
+    let mut writer = Peer::connect(&th.client2, 102).await;
+    writer.joined(TEST_WORKSPACE_ID, &card_id).await;
+    writer.write_acked("typed in the room").await;
+    th.app
+        .collab()
+        .write_body(&th.app, &card_id)
+        .await
+        .expect("the room's body is written");
+    let told = told_of(&mut listener, &card_id, "가나다").await;
+    assert_ne!(
+        told["summary"]["preview"]["imageFileId"],
+        json!(""),
+        "{told}"
+    );
+    assert_eq!(told["summary"]["tasksTotal"], json!(2), "{told}");
+
+    let whole = th.app.store().get_block(&card_id).await.expect("read");
+    assert!(
+        whole
+            .body
+            .as_ref()
+            .is_some_and(|body| body.text().contains("typed in the room")),
+        "the room's words were written"
+    );
+    th.app
+        .ws()
+        .broadcast_block_change(TEST_WORKSPACE_ID, &whole)
+        .await;
+    let as_whole = told_of(&mut listener, &card_id, "가나다").await;
+    assert_eq!(told, as_whole, "told as the card read whole is told");
+    assert_eq!(
+        told["summary"],
+        listed_summary(&th, &board_id, &card_id).await,
+        "the summary is what the card list says"
+    );
+    th.teardown().await;
+}
+
+/// Where the webhook test's receiver listens: the server's configuration is changed by
+/// a plain function, which finds the address here.
+static WEBHOOK_URL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// A body the room writes is still posted to the operator's webhooks whole: the store
+/// is asked for it again when a webhook is to post it.
+#[tokio::test]
+async fn a_body_its_room_writes_is_posted_to_the_webhooks_whole() {
+    let posted: std::sync::Arc<std::sync::Mutex<Vec<Value>>> = std::sync::Arc::default();
+    let keep = {
+        let posted = std::sync::Arc::clone(&posted);
+        move |axum::Json(block): axum::Json<Value>| async move {
+            posted.lock().expect("lock poisoned").push(block);
+        }
+    };
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .expect("a local port is free");
+    let address = listener.local_addr().expect("an address");
+    WEBHOOK_URL
+        .set(format!("http://{address}/hook"))
+        .expect("only one test sets the webhook address");
+    let serving = tokio::spawn(async move {
+        let hook = axum::Router::new().route("/hook", axum::routing::post(keep));
+        axum::serve(listener, hook)
+            .await
+            .expect("the receiver serves");
+    });
+    let th = Setup::native()
+        .configure(|config| {
+            config.block_change_webhooks = WEBHOOK_URL.get().into_iter().cloned().collect();
+        })
+        .start()
+        .await
+        .init_basic()
+        .await;
+    let (_board_id, card_id) = card_of_every_summary(&th).await;
+    let mut writer = Peer::connect(&th.client2, 102).await;
+    writer.joined(TEST_WORKSPACE_ID, &card_id).await;
+    writer.write_acked("typed in the room").await;
+    th.app
+        .collab()
+        .write_body(&th.app, &card_id)
+        .await
+        .expect("the room's body is written");
+    assert!(
+        th.app.finish_background(Duration::from_secs(10)).await,
+        "the webhook calls finish"
+    );
+    let posted = std::mem::take(&mut *posted.lock().expect("lock poisoned"));
+    let written = posted
+        .iter()
+        .rev()
+        .find(|block| block["id"] == card_id)
+        .unwrap_or_else(|| panic!("the card is posted: {posted:?}"));
+    assert!(
+        written["body"].to_string().contains("typed in the room"),
+        "posted with its body: {written}"
+    );
+    serving.abort();
+    th.teardown().await;
+}

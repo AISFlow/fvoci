@@ -12,6 +12,7 @@
 <script lang="ts">
   import { nameOfWorkspace } from '$lib/components/workspace-name.ts';
   import { m } from '$lib/i18n/paraglide/messages.js';
+  import { nameWindow } from '$lib/layout/window-title.svelte.ts';
   import type { OrgKind } from '$lib/state/index.ts';
   import { Button } from '$lib/ui/button/index.js';
 
@@ -29,6 +30,7 @@
   }
 
   let { name, others, onContinue, onOpenLinked, onGo }: Props = $props();
+  nameWindow(() => [m.account_sso_required_title()]);
 
   const uid = $props.id();
   let working = $state(false);

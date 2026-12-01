@@ -11,7 +11,7 @@ use fvoci_model::{AuditAction, LoginOrigin, OrgRole, Session};
 
 use crate::Store;
 use crate::audit::{self, AuditEntry};
-use crate::db::{FromRow, Id, LockRank, Row, RowLock, Scope};
+use crate::db::{FromRow, Id, LockRank, Row, RowLock, Scope, Time};
 use crate::error::StoreError;
 use crate::oidc::{
     self, Identity, Newcomers, OidcAccount, OidcRefusal, StoredProvider,
@@ -191,7 +191,7 @@ impl Store {
                 .push_bind(", ", &settings.issuer)
                 .push_bind(", ", &settings.client_id)
                 .push_bind(", ", &settings.sealed_client_secret)
-                .push_bind(", ", now)
+                .push_bind(", ", Time(now))
                 .push(
                     ") ON CONFLICT (org_id) DO UPDATE SET provider_id = excluded.provider_id, \
                      issuer = excluded.issuer, client_id = excluded.client_id, \
@@ -504,13 +504,13 @@ async fn is_made_just_now(
     );
     sql.bind(Id(session.session_id))
         .push_bind(" AND s.token_hash = ", session.token_digest)
-        .push_bind(" AND s.expires_at > ", session.now)
-        .push_bind(" AND s.last_used_at > ", session.idle_since)
+        .push_bind(" AND s.expires_at > ", Time(session.now))
+        .push_bind(" AND s.last_used_at > ", Time(session.idle_since))
         .push_bind(" AND s.user_id = ", Id(trier_id))
         .push_bind(" AND s.login_provider_id = ", Id(&provider.id))
         .push_bind(" AND s.login_org_id = ", Id(&provider.org_id))
         .push_bind(" AND s.login_revision = ", provider.revision)
-        .push_bind(" AND s.created_at >= ", binding.made_since);
+        .push_bind(" AND s.created_at >= ", Time(binding.made_since));
     sql.push_lock(scope.row_lock(LockRank::Users, trier_id, RowLock::Share.of("u")));
     scope.exists(sql).await
 }
@@ -538,7 +538,7 @@ impl FromRow for PendingProvider {
             issuer: row.text(1)?,
             client_id: row.text(2)?,
             sealed_client_secret: row.text(3)?,
-            created_at: row.int(4)?,
+            created_at: row.time(4)?,
         })
     }
 }

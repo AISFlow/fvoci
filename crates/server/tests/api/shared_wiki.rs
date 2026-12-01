@@ -177,7 +177,7 @@ async fn a_wiki_link_reads_no_blocks_or_cards_and_a_board_link_no_pages() {
     let board = made(owner, TEST_WS, "private", "a board").await;
     let board_token = th.share(&board.board).await;
     let anonymous = th.anonymous();
-    for rest in ["/blocks?all=true", "/cards", "/blocks?type=comment"] {
+    for rest in ["/blocks?type=view", "/cards", "/blocks?type=comment"] {
         anonymous.get(&shared.at(rest)).await.check_not_found();
     }
     for rest in ["pages", &format!("pages/{}", board.card)] {

@@ -278,12 +278,29 @@ reasons! {
     TooManyUnits => "too_many_units", "Too many units in the course";
     /// The course would have more chapters than a course may.
     TooManyChapters => "too_many_chapters", "Too many chapters in the course";
+    /// The board would have more cards than a board may.
+    TooManyCards => "too_many_cards", "Too many cards on the board";
     /// The account made as many organizations, which are in use, as one account may.
     TooManyOrganizations => "too_many_organizations", "Too many organizations made";
     /// The user has as many stars in the workspace as a user may.
     TooManyFavorites => "too_many_favorites", "Too many favorites in the workspace";
     /// The block is answered with as many different emoji as a block may.
     TooManyReactions => "too_many_reactions", "Too many emoji on the block";
+    /// The organization has its AI assistant turned off.
+    AiDisabled => "ai_disabled", "AI assistant turned off";
+    /// Neither the organization nor the server's operator gives the AI assistant an API
+    /// key.
+    AiNotConfigured => "ai_not_configured", "AI assistant not configured";
+    /// The organization's API key of the AI assistant does not open with the server's
+    /// key, which changed since it was stored.
+    AiKeyUnreadable => "ai_key_unreadable", "API key of the organization unreadable";
+    /// The provider of the AI assistant did not answer, or not in whole.
+    AiUnavailable => "ai_unavailable", "AI assistant unavailable";
+    /// The model declined to answer.
+    AiRefused => "ai_refused", "AI assistant declined";
+    /// The person, or the organization's members together, asked the AI assistant as
+    /// often in the last hour as they may.
+    AiRateLimited => "ai_rate_limited", "Too many requests to the AI assistant";
 }
 
 impl Reason {

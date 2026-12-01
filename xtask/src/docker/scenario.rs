@@ -11,7 +11,7 @@ use anyhow::{Context as _, Result, bail, ensure};
 use serde_json::{Value, json};
 
 use super::Trial;
-use crate::steps::{capture, interrupted, say};
+use crate::steps::{interrupted, say};
 
 /// What the card's body says.
 const BODY: &str = "결제 후 7일이 지나면 환불규정을 따라 처리합니다.";
@@ -111,7 +111,7 @@ impl<'a> Client<'a> {
         ];
         arguments.extend_from_slice(extra);
         arguments.push(&url);
-        let answer = capture("curl", &arguments)?;
+        let answer = super::curl(&arguments)?;
         if !answer.succeeded {
             bail!("{method} {path}: curl failed: {}", answer.error);
         }

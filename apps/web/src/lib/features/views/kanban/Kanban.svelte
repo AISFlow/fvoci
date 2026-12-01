@@ -27,7 +27,7 @@
   import { pane } from '$lib/layout/room.svelte.ts';
   import { moveItems, type ListOrder } from '$lib/logic/drop-target.ts';
   import type { BoardGroup } from '$lib/logic/group.ts';
-  import { whileHere, type CardDrop } from '$lib/state/index.ts';
+  import { newCardDraft, whileHere, type CardDrop } from '$lib/state/index.ts';
 
   import BulkBar from '../BulkBar.svelte';
   import { BULK_ROOM } from '../bulk-bar.ts';
@@ -79,7 +79,7 @@
   const sorted = $derived(view.fields.sort.length > 0);
   const face = $derived(faceContextOf(board, view));
 
-  const cardOrder = $derived(cards.map((card) => card.id));
+  const shownCardIds = $derived(cards.map((card) => card.id));
   const cardById = $derived(new Map(cards.map((card) => [card.id, card])));
 
   /**
@@ -148,7 +148,7 @@
       drop.shown = target;
     }
     if (cardIds.some((id) => selectedIds.includes(id))) selection.clear();
-    const place = index ?? sortedIndex(cardOrder, target, cardIds[0] ?? '', cardIds);
+    const place = index ?? sortedIndex(shownCardIds, target, cardIds[0] ?? '', cardIds);
     settling = listsAfterDrop(lists, cardIds, columnIdOf(optionId), place);
     try {
       await board.dropCards(drop);
@@ -172,8 +172,18 @@
 
   async function addCard(optionId: string): Promise<void> {
     if (!board.board || !groupBy) return;
-    const properties = propertiesForColumn(board.board, view, groupBy.id, optionId);
-    const card = await whileHere(board, () => board.createCard({ properties }));
+    const properties = propertiesForColumn(
+      board.board,
+      view,
+      groupBy.id,
+      optionId,
+      board.workspace.me?.id,
+    );
+    // The column's value, `''` for the column without one, comes over the default template's.
+    const column = { ...properties, [groupBy.id]: optionId };
+    const card = await whileHere(board, async () =>
+      board.createCard(await newCardDraft(board, view, column)),
+    );
     if (card) onOpenCard(card.id);
   }
 
@@ -222,7 +232,7 @@
     placement: () => (sorted ? 'list' : 'free'),
     sortedIndex: (itemId, listId, carried) =>
       sortedIndex(
-        cardOrder,
+        shownCardIds,
         lists.find((list) => list.id === listId)?.items ?? [],
         itemId,
         carried,
@@ -449,8 +459,13 @@
     <div data-testid="column-announcer" class="sr-only" aria-live="assertive" aria-atomic="true">
       {columnSort.announcement}
     </div>
+    <p data-testid="selection-status" class="sr-only" role="status">
+      {selectedIds.length > 0 && editable
+        ? m.bulk_selected_count({ count: selectedIds.length })
+        : ''}
+    </p>
     {#if selectedIds.length > 0 && editable}
-      <BulkBar {board} {view} {selection} />
+      <BulkBar {board} {view} {selection} liveCount={false} />
     {/if}
   </div>
 

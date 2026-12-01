@@ -8,6 +8,7 @@
   import UserRoundIcon from '@lucide/svelte/icons/user-round';
 
   import { m } from '$lib/i18n/paraglide/messages.js';
+  import { nameWindow } from '$lib/layout/window-title.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
 
   interface Props {
@@ -18,6 +19,7 @@
   }
 
   let { own, onAddBoard }: Props = $props();
+  nameWindow(() => [own ? m.own_space_name() : undefined]);
 </script>
 
 <div class="grid h-full place-items-center p-6 text-center" data-testid="workspace-start">

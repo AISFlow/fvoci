@@ -5,7 +5,7 @@ use std::hash::BuildHasher;
 
 use serde_json::Value;
 
-use crate::block::{Block, BlockType};
+use crate::block::{Block, BlockFields, BlockType, CONTENT_ORDER_FIELD};
 use crate::id::new_id;
 use crate::relation::{RELATION_LIMIT, RelationProperties, relation_link_card};
 
@@ -23,7 +23,7 @@ pub enum UnmatchedRelation {
 /// Gives every block a new identifier while keeping references between them intact.
 ///
 /// A reference is another block's identifier appearing as a `container_id`, a `parent_id`,
-/// inside the `contentOrder`, `cardOrder` or `defaultTemplateId` fields, or in a
+/// inside the `contentOrder` or `defaultTemplateId` fields, or in a
 /// reference of the body (a card or a page a body names). References to
 /// identifiers outside `blocks` are left as they are, so the tree keeps its shape and
 /// stays attached to whatever it pointed at.
@@ -98,7 +98,7 @@ pub(crate) fn renew_block_ids_told(
 }
 
 /// Collects every non-empty block identifier that `block` references (its board, its
-/// parent, its `cardOrder`/`contentOrder`/`defaultTemplateId` fields, its card relation
+/// parent, its `contentOrder`/`defaultTemplateId` fields, its card relation
 /// values under `relations`, and the references and board views inside its body) into
 /// `out`.
 ///
@@ -124,12 +124,7 @@ pub fn collect_block_references<S: BuildHasher>(
             insert(id);
         }
     }
-    if let Some(Value::Array(items)) = block.fields.get("cardOrder") {
-        for id in order_ids(items) {
-            insert(id);
-        }
-    }
-    if let Some(content_order) = block.fields.get("contentOrder") {
+    if let Some(content_order) = block.fields.content_order() {
         let Some(items) = content_order.as_array() else {
             return;
         };
@@ -137,7 +132,7 @@ pub fn collect_block_references<S: BuildHasher>(
             insert(id);
         }
     }
-    if let Some(Value::String(template_id)) = block.fields.get("defaultTemplateId") {
+    if let Some(template_id) = block.fields.default_template_id() {
         insert(template_id);
     }
 }
@@ -194,24 +189,22 @@ fn rewrite_block_non_relation_ids<S: BuildHasher>(
     renamed_or_same(&mut block.container_id);
     renamed_or_same(&mut block.parent_id);
 
-    for field in ["contentOrder", "cardOrder"] {
-        if let Some(Value::Array(items)) = block.fields.get_mut(field) {
-            for item in items {
-                match item {
-                    Value::String(id) => renamed_or_same(id),
-                    Value::Array(column) => {
-                        for cell in column {
-                            if let Value::String(id) = cell {
-                                renamed_or_same(id);
-                            }
+    if let Some(Value::Array(items)) = block.fields.get_mut(CONTENT_ORDER_FIELD) {
+        for item in items {
+            match item {
+                Value::String(id) => renamed_or_same(id),
+                Value::Array(column) => {
+                    for cell in column {
+                        if let Value::String(id) = cell {
+                            renamed_or_same(id);
                         }
                     }
-                    _ => {}
                 }
+                _ => {}
             }
         }
     }
-    if let Some(Value::String(template_id)) = block.fields.get_mut("defaultTemplateId") {
+    if let Some(template_id) = block.fields.default_template_id_mut() {
         renamed_or_same(template_id);
     }
     if let Some(body) = block.body.as_mut() {
@@ -231,13 +224,7 @@ fn referenced_ids<'b>(blocks: &'b [Block], relations: &RelationProperties) -> Ha
         if let Some(body) = &block.body {
             referenced.extend(body.linked_ids());
         }
-        // A view's card order names cards that nothing else may refer to: a card whose
-        // content is its body has no blocks below it.
-        if let Some(Value::Array(items)) = block.fields.get("cardOrder") {
-            referenced.extend(order_ids(items));
-        }
-
-        if let Some(content_order) = block.fields.get("contentOrder") {
+        if let Some(content_order) = block.fields.content_order() {
             let Some(items) = content_order.as_array() else {
                 // Non-array `contentOrder` stops scanning the rest of this block, including
                 // `defaultTemplateId`.
@@ -245,7 +232,7 @@ fn referenced_ids<'b>(blocks: &'b [Block], relations: &RelationProperties) -> Ha
             };
             referenced.extend(order_ids(items));
         }
-        if let Some(Value::String(template_id)) = block.fields.get("defaultTemplateId") {
+        if let Some(template_id) = block.fields.default_template_id() {
             referenced.insert(template_id);
         }
     }
@@ -275,10 +262,8 @@ fn rename_all_relations(
 
 /// The identifiers the relation values of a card name.
 fn related_ids<'b>(block: &'b Block, relations: &RelationProperties) -> Vec<&'b str> {
-    let (Some(properties), Some(Value::Object(values))) = (
-        relations.of(&block.container_id),
-        block.fields.get("properties"),
-    ) else {
+    let (Some(properties), Some(values)) = (relations.of(&block.container_id), block.card_values())
+    else {
         return Vec::new();
     };
     if block.block_type != BlockType::Card {
@@ -308,7 +293,7 @@ fn rename_relations(
     if block.block_type != BlockType::Card {
         return;
     }
-    let Some(Value::Object(values)) = block.fields.get_mut("properties") else {
+    let Some(values) = block.card_values_mut() else {
         return;
     };
     for property in properties {

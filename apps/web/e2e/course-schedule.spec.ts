@@ -99,11 +99,13 @@ function isoDateOffset(daysOffset: number): string {
 async function openLearningToday(page: Page): Promise<void> {
   const stage = await stageOf(page);
   if (stage === 'medium' && (await strip(page).isVisible())) {
-    await strip(page).getByTestId('strip-open-learning-today').click();
+    await strip(page).getByTestId('strip-open-today-hub').click();
   } else {
     await showSidebar(page);
-    await sidebar(page).getByTestId('open-learning-today').click();
+    await sidebar(page).getByTestId('open-today-hub').click();
   }
+  await expect(page.getByTestId('today-hub-page')).toBeVisible();
+  await page.getByTestId('today-tab-learning').click();
   await expect(page.getByTestId('learning-today-view')).toBeVisible();
 }
 
@@ -175,12 +177,11 @@ test('configures amounts & schedule, preserves overdue units without auto-shift,
   }
   await dialog.getByTestId('schedule-save').click();
 
-  // Overdue units stay overdue with explicit no-auto-shift note.
+  // Overdue units stay overdue with explicit no-auto-shift note inside the schedule dialog.
   await expect(dialog.getByTestId('schedule-dialog-overdue-count')).not.toHaveText('Overdue 0');
+  await expect(dialog.getByTestId('course-schedule-no-auto-shift')).toBeVisible();
   await dialog.getByTestId('close-course-schedule').click();
   await expect(dialog).toBeHidden();
-
-  await expect(page.getByTestId('course-schedule-no-auto-shift')).toBeVisible();
 
   // Chapter has no schedule badges; units show amount + date badges.
   const chapterRow = unitTree(page).locator('[role="treeitem"][aria-label="Foundations"]');

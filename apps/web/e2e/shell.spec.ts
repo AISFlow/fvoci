@@ -6,7 +6,7 @@
  */
 import path from 'node:path';
 
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Response } from '@playwright/test';
 
 import { primaryKey, primaryName } from './keyboard.support.ts';
 import { boardPath } from './address.ts';
@@ -47,21 +47,29 @@ test('the app starts and requests only hashed, compressed files', async ({ page 
     encoding: string;
     accepted: Promise<string | null>;
   }[] = [];
-  page.on('response', (response) => {
+  const onResponse = (response: Response): void => {
     const headers = response.headers();
     responses.push({
       url: new URL(response.url()).pathname,
       status: response.status(),
       cache: headers['cache-control'] ?? '',
       encoding: headers['content-encoding'] ?? '',
-      accepted: response.request().headerValue('accept-encoding'),
+      accepted: response
+        .request()
+        .headerValue('accept-encoding')
+        .catch(() => null),
     });
-  });
+  };
+  page.on('response', onResponse);
 
-  await page.goto('/');
-  await expect(page.getByTestId('app-shell')).toBeVisible();
-  // Fonts are requested while the page settles; wait for them.
-  await page.waitForLoadState('networkidle');
+  try {
+    await page.goto('/');
+    await expect(page.getByTestId('app-shell')).toBeVisible();
+    // Fonts are requested while the page settles; wait for them.
+    await page.waitForLoadState('networkidle');
+  } finally {
+    page.off('response', onResponse);
+  }
 
   expect(errors).toEqual([]);
   const assets = responses.filter((response) => response.url.includes('/static/'));

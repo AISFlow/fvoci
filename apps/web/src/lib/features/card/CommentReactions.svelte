@@ -56,7 +56,10 @@
   const names = $derived(new Intl.ListFormat(workspace.locale, { type: 'conjunction' }));
 
   let search = $state('');
-  let index = $state.raw<EmojiIndex | undefined>();
+  /** The names searched, with the language they were read for. */
+  let read = $state.raw<{ locale: string; index: EmojiIndex } | undefined>();
+  /** Those names while the app is still in their language: of another, none are searched. */
+  const index = $derived(read?.locale === workspace.locale ? read.index : undefined);
   const found = $derived(index && search.trim() !== '' ? searchEmoji(index, search, 40) : []);
 
   /** Who answered with it, by name: the reader as "you", whom the reader is not told of as "someone". */
@@ -89,10 +92,17 @@
     toggle(emoji);
   }
 
+  /**
+   * Reads the names of the language the app is in now, unless those are read
+   * already: the names of the language it was in before are put away, and
+   * names that arrive once it is in another are not taken.
+   */
   function readIndex(): void {
-    if (index) return;
-    void loadEmoji(workspace.locale).then((loaded) => {
-      index = loaded;
+    const locale = workspace.locale;
+    if (read?.locale === locale) return;
+    read = undefined;
+    void loadEmoji(locale).then((loaded) => {
+      if (workspace.locale === locale) read = { locale, index: loaded };
     });
   }
 </script>

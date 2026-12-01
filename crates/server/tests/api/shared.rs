@@ -126,15 +126,18 @@ async fn upload(client: &Client, board_id: &str) -> String {
     uploaded["fileId"].as_str().expect("a file").to_owned()
 }
 
-/// The paths under `/shared` that read the board, each with the token.
-fn shared_paths(board_id: &str, file_id: &str, token: &str) -> Vec<String> {
+/// The paths under `/shared` that read the board, each with the token: the blocks as
+/// the link gives them, its views and the comments and the attachments below its card
+/// `card_id`.
+fn shared_paths(board_id: &str, card_id: &str, file_id: &str, token: &str) -> Vec<String> {
     [
         String::new(),
-        "/blocks".to_owned(),
-        "/blocks?all=true".to_owned(),
+        "/blocks?type=view".to_owned(),
+        format!("/blocks?parentId={card_id}&type=comment"),
         "/cards?preview=true".to_owned(),
         format!("/files/{file_id}"),
         format!("/files/{file_id}/info"),
+        format!("/blocks?parentId={card_id}&type=attachment"),
     ]
     .into_iter()
     .map(|rest| {
@@ -162,7 +165,7 @@ fn check_names_nobody(response: &ApiResponse, people: &[String], path: &str) {
 #[tokio::test]
 async fn a_shared_board_is_read_by_its_token_alone_and_names_nobody() {
     let f = fixture().await;
-    let paths = shared_paths(&f.board.id, &f.file_id, &f.token);
+    let paths = shared_paths(&f.board.id, &f.card_id, &f.file_id, &f.token);
     for client in [f.ts.anonymous(), f.ts.client.clone()] {
         for path in &paths {
             check_names_nobody(&client.get(path).await, &f.people, path);
@@ -221,9 +224,9 @@ async fn a_shared_board_is_not_there_without_its_token() {
     };
     let absent = not_there(format!("/shared/{UNKNOWN_ID}?readToken={}", f.token)).await;
     assert_eq!(absent.0, StatusCode::NOT_FOUND);
-    for path in shared_paths(&f.board.id, &f.file_id, "wrong")
+    for path in shared_paths(&f.board.id, &f.card_id, &f.file_id, "wrong")
         .into_iter()
-        .chain(shared_paths(&f.board.id, &f.file_id, ""))
+        .chain(shared_paths(&f.board.id, &f.card_id, &f.file_id, ""))
         .chain([format!("/shared/{}", f.board.id)])
     {
         assert_eq!(not_there(path.clone()).await, absent, "{path}");
@@ -256,7 +259,7 @@ async fn a_shared_board_is_not_there_without_its_token() {
         )
         .await
         .check_ok();
-    for path in shared_paths(&f.board.id, &f.file_id, &f.token) {
+    for path in shared_paths(&f.board.id, &f.card_id, &f.file_id, &f.token) {
         assert_eq!(not_there(path.clone()).await, absent, "not shared: {path}");
     }
     f.ts.client
@@ -271,7 +274,7 @@ async fn a_shared_board_is_not_there_without_its_token() {
         .delete(&format!("{TEST_WS}/containers/{}", f.board.id))
         .await
         .check_no_content();
-    for path in shared_paths(&f.board.id, &f.file_id, &token) {
+    for path in shared_paths(&f.board.id, &f.card_id, &f.file_id, &token) {
         assert_eq!(
             not_there(path.clone()).await,
             absent,

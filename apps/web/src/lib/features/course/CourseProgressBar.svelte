@@ -20,7 +20,7 @@
 </script>
 
 {#if course.canTrackProgress}
-  <div class="flex flex-col gap-1.5 pt-1" data-testid="course-my-progress">
+  <div class="flex flex-col gap-1 pt-0" data-testid="course-my-progress">
     <div class="flex items-baseline justify-between gap-2 text-xs">
       <span class="font-medium text-muted-foreground">{m.course_my_progress()}</span>
       <span class="font-medium text-foreground tabular-nums" data-testid="course-progress-text">

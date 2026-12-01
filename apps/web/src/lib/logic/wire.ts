@@ -30,6 +30,10 @@ export type ContainerVisibility =
   typeof CONTAINER_VISIBILITY_OPEN | typeof CONTAINER_VISIBILITY_PRIVATE;
 export type ContainerKind = 'board' | 'wiki' | 'diary' | 'course';
 
+export function assertNeverContainerKind(kind: never): never {
+  throw new Error(`unexpected container kind: ${String(kind)}`);
+}
+
 export type PropertyType =
   | 'text'
   | 'number'
@@ -73,7 +77,7 @@ export interface Container {
   createdBy: string;
   modifiedBy: string;
   visibility: ContainerVisibility;
-  kind?: ContainerKind;
+  kind: ContainerKind;
   minimumRole: MemberRole;
   title: string;
   description: string;
@@ -124,6 +128,7 @@ export function createBoard(source?: Container, statusName = 'Status'): Containe
     createdBy: source?.createdBy || '',
     modifiedBy: source?.modifiedBy || '',
     visibility: source?.visibility || CONTAINER_VISIBILITY_PRIVATE,
+    kind: source?.kind ?? 'board',
     minimumRole: source?.minimumRole || '',
     title: source?.title || '',
     description: source?.description || '',

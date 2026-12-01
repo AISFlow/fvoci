@@ -4,7 +4,7 @@
  * them, takes the pages below a deleted page along, shows its writes at once
  * and takes them back when refused, and undoes making a page and renaming one.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { pageRows } from '$lib/logic/page-tree.ts';
 import { BackendError, WikiStore, Workspace, type WikiPage } from '$lib/state/index.ts';
@@ -65,6 +65,181 @@ describe('an open wiki', () => {
     expect(await store.join()).toBe(true);
     expect([store.joinable, store.status, store.role]).toEqual([false, 'ready', 'editor']);
     store.close();
+  });
+
+  it('does not expose pre-join edit permissions via joinsOnWrite if a viewer member event arrives while join() awaits HTTP', async () => {
+    const made = await openWiki('open');
+    await made.store.setMinimumRole('editor');
+
+    const otherWorkspace = new Workspace({ backend: made.other, locale: () => 'en' });
+    await otherWorkspace.load();
+    const store = new WikiStore(otherWorkspace, made.wikiId);
+    await store.load();
+
+    try {
+      expect([store.joinable, store.joinsOnWrite, store.canEdit]).toEqual([true, true, true]);
+
+      let releaseJoin:
+        ((member: Awaited<ReturnType<typeof made.other.joinContainer>>) => void) | undefined;
+      vi.spyOn(made.other, 'joinContainer').mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            releaseJoin = resolve;
+          }),
+      );
+
+      const joining = store.join();
+      await settle();
+
+      // Admin adds the user as `viewer` while `join()` is still awaiting HTTP:
+      // `joinable` stays `true` until reload starts, yet `role === 'viewer'` so `joinsOnWrite` and `canEdit` become `false`.
+      const added = await made.backend.addMember(made.wikiId, made.other.userId, 'viewer');
+      await settle();
+      expect(store.role).toBe('viewer');
+      expect(store.joinable).toBe(true);
+      expect(store.joinsOnWrite).toBe(false);
+      expect(store.canEdit).toBe(false);
+
+      releaseJoin?.(added);
+      expect(await joining).toBe(true);
+      expect([store.role, store.joinable, store.joinsOnWrite, store.canEdit]).toEqual([
+        'viewer',
+        false,
+        false,
+        false,
+      ]);
+    } finally {
+      store.close();
+      made.store.close();
+    }
+  });
+
+  it('closes openPage, marks failed/missing, and evicts container when join() encounters 404', async () => {
+    const made = await openWiki('open');
+    const page = await made.backend.wiki.createPage(made.wikiId, { title: 'Intro' });
+    const otherWorkspace = new Workspace({ backend: made.other, locale: () => 'en' });
+    await otherWorkspace.load();
+    const evictSpy = vi.spyOn(otherWorkspace, 'evictContainer');
+    const store = new WikiStore(otherWorkspace, made.wikiId);
+    await store.load();
+    const open = store.showPage(page.id);
+    await settle();
+    expect(open?.status).toBe('ready');
+    if (!open) throw new Error('expected open page');
+    const closeSpy = vi.spyOn(open, 'close');
+
+    made.other.joinContainer = () => Promise.reject(new BackendError(404, { detail: 'gone' }));
+    expect(await store.join()).toBe(false);
+    expect(closeSpy).toHaveBeenCalledTimes(1);
+    expect([store.missing, store.status, store.openPage]).toEqual([true, 'failed', undefined]);
+    expect(evictSpy).toHaveBeenCalledWith(made.wikiId);
+    store.close();
+    made.store.close();
+  });
+
+  it('keeps missing and failed status when an in-flight load() pages() read resolves after join() fails with 404', async () => {
+    const made = await openWiki('open');
+    const page = await made.backend.wiki.createPage(made.wikiId, { title: 'Intro' });
+    const otherWorkspace = new Workspace({ backend: made.other, locale: () => 'en' });
+    await otherWorkspace.load();
+
+    let releasePages = (): void => undefined;
+    const pagesGate = new Promise<WikiPage[]>((resolve) => {
+      releasePages = () => {
+        resolve([page]);
+      };
+    });
+    vi.spyOn(made.other.wiki, 'pages').mockReturnValueOnce(pagesGate);
+
+    const store = new WikiStore(otherWorkspace, made.wikiId);
+    const loading = store.load({ pageId: page.id });
+    await settle();
+    expect(store.joinable).toBe(true);
+
+    made.other.joinContainer = () => Promise.reject(new BackendError(404, { detail: 'gone' }));
+    expect(await store.join()).toBe(false);
+    expect([store.missing, store.status]).toEqual([true, 'failed']);
+
+    releasePages();
+    await loading;
+    await settle();
+    expect(store.missing).toBe(true);
+    expect(store.status).toBe('failed');
+    expect(store.pagesReady).toBe(false);
+
+    store.close();
+    made.store.close();
+  });
+
+  it('keeps missing and failed status when a private wiki receives containerDeleted during an in-flight load()', async () => {
+    const made = await openWiki('private');
+    await made.backend.addMember(made.wikiId, made.other.userId, 'editor');
+    const page = await made.backend.wiki.createPage(made.wikiId, { title: 'Internal' });
+
+    const otherWorkspace = new Workspace({ backend: made.other, locale: () => 'en' });
+    await otherWorkspace.load();
+    const store = new WikiStore(otherWorkspace, made.wikiId);
+    await store.load();
+    expect(store.wiki?.visibility).toBe('private');
+
+    let releasePages = (): void => undefined;
+    const pagesGate = new Promise<WikiPage[]>((resolve) => {
+      releasePages = () => {
+        resolve([page]);
+      };
+    });
+    vi.spyOn(made.other.wiki, 'pages').mockReturnValueOnce(pagesGate);
+
+    const reloading = store.load({ pageId: page.id, speculative: true });
+    expect(store.speculativePageId).toBe(page.id);
+    await settle();
+
+    await made.backend.deleteContainer(made.wikiId);
+    await settle();
+    expect([store.missing, store.status, store.openPage, store.speculativePageId]).toEqual([
+      true,
+      'failed',
+      undefined,
+      undefined,
+    ]);
+
+    releasePages();
+    await reloading;
+    await settle();
+    expect([store.missing, store.status, store.pagesReady]).toEqual([true, 'failed', false]);
+
+    store.close();
+    made.store.close();
+  });
+
+  it('drops pages deleted on the server while access was revoked once re-invited and reloaded', async () => {
+    const made = await openWiki('private');
+    await made.backend.addMember(made.wikiId, made.other.userId, 'editor');
+    const p1 = await made.backend.wiki.createPage(made.wikiId, { title: 'Keep Page' });
+    const p2 = await made.backend.wiki.createPage(made.wikiId, { title: 'Deleted Offline' });
+
+    const otherWorkspace = new Workspace({ backend: made.other, locale: () => 'en' });
+    await otherWorkspace.load();
+    const store = new WikiStore(otherWorkspace, made.wikiId);
+    await store.load();
+    expect(store.pages.map((p) => p.id)).toEqual([p1.id, p2.id]);
+
+    await made.backend.removeMember(made.wikiId, made.other.userId);
+    await settle();
+    expect(store.missing).toBe(true);
+
+    await made.backend.wiki.deletePage(made.wikiId, p2.id);
+
+    await made.backend.addMember(made.wikiId, made.other.userId, 'editor');
+    await made.backend.patchContainer(made.wikiId, { title: 'Handbook Reloaded' });
+    await vi.waitFor(() => {
+      expect(store.status).toBe('ready');
+      expect(store.missing).toBe(false);
+    });
+
+    expect(store.pages.map((p) => p.id)).toEqual([p1.id]);
+    store.close();
+    made.store.close();
   });
 
   it('follows the pages somebody else makes, renames and deletes, with those below', async () => {

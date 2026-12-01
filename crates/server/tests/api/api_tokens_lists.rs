@@ -304,7 +304,7 @@ async fn an_agent_asks_for_the_cards_it_wants_in_the_order_it_wants() {
     assert_eq!(
         short,
         json!([{
-            "id": alpha, "number": 1, "parentId": "", "title": "Alpha plan, again",
+            "id": alpha, "number": 1, "order": "V", "parentId": "", "title": "Alpha plan, again",
             "properties": {"owner": me, "stage": "doing"}, "hasBody": false,
             "updatedAt": since,
         }])

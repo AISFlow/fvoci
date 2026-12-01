@@ -14,12 +14,13 @@
   import PlusIcon from '@lucide/svelte/icons/plus';
   import UsersRoundIcon from '@lucide/svelte/icons/users-round';
 
+  import LazyDialog from '$lib/components/lazy-dialog/LazyDialog.svelte';
   import ActionMenu from '$lib/components/menu/ActionMenu.svelte';
   import type { MenuAction } from '$lib/components/menu/actions.ts';
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { isOwnSpace, type WorkspaceInfo } from '$lib/state/index.ts';
 
-  import NewOrganizationDialog from './NewOrganizationDialog.svelte';
+  import { newOrganizationDialogChunk } from './dialog-chunks.ts';
   import { spaceLines, spaceName, type OrgName, type SpaceLine } from './space-names.ts';
 
   interface Props {
@@ -103,5 +104,10 @@
 </ActionMenu>
 
 {#if onCreateOrganization}
-  <NewOrganizationDialog bind:open={creating} onCreate={onCreateOrganization} />
+  {@const currentOnCreate = onCreateOrganization}
+  <LazyDialog chunk={newOrganizationDialogChunk} bind:open={creating}>
+    {#snippet children(NewOrganizationDialog)}
+      <NewOrganizationDialog bind:open={creating} onCreate={currentOnCreate} />
+    {/snippet}
+  </LazyDialog>
 {/if}

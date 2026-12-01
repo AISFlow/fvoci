@@ -14,6 +14,7 @@
   import { tick } from 'svelte';
 
   import { m } from '$lib/i18n/paraglide/messages.js';
+  import { nameWindow } from '$lib/layout/window-title.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
   import { Input } from '$lib/ui/input/index.js';
   import { Label } from '$lib/ui/label/index.js';
@@ -30,6 +31,7 @@
   }
 
   let { username, onConfirm }: Props = $props();
+  nameWindow(() => [m.own_space_locked_title()]);
 
   const uid = $props.id();
   let password = $state('');

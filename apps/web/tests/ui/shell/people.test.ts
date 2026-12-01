@@ -16,6 +16,7 @@ import {
 } from '$lib/state/index.ts';
 import { MemoryBackend } from '$lib/state/memory/backend.ts';
 import { seedWorld } from '$lib/state/memory/seed.ts';
+import type { Teams } from '$lib/state/team-types.ts';
 
 afterEach(cleanup);
 
@@ -89,6 +90,40 @@ function mount(overrides: Partial<ReturnType<typeof requests>> = {}) {
 }
 
 describe('the people of a workspace', () => {
+  it('puts the link to invite with first, above the members, the guests and the teams', async () => {
+    const teams: Teams = {
+      list: () => Promise.resolve([]),
+      create: () => Promise.reject(new Error('unused')),
+      rename: () => Promise.reject(new Error('unused')),
+      delete: () => Promise.resolve(),
+      addMember: () => Promise.resolve(),
+      removeMember: () => Promise.resolve(),
+      onContainer: () => Promise.resolve([]),
+      assign: () => Promise.resolve(),
+      unassign: () => Promise.resolve(),
+    };
+    render(PeoplePanel, {
+      props: {
+        workspace: makeWorkspace(),
+        people: { ...requests(), teams },
+        inviteLink: (token: string) => `https://here/invite/${token}`,
+      },
+    });
+    const parts = await Promise.all(
+      ['people-make-link', 'people-members', 'people-guests-part', 'teams-panel'].map((id) =>
+        screen.findByTestId(id),
+      ),
+    );
+    parts.forEach((part, index) => {
+      const before = parts[index - 1];
+      if (before) {
+        expect(
+          before.compareDocumentPosition(part) & Node.DOCUMENT_POSITION_FOLLOWING,
+        ).toBeTruthy();
+      }
+    });
+  });
+
   it('lists everybody with what they are, and offers each the roles a change can make', async () => {
     mount();
     const list = await screen.findByTestId('people-members');

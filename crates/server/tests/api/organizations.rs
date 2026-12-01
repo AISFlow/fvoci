@@ -10,6 +10,7 @@ use fvoci_store::{DbType, Store};
 
 use crate::common::ROOT_WS;
 use crate::common::{ROOT_WORKSPACE_ID, Setup};
+use fvoci_store::testing::time_sql;
 
 fn open(config: &mut Configuration) {
     "open".clone_into(&mut config.org_creation);
@@ -313,7 +314,10 @@ async fn the_housekeeping_reaches_every_organization() {
         .expect("their card goes to the trash");
     // Long ago: past any time the trash keeps what is deleted.
     let aged = theirs
-        .execute_unchecked("UPDATE deleted_blocks SET deleted_at = 1")
+        .execute_unchecked(&format!(
+            "UPDATE deleted_blocks SET deleted_at = {}",
+            time_sql(1)
+        ))
         .await
         .expect("the deletion is made an old one");
     assert_eq!(aged, 1, "their card in the trash");

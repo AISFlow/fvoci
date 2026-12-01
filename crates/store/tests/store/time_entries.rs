@@ -5,7 +5,7 @@
 use std::fmt::Write as _;
 
 use fvoci_model::{
-    MAX_TIME_MILLIS, OrgRole, TimeEntryKind, TimeEntryPatch, TimeTargetKind, new_id,
+    MAX_TIME_MILLIS, OrgRole, TimeEntryKind, TimeEntryList, TimeEntryPatch, TimeTargetKind, new_id,
 };
 use fvoci_store::{
     DbType, Departure, Erasing, ErasureEnd, ErasureStart, Making, NewStoredTimeEntry, Paging,
@@ -14,6 +14,7 @@ use fvoci_store::{
 
 use crate::common::{self, TestStore, db_type};
 use crate::lock_gate::{Gate, ended};
+use fvoci_store::testing::time_sql;
 
 fn password_reader(user_id: &str) -> TimeReader<'_> {
     TimeReader {
@@ -212,9 +213,11 @@ async fn summary_saturates_at_i64_max_without_sqlite_overflow() {
         }
         let _ = write!(
             values,
-            "('{}', '{}', '{user_id}', 'work', 0, {MAX_TIME_MILLIS}, '', 0, 0)",
+            "('{}', '{}', '{user_id}', 'work', {zero}, {}, '', {zero}, {zero})",
             new_id(),
             test.org_id,
+            time_sql(MAX_TIME_MILLIS),
+            zero = time_sql(0),
         );
     }
     test.execute_unchecked(&format!(
@@ -625,4 +628,243 @@ async fn erase_user(test: &TestStore, user_id: &str) {
         .await
         .expect("finish erasure");
     assert_eq!(end, ErasureEnd::Erased, "account erasure completed");
+}
+
+const HOUR: i64 = 3_600_000;
+const DAY: i64 = 24 * HOUR;
+
+/// An entry of a test of windows: its note, kind, start and end, and whether it meets
+/// the day the test asks for.
+struct Logged {
+    note: &'static str,
+    kind: &'static str,
+    started_at: i64,
+    ended_at: Option<i64>,
+    in_the_day: bool,
+}
+
+/// Stores the entries of `user_id` as they are, past the checks of a write.
+async fn store_logged(test: &TestStore, user_id: &str, entries: &[Logged]) {
+    let mut values = String::new();
+    for (i, entry) in entries.iter().enumerate() {
+        let ended = entry.ended_at.map_or_else(|| "NULL".to_owned(), time_sql);
+        let _ = write!(
+            values,
+            "{}('{}', '{}', '{user_id}', '{}', {}, {ended}, '{}', {zero}, {zero})",
+            if i == 0 { "" } else { ", " },
+            new_id(),
+            test.org_id,
+            entry.kind,
+            time_sql(entry.started_at),
+            entry.note,
+            zero = time_sql(0),
+        );
+    }
+    test.execute_unchecked(&format!(
+        "INSERT INTO time_entries (id, org_id, user_id, kind, started_at, ended_at, note, \
+         created_at, updated_at) VALUES {values}"
+    ))
+    .await
+    .expect("the entries are stored");
+}
+
+/// The entries of `user_id` in the window `from..=to`, or all of them without one, at
+/// the time `now`.
+async fn listed_in(
+    test: &TestStore,
+    user_id: &str,
+    window: Option<(i64, i64)>,
+    now: i64,
+) -> TimeEntryList {
+    let filter = TimeEntryFilter {
+        from: window.map(|(from, _)| from),
+        to: window.map(|(_, to)| to),
+        now: Some(now),
+        ..TimeEntryFilter::default()
+    };
+    let paging = Paging {
+        page: 0,
+        per_page: std::num::NonZeroU32::new(50).expect("a page size"),
+    };
+    test.list_time_entries(password_reader(user_id), &filter, paging)
+        .await
+        .expect("listed")
+}
+
+/// The entries of [`a_day_counts_the_part_of_each_entry_that_falls_in_it`] around the
+/// day that begins at `from`.
+fn around_a_day(from: i64) -> [Logged; 8] {
+    let next = from + DAY;
+    let logged = |note, kind, started_at, ended_at, in_the_day| Logged {
+        note,
+        kind,
+        started_at,
+        ended_at,
+        in_the_day,
+    };
+    [
+        logged(
+            "over the start",
+            "lecture",
+            from - 3 * HOUR,
+            Some(from + HOUR),
+            true,
+        ),
+        logged(
+            "inside",
+            "study",
+            from + 2 * HOUR,
+            Some(from + 4 * HOUR),
+            true,
+        ),
+        logged(
+            "over the end",
+            "work",
+            next - HOUR / 2,
+            Some(next + 2 * HOUR),
+            true,
+        ),
+        logged(
+            "around the day",
+            "other",
+            from - HOUR,
+            Some(next + HOUR),
+            true,
+        ),
+        logged(
+            "at the start, of no length",
+            "other",
+            from,
+            Some(from),
+            true,
+        ),
+        logged(
+            "before",
+            "other",
+            from - 5 * HOUR,
+            Some(from - 4 * HOUR),
+            false,
+        ),
+        logged("after", "other", next, Some(next + HOUR), false),
+        logged("running", "study", from - 2 * HOUR, None, true),
+    ]
+}
+
+/// A window (a day) holds every entry that meets it, and its totals are the time spent
+/// in it: an entry that ran over its start or its end counts the part in it, one around
+/// the whole day counts the day, one before or after it is not there, and the running
+/// timer is listed and counted with no time yet, but not in a day still to come. Without a
+/// window every entry counts whole.
+#[tokio::test]
+async fn a_day_counts_the_part_of_each_entry_that_falls_in_it() {
+    let test = common::setup().await;
+    let user_id = common::user(&test, "night_owl").await;
+    let from = 1_795_000_000_000_i64;
+    let next = from + DAY;
+    let entries = around_a_day(from);
+    store_logged(&test, &user_id, &entries).await;
+
+    // It is the next day, three hours in.
+    let now = next + 3 * HOUR;
+    let day = listed_in(&test, &user_id, Some((from, next - 1)), now).await;
+    let mut listed: Vec<&str> = day
+        .entries
+        .iter()
+        .map(|entry| entry.note.as_str())
+        .collect();
+    listed.sort_unstable();
+    let mut expected: Vec<&str> = entries
+        .iter()
+        .filter(|entry| entry.in_the_day)
+        .map(|entry| entry.note)
+        .collect();
+    expected.sort_unstable();
+    assert_eq!(listed, expected, "the entries that meet the day");
+    assert_eq!(day.summary.count, 6, "the running timer among them");
+    let totals = &day.summary.by_kind;
+    assert_eq!(
+        (totals.lecture, totals.study, totals.work, totals.other),
+        (HOUR, 2 * HOUR, HOUR / 2, DAY),
+        "the part of each in the day; nothing yet of the running timer"
+    );
+    assert_eq!(
+        day.summary.total_ms,
+        HOUR + 2 * HOUR + HOUR / 2 + DAY,
+        "the sum"
+    );
+
+    // Two days, each counting its own part of the entry over their midnight.
+    let next_day = listed_in(&test, &user_id, Some((next, next + DAY - 1)), now).await;
+    let totals = &next_day.summary.by_kind;
+    assert_eq!(
+        (totals.work, totals.other),
+        (2 * HOUR, HOUR + HOUR),
+        "the rest of the entry over midnight; around, then after"
+    );
+
+    let tomorrow = listed_in(&test, &user_id, Some((next + DAY, next + 2 * DAY - 1)), now).await;
+    assert_eq!(
+        tomorrow.summary.count, 0,
+        "the running timer is not in a day to come"
+    );
+
+    let whole = listed_in(&test, &user_id, None, now).await;
+    assert_eq!(whole.summary.count, 8, "every entry");
+    let full: i64 = entries
+        .iter()
+        .filter_map(|entry| entry.ended_at.map(|ended| ended - entry.started_at))
+        .sum();
+    assert_eq!(
+        whole.summary.total_ms, full,
+        "without a window, every entry whole"
+    );
+    test.teardown().await;
+}
+
+/// A running timer whose start a patch moved past now has run no time yet: it meets no
+/// window to come, not even one around its start, where a finished entry of the same
+/// start is listed and counted.
+#[tokio::test]
+async fn a_timer_started_after_now_is_in_no_window_to_come() {
+    let test = common::setup().await;
+    let user_id = common::user(&test, "early_bird").await;
+    let now = 1_795_000_000_000_i64;
+    let started_at = now + HOUR;
+    let logged = |note, kind, ended_at| Logged {
+        note,
+        kind,
+        started_at,
+        ended_at,
+        in_the_day: true,
+    };
+    store_logged(
+        &test,
+        &user_id,
+        &[
+            logged("running from later", "study", None),
+            logged("planned", "work", Some(started_at + 500)),
+        ],
+    )
+    .await;
+
+    let window = listed_in(&test, &user_id, Some((started_at, started_at + 1000)), now).await;
+    let listed: Vec<&str> = window
+        .entries
+        .iter()
+        .map(|entry| entry.note.as_str())
+        .collect();
+    assert_eq!(
+        listed,
+        ["planned"],
+        "the finished entry, not the running one"
+    );
+    assert_eq!(window.summary.count, 1, "counted alike");
+    assert_eq!(
+        window.summary.by_kind.work, 500,
+        "the finished entry's time"
+    );
+
+    let whole = listed_in(&test, &user_id, None, now).await;
+    assert_eq!(whole.summary.count, 2, "without a window, both");
+    test.teardown().await;
 }

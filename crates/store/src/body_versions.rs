@@ -26,7 +26,9 @@ use serde_json::Value;
 use crate::Store;
 use crate::block_derived::{self, Before};
 use crate::body_digest::body_digest;
-use crate::db::{FromRow, Id, OptId, Param, Row, Scope, SqlFragment, VersionsKept, to_json_text};
+use crate::db::{
+    FromRow, Id, OptId, Param, Row, Scope, SqlFragment, Time, VersionsKept, to_json_text,
+};
 use crate::error::StoreError;
 use crate::file_refs::NewBodyFiles;
 use crate::notification_noting::Telling;
@@ -203,7 +205,7 @@ impl Store {
                 let mut sql = scope.sql("SELECT version FROM body_versions WHERE block_id = ");
                 sql.bind(Id(&card.id))
                     .push_bind(" AND cause = ", BodyVersionCause::Manual.as_str())
-                    .push_bind(" AND kept_at >= ", since)
+                    .push_bind(" AND kept_at >= ", Time(since))
                     .push(" ORDER BY version DESC LIMIT 1");
                 if let Some(row) = scope.fetch_optional(sql).await? {
                     return Ok(Some(ByHand::Recent(row.int(0)?)));
@@ -267,19 +269,10 @@ impl Store {
         user_id: &str,
         agent: ByAgent<'_>,
     ) -> Result<Block, StoreError> {
-        self.transaction(async |scope| {
-            let telling = Telling::of(scope);
-            blocks::patch_block(
-                scope,
-                block_id,
-                patch,
-                user_id,
-                BodyWrite::ByAgent(agent),
-                telling,
-            )
-            .await
-        })
-        .await
+        let (block, _) = self
+            .patch_block_renumbering(block_id, patch, user_id, Some(agent))
+            .await?;
+        Ok(block)
     }
 
     /// Writes the body of a version to a card again, as [`Store::patch_block`] writes
@@ -396,7 +389,7 @@ impl FromRow for KeptVersion {
         let cause = row.text(3)?;
         Ok(KeptVersion {
             version: row.int(0)?,
-            kept_at: row.int(1)?,
+            kept_at: row.time(1)?,
             body_digest: row.bytes(2)?,
             editors: Vec::new(),
             agent_token_name: row.opt_text(4)?,
@@ -645,7 +638,7 @@ async fn keep(scope: &mut Scope<'_>, body: &BodyToKeep<'_>) -> Result<Kept, Stor
         .push_bind(", ", body_bytes)
         .push_bind(", ", Param::Bytes(digest))
         .push_bind(", ", to_json_text(&files)?)
-        .push_bind(", ", kept_at)
+        .push_bind(", ", Time(kept_at))
         .push_bind(", ", cause.as_str())
         .push_bind(", ", OptId(agent.map_or("", |agent| agent.token_id)))
         .push_bind(

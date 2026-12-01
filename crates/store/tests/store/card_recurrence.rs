@@ -186,6 +186,16 @@ async fn completing_a_card_that_repeats_makes_the_next_one() {
         .expect("the completed card names the next")
         .to_owned();
     assert_eq!(completed.fields.get("recurrence"), None, "handed on");
+    assert_eq!(
+        completed.fields.get("recurredToNumber"),
+        Some(&json!(2)),
+        "the completed card names the next card's number too"
+    );
+    assert_eq!(
+        block(&test, &card.id).await.fields.get("recurredToNumber"),
+        Some(&json!(2)),
+        "stored in the same write"
+    );
     let next = block(&test, &next_id).await;
     assert_eq!(next.title, card.title);
     assert_eq!(next.fields["icon"], json!("🌿"));

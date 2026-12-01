@@ -20,6 +20,7 @@ use sqlx::Connection as _;
 
 use crate::common;
 use crate::tenancy::board;
+use fvoci_store::testing::time_sql;
 
 /// The policies hold the role the tests connect as, on tables it owns: a table whose
 /// row-level security is forced and that has no policy reads as empty to it. A
@@ -448,7 +449,31 @@ async fn something_in_every_table(store: &Store, username: &str) -> (String, Str
         .expect("a board goes to the trash");
     common::sign_in_under_way(store, username).await;
     a_link_for_a_guest(store, &board, &user_id).await;
+    ai_settings_set(store, &user_id, username).await;
     (card.id, user_id)
+}
+
+/// The user, made an administrator of the organization, sets its AI assistant with a
+/// key of its own: one row of settings for the organization, changed by a later filling.
+async fn ai_settings_set(store: &Store, user_id: &str, username: &str) {
+    store
+        .execute_unchecked(&format!(
+            "UPDATE organization_members SET role = 'admin' WHERE user_id = '{user_id}'"
+        ))
+        .await
+        .expect("the user administers the organization");
+    let change = fvoci_store::OrgAiChange {
+        enabled: true,
+        model: format!("model of {username}"),
+        api_key: fvoci_store::ApiKeyChange::Set {
+            sealed: format!("sealed for {username}"),
+            hint: "…abcd".to_owned(),
+        },
+    };
+    store
+        .put_org_ai_settings(&change, user_id)
+        .await
+        .expect("the settings are stored");
 }
 
 /// The user watches the comment's card, and reacts to the comment.
@@ -587,13 +612,14 @@ async fn what_two_organizations_store_stays_apart_in_every_table() {
             continue;
         }
         assert!(our_rows > 0, "{table}: the test stores a row of ours");
-        // An organization, its provider of sign-ins, the one it moved away from and
-        // its pending settings are one of each.
+        // An organization, its provider of sign-ins, the one it moved away from, its
+        // pending settings and its settings of the AI assistant are one of each.
         let one_of_each = [
             "organizations",
             "oidc_providers",
             "oidc_former_providers",
             "oidc_pending_providers",
+            "org_ai_settings",
         ];
         if one_of_each.contains(&table.as_str()) {
             assert_eq!((our_rows, their_rows), (1, 1), "each reaches its own alone");
@@ -755,7 +781,7 @@ async fn a_card_assignee_and_due_notice(
                 board_id: board.id.clone(),
                 card_id: card_id.to_owned(),
                 user_id: user_id.to_owned(),
-                due_at: "2026-11-26".to_owned(),
+                due_date: "2026-11-26".to_owned(),
                 due_millis: None,
                 user_time_zone: "auto".to_owned(),
             },
@@ -951,14 +977,17 @@ async fn the_store_names_a_role_that_is_past_the_wall() {
     database.remove().await;
 }
 
-/// The foreign keys of the test's schema: the table, the table it refers to, and the
-/// columns of the key in the table, in the key's order.
-async fn foreign_keys(conn: &mut sqlx::PgConnection) -> Vec<(String, String, Vec<String>)> {
+/// The foreign keys of the test's schema: each table, the table it refers to, the key's
+/// columns and the parent's columns they refer to, both in the key's order.
+async fn foreign_keys(
+    conn: &mut sqlx::PgConnection,
+) -> Vec<(String, String, Vec<String>, Vec<String>)> {
     sqlx::query_as(
         "SELECT c.conrelid::regclass::text, c.confrelid::regclass::text, \
-         (SELECT array_agg(a.attname::text ORDER BY k.position) \
-          FROM unnest(c.conkey) WITH ORDINALITY AS k (number, position) \
-          JOIN pg_attribute AS a ON a.attrelid = c.conrelid AND a.attnum = k.number) \
+         ARRAY(SELECT a.attname::text FROM unnest(c.conkey) WITH ORDINALITY AS k (n, at) \
+           JOIN pg_attribute AS a ON a.attrelid = c.conrelid AND a.attnum = k.n ORDER BY k.at), \
+         ARRAY(SELECT a.attname::text FROM unnest(c.confkey) WITH ORDINALITY AS k (n, at) \
+           JOIN pg_attribute AS a ON a.attrelid = c.confrelid AND a.attnum = k.n ORDER BY k.at) \
          FROM pg_constraint AS c \
          WHERE c.contype = 'f' AND c.connamespace = current_schema()::regnamespace \
          ORDER BY 1, 2, 3",
@@ -970,9 +999,11 @@ async fn foreign_keys(conn: &mut sqlx::PgConnection) -> Vec<(String, String, Vec
 
 /// The wall looks at a row's own organization. That the row and what it hangs on are
 /// one organization's is held by keys: wherever a table of an organization refers to
-/// another by a key of one column, a key of that column and the organization refers to
-/// the same row. A table that a later migration adds with the one and without the
-/// other fails this test.
+/// another, its key begins with the row's organization and refers to the parent's, and
+/// no key of the parent's identifier alone stands beside it. A key without the
+/// organization refers to a row of the same board, which another key of the table holds
+/// to the organization: it begins with a column of that key and has more. A table that
+/// a later migration adds with a key that leaves the organization out fails this test.
 #[tokio::test]
 async fn a_row_is_held_to_the_organization_of_what_it_hangs_on() {
     // A category takes a built-in template, which is the system organization's: a
@@ -987,17 +1018,17 @@ async fn a_row_is_held_to_the_organization_of_what_it_hangs_on() {
     conn.close().await.expect("the connection closes");
     test.teardown().await;
 
-    let mut held = Vec::new();
-    for (table, parent, columns) in &keys {
-        let [column] = columns.as_slice() else {
-            continue;
-        };
-        let of_organizations = |name: &String| ORG_TABLES.contains(&name.as_str());
+    let of_organizations = |name: &str| ORG_TABLES.contains(&name);
+    let mut held = 0;
+    let mut within_a_board = Vec::new();
+    for (table, parent, columns, parent_columns) in &keys {
         // A member of an organization hangs on the organization by its own org_id.
         if !of_organizations(table) || !of_organizations(parent) || parent == "organizations" {
             continue;
         }
-        if NOT_HELD.contains(&(table.as_str(), column.as_str())) {
+        if let [column] = columns.as_slice()
+            && NOT_HELD.contains(&(table.as_str(), column.as_str()))
+        {
             continue;
         }
         // An organization is itself the organization of its default workspace.
@@ -1006,29 +1037,38 @@ async fn a_row_is_held_to_the_organization_of_what_it_hangs_on() {
         } else {
             "org_id"
         };
-        let with_the_organization = vec![column.clone(), organization.to_owned()];
+        let first = columns.first().expect("a key has a column");
+        if first == organization {
+            assert_eq!(
+                parent_columns.first().map(String::as_str),
+                Some("org_id"),
+                "{table} {columns:?} refers to the organization of {parent}"
+            );
+            held += 1;
+            continue;
+        }
+        let first_is_held = keys.iter().any(|(other_table, _, other, _)| {
+            other_table == table
+                && other.first().map(String::as_str) == Some(organization)
+                && other.contains(first)
+        });
         assert!(
-            keys.contains(&(table.clone(), parent.clone(), with_the_organization)),
-            "{table}.{column} refers to {parent} without the organization: {keys:?}"
+            columns.len() > 1 && first_is_held,
+            "{table} {columns:?} refers to {parent} without the organization: {keys:?}"
         );
-        held.push(format!("{table}.{column}"));
+        within_a_board.push(format!("{table} ({})", columns.join(", ")));
     }
     assert_eq!(
-        held,
+        within_a_board,
         [
-            "blocks.container_id",
-            "categories.workspace_id",
-            "category_containers.category_id",
-            "container_members.container_id",
-            "containers.workspace_id",
-            "files.container_id",
-            "organizations.default_workspace_id",
-            "public_links.container_id",
-            "subscriptions.block_id",
-            "upload_parts.upload_id",
-            "workspace_members.workspace_id",
+            "blocks (container_id, parent_id)",
+            "card_assignees (container_id, card_id)"
         ],
-        "the keys that are held to the organization"
+        "the keys that refer to a row of the same board"
+    );
+    assert!(
+        held > 25,
+        "the keys held to the organization are read: {held}"
     );
 }
 
@@ -1051,11 +1091,13 @@ async fn a_row_of_one_organization_under_anothers_parent_counts_for_nothing() {
     let forgeries = [
         format!(
             "INSERT INTO workspace_members (workspace_id, user_id, role, created_at) \
-             VALUES ('{their_workspace}', '{user_id}', 'admin', 0)"
+             VALUES ('{their_workspace}', '{user_id}', 'admin', {})",
+            time_sql(0)
         ),
         format!(
             "INSERT INTO public_links (container_id, enabled, token, updated_at) \
-             VALUES ('{their_board}', true, 'a-forged-token', 0)"
+             VALUES ('{their_board}', true, 'a-forged-token', {})",
+            time_sql(0)
         ),
     ];
     for forged in &forgeries {

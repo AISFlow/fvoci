@@ -69,6 +69,7 @@ use crate::app::App;
 use crate::collab_worker::wire::{ASIDE_DOCUMENTS, Answer, Limits, Refusal, Refused, Request};
 use crate::config::collab::CollabSettings;
 use crate::error::AppError;
+use crate::metrics::Metrics;
 use place::{Held, Slot, Unanswered};
 use worker::{Worker, WorkerCommand, WorkerSettings};
 
@@ -246,6 +247,16 @@ impl Collab {
     ///
     /// Returns why the executable to start the workers from is not known.
     pub fn new(settings: &CollabSettings) -> anyhow::Result<Self> {
+        Self::with_metrics(settings, &Metrics::none())
+    }
+
+    /// [`Collab::new`], with the workers counting their starts and their ends in
+    /// `metrics`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Collab::new`].
+    pub fn with_metrics(settings: &CollabSettings, metrics: &Metrics) -> anyhow::Result<Self> {
         let command = match &settings.worker_command {
             Some(command) => command.clone(),
             None => WorkerCommand::this_executable()?,
@@ -271,7 +282,7 @@ impl Collab {
                 tenant_slots: Mutex::new(HashMap::new()),
                 next_tenant_slot: AtomicUsize::new(0),
                 workers: (0..count)
-                    .map(|_| Worker::new(worker_settings.clone()))
+                    .map(|_| Worker::new(worker_settings.clone()).with_metrics(metrics.clone()))
                     .collect(),
                 loads: (0..count).map(|_| AtomicUsize::new(0)).collect(),
                 aside: Arc::new(tokio::sync::Semaphore::new(ASIDE_DOCUMENTS)),

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::JsonMap;
-use crate::block::{Block, BlockPatch};
+use crate::block::BlockPatch;
 use crate::card::{Card, CardPatch};
 use crate::card_property::{CardPropertyDefinition, PropertyColor, PropertyOption, PropertyType};
 use crate::container::Container;
@@ -44,7 +44,7 @@ impl DoneWhen {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CardDuePoint {
     /// Indexed `YYYY-MM-DD` date (calendar date directly, or UTC date of a timestamp).
-    pub due_at: String,
+    pub due_date: String,
     /// Exact epoch milliseconds when the date property holds a timestamp rather than a
     /// calendar day.
     pub due_millis: Option<i64>,
@@ -96,15 +96,15 @@ pub fn extract_card_due_point(
     let target = obj.get("to").unwrap_or_else(|| &obj["from"]);
     if let Some(day) = target.as_str().filter(|s| is_calendar_date(s)) {
         return Some(CardDuePoint {
-            due_at: day.to_owned(),
+            due_date: day.to_owned(),
             due_millis: None,
             due_key: format!("d:{day}"),
         });
     }
     let millis = target.as_i64()?;
-    let due_at = utc_date(millis)?;
+    let due_date = utc_date(millis)?;
     Some(CardDuePoint {
-        due_at,
+        due_date,
         due_millis: Some(millis),
         due_key: format!("t:{millis}"),
     })
@@ -231,20 +231,24 @@ pub struct CardMovesRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub group_value: Option<Value>,
     /// Optional live card on the same board after which `cardIds` are placed in the
-    /// view's `cardOrder`; `""` places them at the start, omitted/`null` appends or
-    /// preserves relative placement when none is specified.
+    /// board's manual order (`Card.order`), in the order they are listed in: `""` places
+    /// them at the start, omitted or `null` leaves every card where it is.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub after_card_id: Option<String>,
 }
 
 /// Response returned by `POST /w/{ws}/boards/{boardId}/views/{viewId}/card-moves`.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, utoipa::ToSchema)]
-#[serde(rename_all = "camelCase")]
+#[serde(default, rename_all = "camelCase")]
 pub struct CardMovesResult {
-    /// Updated view block carrying the new `cardOrder`.
-    pub view: Block,
-    /// Updated cards when `groupPropertyId` modified their properties.
+    /// The moved cards as the move left them, in the order of the request: with their
+    /// new `order` where `afterCardId` placed them, and their new value where
+    /// `groupPropertyId` gave them one. Empty where the move changed nothing of them.
     pub cards: Vec<Card>,
+    /// The other cards of the board whose `order` the move made anew to leave room (a
+    /// card that had none, or orders that grew too long): left out when there are none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub companion_cards: Vec<Card>,
 }
 
 /// Request body carrying `1..=200` distinct card identifiers for batch delete or restore.
@@ -328,7 +332,7 @@ pub struct BoardViewPatch {
     /// The new title.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
-    /// Fields to set (`viewType`, `filter`, `sortOptions`, `cardOrder`, ...), each
+    /// Fields to set (`viewType`, `filter`, `sort`, `groupBy`, ...), each
     /// replacing the view's value under the same key.
     #[schema(value_type = Object)]
     pub updated_fields: JsonMap,

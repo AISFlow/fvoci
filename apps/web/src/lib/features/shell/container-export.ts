@@ -41,7 +41,7 @@ export function exportActions(
     wiki: m.shell_export_wiki,
     diary: m.shell_export_diary,
     course: m.shell_export_course,
-  }[container.kind ?? 'board']();
+  }[container.kind]();
   const archive: MenuAction = {
     id: 'export',
     label: m.shell_export_fvoci(),

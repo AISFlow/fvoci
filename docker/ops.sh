@@ -1,7 +1,7 @@
 # shellcheck shell=sh disable=SC2034,SC2154 # set here, read by the scripts that source it; and the reverse.
-# Sourced by backup.sh, restore.sh and update.sh (docker/compose.yaml's header says how
-# to use them): the options they share, compose on the installation they name, and the
-# helpers they share. Nothing here prints a secret.
+# Sourced by backup.sh, restore.sh, update.sh and offsite.sh (docker/compose.yaml's header
+# says how to use them): the options they share, compose on the installation they name,
+# and the helpers they share. Nothing here prints a secret.
 
 # Bytes, whatever the locale: sed and awk leave a line that is not of its encoding
 # unchanged, which would print it whole.
@@ -283,10 +283,47 @@ schema_version() {
         2>/dev/null || echo "unknown (PostgreSQL did not answer)"
 }
 
-# Rows of the users and the blocks (cards, pages, boards), "users N, blocks M".
+# Rows of the users, the blocks (cards, pages, boards), and the cards' activity, the
+# reactions and the stars of a schema that has them: "users N, blocks M, card events
+# E, reactions R, favorites F".
 row_counts() {
-    sql "SELECT 'users ' || (SELECT count(*) FROM users) || ', blocks ' || (SELECT count(*) FROM blocks)" \
+    sql "SELECT string_agg(label || ' ' || (xpath('/row/c/text()', query_to_xml(
+            format('SELECT count(*) AS c FROM public.%I', name), false, true, '')))[1]::text,
+            ', ' ORDER BY n)
+        FROM (VALUES (1, 'users', 'users'), (2, 'blocks', 'blocks'),
+                     (3, 'card events', 'card_events'), (4, 'reactions', 'reactions'),
+                     (5, 'favorites', 'favorites')) AS counted (n, label, name)
+        WHERE to_regclass(format('public.%I', name)) IS NOT NULL" \
         2>/dev/null || echo "not counted"
+}
+
+# Fails unless "$1" is a file of rclone's config that only its owner may read, as
+# offsite.sh needs it: it holds the keys of the stores.
+check_offsite_config() {
+    [ -f "$1" ] && [ -r "$1" ] ||
+        fail "$1 cannot be read: the rclone config of offsite.sh (offsite.sh --config, backup.sh --offsite-config; offsite.conf.example beside the scripts says what it holds)"
+    # -H: the file a link names, not the link. find would take a name beginning with -
+    # or ! for a part of its expression.
+    case $1 in
+    /* | ./*) named=$1 ;;
+    *) named=./$1 ;;
+    esac
+    open=$(find -H "$named" -maxdepth 0 -perm /077)
+    [ -z "$open" ] || fail "$1 may be read by others than its owner, and it holds the stores' keys: chmod 600 it"
+}
+
+# Whether the rclone config "$1" names the remote "$2" (a line [name] of its own).
+has_remote() {
+    awk -v want="[$2]" '{ sub(/^[ \t]+/, ""); sub(/[ \t\r]+$/, "") } $0 == want { found = 1; exit } END { exit !found }' "$1"
+}
+
+# The type of the remote "$2" in the rclone config "$1" (the value of its line
+# `type = ...`), or nothing.
+remote_type() {
+    awk -v want="[$2]" '
+        { sub(/^[ \t]+/, ""); sub(/[ \t\r]+$/, "") }
+        /^\[/ { inside = ($0 == want); next }
+        inside && /^type[ \t]*=/ { sub(/^type[ \t]*=[ \t]*/, ""); print; exit }' "$1"
 }
 
 # Sends "$2 $3" (a method and a path) inside fvoci's container, to its admin socket when

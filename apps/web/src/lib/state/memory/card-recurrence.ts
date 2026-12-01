@@ -36,6 +36,7 @@ import { numberBlock } from './card-numbers.ts';
 import { newStoredBlock, type MemoryContainerContext } from './container-ops.ts';
 import { copy } from './shapes.ts';
 import type { StoredCard } from './world.ts';
+import { placeLast } from './card-places.ts';
 
 const NEEDS_RULES = 'a card repeats on a board with a rule of done and a due date property';
 
@@ -57,6 +58,7 @@ function refuseOrDrop(card: StoredCard, quiet: boolean): void {
 /** A new card names no next card yet, and repeats only where its board lets it. */
 export function settleNewCard(board: Container, card: StoredCard, quiet: boolean): void {
   delete card.fields.recurredTo;
+  delete card.fields.recurredToNumber;
   if (card.fields.recurrence && !boardLetsCardsRepeat(board)) refuseOrDrop(card, quiet);
 }
 
@@ -95,6 +97,9 @@ export function settleCardChange(
 ): NextCard | undefined {
   if (before.fields.recurredTo) after.fields.recurredTo = before.fields.recurredTo;
   else delete after.fields.recurredTo;
+  if (before.fields.recurredToNumber !== undefined) {
+    after.fields.recurredToNumber = before.fields.recurredToNumber;
+  } else delete after.fields.recurredToNumber;
   const sent = cardRecurrence(after);
   if (!sent) return undefined;
   const had = cardRecurrence(before);
@@ -104,6 +109,7 @@ export function settleCardChange(
       return undefined;
     }
     delete after.fields.recurredTo;
+    delete after.fields.recurredToNumber;
   }
   const due = duePropertyOf(board);
   const dueChanged =
@@ -118,6 +124,7 @@ export function settleCardChange(
   if (done(before) || !done(after)) return undefined;
   const id = ctx.world.newId();
   delete after.fields.recurrence;
+  delete after.fields.recurredToNumber;
   after.fields.recurredTo = id;
   return { id, recurrence, before: cardProperty(before, rule.propertyId) };
 }
@@ -174,7 +181,11 @@ export function makeNextCard(
   };
   block.body = completed.body ? unchecked(copy(completed.body)) : null;
   numberBlock(world, block);
+  placeLast(world, block);
   world.blocks.set(block.id, block);
   noteCardMade(world, block, ctx.userId);
+  if (block.number !== undefined) {
+    completed.fields = { ...completed.fields, recurredToNumber: block.number };
+  }
   return block as StoredCard;
 }

@@ -12,6 +12,7 @@ use fvoci_store::{
 use serde_json::json;
 
 use crate::common;
+use fvoci_store::testing::{millis_sql, time_sql};
 
 /// A time by which every row is due.
 const LATER: i64 = i64::MAX;
@@ -183,7 +184,7 @@ async fn a_write_notes_whom_it_names_with_itself_and_a_row_noted_again_is_not_ta
             theirs[0].created_at,
             theirs[0].read_at
         ),
-        (id.as_str(), 1000, 0)
+        (id.as_str(), 1000, None)
     );
     test.teardown().await;
 }
@@ -251,7 +252,7 @@ async fn what_happens_to_one_card_within_the_hour_is_one_line_that_counts_it() {
             line[0].updated_at,
             line[0].read_at
         ),
-        (1, 1, start, start + 1),
+        (1, 1, start, Some(start + 1)),
         "as it was, and read: {line:?}"
     );
     let within = noted_again(&third).await;
@@ -275,7 +276,7 @@ async fn what_happens_to_one_card_within_the_hour_is_one_line_that_counts_it() {
             line[0].updated_at,
             line[0].read_at,
         ),
-        (2, 2, third.as_str(), start, start + hour - 1, 0),
+        (2, 2, third.as_str(), start, start + hour - 1, None),
         "twice, by two, the latest by the third; unread again"
     );
 
@@ -569,7 +570,7 @@ async fn a_person_keeps_the_newest_and_the_unread_and_what_was_read_long_ago_is_
     assert_eq!(left.len(), 1, "what was not read is kept however old");
     assert_eq!(
         (left[0].id.as_str(), left[0].read_at),
-        (made[4].as_str(), 0)
+        (made[4].as_str(), None)
     );
     test.teardown().await;
 }
@@ -974,5 +975,121 @@ async fn purging_a_workspace_forgets_what_was_told_of_its_boards() {
         "only the kept workspace's notification remains"
     );
     assert_eq!(events(store).await, [], "waiting outbox row is gone");
+    test.teardown().await;
+}
+
+/// The worker's handle reaches every organization: a row of one is joined to a line of
+/// that organization alone, never to the line another (here the person's own space)
+/// keeps of the same card, kind and person, which stays as it was.
+#[tokio::test]
+async fn a_row_joins_no_line_of_another_organization() {
+    let test = common::setup().await;
+    let store = &test.store;
+    let (board_id, writer, named) = board_and_two(store).await;
+    let mut block = card(&board_id, mentioning(&named));
+    store
+        .insert_block(&mut block, &writer)
+        .await
+        .expect("the card is written");
+    let event = events(store).await.remove(0);
+    let system = test.system();
+    // The person's own space, which SQLite keeps beside the organization as well.
+    let other_org = system
+        .texts_unchecked(&format!(
+            "SELECT CAST(id AS TEXT) FROM organizations WHERE owner_id = '{named}'"
+        ))
+        .await
+        .expect("read")
+        .remove(0);
+    let start = 10 * LIMITS.same_within_millis;
+    let theirs = new_id();
+    let (source, block_id, container) = (&event.source_id, &event.block_id, new_id());
+    let before = start - 1;
+    system
+        .for_org(&other_org)
+        .expect("an identifier")
+        .execute_unchecked(&format!(
+            "INSERT INTO notifications (id, org_id, recipient_id, kind, source_id, block_id, \
+             container_id, created_at, updated_at, times, doers, counted, read_at) VALUES \
+             ('{theirs}', '{other_org}', '{named}', 'mention', '{source}', '{block_id}', \
+             '{container}', {at}, {at}, 1, '[]', '[]', NULL)",
+            at = time_sql(before)
+        ))
+        .await
+        .expect("a line of the other organization");
+
+    let id = made(system.tell_of(&event, start, LIMITS).await.expect("told"));
+    assert_ne!(id, theirs, "a line of its own organization");
+    let kept = system
+        .texts_unchecked(&format!(
+            "SELECT CAST(times AS TEXT) || ' ' || CAST({} AS TEXT) || ' ' || \
+             CAST(org_id AS TEXT) FROM notifications WHERE id = '{theirs}'",
+            millis_sql("updated_at")
+        ))
+        .await
+        .expect("read");
+    assert_eq!(
+        kept,
+        [format!("1 {before} {other_org}")],
+        "theirs as it was"
+    );
+    let ours = system
+        .texts_unchecked(&format!(
+            "SELECT CAST(org_id AS TEXT) FROM notifications WHERE id = '{id}'"
+        ))
+        .await
+        .expect("read");
+    assert_eq!(
+        ours,
+        std::slice::from_ref(&event.org_id),
+        "in the organization of the row"
+    );
+    test.teardown().await;
+}
+
+/// A row a write holds is skipped, not waited for (PostgreSQL): the worker tells nobody
+/// of it and leaves it for the next round, which tells once the write is done.
+#[tokio::test]
+async fn a_row_a_write_holds_is_told_in_the_next_round() {
+    if common::db_type() != fvoci_store::DbType::Postgres {
+        return;
+    }
+    let test = common::setup().await;
+    let store = &test.store;
+    let (board_id, writer, named) = board_and_two(store).await;
+    let mut block = card(&board_id, mentioning(&named));
+    store
+        .insert_block(&mut block, &writer)
+        .await
+        .expect("the card is stored");
+    let event = events(store).await.remove(0);
+    let mut holder = common::connect_past_the_store(&test.database_connection()).await;
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "BEGIN; SELECT source_id FROM notification_outbox WHERE source_id = '{}' FOR UPDATE",
+        block.id
+    )))
+    .execute(&mut holder)
+    .await
+    .expect("the write holds the row");
+    let told_now = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        store.tell_of(&event, 10, LIMITS),
+    )
+    .await
+    .expect("the held row is skipped, not waited for")
+    .expect("asked");
+    assert_eq!(told_now, Told::NotedAgain, "nothing is told of it yet");
+    assert_eq!(
+        events(store).await,
+        std::slice::from_ref(&event),
+        "the row stays"
+    );
+    sqlx::raw_sql("ROLLBACK")
+        .execute(&mut holder)
+        .await
+        .expect("the write lets go");
+    made(store.tell_of(&event, 10, LIMITS).await.expect("told"));
+    assert_eq!(events(store).await, [], "taken off with the telling");
+    assert_eq!(told(store, &named).await.len(), 1);
     test.teardown().await;
 }

@@ -26,7 +26,7 @@ use serde_json::Value;
 
 use crate::Store;
 use crate::blocks::Paging;
-use crate::db::{Id, OptId, Param, Row, Scope, SqlFragment};
+use crate::db::{Id, OptId, Param, Row, Scope, SqlFragment, Time};
 use crate::error::StoreError;
 use crate::notification_noting::Telling;
 
@@ -141,14 +141,14 @@ async fn note_change(
         let (id, actor_id, token_name) = (last.id(0)?, last.id(1)?, last.opt_text(2)?);
         let same_actor =
             actor.id.as_deref().unwrap_or_default() == actor_id && actor.token_name == token_name;
-        if same_actor && now.saturating_sub(last.int(4)?) <= MERGE_WITHIN_MILLIS {
+        if same_actor && now.saturating_sub(last.time(4)?) <= MERGE_WITHIN_MILLIS {
             let back = last.json(3, "before_value")? == change.after;
             let mut sql = if back {
                 scope.sql("DELETE FROM card_events WHERE id = ")
             } else {
                 let mut sql = scope.sql("UPDATE card_events SET after_value = ");
                 sql.bind(json_param(&change.after)?)
-                    .push_bind(", updated_at = ", now)
+                    .push_bind(", updated_at = ", Time(now))
                     .push(" WHERE id = ");
                 sql
             };
@@ -175,8 +175,8 @@ async fn note_change(
         .push_bind(", ", Param::OptText(change.property_id))
         .push_bind(", ", json_param(&change.before)?)
         .push_bind(", ", json_param(&change.after)?)
-        .push_bind(", ", now)
-        .push_bind(", ", now)
+        .push_bind(", ", Time(now))
+        .push_bind(", ", Time(now))
         .push(")");
     scope.execute(sql).await?;
     keep_the_newest(scope, &block.id).await
@@ -203,8 +203,8 @@ async fn insert(
         .push_bind(", ", Param::OptText(actor.token_name.clone()))
         .push_bind(", ", kind.as_str())
         .push(", NULL, NULL, NULL")
-        .push_bind(", ", at)
-        .push_bind(", ", at)
+        .push_bind(", ", Time(at))
+        .push_bind(", ", Time(at))
         .push(")");
     scope.execute(sql).await?;
     Ok(())
@@ -224,12 +224,12 @@ async fn keep_the_newest(scope: &mut Scope<'_>, card_id: &str) -> Result<(), Sto
     let Some(first_gone) = scope.fetch_optional(sql).await? else {
         return Ok(());
     };
-    let (at, id) = (first_gone.int(0)?, first_gone.id(1)?);
+    let (at, id) = (first_gone.time(0)?, first_gone.id(1)?);
     let mut sql = scope.sql("DELETE FROM card_events WHERE card_id = ");
     sql.changing_no_access()
         .bind(Id(card_id))
-        .push_bind(" AND (updated_at < ", at)
-        .push_bind(" OR (updated_at = ", at)
+        .push_bind(" AND (updated_at < ", Time(at))
+        .push_bind(" OR (updated_at = ", Time(at))
         .push_bind(" AND id <= ", Id(&id))
         .push("))");
     scope.execute(sql).await?;
@@ -284,8 +284,8 @@ fn event_of(row: &Row) -> Result<CardEvent, StoreError> {
         after: row.json(4, "card_events.after_value")?,
         actor_id: nonempty(row.id(5)?),
         actor_token_name: row.opt_text(6)?,
-        created_at: row.int(7)?,
-        updated_at: row.int(8)?,
+        created_at: row.time(7)?,
+        updated_at: row.time(8)?,
     })
 }
 

@@ -32,7 +32,7 @@
 <script lang="ts">
   import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
   import XIcon from '@lucide/svelte/icons/x';
-  import { tick, untrack } from 'svelte';
+  import { flushSync, untrack } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import { on } from 'svelte/events';
   import { MediaQuery } from 'svelte/reactivity';
@@ -108,16 +108,15 @@
    */
   function dismiss(ids: readonly number[]): void {
     const had = stack?.contains(document.activeElement) ?? false;
-    for (const id of ids) workspace.transfers.dismiss(id);
-    if (!had) return;
-    void tick().then(() => {
-      if (stack?.contains(document.activeElement)) return;
-      const next = stack?.querySelector<HTMLElement>('[data-close]');
-      const dialogs = document.querySelectorAll<HTMLElement>('[role="dialog"]');
-      const back = next ?? (cameFrom?.isConnected ? cameFrom : [...dialogs].at(-1));
-      if (!next) cameFrom = undefined;
-      back?.focus();
+    flushSync(() => {
+      for (const id of ids) workspace.transfers.dismiss(id);
     });
+    if (!had || stack?.contains(document.activeElement)) return;
+    const next = stack?.querySelector<HTMLElement>('[data-close]');
+    const dialogs = document.querySelectorAll<HTMLElement>('[role="dialog"]');
+    const back = next ?? (cameFrom?.isConnected ? cameFrom : [...dialogs].at(-1));
+    if (!next) cameFrom = undefined;
+    back?.focus();
   }
 
   /** One under way is asked about first; an ended one goes. */
@@ -129,16 +128,15 @@
   /** Gives up what was asked about, or keeps it going, the focus back on its button. */
   function answer(stop: boolean): void {
     const asked = asking;
-    asking = undefined;
     if (stop) {
+      asking = undefined;
       if (asked === 'group') dismiss(running.map((one) => one.id));
       else if (asked !== undefined) dismiss([asked]);
       return;
     }
     const at = asked === 'group' ? '[data-transfer-group]' : `[data-id="${String(asked)}"]`;
-    void tick().then(() => {
-      stack?.querySelector<HTMLElement>(`${at} [data-close]`)?.focus();
-    });
+    stack?.querySelector<HTMLElement>(`${at} [data-close]`)?.focus();
+    asking = undefined;
   }
 
   function closeGroup(): void {
@@ -156,12 +154,14 @@
     event.preventDefault();
     const active = document.activeElement;
     if (active instanceof HTMLElement && !stack?.contains(active)) cameFrom = active;
-    // Shown again first, where a narrow window had it step aside for a field, or a sheet.
-    writing = false;
-    reached = true;
-    void tick().then(() => {
-      first.focus();
+    // Shown again first, where a narrow window had it step aside for a field, or a sheet;
+    // `getBoundingClientRect()` updates layout even while stylesheets in `<head>` load (WebKit).
+    flushSync(() => {
+      writing = false;
+      reached = true;
     });
+    stack?.getBoundingClientRect();
+    first.focus();
   }
 
   /**

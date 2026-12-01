@@ -39,7 +39,7 @@ import {
   commentVersionOf,
   newCardRequest,
   patchCardRequest,
-  previewsOf,
+  previewEntriesOf,
   viewOf,
   wireBody,
   type Schemas,
@@ -204,8 +204,13 @@ export class ServerBlocks {
     return (await this.#everyCard(boardId, {})).map(cardOf);
   }
 
+  /** What a gallery shows of the cards, read alone: no card and no body comes with it. */
   async cardPreviews(boardId: string): Promise<Map<string, CardPreview>> {
-    return previewsOf(await this.#everyCard(boardId, { preview: 'true' }));
+    return previewEntriesOf(
+      await this.#inWorkspace<Schemas['CardPreviewEntry'][]>('/boards/{boardId}/card-previews', {
+        boardId,
+      }),
+    );
   }
 
   #everyCard(boardId: string, query: Record<string, string>): Promise<Schemas['Card'][]> {
@@ -271,9 +276,10 @@ export class ServerBlocks {
         query: { disableNotify: telling?.quiet ? 'true' : undefined },
       },
     );
-    const view = viewOf(result.view);
-    this.#knownViews.set(view.id, view);
-    return { view, cards: result.cards.map(cardOf) };
+    return {
+      cards: result.cards.map(cardOf),
+      companionCards: (result.companionCards ?? []).map(cardOf),
+    };
   }
 
   async batchDeleteCards(boardId: string, cardIds: readonly string[]): Promise<void> {

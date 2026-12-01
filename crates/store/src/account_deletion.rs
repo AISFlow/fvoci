@@ -24,7 +24,7 @@ use fvoci_model::{
     ContainerKind, Leaving, LeavingOrganization, OrgKind, OrgRole, OrganizationName, Session,
 };
 
-use crate::db::{Id, InstanceHeld, Scope, Sql};
+use crate::db::{Id, InstanceHeld, Scope, Sql, Time};
 use crate::error::StoreError;
 use crate::sessions::{self, SessionsEnded};
 use crate::{Store, container_kinds, directory, link_locks, password_reset, users};
@@ -170,12 +170,12 @@ impl Store {
                     return Ok(DeletionAsking::Refused(standing));
                 }
                 let mut sql = scope.sql("UPDATE users SET deleted_at = ");
-                sql.bind(now)
-                    .push_bind(", delete_after = ", delete_after)
-                    .push_bind(", updated_at = ", now)
+                sql.bind(Time(now))
+                    .push_bind(", delete_after = ", Time(delete_after))
+                    .push_bind(", updated_at = ", Time(now))
                     .push_bind(" WHERE deleted_at IS NULL AND id = ", Id(user_id))
                     .push_bind(" AND password_hash = ", seen_password_hash)
-                    .push_bind(" AND password_locked_at = ", 0_i64);
+                    .push(" AND password_locked_at IS NULL");
                 if scope.execute(sql).await? == 0 {
                     return Ok(DeletionAsking::Changed);
                 }
@@ -226,8 +226,8 @@ impl Store {
         self.system()
             .transaction(async |scope| {
                 let mut sql = scope
-                    .sql("UPDATE users SET deleted_at = NULL, delete_after = 0, updated_at = ");
-                sql.bind(now)
+                    .sql("UPDATE users SET deleted_at = NULL, delete_after = NULL, updated_at = ");
+                sql.bind(Time(now))
                     .push_bind(" WHERE id = ", Id(user_id))
                     .push(" AND ")
                     .push(users::WAITS);
@@ -261,15 +261,18 @@ impl Store {
                  JOIN users AS u ON u.id = s.user_id WHERE s.token_hash = ",
             );
             sql.bind(token_digest)
-                .push_bind(" AND s.expires_at > ", now)
-                .push_bind(" AND s.last_used_at > ", idle_since)
-                .push(" AND u.deleted_at IS NOT NULL AND u.delete_after > 0 AND u.erase_started_at = 0");
+                .push_bind(" AND s.expires_at > ", Time(now))
+                .push_bind(" AND s.last_used_at > ", Time(idle_since))
+                .push(
+                    " AND u.deleted_at IS NOT NULL AND u.delete_after IS NOT NULL \
+                     AND u.erase_started_at IS NULL",
+                );
             let Some(row) = scope.fetch_optional(sql).await? else {
                 return Ok(None);
             };
             let leaving = Leaving {
-                requested_at: row.int(0)?,
-                delete_after: row.int(1)?,
+                requested_at: row.time(0)?,
+                delete_after: row.time(1)?,
             };
             let session = sessions::session_by_digest(scope, token_digest).await?;
             Ok(session.map(|session| (session, leaving)))

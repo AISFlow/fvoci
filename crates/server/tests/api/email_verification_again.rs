@@ -489,9 +489,29 @@ async fn across_organizations(th: &TestServer, smtp: &FakeSmtp, org: &Org) {
     assert_eq!(org.uses(th, &guests).await, 0, "given back across the wall");
     assert!(free().await, "open to its guest again");
     assert_eq!(other.uses(th, &members).await, 1, "and taken where it went");
+    let marker = marker_of(&second).expect("a marker");
+    // Refused for a name that is an account's, after the replaced registration was let
+    // go of across the wall: all of it is undone, and the use stays where it went.
+    accept(th, &guests, ("ada", "xan@example.test"), Some(&marker))
+        .await
+        .check_status(StatusCode::CONFLICT);
+    assert_eq!(
+        other.uses(th, &members).await,
+        1,
+        "kept by the registration"
+    );
+    assert!(free().await, "and the first link took nothing");
+    // The store opened the wall of the other organization's transaction for the first
+    // organization's link (`signups::open_wall`), and closed it: no connection the
+    // server goes on with reaches past its organization.
+    let left = th.app.store().settings_left_on_the_connections().await;
+    assert!(
+        left.iter()
+            .all(|(org, system)| org.is_empty() && system.is_empty()),
+        "{left:?}"
+    );
 
     // And back, to a registration of its own: the other organization's link is free.
-    let marker = marker_of(&second).expect("a marker");
     let mut own = registration("xan", "en");
     own["email"] = json!("xan@example.test");
     let third = post(th, "/register", &own, Some(&marker)).await;

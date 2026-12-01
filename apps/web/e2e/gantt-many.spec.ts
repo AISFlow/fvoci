@@ -72,7 +72,6 @@ async function openMany(page: Page, info: TestInfo): Promise<number> {
         hiddenGroups: [],
         collapsedGroups: [],
         filter: { operation: 'and', filters: [] },
-        cardOrder: [],
         columnWidths: {},
         columnCalculations: {},
         groupCalculations: {},

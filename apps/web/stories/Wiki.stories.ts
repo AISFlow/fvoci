@@ -37,7 +37,14 @@ export const ReadOnly: Story = {
 export const ManagersMenu: Story = {
   args: { manager: true },
   play: async ({ canvasElement }) => {
-    await clickStory(canvasElement, '[data-testid="wiki-menu"]');
+    await storyElement(canvasElement, '[data-testid="top-bar"]');
+    const direct = canvasElement.querySelector<HTMLElement>('[data-testid="wiki-menu"]');
+    await clickStory(
+      canvasElement,
+      direct && getComputedStyle(direct).display !== 'none'
+        ? '[data-testid="wiki-menu"]'
+        : '[data-testid="bar-menu"]',
+    );
     await storyElement(canvasElement, '[data-action="edit-wiki"]');
   },
 };

@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 
 use crate::common::TEST_WS;
 use crate::common::{ApiResponse, Setup, TEST_WORKSPACE_ID};
+use fvoci_store::testing::time_sql;
 
 /// The entries of `errors` as `(place, reason)`, in their order.
 #[track_caller]
@@ -414,9 +415,10 @@ async fn the_first_user_is_told_the_organizations_name_is_another_workspaces() {
         .system()
         .execute_unchecked(&format!(
             "INSERT INTO workspaces (id, settings, created_at, updated_at, org_id, name) \
-             SELECT '{}', '{{}}', 1, 1, org_id, 'Design' FROM workspaces WHERE id = '{}'",
+             SELECT '{}', '{{}}', {at}, {at}, org_id, 'Design' FROM workspaces WHERE id = '{}'",
             fvoci_model::new_id(),
-            crate::common::ROOT_WORKSPACE_ID
+            crate::common::ROOT_WORKSPACE_ID,
+            at = time_sql(1)
         ))
         .await
         .expect("another workspace of the organization");

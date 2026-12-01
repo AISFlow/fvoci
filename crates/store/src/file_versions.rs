@@ -23,7 +23,7 @@ use std::sync::atomic::Ordering;
 
 use crate::Store;
 use crate::containers;
-use crate::db::{Id, LockRank, OptId, Row, RowLock, Scope, SqlFragment};
+use crate::db::{Id, LockRank, OptId, Row, RowLock, Scope, SqlFragment, Time};
 use crate::error::StoreError;
 use crate::files::check_new_path;
 use crate::loose_objects::{self, LooseState};
@@ -317,7 +317,7 @@ impl Head {
                 version: row.int(2)?,
                 path: row.text(3)?,
                 size: row.int(4)?,
-                created_at: row.int(5)?,
+                created_at: row.time(5)?,
                 created_by: row.id(6)?,
                 extension: row.text(7)?,
                 org_id,
@@ -436,7 +436,7 @@ async fn versions_of(
                 version,
                 path: row.text(1)?,
                 size: row.int(2)?,
-                created_at: row.int(3)?,
+                created_at: row.time(3)?,
                 created_by: row.id(4)?,
                 restored_from: row.opt_int(5)?,
                 is_current: Some(version) == newest,
@@ -476,7 +476,7 @@ async fn insert_row(scope: &mut Scope<'_>, file: &Head, row: NewRow<'_>) -> Resu
     .push_bind(", ", row.version)
     .push_bind(", ", row.path)
     .push_bind(", ", row.size)
-    .push_bind(", ", row.created_at)
+    .push_bind(", ", Time(row.created_at))
     .push_bind(", ", OptId(row.created_by));
     match row.restored_from {
         Some(from) => sql.push_bind(", ", from),

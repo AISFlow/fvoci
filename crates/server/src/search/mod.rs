@@ -1,5 +1,8 @@
 //! The search of what cards and pages say, through a search server that is set up apart
-//! (`search_url`): Elasticsearch or `OpenSearch`, with the nori analysis plugin.
+//! (`search_url`): Elasticsearch or `OpenSearch` with the nori analysis plugin, or
+//! Meilisearch, as `search_engine` says. `SearchEngineBackend` (in `backend`) is the one
+//! place that tells them apart; the rest speaks in the neutral requests and answers
+//! of `backend`, `query` and `transport`.
 //!
 //! The browser never reaches the search server. The server keeps one index there; a
 //! search asks it for documents of the user's workspace, and then asks the database
@@ -16,14 +19,16 @@
 //! nothing is noted. A search server that is configured is never stood in for: while
 //! it does not answer, and where it cannot hold the index, a search is a 503.
 
-mod client;
+mod backend;
 mod database;
 mod document;
 mod find;
-mod index;
 mod limit;
+mod meilisearch;
+mod opensearch;
 mod query;
 mod snippet;
+mod transport;
 mod upkeep;
 mod version;
 mod worker;
@@ -37,7 +42,7 @@ pub use find::{Asked, AskedError, MAX_LIMIT, MAX_TEXT_CHARS};
 pub use upkeep::{reindex, tend};
 pub(crate) use upkeep::{settle_at_start, start_upkeep, stop_upkeep};
 
-use client::{Client, ClientError};
+use backend::{ClientError, SearchEngineBackend};
 use limit::Limiter;
 use version::Versions;
 
@@ -83,7 +88,7 @@ enum Way<'a> {
 /// The search server and what is known of the index on it.
 #[derive(Debug)]
 pub(crate) struct Engine {
-    client: Client,
+    backend: SearchEngineBackend,
     index: Mutex<IndexState>,
     /// Held by the upkeep while it runs: one at a time.
     upkeep: tokio::sync::Mutex<Pause>,
@@ -152,7 +157,7 @@ impl Search {
     pub fn from_config(settings: &SearchSettings) -> anyhow::Result<Self> {
         let engine = match settings.server()? {
             Some(server) => Some(Engine {
-                client: Client::new(&server)?,
+                backend: SearchEngineBackend::new(&server)?,
                 index: Mutex::new(IndexState::Unknown),
                 upkeep: tokio::sync::Mutex::default(),
                 versions: Versions::default(),
@@ -244,7 +249,7 @@ mod tests {
     #[test]
     fn a_server_that_does_not_answer_is_left_alone_twice_as_long_each_time() {
         let start = Instant::now();
-        let down = || ClientError::Unreachable(client::NoAnswer::Connection);
+        let down = || ClientError::Unreachable(backend::NoAnswer::Connection);
         let mut pause = Pause::default();
         assert!(pause.is_over(start));
         assert!(pause.failed(start, down()), "the first of a row");
@@ -272,7 +277,7 @@ mod tests {
         let search = Search::from_config(&settings).expect("a search server");
         let engine = search.engine.as_ref().expect("configured");
         let start = Instant::now();
-        let down = ClientError::Unreachable(client::NoAnswer::Connection);
+        let down = ClientError::Unreachable(backend::NoAnswer::Connection);
         assert!(engine.search_failure_is_news(start, &down), "the first");
         assert!(
             !engine.search_failure_is_news(start + Duration::from_secs(1), &down),

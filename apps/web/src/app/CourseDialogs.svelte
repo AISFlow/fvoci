@@ -5,10 +5,10 @@
 -->
 <script lang="ts">
   import ConfirmDialog from '$lib/components/confirm/ConfirmDialog.svelte';
+  import LazyDialog from '$lib/components/lazy-dialog/LazyDialog.svelte';
   import ChapterNameDialog from '$lib/features/course/ChapterNameDialog.svelte';
   import CourseSettingsDialog from '$lib/features/course/CourseSettingsDialog.svelte';
-  import ShareDialog from '$lib/features/shell/ShareDialog.svelte';
-  import TrashDialog from '$lib/features/shell/TrashDialog.svelte';
+  import { shareDialogChunk, trashDialogChunk } from '$lib/features/shell/dialog-chunks.ts';
   import MovePageDialog from '$lib/features/wiki/MovePageDialog.svelte';
   import { COURSE_MOVE_LABELS } from '$lib/features/wiki/tree-actions.ts';
   import { m } from '$lib/i18n/paraglide/messages.js';
@@ -121,29 +121,37 @@
 />
 
 {#if store.canEdit}
-  <TrashDialog
-    bind:open={trashOpen}
-    {trash}
-    {workspace}
-    title={m.course_trash()}
-    description={m.course_trash_retention({ days: workspace.trashRetentionDays })}
-    untitled={m.course_unit_untitled()}
-    belowLabel={(count: number) => m.course_trash_below({ count })}
-    testId="unit-trash"
-  />
+  <LazyDialog chunk={trashDialogChunk} bind:open={trashOpen}>
+    {#snippet children(TrashDialog)}
+      <TrashDialog
+        bind:open={trashOpen}
+        {trash}
+        {workspace}
+        title={m.course_trash()}
+        description={m.course_trash_retention({ days: workspace.trashRetentionDays })}
+        untitled={m.course_unit_untitled()}
+        belowLabel={(count: number) => m.course_trash_below({ count })}
+        testId="unit-trash"
+      />
+    {/snippet}
+  </LazyDialog>
 {/if}
 
 {#if store.course}
-  <ShareDialog
-    bind:open={sharing}
-    {workspace}
-    shareable={store}
-    membersOnly={!store.canManage}
-    readOnly={!store.canManage}
-    {memberProgress}
-    linkOf={(readToken: string) =>
-      new URL(router.href({ boardId: store.courseId, readToken }), location.href).href}
-  />
+  <LazyDialog chunk={shareDialogChunk} bind:open={sharing}>
+    {#snippet children(ShareDialog)}
+      <ShareDialog
+        bind:open={sharing}
+        {workspace}
+        shareable={store}
+        membersOnly={!store.canManage}
+        readOnly={!store.canManage}
+        {memberProgress}
+        linkOf={(readToken: string) =>
+          new URL(router.href({ boardId: store.courseId, readToken }), location.href).href}
+      />
+    {/snippet}
+  </LazyDialog>
   <CourseSettingsDialog
     bind:open={settingsOpen}
     course={store.course}

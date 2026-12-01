@@ -31,7 +31,7 @@ fn shown_block(row: &Row) -> Result<Block, StoreError> {
         block_type: crate::blocks::block_type_column(row, 3, "type")?,
         title: row.text(4)?,
         fields: row.json_map(5, "fields")?,
-        updated_at: row.int(6)?,
+        updated_at: row.time(6)?,
         number: crate::card_numbers::number_from_row(row, 7)?,
         ..Block::default()
     })
@@ -49,11 +49,9 @@ fn select_named_on(scope: &Scope<'_>, columns: &'static str, container_ids: &[&s
 
 /// Appends the SQL condition excluding blocks with JSON `fields.isTemplate == true`
 /// (not `1` nor `"true"`).
-fn push_not_template(sql: &mut Sql, dialect: Dialect) {
-    sql.push(match dialect {
-        Dialect::Sqlite => " AND json_type(fields, '$.isTemplate') IS NOT 'true'",
-        Dialect::Postgres => " AND (fields->'isTemplate')::text IS DISTINCT FROM 'true'",
-    });
+fn push_not_template(sql: &mut Sql, scope: &Scope<'_>) {
+    sql.push(" AND ")
+        .push(&scope.json_is_not_true("fields", fvoci_model::TEMPLATE_FIELD));
 }
 
 /// Appends an ASCII case-insensitive literal substring filter (`instr`/`strpos`, never
@@ -222,7 +220,7 @@ impl Store {
             let dialect = scope.dialect();
             if unicode_words.is_empty() {
                 let mut sql = select_named_on(scope, SHOWN_COLUMNS, container_ids);
-                push_not_template(&mut sql, dialect);
+                push_not_template(&mut sql, scope);
                 for word in &sql_words {
                     push_ascii_title_holds(&mut sql, dialect, word);
                 }
@@ -241,7 +239,7 @@ impl Store {
             // words into SQL and scan only `(id, title)` without deserializing 64 KB
             // `fields` on non-matching rows, then load `SHOWN_COLUMNS` for matched IDs.
             let mut candidates = select_named_on(scope, "id, title", container_ids);
-            push_not_template(&mut candidates, dialect);
+            push_not_template(&mut candidates, scope);
             for word in &sql_words {
                 push_ascii_title_holds(&mut candidates, dialect, word);
             }

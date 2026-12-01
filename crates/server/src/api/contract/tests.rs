@@ -130,8 +130,9 @@ const NO_SESSION: [&str; 17] = [
     "startOidcLogin",
 ];
 /// The operations that read a shared container with its read token, and look at no session.
-const READ_TOKEN: [&str; 9] = [
+const READ_TOKEN: [&str; 10] = [
     "getSharedBlocks",
+    "getSharedCardPreviews",
     "getSharedCards",
     "getSharedContainer",
     "getSharedFile",
@@ -553,6 +554,7 @@ const ORDERS: &[(&str, &str)] = &[
         "in the order of the source board's, oldest first",
     ),
     ("getApiTokens", "the newest first"),
+    ("getBoardCardPreviews", "Oldest first, all of them at once"),
     ("getBoardViews", "Oldest first"),
     ("getCardActivity", "the newest first"),
     ("getCardAttachments", "Oldest first"),
@@ -614,6 +616,7 @@ const ORDERS: &[(&str, &str)] = &[
         "getSharedBlocks",
         "Oldest first; the blocks that one request made come in the order that request had them in",
     ),
+    ("getSharedCardPreviews", "Oldest first"),
     ("getSharedCards", "Oldest first; the pages cut that order"),
     (
         "getSharedPageTree",

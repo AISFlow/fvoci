@@ -16,7 +16,7 @@
 use std::sync::atomic::Ordering;
 
 use crate::Store;
-use crate::db::{FromRow, Id, Row, Scope};
+use crate::db::{FromRow, Id, Row, RowLock, Scope, Time};
 use crate::error::StoreError;
 
 /// Bounded parameters however many blocks one change notes.
@@ -158,7 +158,7 @@ impl Store {
                 CHANGE_COLUMNS,
                 " FROM search_outbox WHERE due_at <= ",
             ]);
-            sql.bind(now)
+            sql.bind(Time(now))
                 .push_bind(" ORDER BY due_at, scope, id LIMIT ", limit);
             scope.all(sql).await
         })
@@ -181,8 +181,10 @@ impl Store {
 
     /// Takes a batch of rows off the list in one transaction once the search server
     /// holds what was stored when they were read. Rows noted again since (`seq`
-    /// advanced) stay on the list for the next round. Returns how many rows were
-    /// deleted.
+    /// advanced) stay on the list for the next round, and so do those a write holds
+    /// now (on PostgreSQL), which it is noting again: they are skipped, not waited for,
+    /// so a write that notes several rows and this, which takes several off, never
+    /// wait for each other. Returns how many rows were deleted.
     ///
     /// # Errors
     ///
@@ -194,7 +196,11 @@ impl Store {
         self.transaction(async |scope| {
             let mut total = 0_u64;
             for chunk in changes.chunks(SETTLE_BATCH) {
-                let mut sql = scope.sql("DELETE FROM search_outbox WHERE ");
+                let skip_held = scope.skipping_held(RowLock::Update);
+                let mut sql = scope.sql(
+                    "DELETE FROM search_outbox WHERE (org_id, scope, id) IN \
+                     (SELECT org_id, scope, id FROM search_outbox WHERE ",
+                );
                 for (index, change) in chunk.iter().enumerate() {
                     sql.push(if index == 0 { "(" } else { " OR (" })
                         .push_bind("org_id = ", Id(&change.org_id))
@@ -203,6 +209,7 @@ impl Store {
                         .push_bind(" AND seq = ", change.seq)
                         .push(")");
                 }
+                sql.push_lock(skip_held).push(")");
                 total += scope.execute(sql).await?;
             }
             Ok(total)
@@ -223,7 +230,7 @@ impl Store {
     ) -> Result<(), StoreError> {
         self.with_write_conn(async |scope| {
             let mut sql = scope.sql("UPDATE search_outbox SET attempts = attempts + 1, due_at = ");
-            sql.bind(retry_at);
+            sql.bind(Time(retry_at));
             push_row(&mut sql, change);
             scope.execute(sql).await?;
             Ok(())
@@ -314,7 +321,7 @@ impl Store {
                  SELECT 'container', bo.id, w.org_id, ",
             );
             sql.bind(now)
-                .push_bind(", ", now)
+                .push_bind(", ", Time(now))
                 .push(" FROM containers AS bo JOIN workspaces AS w ON w.id = bo.workspace_id")
                 .push(&scope.same_organization(&[("w", "bo")]))
                 // In the order every writer of several boards takes them.
@@ -370,7 +377,7 @@ pub(crate) async fn note_blocks(scope: &mut Scope<'_>, ids: &[&str]) -> Result<(
              SELECT 'block', b.id, w.org_id, ",
         );
         sql.bind(now)
-            .push_bind(", ", now)
+            .push_bind(", ", Time(now))
             .push(" FROM blocks AS b JOIN containers AS bo ON bo.id = b.container_id")
             .push(&scope.same_organization(&[("bo", "b")]))
             .push(" JOIN workspaces AS w ON w.id = bo.workspace_id")
@@ -413,7 +420,7 @@ pub(crate) async fn note_container_regardless(
          SELECT 'container', bo.id, w.org_id, ",
     );
     sql.bind(now)
-        .push_bind(", ", now)
+        .push_bind(", ", Time(now))
         .push(" FROM containers AS bo JOIN workspaces AS w ON w.id = bo.workspace_id")
         .push(&scope.same_organization(&[("w", "bo")]))
         .push_bind(" WHERE bo.id = ", Id(container_id))

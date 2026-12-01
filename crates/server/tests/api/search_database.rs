@@ -14,6 +14,7 @@ use crate::common::{Client, Setup, TEST_WORKSPACE_ID, TEST_WS, TestServer};
 use crate::content_search::{new_card, search, search_with, started, stored_card};
 use crate::fake_search::FakeSearch;
 use crate::search_pages::{new_page, new_wiki};
+use fvoci_store::testing::time_sql;
 
 /// The identifiers a search found, in its order.
 fn ids(hits: &[SearchHit]) -> Vec<String> {
@@ -31,7 +32,8 @@ async fn changed_at(th: &TestServer, id: &str, at: i64) {
     th.app
         .store()
         .execute_unchecked(&format!(
-            "UPDATE blocks SET updated_at = {at} WHERE id = '{id}'"
+            "UPDATE blocks SET updated_at = {} WHERE id = '{id}'",
+            time_sql(at)
         ))
         .await
         .expect("the time of the change is set");

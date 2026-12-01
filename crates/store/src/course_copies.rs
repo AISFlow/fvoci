@@ -11,9 +11,8 @@
 //! other members, access groups, and public links are never copied.
 
 use fvoci_model::{
-    BlockError, BlockType, Container, ContainerKind, ContainerMember, ContainerVisibility,
-    ContainersAndBlocks, CourseLimits, CourseScheduleUpdate, TEMPLATE_SCHEDULE_PROPERTY,
-    ValidatedCourseSchedule, renew_containers_and_blocks_ids, shift_unit_scheduled_date,
+    BlockError, BlockType, Container, ContainerCopy, ContainerKind, ContainerMember,
+    ContainersAndBlocks, CopyTitle, CourseLimits, renew_containers_and_blocks_ids,
 };
 
 use crate::blocks::{BlockFilter, CopyChanges, CopyTitles};
@@ -72,37 +71,34 @@ async fn duplicate_course(
     changes: CopyChanges<'_>,
 ) -> Result<(ContainersAndBlocks, Vec<ContainerMember>), StoreError> {
     let mut container = load_source_course(scope, course_id).await?;
-    let (schedule, shift_days) = match read_source_schedule(scope, &container).await? {
-        Some(source_schedule) => {
-            if let Some(shifted) = source_schedule.try_shifted(changes.days_later) {
-                (Some(shifted), changes.days_later)
-            } else {
-                tracing::warn!(
-                    course_id = %container.id,
-                    days_later = changes.days_later,
-                    "course schedule could not be shifted cleanly; keeping original template dates"
-                );
-                (Some(source_schedule), 0)
-            }
-        }
-        None => (None, changes.days_later),
+    let is_builtin = container.is_builtin;
+    // A built-in template's schedule is its example: an organization reads the stored
+    // schedules of its own courses only (`course_schedules`).
+    let stored = if is_builtin {
+        None
+    } else {
+        let org = scope.org()?;
+        course_schedules::fetch_course_schedule(scope, &container.id, org).await?
     };
-
-    for name in changes.without_properties {
-        container.properties.remove(*name);
+    let schedule = container.copied_schedule(stored.as_ref(), changes.days_later);
+    if let Some(note) = &schedule.note {
+        tracing::warn!(
+            course_id = %container.id,
+            days_later = changes.days_later,
+            %note,
+            "the course is copied without its schedule as it stands"
+        );
     }
-
-    let as_template = duplicate_as == DuplicateAs::Template;
-    if as_template == container.is_template {
-        container.title = (titles.copy_of)(&container.title);
-    } else if as_template {
-        titles.new_template.clone_into(&mut container.title);
-    }
-
-    container.visibility = ContainerVisibility::Private;
-    container.is_template = as_template;
-    user_id.clone_into(&mut container.created_by);
-    if container.is_builtin && to_workspace.is_none() {
+    container.make_copy(&ContainerCopy {
+        by: user_id,
+        made_as: duplicate_as,
+        without_properties: changes.without_properties,
+        title: CopyTitle::Ruled {
+            copy_of: titles.copy_of,
+            new_template: titles.new_template,
+        },
+    });
+    if is_builtin && to_workspace.is_none() {
         return Err(StoreError::not_found("workspace"));
     }
     if let Some(workspace_id) = to_workspace {
@@ -118,13 +114,13 @@ async fn duplicate_course(
         .filter(|block| matches!(block.block_type, BlockType::Chapter | BlockType::Unit))
         .collect();
     check_course_block_limits(course_id, &blocks, CourseLimits::DEFAULT)?;
-    if shift_days != 0 {
-        for block in &mut blocks {
-            if block.block_type == BlockType::Unit {
-                shift_unit_scheduled_date(&mut block.fields, shift_days);
-            }
-        }
-    }
+    let days = changes.days_later;
+    fvoci_model::move_copied_days(
+        &mut blocks,
+        &container.card_properties,
+        days,
+        schedule.unit_days,
+    );
 
     let mut copies = renew_containers_and_blocks_ids(ContainersAndBlocks {
         containers: vec![container],
@@ -133,7 +129,7 @@ async fn duplicate_course(
     let made = NewContainers::whole(&mut copies).body_files(NewBodyFiles::Unchecked);
     let members = create_whole(scope, made, user_id).await?;
 
-    if let (Some(schedule), Some(new_course)) = (schedule, copies.containers.first()) {
+    if let (Some(schedule), Some(new_course)) = (schedule.schedule, copies.containers.first()) {
         let org = scope.org()?;
         course_schedules::upsert_schedule_row(scope, &new_course.id, &schedule, org).await?;
     }
@@ -159,54 +155,6 @@ async fn load_source_course(
         return Err(not_found());
     }
     containers::get_container(scope, course_id).await
-}
-
-/// Reads the shared schedule to copy: from `templateSchedule` on built-in course
-/// templates (avoiding cross-org reads on `course_schedules`), or from `course_schedules`
-/// for courses owned by this organization.
-async fn read_source_schedule(
-    scope: &mut Scope<'_>,
-    source: &Container,
-) -> Result<Option<ValidatedCourseSchedule>, StoreError> {
-    if source.is_builtin {
-        let Some(raw) = source.properties.get(TEMPLATE_SCHEDULE_PROPERTY) else {
-            return Ok(None);
-        };
-        let update: CourseScheduleUpdate = match serde_json::from_value(raw.clone()) {
-            Ok(update) => update,
-            Err(error) => {
-                tracing::warn!(
-                    course_id = %source.id,
-                    %error,
-                    "ignoring malformed templateSchedule on built-in course template"
-                );
-                return Ok(None);
-            }
-        };
-        return match update.check_request() {
-            Ok(validated) => Ok(Some(validated)),
-            Err(error) => {
-                tracing::warn!(
-                    course_id = %source.id,
-                    %error,
-                    "ignoring invalid templateSchedule on built-in course template"
-                );
-                Ok(None)
-            }
-        };
-    }
-    let org = scope.org()?;
-    let stored = course_schedules::fetch_course_schedule(scope, &source.id, org).await?;
-    Ok(stored.and_then(|schedule| {
-        let validated = schedule.to_validated();
-        if validated.is_none() {
-            tracing::warn!(
-                course_id = %source.id,
-                "ignoring malformed stored course_schedules row during duplication"
-            );
-        }
-        validated
-    }))
 }
 
 fn check_course_block_limits(

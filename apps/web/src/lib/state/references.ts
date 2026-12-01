@@ -4,7 +4,8 @@
  * whether the reader may see it, is asked of the backend for the reader, as
  * things are then.
  */
-import type { ContainerKind, ViewType } from '../logic/wire.ts';
+import { cardIcon, type Card, type ContainerKind, type ViewType } from '../logic/wire.ts';
+import { isCardBlock, type Change } from './backend.ts';
 import type { VersionsOfBodies } from './body-versions.ts';
 import type { Paging } from './trash-reads.ts';
 
@@ -64,4 +65,72 @@ export interface References {
 /** What a backend keeps of the bodies of its cards: their versions, and what they name. */
 export interface OfBodies extends VersionsOfBodies {
   readonly references: References;
+}
+
+/** How many cards of the open board are offered before anything is typed. */
+const OFFERED_UNASKED = 8;
+
+/** A card of a board the reader holds, as a reference shows it. */
+export function linkedOfCard(card: Card): LinkedBlock {
+  return {
+    id: card.id,
+    kind: 'card',
+    title: card.title,
+    icon: cardIcon(card),
+    containerId: card.containerId,
+    containerKind: 'board',
+    ...(card.number === undefined ? {} : { number: card.number }),
+  };
+}
+
+/** The cards of the board that were changed last, as references show them; templates left out. */
+export function recentLinkedCards(cards: readonly Card[]): LinkedBlock[] {
+  return [...cards]
+    .sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id))
+    .slice(0, OFFERED_UNASKED)
+    .map(linkedOfCard);
+}
+
+/** Extracts updated `LinkedBlock` entries from a `blocks`, `pages`, or `units` live change event. */
+export function linkedBlocksOfChange(
+  change: Change,
+  previousNumber: (id: string) => number | undefined,
+): LinkedBlock[] {
+  if (change.kind === 'blocks') {
+    return change.blocks.filter(isCardBlock).map((block) => {
+      const number = block.number ?? previousNumber(block.id);
+      return {
+        id: block.id,
+        kind: 'card',
+        title: block.title,
+        icon: cardIcon(block),
+        containerId: block.containerId,
+        containerKind: 'board',
+        ...(number === undefined ? {} : { number }),
+      };
+    });
+  }
+  if (change.kind === 'pages') {
+    return change.pages.map((page) => ({
+      id: page.id,
+      kind: 'page',
+      title: page.title,
+      icon: page.icon,
+      containerId: page.wikiId,
+      containerKind: 'wiki',
+    }));
+  }
+  if (change.kind === 'units') {
+    return change.units
+      .filter((unit) => unit.kind === 'unit')
+      .map((unit) => ({
+        id: unit.id,
+        kind: 'unit',
+        title: unit.title,
+        icon: '',
+        containerId: unit.courseId,
+        containerKind: 'course',
+      }));
+  }
+  return [];
 }

@@ -17,6 +17,7 @@ const boardOf = (visibility: 'open' | 'private', minimumRole: MemberRole) => ({
   workspaceId: '',
   title: 'Shared',
   visibility,
+  kind: 'board' as const,
   minimumRole,
   cardProperties: [],
   properties: {},

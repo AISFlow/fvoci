@@ -497,6 +497,12 @@
 [class~='data-closed:animate-out']:where(
   [data-state='closed'],
   [data-closed]:not([data-closed='false'])
+),
+[data-bits-floating-content-wrapper]:has(
+  > [class~='data-closed:animate-out']:where(
+      [data-state='closed'],
+      [data-closed]:not([data-closed='false'])
+    )
 ) {
   pointer-events: none !important;
   animation-fill-mode: forwards;

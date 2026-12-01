@@ -11,6 +11,7 @@ use crate::common::{TEST_WORKSPACE_ID, TestServer};
 use crate::org_admin::{let_in, make_workspace, org_of};
 use crate::rooms::{Peer, give_in, no_rooms, paragraphs, table};
 use crate::rooms_changes::seldom;
+use fvoci_store::testing::time_sql;
 
 /// A card with a body on a private board of the workspace, made by the first user.
 async fn card_in(th: &TestServer, workspace_id: &str) -> (String, String) {
@@ -99,7 +100,8 @@ async fn a_workspace_in_the_trash_or_removed_for_good_empties_the_rooms_of_its_c
     th.app
         .store()
         .execute_unchecked(&format!(
-            "UPDATE workspaces SET deleted_at = 1 WHERE id = '{workspace}'"
+            "UPDATE workspaces SET deleted_at = {} WHERE id = '{workspace}'",
+            time_sql(1)
         ))
         .await
         .expect("the deletion is made an old one");

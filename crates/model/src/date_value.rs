@@ -20,6 +20,7 @@ use serde_json::Value;
 use thiserror::Error;
 
 use crate::JsonMap;
+use crate::block::BlockFields;
 use crate::card_property::{CardPropertyDefinition, PropertyType};
 use crate::settings::TimeZone;
 
@@ -195,7 +196,7 @@ pub fn move_dates<S: BuildHasher>(fields: &mut JsonMap, dates: &HashSet<String, 
     if days == 0 || dates.is_empty() {
         return;
     }
-    if let Some(Value::Object(values)) = fields.get_mut("properties") {
+    if let Some(values) = fields.card_values_mut() {
         for (id, value) in values.iter_mut() {
             let Value::Object(value) = value else {
                 continue;
@@ -212,7 +213,7 @@ pub fn move_dates<S: BuildHasher>(fields: &mut JsonMap, dates: &HashSet<String, 
             }
         }
     }
-    if let Some(filter) = fields.get_mut("filter") {
+    if let Some(filter) = fields.view_filter_mut() {
         move_filter(filter, dates, days);
     }
 }

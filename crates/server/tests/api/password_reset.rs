@@ -9,6 +9,7 @@ use crate::common::{Client, PASSWORD, Setup};
 use crate::fake_smtp::FakeSmtp;
 use crate::metrics::{sample, scrape_until};
 use crate::rooms::{Incoming, PATIENCE, paragraphs, two_in_a_room};
+use fvoci_store::testing::time_sql;
 
 const DELETION: &str = "/users/me/deletion";
 
@@ -86,7 +87,7 @@ async fn reset_links_end_sessions_and_collaborative_rooms_and_cannot_be_replayed
 #[cfg(unix)]
 #[tokio::test]
 async fn only_the_unix_socket_can_issue_reset_links() {
-    let socket = std::env::temp_dir().join(format!("fvoci-reset-{}.socket", fvoci_model::new_id()));
+    let socket = crate::socket_path::socket_path("reset");
     let th = Setup::native()
         .admin_socket(&socket)
         .start()
@@ -200,10 +201,9 @@ async fn a_reset_password_does_not_open_an_organization_that_takes_none() {
 #[tokio::test]
 async fn the_operators_reset_link_is_recorded_in_each_organization_of_the_person() {
     use crate::fake_smtp::FakeSmtp;
-    use fvoci_model::new_id;
     use fvoci_store::DbType;
 
-    let socket = std::env::temp_dir().join(format!("fvoci-reset-{}.socket", new_id()));
+    let socket = crate::socket_path::socket_path("reset");
     let smtp = FakeSmtp::start_on(0).await;
     let th = Setup::native()
         .admin_socket(&socket)
@@ -450,7 +450,8 @@ async fn an_account_being_erased_gets_no_reset_and_an_earlier_link_sets_nothing(
     th.app
         .store()
         .execute_unchecked(&format!(
-            "UPDATE users SET erase_started_at = 1 WHERE id = '{user2}'"
+            "UPDATE users SET erase_started_at = {} WHERE id = '{user2}'",
+            time_sql(1)
         ))
         .await
         .expect("its erasing began");
@@ -499,7 +500,7 @@ async fn an_account_being_erased_gets_no_reset_and_an_earlier_link_sets_nothing(
     th.app
         .store()
         .execute_unchecked(&format!(
-            "UPDATE users SET erase_started_at = 0 WHERE id = '{user2}'"
+            "UPDATE users SET erase_started_at = NULL WHERE id = '{user2}'"
         ))
         .await
         .expect("as if it had not begun");

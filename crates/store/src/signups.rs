@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use fvoci_model::{PersonName, User};
 
 use crate::accounts::{self, Founding, FoundingPolicy};
-use crate::db::{Dialect, FromRow, Id, OptId, Param, Row, RowLock, Scope, Sql, Unranked};
+use crate::db::{Dialect, FromRow, Id, OptId, Param, Row, RowLock, Scope, Sql, Time, Unranked};
 use crate::directory::{self, OpenedWall};
 use crate::error::{StoreError, Taken};
 use crate::link_locks::{self, Turn};
@@ -212,7 +212,7 @@ impl Store {
                 SignupLookup::Username(name) => sql.push_bind("lower(username) = lower(", name),
                 SignupLookup::Email(email) => sql.push_bind("lower(email) = lower(", email),
             };
-            sql.push_bind(") AND expires_at > ", now);
+            sql.push_bind(") AND expires_at > ", Time(now));
             scope.first(sql).await
         })
         .await
@@ -236,10 +236,10 @@ impl Store {
             sql.bind(digest)
                 .push_bind(
                     ", token_expires_at = ",
-                    now.saturating_add(SIGNUP_LINK_LIFETIME_MILLIS),
+                    Time(now.saturating_add(SIGNUP_LINK_LIFETIME_MILLIS)),
                 )
                 .push_bind(" WHERE id = ", Id(signup_id))
-                .push_bind(" AND expires_at > ", now);
+                .push_bind(" AND expires_at > ", Time(now));
             Ok(scope.execute(sql).await? == 1)
         })
         .await
@@ -278,7 +278,7 @@ impl Store {
                     return Ok(None);
                 }
                 let mut user = signup.to_account();
-                user.email_verified_at = now.max(1);
+                user.email_verified_at = Some(now);
                 let workspace_id = accounts::found(scope, &mut user, name, founding, place).await?;
                 Ok(Some(Confirmed {
                     user,
@@ -320,7 +320,7 @@ impl Store {
                             return Ok(None);
                         }
                         let mut user = signup.to_account();
-                        user.email_verified_at = now.max(1);
+                        user.email_verified_at = Some(now);
                         let workspace_id =
                             accounts::found(scope, &mut user, name, Founding::First, place).await?;
                         Ok(Some(Confirmed {
@@ -342,7 +342,7 @@ impl Store {
                                 return Ok(None);
                             }
                             let mut user = signup.to_account();
-                            user.email_verified_at = now.max(1);
+                            user.email_verified_at = Some(now);
                             let workspace_id = accounts::found(
                                 scope,
                                 &mut user,
@@ -371,7 +371,7 @@ impl Store {
                             return Ok(None);
                         }
                         let mut user = signup.to_account();
-                        user.email_verified_at = now.max(1);
+                        user.email_verified_at = Some(now);
                         let workspace_id =
                             accounts::found_first_or_new(scope, &mut user, name).await?;
                         Ok(Some(Confirmed {
@@ -412,7 +412,7 @@ impl Store {
                     return Ok(None);
                 }
                 let mut user = signup.to_account();
-                user.email_verified_at = now.max(1);
+                user.email_verified_at = Some(now);
                 let own = accounts::alone(scope, &mut user).await?;
                 Ok(Some(Confirmed {
                     user,
@@ -466,7 +466,7 @@ impl Store {
             let mut sql = scope.sql("SELECT 1 FROM signups WHERE id = ");
             sql.bind(Id(signup_id)).push(" AND ");
             push_proof(&mut sql, Proof::Link(digest), now);
-            sql.push_bind(" AND expires_at > ", now);
+            sql.push_bind(" AND expires_at > ", Time(now));
             scope.exists(sql).await
         })
         .await
@@ -506,13 +506,14 @@ impl Store {
                 let mut sql = scope.sql(
                     "SELECT DISTINCT invitation_org_id FROM signups WHERE token_expires_at <= ",
                 );
-                sql.bind(now).push(" AND invitation_org_id IS NOT NULL");
+                sql.bind(Time(now))
+                    .push(" AND invitation_org_id IS NOT NULL");
                 let mailed: BTreeSet<String> = scope.all(sql).await?;
                 let removed = remove_ended(scope, now, None, mailed.clone()).await?;
                 let mut links =
                     scope.sql("UPDATE signups SET token_hash = NULL, token_expires_at = NULL");
                 links
-                    .push_bind(" WHERE token_expires_at <= ", now)
+                    .push_bind(" WHERE token_expires_at <= ", Time(now))
                     .push(" AND (invitation_org_id IS NULL");
                 if !mailed.is_empty() {
                     links
@@ -535,12 +536,7 @@ impl Store {
 /// asked of two tables, and one of them is written. SQLite's writers wait for each
 /// other already.
 pub(crate) async fn claim_account_names(scope: &mut Scope<'_>) -> Result<(), StoreError> {
-    if scope.dialect() == Dialect::Postgres {
-        let mut sql = scope.sql("SELECT pg_advisory_xact_lock(");
-        sql.bind(ACCOUNT_NAMES_LOCK).push(")");
-        scope.fetch_optional(sql).await?;
-    }
-    Ok(())
+    scope.wait_for_turn(ACCOUNT_NAMES_LOCK).await
 }
 
 /// Which of the name and the address a registration that has not ended by `now`
@@ -583,7 +579,7 @@ async fn holder_of_names(
         .bind(email)
         .push("))");
     if let Holders::Signups { live_at } = holders {
-        sql.push_bind(" AND expires_at > ", live_at);
+        sql.push_bind(" AND expires_at > ", Time(live_at));
     }
     sql.push(" ORDER BY 1 DESC");
     Ok(match scope.fetch_optional(sql).await? {
@@ -629,8 +625,8 @@ async fn insert(scope: &mut Scope<'_>, signup: &Signup) -> Result<(), StoreError
         .push_bind(", ", &signup.password_hash)
         .push_bind(", ", &signup.language)
         .push_bind(", ", Param::OptText(organization_name))
-        .push_bind(", ", signup.created_at)
-        .push_bind(", ", signup.expires_at)
+        .push_bind(", ", Time(signup.created_at))
+        .push_bind(", ", Time(signup.expires_at))
         .push_bind(", ", OptId(invitation_id))
         .push_bind(", ", OptId(invitation_org_id))
         .push_bind(", NULLIF(", &signup.browser_hash)
@@ -650,7 +646,7 @@ async fn find(
 ) -> Result<Option<Signup>, StoreError> {
     let mut sql = scope.sql(["SELECT ", COLUMNS, " FROM signups WHERE "]);
     push_proof(&mut sql, proof, now);
-    sql.push_bind(" AND expires_at > ", now);
+    sql.push_bind(" AND expires_at > ", Time(now));
     scope.first(sql).await
 }
 
@@ -664,7 +660,7 @@ pub(crate) async fn take(
 ) -> Result<bool, StoreError> {
     let mut sql = scope.sql("DELETE FROM signups WHERE ");
     push_proof(&mut sql, proof, now);
-    sql.push_bind(" AND expires_at > ", now)
+    sql.push_bind(" AND expires_at > ", Time(now))
         .push_bind(" AND id = ", Id(signup_id));
     Ok(scope.execute(sql).await? == 1)
 }
@@ -673,7 +669,7 @@ fn push_proof(sql: &mut Sql, proof: Proof<'_>, now: i64) {
     match proof {
         Proof::Link(digest) => {
             sql.push_bind("token_hash = ", digest)
-                .push_bind(" AND token_expires_at > ", now);
+                .push_bind(" AND token_expires_at > ", Time(now));
         }
         Proof::Operator(username) => {
             sql.push_bind("lower(username) = lower(", username)
@@ -788,7 +784,7 @@ async fn remove_ended(
     // a registration by it is made and confirmed: a use goes back only with the
     // registration that took it, one confirmed meanwhile keeping it.
     let mut sql = scope.sql(["SELECT ", COLUMNS, " FROM signups WHERE expires_at <= "]);
-    sql.bind(now)
+    sql.bind(Time(now))
         .push(" AND invitation_id IS NOT NULL ORDER BY invitation_org_id, invitation_id, id");
     let held: Vec<Signup> = scope.all(sql).await?;
     let mut organizations = more;
@@ -803,14 +799,14 @@ async fn remove_ended(
         hold_link_of(scope, signup, None).await?;
         let mut sql = scope.sql("DELETE FROM signups WHERE id = ");
         sql.bind(Id(&signup.id))
-            .push_bind(" AND expires_at <= ", now);
+            .push_bind(" AND expires_at <= ", Time(now));
         if scope.execute(sql).await? == 1 {
             give_back_use(scope, signup).await?;
             removed += 1;
         }
     }
     let mut sql = scope.sql("DELETE FROM signups WHERE invitation_id IS NULL AND expires_at <= ");
-    sql.bind(now);
+    sql.bind(Time(now));
     Ok(removed + scope.execute(sql).await?)
 }
 
@@ -896,8 +892,8 @@ impl FromRow for Signup {
                 },
             },
             browser_hash: row.opt_text(11)?.unwrap_or_default(),
-            created_at: row.int(7)?,
-            expires_at: row.int(8)?,
+            created_at: row.time(7)?,
+            expires_at: row.time(8)?,
         })
     }
 }

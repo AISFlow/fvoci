@@ -32,12 +32,19 @@
 # mode). An `up` that brings a new image whose schema changes waits for that lock: stop
 # fvoci first (`docker compose stop fvoci`, then `up -d`).
 #
-# PostgreSQL runs on its image's defaults (shared_buffers=128MB, work_mem=4MB,
-# wal_compression=off, jit=on) and Docker's /dev/shm of 64 MiB, which holds what a
-# parallel query's workers share: enough to try fvoci, too little to serve with. On a
-# server, size it to the machine in a file of your own given after this one, to compose
-# and to the scripts below alike (-f docker/compose.yaml -f override.yaml), as
-# docs/configuration.md says, with the values for 4 CPUs and 24 GiB and why:
+# PostgreSQL compresses its large values (TOAST) with lz4 and the pages it writes whole
+# to the WAL with zstd, below, whatever the machine; counts the time and rows of each
+# statement a client sends (pg_stat_statements, the view in the database `postgres`,
+# for the superuser: `SELECT query, calls, mean_exec_time FROM pg_stat_statements ORDER
+# BY total_exec_time DESC`); and ends a session that holds a transaction open with
+# nothing under way for 5 minutes, whoever left it so (fvoci's own transactions give up
+# after a minute). Otherwise it runs on its image's
+# defaults (shared_buffers=128MB, work_mem=4MB, jit=on) and Docker's /dev/shm of 64 MiB,
+# which holds what a parallel query's workers share: enough to try fvoci, too little to
+# serve with. On a server, size it to the machine in a file of your own given after this
+# one, to compose and to the scripts below alike (-f docker/compose.yaml -f
+# override.yaml), as docs/configuration.md says, with the values for 4 CPUs and 24 GiB
+# and why. Its command replaces the one below whole: keep the five settings in it.
 #   services:
 #     postgres:
 #       shm_size: "2g"
@@ -81,6 +88,19 @@
 # the host while edge's range is trusted: anyone who reaches it writes the
 # X-Forwarded-For fvoci believes, and is counted as whoever they name.
 #
+# Profile `observability` is Prometheus (prometheus/ beside this file says what it
+# scrapes and its alerts): it reads fvoci:9092/metrics on backend with the token of
+# FVOCI_METRICS_TOKEN, which it is given as the secret fvoci_metrics_token, a file
+# (after changing it, recreate fvoci and prometheus), and keeps what it read
+# FVOCI_PROMETHEUS_RETENTION (15d) in the volume prometheus-data. Its page has no
+# login and is published on 127.0.0.1:FVOCI_PROMETHEUS_PORT (9090) alone: reach it
+# over SSH (ssh -L 9090:127.0.0.1:9090 <host>), never further. A network that is
+# internal publishes no port, so it is on a network of its own as well, observability,
+# which has a way out that nothing in its config uses. Its alerts are on its page
+# (/alerts); none is sent without an Alertmanager of yours. Give the scripts below
+# --profile observability (or COMPOSE_PROFILES in the .env), or update.sh refuses the
+# prometheus that runs.
+#
 # Mail goes the way FVOCI_MAIL_TRANSPORT names: smtp (the FVOCI_SMTP_* lines), or the
 # HTTP API of cloudflare, ses or oci (their lines of .env); empty is SMTP when
 # FVOCI_SMTP_HOST is set and no mail otherwise. A provider's secret (Cloudflare's API
@@ -115,10 +135,36 @@
 # of edge, which `down` may change, is not trusted.
 #   docker/backup.sh [--dir ~/fvoci-backups] [--keep-days 14]
 #     while fvoci runs or not: the database (pg_dump -Fc), the files of the volume (not
-#     S3's: the bucket is yours to back up, and it says so), copies of the .env and
-#     the compose files, in a folder <project>-<UTC time> that only its owner reads
-#     (700, files 600); then removes that project's backups older than the days given
-#     (0 keeps them all). The .env's copy holds every secret.
+#     S3's: the bucket is yours to back up, and it says so; offsite.sh copies it),
+#     copies of the .env and the compose files, in a folder <project>-<UTC time> that
+#     only its owner reads (700, files 600); then removes that project's backups older
+#     than the days given (0 keeps them all). The .env's copy holds every secret.
+#     --offsite [--offsite-env] [--offsite-config <rclone config>]: then copies them
+#     elsewhere with offsite.sh, right after the dump: with the files in S3 the bucket
+#     (`files`), then the folder (`backup`; its env too, encrypted, with
+#     --offsite-env). The config is checked before anything is made; a copy that fails
+#     leaves the folder made, and the script ends with 1. Daily, from cron:
+#       15 3 * * * cd /srv/fvoci && docker/backup.sh --offsite >>"$HOME/fvoci-backup.log" 2>&1
+#   docker/offsite.sh [--config <rclone config>] files | backup <folder> [--with-env]
+#                     | fetch <name> [--dir ~/fvoci-backups] | restore-files
+#     with rclone, the service offsite (pinned, run with `run`, never by `up`), whose
+#     config (offsite.conf.example; ~/.config/fvoci/offsite.conf, which only its owner
+#     may read) names the store of fvoci's bucket (source), where the copies go
+#     (offsite: a bucket of another provider or region) and, for the env, offsite-env
+#     (rclone's crypt over offsite). It goes to rclone on a pipe: no key is on a command
+#     line, in a variable of a container or in a file of the host besides the config.
+#     Cloudflare R2 keeps no versions, and fvoci removes a file's object within the
+#     hour after it is deleted for good: a database restored to yesterday names objects
+#     the bucket no longer has. `files` copies the bucket into offsite:files, and never
+#     removes or replaces anything there, the objects of files deleted for good
+#     included (the copy grows; one that differs from the bucket's is said, and kept);
+#     `restore-files` copies back what the bucket lacks, replacing nothing, after a
+#     restore.sh that says files are missing. `backup` copies a folder but its env,
+#     which holds every secret, into offsite:backups/<name>, made last; `fetch` brings
+#     one back for restore.sh, which needs the .env it was made with (its env, with
+#     --with-env; else your own copy, or --key-not-checked). Keep offsite in a bucket
+#     with versioning on, and lifecycle rules that keep previous versions and backups/
+#     at least 35 days, longer than the database's backups are kept.
 #   docker/restore.sh [--key-not-checked] [--other-project] <backup folder>
 #     into new volumes only (docker compose down, then remove the project's volumes
 #     postgres-data and fvoci-data): a container of fvoci, a database with a table, a
@@ -127,7 +173,8 @@
 #     .env read as compose reads it, the shell's key winning over the one given) is
 #     refused, nothing changed. <backup folder> is trusted input. Then `up` (migrate
 #     brings an older backup's schema up), the search index made anew and the files
-#     compared with the records, on the admin socket.
+#     compared with the records, on the admin socket. It counts the users, the blocks,
+#     the cards' activity, the reactions and the stars it restored.
 #   docker/update.sh [--no-pull] [--commit <sha>]
 #     once the new docker/ is in place and FVOCI_IMAGE in .env names the new image:
 #     checks the files and the .env first (a line the new version needs is named, and
@@ -135,9 +182,9 @@
 #     whether it can open the database (`--migrate --check`, nothing stopped), backs up,
 #     stops fvoci, `up`, and checks it is ready and runs the commit expected (--commit,
 #     or the image's label; unknown, not a failure, for an image built without it). It
-#     says how long fvoci was down, the schema's version before and after, the rows of
-#     users and blocks, and the log's ERROR and WARN lines. The image that ran before is
-#     tagged fvoci-server:before-update-<project>-<UTC time>. There are no migrations
+#     says how long fvoci was down, the schema's version before and after, the rows as
+#     restore.sh counts them, and the log's ERROR and WARN lines. The image that ran
+#     before is tagged fvoci-server:before-update-<project>-<UTC time>. No migrations go
 #     down: when it fails after the stop it says what is left, and going back from a
 #     schema that moved is restore.sh of the backup it made, with that image and the
 #     docker/ and .env that ran before. Over SSH, run it under tmux or nohup.
@@ -183,6 +230,7 @@ services:
       - cloudflare_api_token
       - ses_secret_access_key
       - oci_private_key
+      - anthropic_api_key
     environment:
       FVOCI_SERVER_URL: ${FVOCI_SERVER_URL:-http://localhost:8080}
       FVOCI_DATABASE_KIND: postgres
@@ -217,6 +265,10 @@ services:
       # Without a value: passed only when .env (or the shell) sets it, so that a
       # mounted config.json keeps what it says otherwise.
       FVOCI_EMAIL_VERIFICATION:
+      # The search server's kind (opensearch, or meilisearch for a fvoci whose
+      # FVOCI_SEARCH_URL and credentials an override file points at one); the search
+      # service below is OpenSearch, which is what an unset value means.
+      FVOCI_SEARCH_ENGINE:
       FVOCI_MAIL_TRANSPORT:
       FVOCI_MAIL_API_ENDPOINT:
       FVOCI_MAIL_PER_SECOND:
@@ -238,6 +290,13 @@ services:
       FVOCI_OCI_COMPARTMENT:
       # The server reads the key's file itself.
       FVOCI_OCI_PRIVATE_KEY_FILE: ${FVOCI_OCI_PRIVATE_KEY:+/run/secrets/oci_private_key}
+      # The AI assistant: the operator's Anthropic key, for organizations that turn it
+      # on without a key of their own (empty: only their own keys).
+      FVOCI_ANTHROPIC_API_KEY_FILE: ${FVOCI_ANTHROPIC_API_KEY:+/run/secrets/anthropic_api_key}
+      FVOCI_ANTHROPIC_API_URL:
+      FVOCI_ANTHROPIC_DEFAULT_MODEL:
+      FVOCI_AI_REQUESTS_PER_USER_HOUR:
+      FVOCI_AI_REQUESTS_PER_ORG_HOUR:
       FVOCI_LOG_FORMAT: ${FVOCI_LOG_FORMAT:-}
     volumes:
       - fvoci-data:/data
@@ -291,6 +350,10 @@ services:
 
   postgres:
     image: postgres:18
+    command: ["postgres", "-c", "default_toast_compression=lz4", "-c", "wal_compression=zstd",
+              "-c", "shared_preload_libraries=pg_stat_statements",
+              "-c", "pg_stat_statements.track=top",
+              "-c", "idle_in_transaction_session_timeout=5min"]
     restart: unless-stopped
     networks: [backend]
     secrets: [postgres_password]
@@ -392,10 +455,92 @@ services:
     networks: [edge]
     secrets: [tunnel_token]
 
+  prometheus:
+    profiles: [observability]
+    image: prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${FVOCI_PROMETHEUS_RETENTION:-15d}
+    # No depends_on: it is to see fvoci down too.
+    restart: unless-stopped
+    # The image's own user, who owns /prometheus. Not read_only: compose copies a secret
+    # from the environment into the container.
+    user: "65534:65534"
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    # backend for fvoci's metrics; observability for its port alone, which a network
+    # that is internal does not publish.
+    networks: [backend, observability]
+    ports:
+      - "127.0.0.1:${FVOCI_PROMETHEUS_PORT:-9090}:9090"
+    secrets: [fvoci_metrics_token]
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus-data:/prometheus
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/-/ready"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 5
+
+  # rclone for offsite.sh, which runs it with `run` for one command: the first
+  # argument is a line made anew for each run, the rest is rclone's. The standard
+  # input is the config, then that line, then what is uploaded, if anything: the
+  # config is kept in memory (/tmp) up to that line, never in a file of the host, a
+  # variable or a command line. Its network offsite reaches the stores; backend, the
+  # profile s3's SeaweedFS.
+  offsite:
+    profiles: [offsite]
+    image: rclone/rclone:1.76.0@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466
+    user: "65534:65534"
+    read_only: true
+    tmpfs: [/tmp]
+    init: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    restart: "no"
+    # What it writes is what `fetch` downloads (a dump, the decrypted env): Docker's log
+    # would keep it in a file of the host. It still reaches offsite.sh, which reads the
+    # container's output, not its log.
+    logging:
+      driver: none
+    # offsite to reach the object stores outside; backend for the profile s3's.
+    networks: [offsite, backend]
+    environment:
+      HOME: /tmp
+      RCLONE_CACHE_DIR: /tmp/cache
+    # The arguments of `run` come after it: the line, then rclone's.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -eu
+        umask 077
+        end=$${1:?the line that ends the config}
+        shift
+        ended=no
+        # sh reads a pipe a byte at a time: what follows the line is left to rclone.
+        while IFS= read -r line; do
+          if [ "$$line" = "$$end" ]; then ended=yes; break; fi
+          printf '%s\n' "$$line"
+        done >/tmp/rclone.conf
+        [ "$$ended" = yes ] || { echo "offsite: the config did not end" >&2; exit 2; }
+        exec rclone --config /tmp/rclone.conf "$$@"
+      - offsite
+    healthcheck:
+      disable: true
+
 networks:
   edge: {}
   backend:
     internal: true
+  observability: {}
+  offsite: {}
 
 volumes:
   fvoci-data:
@@ -404,6 +549,7 @@ volumes:
   search-tls:
   search-ca:
   s3-data:
+  prometheus-data:
 
 secrets:
   postgres_password:
@@ -428,5 +574,7 @@ secrets:
     environment: FVOCI_SES_SECRET_ACCESS_KEY
   oci_private_key:
     environment: FVOCI_OCI_PRIVATE_KEY
+  anthropic_api_key:
+    environment: FVOCI_ANTHROPIC_API_KEY
   tunnel_token:
     environment: FVOCI_TUNNEL_TOKEN

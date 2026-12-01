@@ -13,7 +13,7 @@ use super::contract::params::{CardId, MemberWorkspaceId};
 use super::contract::tag;
 use super::workspace::InWorkspace;
 use super::{ApiResult, Delegated, Write, decode_object, json_response};
-use fvoci_model::Card;
+use fvoci_model::{Block, Card};
 
 use crate::app::App;
 use crate::error::AppError;
@@ -55,8 +55,10 @@ async fn handle_append_card_markdown(
     Path((_, card_id)): Path<(String, String)>,
     body: Bytes,
 ) -> ApiResult {
+    // Asked before the body is read, as every route asks.
+    let card = editable_card(&ws, &card_id).await?;
     let request: MarkdownAppend = decode_object(&body)?;
-    let card = append_to_card(&ws, &card_id, &request.markdown).await?;
+    let card = append_to(&ws, &card, &request.markdown).await?;
     Ok(json_response(&card))
 }
 
@@ -71,14 +73,30 @@ pub(super) async fn append_to_card(
     card_id: &str,
     markdown: &str,
 ) -> Result<Card, AppError> {
-    let card = card_with_permission(
+    let card = editable_card(ws, card_id).await?;
+    append_to(ws, &card, markdown).await
+}
+
+/// The card `card_id`, once the caller may edit its board.
+///
+/// # Errors
+///
+/// Returns not found for a card the caller does not read (or none at all), and 403 for
+/// a reader who may not edit it.
+async fn editable_card(ws: &InWorkspace, card_id: &str) -> Result<Block, AppError> {
+    card_with_permission(
         &ws.app,
         &ws.caller.user_id,
         card_id,
         ContainerPermission::ManageCards,
         "access denied to change card",
     )
-    .await?;
+    .await
+}
+
+/// Adds `markdown` after the last of the body of `card`, which [`editable_card`] found,
+/// and answers with the card as it is now.
+async fn append_to(ws: &InWorkspace, card: &Block, markdown: &str) -> Result<Card, AppError> {
     ws.app
         .append_markdown(&ws.caller, &card.id, &card.container_id, markdown)
         .await?;

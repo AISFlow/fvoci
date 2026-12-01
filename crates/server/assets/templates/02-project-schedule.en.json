@@ -104,14 +104,6 @@
       "type": "view",
       "title": "Gantt",
       "fields": {
-        "cardOrder": [
-          "45613c53-e93c-5cd4-a81b-92d9c8868d9a",
-          "68961e85-69d9-5398-b479-99b3f7b192b3",
-          "1ac66760-3e14-56fd-9832-48a3fecb167d",
-          "3229bbc0-56ec-57ca-955b-c42d9b672dc9",
-          "3f5e36b3-a342-55b7-bec9-54c0601bc2c4",
-          "8ed32366-4d85-539d-ae2c-c8fa85cb713a"
-        ],
         "collapsedGroups": [],
         "columnCalculations": {},
         "columnWidths": {},
@@ -144,14 +136,6 @@
       "type": "view",
       "title": "Status board",
       "fields": {
-        "cardOrder": [
-          "45613c53-e93c-5cd4-a81b-92d9c8868d9a",
-          "68961e85-69d9-5398-b479-99b3f7b192b3",
-          "1ac66760-3e14-56fd-9832-48a3fecb167d",
-          "3229bbc0-56ec-57ca-955b-c42d9b672dc9",
-          "3f5e36b3-a342-55b7-bec9-54c0601bc2c4",
-          "8ed32366-4d85-539d-ae2c-c8fa85cb713a"
-        ],
         "collapsedGroups": [],
         "columnCalculations": {},
         "columnWidths": {},
@@ -182,14 +166,6 @@
       "type": "view",
       "title": "Task table",
       "fields": {
-        "cardOrder": [
-          "45613c53-e93c-5cd4-a81b-92d9c8868d9a",
-          "68961e85-69d9-5398-b479-99b3f7b192b3",
-          "1ac66760-3e14-56fd-9832-48a3fecb167d",
-          "3229bbc0-56ec-57ca-955b-c42d9b672dc9",
-          "3f5e36b3-a342-55b7-bec9-54c0601bc2c4",
-          "8ed32366-4d85-539d-ae2c-c8fa85cb713a"
-        ],
         "collapsedGroups": [],
         "columnCalculations": {
           "__title": "count",
@@ -227,14 +203,6 @@
       "type": "view",
       "title": "Month calendar",
       "fields": {
-        "cardOrder": [
-          "45613c53-e93c-5cd4-a81b-92d9c8868d9a",
-          "68961e85-69d9-5398-b479-99b3f7b192b3",
-          "1ac66760-3e14-56fd-9832-48a3fecb167d",
-          "3229bbc0-56ec-57ca-955b-c42d9b672dc9",
-          "3f5e36b3-a342-55b7-bec9-54c0601bc2c4",
-          "8ed32366-4d85-539d-ae2c-c8fa85cb713a"
-        ],
         "collapsedGroups": [],
         "columnCalculations": {},
         "columnWidths": {},
@@ -257,14 +225,6 @@
       "type": "view",
       "title": "Milestones",
       "fields": {
-        "cardOrder": [
-          "45613c53-e93c-5cd4-a81b-92d9c8868d9a",
-          "68961e85-69d9-5398-b479-99b3f7b192b3",
-          "1ac66760-3e14-56fd-9832-48a3fecb167d",
-          "3229bbc0-56ec-57ca-955b-c42d9b672dc9",
-          "3f5e36b3-a342-55b7-bec9-54c0601bc2c4",
-          "8ed32366-4d85-539d-ae2c-c8fa85cb713a"
-        ],
         "collapsedGroups": [],
         "columnCalculations": {},
         "columnWidths": {},
@@ -299,6 +259,7 @@
       "fields": {
         "icon": "🎯",
         "isTemplate": false,
+        "order": "8",
         "properties": {
           "6c9349df-a282-5b45-9fff-80ccf96accd6": "f4b6ca92-4a4b-511b-bce0-0b0bf93235af",
           "02395517-c420-5332-a9e7-e1fcb3ab755c": "d3ad562c-78a0-56f9-9305-1f22a5de35b9",
@@ -412,6 +373,7 @@
       "fields": {
         "icon": "✏️",
         "isTemplate": false,
+        "order": "H",
         "properties": {
           "6c9349df-a282-5b45-9fff-80ccf96accd6": "db5cce69-a125-51fa-afd0-8467f3dfb917",
           "02395517-c420-5332-a9e7-e1fcb3ab755c": "d3ad562c-78a0-56f9-9305-1f22a5de35b9",
@@ -517,6 +479,7 @@
       "fields": {
         "icon": "🛠️",
         "isTemplate": false,
+        "order": "Q",
         "properties": {
           "6c9349df-a282-5b45-9fff-80ccf96accd6": "1079060a-4dfb-5467-b0aa-08f872513261",
           "02395517-c420-5332-a9e7-e1fcb3ab755c": "5ba0164d-fee6-5595-adf6-841b4bfbf46b",
@@ -568,6 +531,7 @@
       "fields": {
         "icon": "📖",
         "isTemplate": false,
+        "order": "Z",
         "properties": {
           "6c9349df-a282-5b45-9fff-80ccf96accd6": "1079060a-4dfb-5467-b0aa-08f872513261",
           "02395517-c420-5332-a9e7-e1fcb3ab755c": "5ba0164d-fee6-5595-adf6-841b4bfbf46b",
@@ -646,6 +610,7 @@
       "fields": {
         "icon": "🧪",
         "isTemplate": false,
+        "order": "i",
         "properties": {
           "6c9349df-a282-5b45-9fff-80ccf96accd6": "1079060a-4dfb-5467-b0aa-08f872513261",
           "02395517-c420-5332-a9e7-e1fcb3ab755c": "5ba0164d-fee6-5595-adf6-841b4bfbf46b",
@@ -726,6 +691,7 @@
       "fields": {
         "icon": "🚀",
         "isTemplate": false,
+        "order": "r",
         "properties": {
           "6c9349df-a282-5b45-9fff-80ccf96accd6": "1079060a-4dfb-5467-b0aa-08f872513261",
           "02395517-c420-5332-a9e7-e1fcb3ab755c": "e909c936-4c44-598d-ab01-ff914f9a4b9a",

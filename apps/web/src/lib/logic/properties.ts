@@ -102,8 +102,8 @@ function exportDisplayed(display: Display): PropertyBehavior['exportValue'] {
   };
 }
 
-/** The identifiers of the people a stored value names. */
-function storedPeople(value: PropertyValue | undefined): string[] {
+/** The identifiers a stored value names: of people, of files. */
+function storedIds(value: PropertyValue | undefined): string[] {
   const plain = plainPropertyValue(value);
   if (Array.isArray(plain)) return plain;
   return plain ? [plain] : [];
@@ -122,6 +122,12 @@ function exportPeople(
     return people(value, card).map(named).join(EXPORT_SEPARATOR);
   };
 }
+
+/** The files of a value by their names (`fileName`), by their identifiers where a name is not known. */
+const exportFiles: PropertyBehavior['exportValue'] = (value, _card, _template, context) =>
+  storedIds(value)
+    .map((fileId) => context.fileName?.(fileId) ?? fileId)
+    .join(EXPORT_SEPARATOR);
 
 /** A number as a spreadsheet reads one; a value that is no number, as it is written. */
 function exportNumber(value: PropertyValue | undefined): ExportCell {
@@ -205,7 +211,10 @@ const dayOfMoment = (
 
 const UNKNOWN_BEHAVIOR = behavior({});
 
-/** The behaviour of every kind of property. `file` has none of its own and behaves as unknown. */
+/**
+ * The behaviour of every kind of property. `file` has none of its own and behaves as
+ * unknown, but in a CSV file, which names its files.
+ */
 export const PROPERTY_BEHAVIORS: Record<PropertyType, PropertyBehavior> = {
   text: textLike,
   url: textLike,
@@ -236,12 +245,12 @@ export const PROPERTY_BEHAVIORS: Record<PropertyType, PropertyBehavior> = {
     canGroup: true,
     canFilter: true,
     filterValueType: 'person',
-    exportValue: exportPeople(storedPeople),
+    exportValue: exportPeople(storedIds),
   }),
   multiPerson: behavior({
     canFilter: true,
     filterValueType: 'person',
-    exportValue: exportPeople(storedPeople),
+    exportValue: exportPeople(storedIds),
   }),
   // As a spreadsheet writes a truth value; an unset box is not ticked.
   checkbox: behavior({
@@ -287,7 +296,7 @@ export const PROPERTY_BEHAVIORS: Record<PropertyType, PropertyBehavior> = {
     calculationOptions: ['none'],
     displayValue: displayRelation,
   }),
-  file: UNKNOWN_BEHAVIOR,
+  file: { ...UNKNOWN_BEHAVIOR, exportValue: exportFiles },
 };
 
 /** The behaviour of a kind; a kind this app does not know has no special behaviour. */

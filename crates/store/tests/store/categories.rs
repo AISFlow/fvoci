@@ -8,6 +8,7 @@ use fvoci_model::{Category, CategoryContainerMetadata, CategoryType, new_id};
 use fvoci_store::{Store, StoreError};
 
 use crate::common::{self, TestStore};
+use fvoci_store::testing::time_sql;
 
 /// `utils.GetMillis`.
 pub(crate) fn now_millis() -> i64 {
@@ -906,8 +907,9 @@ async fn categories_written_by_others() {
         &format!(
             "INSERT INTO categories (id, name, user_id, workspace_id, created_at, updated_at, type) \
              VALUES \
-             ('{custom_type}', 'A', '{user_id}', '{workspace_id}', 1, 1, 'custom'), \
-             ('{system_type}', 'B', '{user_id}', '{workspace_id}', 1, 1, 'system')"
+             ('{custom_type}', 'A', '{user_id}', '{workspace_id}', {at}, {at}, 'custom'), \
+             ('{system_type}', 'B', '{user_id}', '{workspace_id}', {at}, {at}, 'system')",
+            at = time_sql(1)
         ),
     )
     .await;
@@ -915,8 +917,9 @@ async fn categories_written_by_others() {
         &test,
         &format!(
             "INSERT INTO category_containers (id, user_id, category_id, container_id, created_at, \
-             updated_at) VALUES ('{}', '{user_id}', '{custom_type}', '{board_id}', 1, 1)",
-            new_id()
+             updated_at) VALUES ('{}', '{user_id}', '{custom_type}', '{board_id}', {at}, {at})",
+            new_id(),
+            at = time_sql(1)
         ),
     )
     .await;

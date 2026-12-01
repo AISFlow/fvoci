@@ -1,6 +1,7 @@
 //! API integration tests: an in-process server on an ephemeral port driven over HTTP
 //! and WebSocket, organized by feature area.
 
+mod batch_last_comments;
 mod block_insert;
 mod common;
 
@@ -8,6 +9,7 @@ mod account_deletion;
 mod account_erasure;
 mod admin;
 mod admins;
+mod ai;
 mod alone;
 mod api_tokens;
 mod api_tokens_append;
@@ -34,9 +36,12 @@ mod body_versions_restore;
 mod card_activity;
 mod card_attachments;
 mod card_hierarchy;
+mod card_markdown;
+mod card_moves;
 mod card_numbers;
 mod card_previews;
 mod card_recurrence;
+mod card_room;
 mod cards;
 mod cards_batch_patch;
 mod collab;
@@ -75,6 +80,8 @@ mod email_verification_provider;
 mod email_verification_registrant;
 mod email_verification_unseen;
 mod export;
+mod fake_anthropic;
+mod fake_meilisearch;
 mod fake_oidc;
 mod fake_provider;
 mod fake_search;
@@ -115,6 +122,7 @@ mod metrics;
 mod metrics_accounts;
 mod metrics_listener;
 mod metrics_outcomes;
+mod metrics_work;
 mod notification_triage;
 mod notifications;
 mod notifications_isolation;
@@ -186,6 +194,7 @@ mod search_database_size;
 mod search_engines;
 mod search_index;
 mod search_isolation;
+mod search_meili;
 mod search_pages;
 mod search_real;
 mod search_versions;
@@ -197,6 +206,8 @@ mod shared_course;
 mod shared_wiki;
 mod sidebar;
 mod sidebar_messages;
+#[cfg(unix)]
+mod socket_path;
 mod sso;
 mod sso_carry_over;
 mod sso_identity_shown;

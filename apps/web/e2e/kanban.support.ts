@@ -39,7 +39,7 @@ export const card = (page: Page, title: string): Locator =>
 /** A column by the name in its heading. */
 export const column = (page: Page, name: string): Locator =>
   page.locator('[data-column]').filter({
-    has: page.locator('h3').filter({ hasText: new RegExp(`^\\s*${escape(name)}\\s*$`) }),
+    has: page.locator('h2').filter({ hasText: new RegExp(`^\\s*${escape(name)}\\s*$`) }),
   });
 export const heading = (page: Page, name: string): Locator =>
   column(page, name).locator('[data-column-heading]');
@@ -147,7 +147,7 @@ export async function undo(page: Page): Promise<void> {
 /** The names of the columns, in the order they stand in. */
 export async function columnNames(page: Page): Promise<string[]> {
   return page
-    .locator('[data-column]:not(.hidden) h3')
+    .locator('[data-column]:not(.hidden) h2')
     .evaluateAll((names) => names.map((element) => element.textContent.trim()));
 }
 

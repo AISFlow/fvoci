@@ -93,6 +93,15 @@ export class UndoManager {
     return this.#entries[this.#index]?.checkpoint ?? 0;
   }
 
+  /**
+   * The number of the step that would be undone next, which no two steps share (the
+   * how-manieth step placed, over the life of the history); 0 without one. A time
+   * can name two steps made in the same millisecond: this cannot.
+   */
+  get currentStep(): number {
+    return this.#entries[this.#index]?.placed ?? 0;
+  }
+
   get undoDescription(): string | undefined {
     return this.#entries[this.#index]?.steps.at(-1)?.description;
   }

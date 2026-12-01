@@ -132,8 +132,7 @@
           }),
           // The backend searches boards only: a hidden wiki or diary is found here.
           ...workspace.hiddenContainers.filter(
-            (container) =>
-              (container.kind ?? 'board') !== 'board' && titleHas(container.title, query),
+            (container) => container.kind !== 'board' && titleHas(container.title, query),
           ),
         ]
       : [],

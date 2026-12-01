@@ -25,6 +25,7 @@ impl From<BlockError> for AppError {
             | BlockError::InvalidEntryField { .. }
             | BlockError::InvalidUnitField { .. }
             | BlockError::EntryDateChanges
+            | BlockError::NulInFields
             | BlockError::TemplateCardHasChildren => Self::bad_request(error).with_field("fields"),
             BlockError::DayTaken { .. } => Self::conflict(error).with_reason(Reason::DayTaken),
             BlockError::TooManyEntries { limit } => Self::bad_request(error)
@@ -35,6 +36,9 @@ impl From<BlockError> for AppError {
                 .with_limit(u64::from(limit)),
             BlockError::TooManyChapters { limit } => Self::bad_request(error)
                 .with_reason(Reason::TooManyChapters)
+                .with_limit(u64::from(limit)),
+            BlockError::TooManyCards { limit } => Self::bad_request(error)
+                .with_reason(Reason::TooManyCards)
                 .with_limit(u64::from(limit)),
             BlockError::AfterNotSibling => Self::bad_request(error).with_field("after"),
             BlockError::PageTooDeep { limit } => Self::bad_request(error)

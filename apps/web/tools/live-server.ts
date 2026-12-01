@@ -29,6 +29,11 @@
  * It finds by the letters, knowing no language; a test drives it under `/_fake`
  * (`e2e-live/content-search.spec.ts`).
  *
+ * The AI assistant of that server asks the tests' fake Anthropic API
+ * (`tools/fake-anthropic.ts`), on a port the system picks, with the fake's
+ * key as the operator's; its address is in `server-<port>.json` too
+ * (`anthropic`), where `e2e-live/ai-assistant.spec.ts` reads what reached it.
+ *
  * With `--verifying` it runs on SQLite with `email_verification` on, without the
  * fake provider: a registration waits for the link mailed to it
  * (`e2e-live/verify-email.spec.ts`), its fake SMTP two and three ports up.
@@ -43,6 +48,8 @@ import { createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync }
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
+
+import { FAKE_ANTHROPIC_KEY, startFakeAnthropic } from './fake-anthropic.ts';
 
 const WEB_ROOT = path.resolve(import.meta.dirname, '..');
 const REPO_ROOT = path.resolve(WEB_ROOT, '../..');
@@ -93,9 +100,10 @@ const stamp = new Date().toISOString().replace(/[:.]/g, '-');
 const data = path.join(REPO_ROOT, 'target/web-live', `${stamp}-${port}`);
 mkdirSync(path.join(data, 'files'), { recursive: true });
 const socket = path.join(tmpdir(), `fvoci-live-${port}.socket`);
+const anthropic = withProvider ? await startFakeAnthropic() : undefined;
 writeFileSync(
   path.join(REPO_ROOT, 'target/web-live', `server-${port}.json`),
-  JSON.stringify({ data, socket }),
+  JSON.stringify({ data, socket, ...(anthropic ? { anthropic: anthropic.url } : {}) }),
 );
 // Holding the helper's stdin keeps its schema alive. EOF removes only that schema.
 let databaseEnded: Promise<number | null> = Promise.resolve(0);
@@ -162,6 +170,9 @@ writeFileSync(
       serve_admin_socket: true,
       admin_socket_path: socket,
       ...(verifying ? { email_verification: true } : {}),
+      ...(anthropic
+        ? { anthropic_api_url: anthropic.url, anthropic_api_key: FAKE_ANTHROPIC_KEY }
+        : {}),
     },
     null,
     2,
@@ -305,6 +316,7 @@ const end = (): void => {
   stopping = true;
   for (const child of [...providers, ...children]) child.kill('SIGTERM');
   smtp.kill('SIGTERM');
+  anthropic?.close();
   server.kill('SIGTERM');
   // A server that does not stop within the time it gives its own requests is ended.
   setTimeout(() => server.kill('SIGKILL'), 12_000).unref();

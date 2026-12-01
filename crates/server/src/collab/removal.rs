@@ -1,6 +1,6 @@
 //! Trash snapshots include pending edits, and no document work crosses deletion.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::future::Future;
 use std::sync::Arc;
 
@@ -19,7 +19,9 @@ use crate::error::AppError;
 pub(crate) enum Deletion {
     /// A block and its descendants, at any depth.
     Block(String),
-    /// Multiple blocks on one container and their descendants, at any depth.
+    /// Multiple blocks on one container and their descendants, at any depth. Of the
+    /// identifiers, only those of blocks on `container_id` are taken: one of another
+    /// container is the store's to refuse.
     Blocks {
         container_id: String,
         block_ids: Vec<String>,
@@ -233,12 +235,48 @@ impl Collab {
         W: FnOnce(App) -> F + Send + 'static,
         F: Future<Output = Result<T, AppError>> + Send + 'static,
     {
-        let (collab, scoped) = (self.clone(), app.clone());
-        app.spawn_tracked(async move { collab.remove_held(&scoped, deletion, remove).await })
+        self.remove_as_told(app, deletion, remove, None).await
+    }
+
+    /// [`Self::remove`] for a deletion whose store write may keep some of its cards, as
+    /// it finds them under the board's lock: `deleted` gives, of what `remove` returns,
+    /// every block it did delete (the cards below those it names among them), and only
+    /// their rooms are closed. The others keep their editors; what their documents held
+    /// is written to them before, as to every card of the deletion.
+    pub(crate) async fn remove_some<T, W, F>(
+        &self,
+        app: &App,
+        deletion: Deletion,
+        remove: W,
+        deleted: fn(&T) -> HashSet<&str>,
+    ) -> Result<T, AppError>
+    where
+        T: Send + 'static,
+        W: FnOnce(App) -> F + Send + 'static,
+        F: Future<Output = Result<T, AppError>> + Send + 'static,
+    {
+        self.remove_as_told(app, deletion, remove, Some(deleted))
             .await
-            .map_err(|error| {
-                AppError::internal(format_args!("the document deletion ended: {error}"))
-            })?
+    }
+
+    async fn remove_as_told<T, W, F>(
+        &self,
+        app: &App,
+        deletion: Deletion,
+        remove: W,
+        deleted: Option<fn(&T) -> HashSet<&str>>,
+    ) -> Result<T, AppError>
+    where
+        T: Send + 'static,
+        W: FnOnce(App) -> F + Send + 'static,
+        F: Future<Output = Result<T, AppError>> + Send + 'static,
+    {
+        let (collab, scoped) = (self.clone(), app.clone());
+        app.spawn_tracked(
+            async move { collab.remove_held(&scoped, deletion, remove, deleted).await },
+        )
+        .await
+        .map_err(|error| AppError::internal(format_args!("the document deletion ended: {error}")))?
     }
 
     /// Pauses the next deletion at `stage` until the second is notified; the first is
@@ -295,6 +333,7 @@ impl Collab {
         app: &App,
         deletion: Deletion,
         remove: W,
+        deleted: Option<fn(&T) -> HashSet<&str>>,
     ) -> Result<T, AppError>
     where
         W: FnOnce(App) -> F,
@@ -338,6 +377,17 @@ impl Collab {
         #[cfg(feature = "test-util")]
         self.paused_at(DeletionStage::BeforeRemoving).await;
         let result = remove(app.clone()).await?;
+        // Only the rooms of the cards the write deleted: one it kept keeps its editors.
+        let card_ids: Vec<String> = match deleted {
+            Some(deleted) => {
+                let gone = deleted(&result);
+                card_ids
+                    .into_iter()
+                    .filter(|id| gone.contains(id.as_str()))
+                    .collect()
+            }
+            None => card_ids,
+        };
         // Mark and detach the old rooms before new document work can begin. A restored
         // card may open a new room while the old connections are still being told.
         let rooms = self.detach_deleted_rooms(app, &card_ids);
@@ -469,19 +519,30 @@ impl Deletion {
                         .map(|block| block.id),
                 );
             }
-            Self::Blocks { block_ids, .. } => {
+            Self::Blocks {
+                container_id,
+                block_ids,
+            } => {
                 for id in block_ids {
                     let root = match app.store().get_block(id).await {
                         Ok(root) => root,
                         Err(error) if error.is_not_found() => continue,
                         Err(error) => return Err(error.into()),
                     };
+                    // A block of another container is none of this deletion's, which
+                    // refuses it: its documents are under that container's gate, which
+                    // is not held, and nothing of them is written or closed.
+                    if root.container_id != *container_id {
+                        continue;
+                    }
                     let mut blocks = app.store().get_blocks_below(id).await?;
                     blocks.push(root);
                     cards.extend(
                         blocks
                             .into_iter()
-                            .filter(|block| block.block_type.has_room())
+                            .filter(|block| {
+                                block.container_id == *container_id && block.block_type.has_room()
+                            })
                             .map(|block| block.id),
                     );
                 }

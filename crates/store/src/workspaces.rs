@@ -9,7 +9,7 @@ use fvoci_model::{
     Workspace, WorkspaceRole,
 };
 
-use crate::db::{Bound, FromRow, Id, OptId, Param, Row, Scope, Sql};
+use crate::db::{Bound, FromRow, Id, OptId, Param, Row, Scope, Sql, Time};
 use crate::error::StoreError;
 use crate::{Store, blocks, container_kinds, container_search, containers, link_locks};
 
@@ -61,7 +61,7 @@ impl Store {
             let mut sql = scope.sql("UPDATE workspaces SET guest_invitations = ");
             sql.bind(change.enabled)
                 .push_bind(", modified_by = ", OptId(modified_by))
-                .push_bind(", updated_at = ", now)
+                .push_bind(", updated_at = ", Time(now))
                 .push_bind(" WHERE id = ", Id(workspace_id))
                 .push_bind(" AND org_id = ", scope.org()?)
                 .push(" AND deleted_at IS NULL")
@@ -72,11 +72,11 @@ impl Store {
                 .ok_or_else(workspace_not_found)?;
             if !change.enabled {
                 let mut sql = scope.sql("UPDATE invitations SET revoked_at = ");
-                sql.bind(now.max(1))
+                sql.bind(Time(now))
                     .push_bind(" WHERE workspace_id = ", Id(workspace_id))
                     .push_bind(" AND org_id = ", scope.org()?)
                     .push_bind(" AND role = ", WorkspaceRole::Guest.as_str())
-                    .push_bind(" AND revoked_at = ", 0_i64);
+                    .push(" AND revoked_at IS NULL");
                 scope.execute(sql).await?;
             }
             Workspace::from_row(&row)
@@ -132,11 +132,11 @@ pub(crate) async fn insert_workspace(
     sql.bind(Id(&workspace.id))
         .push_bind(", ", org)
         .push_bind(", ", &workspace.title)
-        .push_bind(", ", Param::json(&workspace.settings)?)
+        .push_bind(", ", Param::jsonb(&workspace.settings)?)
         .push_bind(", ", OptId(&workspace.modified_by))
         .push_bind(", ", workspace.guest_invitations)
-        .push_bind(", ", now)
-        .push_bind(", ", now)
+        .push_bind(", ", Time(now))
+        .push_bind(", ", Time(now))
         .push(")");
     scope.execute(sql).await?;
     Ok(())
@@ -217,8 +217,8 @@ async fn insert_organization_of(
         .push_bind(", ", kind.as_str())
         .push_bind(", ", OptId(owner.unwrap_or_default()))
         .push(", '{}'")
-        .push_bind(", ", now)
-        .push_bind(", ", now)
+        .push_bind(", ", Time(now))
+        .push_bind(", ", Time(now))
         .push(")");
     scope.execute(sql).await?;
     insert_workspace(scope, workspace, org.clone()).await?;
@@ -250,7 +250,7 @@ impl FromRow for Workspace {
             title: row.text(1)?,
             settings: row.json_map(2, "settings")?,
             modified_by: row.id(3)?,
-            updated_at: row.int(4)?,
+            updated_at: row.time(4)?,
             guest_invitations: row.bool(5)?,
         })
     }

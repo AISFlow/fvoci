@@ -340,7 +340,9 @@ export interface paths {
          *
          *     An account that a link for members lets in so is given its welcome board in the
          *     workspace, unless it has one (`onboard` says more): written in the `language` of
-         *     the acceptance if that was English or Korean, or else in English.
+         *     the acceptance if that was English or Korean, or else in English, with the dates of
+         *     the day it is in the time zone `X-Fvoci-Time-Zone` says where the account's settings
+         *     leave it to the device.
          */
         post: operations["completeEmailVerification"];
         delete?: never;
@@ -434,7 +436,9 @@ export interface paths {
          *     workspace, a private board of its own, unless it has one (`onboard` says more):
          *     written in the language of the account's settings, or else in `language` for an
          *     account made here, if that is English or Korean, or else in the one
-         *     `Accept-Language` prefers. An account whose address is confirmed first is given
+         *     `Accept-Language` prefers; its dates are those of the day it is for the account, in
+         *     the time zone of its settings or, where those leave it to the device, in the one
+         *     `X-Fvoci-Time-Zone` says. An account whose address is confirmed first is given
          *     it then (`completeEmailVerification`).
          */
         post: operations["acceptInvitation"];
@@ -848,6 +852,63 @@ export interface paths {
          *     again. A change of the public links is recorded in the organization's audit log.
          */
         patch: operations["patchOrganization"];
+        trace?: never;
+    };
+    "/api/v1/org/{orgId}/ai": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The AI assistant of an organization
+         * @description Whether the organization's members may use the AI assistant, the model it asks for,
+         *     and whose key it uses: the organization's own (`hasOrgApiKey`, shown by `keyHint`)
+         *     before the server operator's (`operatorKeyAvailable`). `effectiveSource` says which
+         *     a request uses now. An organization that never set it has it off.
+         */
+        get: operations["getOrgAiSettings"];
+        /**
+         * Set the AI assistant of an organization
+         * @description `enabled` turns the assistant on or off for every member; while it is off nothing of
+         *     the organization is sent to the provider. `model` empty asks for the server's
+         *     default. `apiKey` stores a key of the organization's own, sealed with the server's
+         *     key (409 `secret_key_required` without one) and never answered; left out, the stored
+         *     key stays; `clearApiKey` true removes it, and the operator's is used if there is one.
+         *     What changed is written to the organization's audit log (`org_ai_updated`), by name,
+         *     never the key.
+         */
+        put: operations["putOrgAiSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/org/{orgId}/ai/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Try a key of the AI assistant
+         * @description Asks the provider for the model with a key, which costs no tokens: `apiKey` to try
+         *     one before it is stored, or, left out, the one a request would use now. `model`
+         *     left out tries the organization's. `outcome` says how it went; the key is not in the
+         *     answer. A try counts against the hourly limits of the assistant, as a request of the
+         *     administrator in the organization (429 `ai_rate_limited`).
+         */
+        post: operations["testOrgAi"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/org/{orgId}/api-tokens": {
@@ -1552,9 +1613,14 @@ export interface paths {
         };
         /**
          * The blocks of a shared board
-         * @description The live blocks of the board: all of them (`all`), one (`blockId`), or those below a
-         *     block and of a type (`parentId`, `type`), read with its read token as
-         *     `getSharedContainer` is; a wiki's or a course's token reads no blocks (404). No block names a
+         * @description Live blocks of the board, read with its read token as `getSharedContainer` is: one
+         *     (`blockId`), a page of the comments or the attachments right below a block
+         *     (`parentId` with `type=comment` or `type=attachment`, and `page`, `perPage` of at
+         *     most 100: more is 400 with the `limit`), or the
+         *     board's views (`type=view`). Any other request is refused (400), the sub-cards below
+         *     a card too: the link reads no more than that at once, and the cards, sub-cards among
+         *     them, come a page at a time, without their bodies, from `getSharedCards`. A wiki's or
+         *     a course's token reads no blocks (404). No block names a
          *     user: `createdBy` and `modifiedBy` are empty, so is the `userId` of every mention in
          *     a body, and so is each user that
          *     the board's person properties (`person`, `multiPerson`, `createdBy`, `updatedBy`)
@@ -1569,6 +1635,29 @@ export interface paths {
          *     first; the blocks that one request made come in the order that request had them in.
          */
         get: operations["getSharedBlocks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shared/{containerId}/card-previews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What a gallery shows of the cards of a shared board
+         * @description What `getBoardCardPreviews` gives of the board, read with its read token as
+         *     `getSharedContainer` is; a wiki's or a course's token reads none (404). The text has
+         *     no mentions in it, and the image `getSharedFile` gives. Oldest first, all of them at
+         *     once.
+         */
+        get: operations["getSharedCardPreviews"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2277,12 +2366,15 @@ export interface paths {
          * List the caller's time entries and totals
          * @description Returns one page of the user's own time entries across every organization open to this
          *     session, newest first (`startedAt DESC, id DESC`), together with `summary` totals over
-         *     every matching entry across all pages. Completed entries contribute `endedAt - startedAt`
-         *     to `summary`; a running entry (`endedAt` is `null`) is counted in `summary.count` and
-         *     contributes `0` milliseconds until stopped.
+         *     every matching entry across all pages. A window (`from`, `to`, both inclusive) holds
+         *     every entry that meets it, also one that started before it and ran into it, and a
+         *     completed entry contributes to `summary` the part of `[startedAt, endedAt)` that falls
+         *     in it: a day's total is the time spent in that day, of an entry over midnight too.
+         *     Without a window it contributes `endedAt - startedAt`. A running entry (`endedAt` is
+         *     `null`) is counted in `summary.count` and contributes `0` milliseconds until stopped.
          *
-         *     Optional filters: `from` (`startedAt >= from`), `to` (`startedAt <= to`), `kind`,
-         *     `blockId`, `containerId`, plus standard `page` and `perPage` pagination.
+         *     Optional filters: `from`, `to`, `kind`, `blockId`, `containerId`, plus standard `page`
+         *     and `perPage` pagination.
          */
         get: operations["listTimeEntries"];
         put?: never;
@@ -2396,7 +2488,8 @@ export interface paths {
          *     units on enrolled courses, pending spaced-repetition reviews due today or earlier, and
          *     upcoming study meetings within 48 hours. Workspaces locked behind an unfulfilled SSO
          *     provider or personal-space password confirmation are omitted and counted in
-         *     `lockedWorkspaceCount`.
+         *     `lockedWorkspaceCount`. Today is the day in the caller's time zone: that of their
+         *     settings, or where those say `auto` the device's (`X-Fvoci-Time-Zone`), else UTC.
          */
         get: operations["getAccountToday"];
         put?: never;
@@ -2480,6 +2573,77 @@ export interface paths {
         get: operations["getWorkspace"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/w/{workspaceId}/ai": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Whether the AI assistant is available
+         * @description Whether the members of the workspace's organization may ask the AI assistant: its
+         *     administrators turned it on, and there is a key to use (the organization's own, or
+         *     the server operator's). Never in a user's own space. A client shows the assistant
+         *     where this is true, and never on a diary. A guest of the workspace, who is let onto
+         *     some of its boards alone, is not answered: the workspace is not there for them.
+         */
+        get: operations["getAiStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/w/{workspaceId}/ai/assist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask the AI assistant about a card or a page
+         * @description Sends the title and the plain text of the body (mentions and references left out, up
+         *     to 60,000 characters together) of a card of a board or a page of a wiki that the user
+         *     reads, with what is asked (`action`, and `prompt`, the user's own words), to the
+         *     provider of the organization's assistant, and answers with its suggestion. Nothing of
+         *     the block is changed: the user takes the suggestion, or leaves it. A guest of the
+         *     workspace is not answered, as the workspace is not there for them (404). A block of
+         *     another container, a block that is no card and no page, and anything of a diary are
+         *     not found (404), and nothing is sent; who may see a board but not read it is
+         *     refused (403). Then the organization's settings are asked: the assistant turned off
+         *     is 403 (`ai_disabled`), no key to use 503 (`ai_not_configured`), a key that does not
+         *     open 503 (`ai_key_unreadable`). Then a block to be rewritten whole (`improve`) whose
+         *     title and body together run past the 60,000 characters the assistant is given is
+         *     refused (400, at `blockId`, `too_long`): the title takes its share first, so a long
+         *     title leaves the body less, and a body that does not fit in what is left is cut, and
+         *     the rewrite of a cut document could not replace the body. A summary or a list of it
+         *     is answered. Then the hourly limits, 429
+         *     (`ai_rate_limited`) with `Retry-After`. A provider that does not take the request is
+         *     503 (`ai_unavailable`), a model that declines is 409 (`ai_refused`).
+         *
+         *     With `Accept: text/event-stream` the answer streams as server-sent events: `delta`
+         *     events whose data is `{"text": …}`, the text that follows, then one `done` event
+         *     whose data is the `AiAssistResult` (`truncated` true for an answer that stopped at its
+         *     length limit: a beginning, and no rewrite to put in place of the body). A comment
+         *     (`: ping`) comes whenever nothing else did for 15 seconds, as while the model thinks.
+         *     A stream that breaks off ends with an `error`
+         *     event whose data is `{"status": …, "reason": …}` (`ai_unavailable`, `ai_refused`),
+         *     and what came before it is not to be used. Otherwise the answer is the
+         *     `AiAssistResult` as JSON, once it is whole.
+         */
+        post: operations["aiAssist"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2692,6 +2856,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/w/{workspaceId}/boards/{boardId}/card-previews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What a gallery shows of the cards of a board
+         * @description For whoever reads the board: of each card that is no template and whose body has an
+         *     image or text, what `getCards` with `preview=true` gives as its `preview` (the file of
+         *     the body's first image, which `getFile` gives, and the beginning of its text), and
+         *     nothing else of the card. A card without either is left out. Oldest first, all of
+         *     them at once: read from what was worked out of each body when it was stored, without
+         *     reading a body.
+         *
+         *     A personal API token is taken, of either scope (`read` or `write`).
+         */
+        get: operations["getBoardCardPreviews"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/w/{workspaceId}/boards/{boardId}/cards": {
         parameters: {
             query?: never;
@@ -2727,6 +2918,12 @@ export interface paths {
          *     `dueDatePropertyId`: elsewhere 400 at `/recurrence` with reason
          *     `recurrence_needs_board_rules`.
          *     A template keeps its recurrence and makes no next card.
+         *
+         *     A board has at most 10000 cards that are no templates (sub-cards counted, those in
+         *     the trash not): one more is 400 with the reason `too_many_cards` and the `limit`, as
+         *     is the completion of a card that repeats whose next card would be one more. A template
+         *     is not counted, so a full board still takes one. A new card that comes without an
+         *     `order` goes last in the board's manual order.
          *
          *     The value of a card relation property (of the `type` `relation`) is `null` or a list
          *     of relation link objects (`{"card": "<cardId>", "kind": "fs" | "ss" | "ff" | "sf",
@@ -2812,9 +3009,45 @@ export interface paths {
         /**
          * Restore multiple deleted cards atomically
          * @description Restores `1..=200` distinct deleted cards on `boardId` in one transaction and returns
-         *     all restored cards (including restored sub-cards).
+         *     all restored cards (including restored sub-cards). Where the board would have more
+         *     than 10000 cards that are no templates, none comes back: 400 with the reason
+         *     `too_many_cards` and the `limit`.
          */
         post: operations["batchRestoreCards"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/w/{workspaceId}/boards/{boardId}/cards/batch-revert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set cards back as they were
+         * @description What an undo of a change of several cards sends, in one request: each of `1..=200`
+         *     distinct cards of the board gets values back (`updatedProperties`), loses values
+         *     (`deletedProperties`), takes a place in the board's order back (`order`, as the server
+         *     made it, `""` for none), and, where the change completed a card that repeats, takes
+         *     back the next card the server made then (`takeBackNext`), all or none in one
+         *     transaction under the board's lock.
+         *
+         *     A card in the board's trash is passed over, as an undo passes over what was deleted
+         *     since; one that is no card of the board, or a template, is 400. A next card is taken
+         *     back only where the card names it as `recurredTo` (400 otherwise): it goes to the
+         *     trash, with what is below it, and the card repeats again as `takeBackNext.recurrence`
+         *     says; one gone already leaves the card repeating again, and one that made a next card
+         *     of its own since stays, with the card that made it, which then does not repeat
+         *     again. Values are checked as `patchCard` checks them, the Gantt dependencies too.
+         *     More cards are 400 with the `limit`. For the board's editors.
+         */
+        post: operations["revertCards"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3050,7 +3283,11 @@ export interface paths {
          * @description Pre-copies referenced storage files under `loose_objects` marks and commits the
          *     duplicated card, sub-cards, attachment blocks, `files` records, and initial
          *     `body_versions` in a single database transaction. If any storage file copy fails, no
-         *     cloned blocks or dangling `fileId` references are stored.
+         *     cloned blocks or dangling `fileId` references are stored. The copy, and the copies of
+         *     the cards below it, come right after the card in the board's order (`Card.order`).
+         *     Where the board would have more than 10000 cards that are no templates, the copy is
+         *     400 with the reason `too_many_cards` and the `limit`; a copy as a template is not
+         *     counted.
          */
         post: operations["duplicateCard"];
         delete?: never;
@@ -3204,9 +3441,14 @@ export interface paths {
         put?: never;
         /**
          * Move one or more cards within a board view
-         * @description Updates `cardOrder` on `viewId` and optionally assigns `groupValue` to
-         *     `groupPropertyId` on `1..=200` distinct cards in a single database transaction,
-         *     validating card property types/options and emitting assignee notifications.
+         * @description Places `1..=200` distinct cards, in the order they are named, right after
+         *     `afterCardId` in the board's manual order (`Card.order`; `""` at its start, none
+         *     leaves every card where it is), and optionally assigns `groupValue` to
+         *     `groupPropertyId` on each, in a single database transaction, validating card
+         *     property types/options and emitting assignee notifications. The other cards of the
+         *     board keep their places unless the moved ones have no room between their new
+         *     neighbours: then the board is numbered anew, and those that changed come back as
+         *     `companionCards`. The view is not written: it only has to belong to the board.
          */
         post: operations["moveViewCards"];
         delete?: never;
@@ -4728,10 +4970,10 @@ export interface paths {
         /**
          * Redistribute my personal schedule in a course
          * @description Explicitly redistributes only the caller's incomplete live units in outline tree order
-         *     from `fromDate` (default: caller's today in their configured `timeZone`) to
-         *     `targetDate` (default: course's saved `targetDate`) across `studyDays` (default:
-         *     course's saved `studyDays`), updating only the caller's own `unit_progress.plannedDate`
-         *     rows. Completed units and shared unit `scheduledDate` values are untouched. Available
+         *     from `fromDate` (default: caller's today in their configured `timeZone`, or the device's
+         *     when it is `auto`) to `targetDate` (default: course's saved `targetDate`) across
+         *     `studyDays` (default: course's saved `studyDays`), updating only the caller's own
+         *     `unit_progress.plannedDate` rows. Completed units and shared unit `scheduledDate` values are untouched. Available
          *     to any enrolled course member (including viewers and invited guests) and
          *     personal-space owners; unjoined readers of an open course are refused with 403.
          *     Personal redistributions never broadcast over websockets, never enter search indexes
@@ -4904,8 +5146,8 @@ export interface paths {
         /**
          * Schedule of a course
          * @description Returns the course's shared schedule settings (`schedule`, or `null` if unset),
-         *     today's calendar date (`today`) computed in the caller's configured `timeZone` (UTC
-         *     when set to `auto`), `todayCount`, `overdueCount`, and every live unit in outline
+         *     today's calendar date (`today`) computed in the caller's configured `timeZone` (when
+         *     set to `auto`, in the device's `X-Fvoci-Time-Zone`, else UTC), `todayCount`, `overdueCount`, and every live unit in outline
          *     tree order (chapters and trashed units excluded). For enrolled members and
          *     personal-space owners, each unit includes the caller's own `myPlannedDate`,
          *     `effectiveDate` (`myPlannedDate ?? scheduledDate`), `completed`, and `overdue`
@@ -4952,11 +5194,11 @@ export interface paths {
         /**
          * Redistribute a course's shared schedule
          * @description Explicitly redistributes the shared `scheduledDate` of all live units in outline tree
-         *     order from `fromDate` (default: caller's today in their configured `timeZone`) to
-         *     `targetDate` (default: course's saved `targetDate`) across `studyDays` (default:
-         *     course's saved `studyDays`), weighted by each unit's study `amount` (default 1). For
-         *     editors and admins of the course (and personal-space owners); viewers and unjoined
-         *     readers are refused with 403. Announces modified blocks to websocket listeners and
+         *     order from `fromDate` (default: caller's today in their configured `timeZone`, or the
+         *     device's when it is `auto`) to `targetDate` (default: course's saved `targetDate`)
+         *     across `studyDays` (default: course's saved `studyDays`), weighted by each unit's
+         *     study `amount` (default 1). For editors and admins of the course (and personal-space
+         *     owners); viewers and unjoined readers are refused with 403. Announces modified blocks to websocket listeners and
          *     webhooks in the background and never reads any user's personal progress.
          */
         post: operations["redistributeCourseSchedule"];
@@ -5993,7 +6235,8 @@ export interface paths {
         /**
          * My reviews due today in a workspace
          * @description Returns the caller's own pending reviews whose `scheduledDate` is on or before today
-         *     (in the caller's configured time zone, or UTC) across all live courses of the
+         *     (in the caller's time zone: that of their settings, or where those say `auto` the
+         *     device's, `X-Fvoci-Time-Zone`, else UTC) across all live courses of the
          *     workspace in which the caller is an active member. Ordered by `scheduledDate`
          *     ascending, then `createdAt` ascending, then `id` ascending. Other users' reviews are
          *     never returned.
@@ -6019,7 +6262,8 @@ export interface paths {
          * @description Returns the caller's incomplete units due today (`effectiveDate == today`) and
          *     overdue (`effectiveDate < today`) across all live courses in this workspace that the
          *     caller is enrolled in (direct membership or inherited group role), evaluated in the
-         *     caller's configured `timeZone` (UTC when set to `auto`). `todayUnits` are ordered by
+         *     caller's configured `timeZone` (when set to `auto`, in the device's
+         *     `X-Fvoci-Time-Zone`, else UTC). `todayUnits` are ordered by
          *     course creation order (`createdAt`, `courseId`) and then outline order within each
          *     course; `overdueUnits` are ordered by `effectiveDate` ascending (oldest first), then
          *     course creation order, then outline order. Never includes private courses the caller
@@ -6129,7 +6373,9 @@ export interface paths {
          * @description Copies the built-in welcome board for the user, as a private board of their own in
          *     the workspace: what a new account starts on. It is written in the language of the
          *     user's settings; where that is left to the device, or is one the board is not
-         *     written in, in the one `Accept-Language` prefers; failing both, in English. Every
+         *     written in, in the one `Accept-Language` prefers; failing both, in English. Its dates
+         *     are those of the day it is for the user: in the time zone of their settings, or, where
+         *     those leave it to the device, in the one `X-Fvoci-Time-Zone` says; else in UTC. Every
          *     request makes another copy.
          *
          *     Whoever starts an organization asks for it. An account that comes into an
@@ -6524,8 +6770,8 @@ export interface paths {
         /**
          * Today in one workspace
          * @description Returns the caller's due/overdue incomplete cards, scheduled course units, due
-         *     reviews, and upcoming study meetings inside `workspaceId`. 404 for guests and
-         *     non-members.
+         *     reviews, and upcoming study meetings inside `workspaceId`, on the day it is in the
+         *     caller's time zone as `getAccountToday` reads it. 404 for guests and non-members.
          *
          *     A personal API token is taken, of either scope (`read` or `write`).
          */
@@ -7303,6 +7549,73 @@ export interface components {
             isAdmin: boolean;
         };
         /**
+         * @description What the assistant is asked to do with a card or a page.
+         * @enum {string}
+         */
+        AiAction: "summarize" | "improve" | "checklist";
+        /**
+         * @description What a member asks of the assistant about a card or a page they can read. The
+         *     server reads the block itself; what it answers is a suggestion, which changes
+         *     nothing until the member takes it.
+         */
+        AiAssistRequest: {
+            /** @description What to do with it. */
+            action: components["schemas"]["AiAction"];
+            /** @description The card or page. */
+            blockId: string;
+            /** @description The board or wiki the block is in. */
+            containerId: string;
+            /** @description The language to answer in (`ko`, `en-US`). Left out, the language of the text. */
+            language?: string;
+            /** @description The member's own words of what they want, besides the action. */
+            prompt?: string;
+        };
+        /**
+         * @description What the assistant suggests. Nothing of the block was changed: the member takes it,
+         *     or leaves it.
+         */
+        AiAssistResult: {
+            /** @description The model that answered. */
+            model: string;
+            /** @description The suggestion, as text (Markdown for a checklist). */
+            result: string;
+            /**
+             * @description The answer stopped at its length limit (`AI_MAX_OUTPUT_TOKENS`, or the model's
+             *     context): what came is a beginning. A rewrite cut short is not to be put in place
+             *     of the body.
+             */
+            truncated: boolean;
+            usage: components["schemas"]["AiUsage"] | null;
+        };
+        /**
+         * @description Whose API key the assistant of an organization uses.
+         * @enum {string}
+         */
+        AiKeySource: "org" | "operator" | "none";
+        /** @description Whether a member may use the AI assistant in a workspace. */
+        AiStatus: {
+            /** @description Whether the organization turned the assistant on and has a key to use. */
+            available: boolean;
+        };
+        /**
+         * @description How a try of a key ended.
+         * @enum {string}
+         */
+        AiTestOutcome: "ok" | "key_rejected" | "model_not_found" | "rate_limited" | "unreachable" | "no_key";
+        /** @description How many tokens a request to the model took. */
+        AiUsage: {
+            /**
+             * Format: int64
+             * @description The tokens of what was sent.
+             */
+            inputTokens: number;
+            /**
+             * Format: int64
+             * @description The tokens of the answer.
+             */
+            outputTokens: number;
+        };
+        /**
          * @description Unit of measure for a course unit's study amount.
          * @enum {string}
          */
@@ -7379,7 +7692,7 @@ export interface components {
          * @description What a record of the audit log says was done.
          * @enum {string}
          */
-        AuditAction: "self_added_to_container" | "added_to_container" | "org_admin_joined" | "org_admin_left" | "org_admin_revoked" | "org_admin_granted" | "org_admin_removed" | "org_member_removed" | "workspace_created" | "workspace_renamed" | "workspace_deleted" | "workspace_restored" | "public_links_disabled" | "public_links_enabled" | "oidc_provider_configured" | "oidc_provider_removed" | "sso_required" | "sso_released" | "oidc_provider_pending_saved" | "oidc_provider_pending_applied" | "oidc_provider_pending_discarded" | "password_reset_link_made" | "password_set_by_operator" | "oidc_former_provider_kept" | "oidc_former_provider_ended" | "oidc_former_provider_lapsed" | "oidc_identity_bound" | "oidc_identity_carried_over" | "email_verified_by_operator" | "container_copied_out" | "copy_out_disabled" | "copy_out_enabled" | "api_tokens_enabled" | "api_tokens_disabled" | "api_token_revoked";
+        AuditAction: "self_added_to_container" | "added_to_container" | "org_admin_joined" | "org_admin_left" | "org_admin_revoked" | "org_admin_granted" | "org_admin_removed" | "org_member_removed" | "workspace_created" | "workspace_renamed" | "workspace_deleted" | "workspace_restored" | "public_links_disabled" | "public_links_enabled" | "oidc_provider_configured" | "oidc_provider_removed" | "sso_required" | "sso_released" | "oidc_provider_pending_saved" | "oidc_provider_pending_applied" | "oidc_provider_pending_discarded" | "password_reset_link_made" | "password_set_by_operator" | "oidc_former_provider_kept" | "oidc_former_provider_ended" | "oidc_former_provider_lapsed" | "oidc_identity_bound" | "oidc_identity_carried_over" | "email_verified_by_operator" | "container_copied_out" | "copy_out_disabled" | "copy_out_enabled" | "api_tokens_enabled" | "api_tokens_disabled" | "api_token_revoked" | "org_ai_updated";
         /** @description A user as a record of the audit log names them. */
         AuditPerson: {
             /** @description The name the user shows; empty for none. */
@@ -7402,7 +7715,9 @@ export interface components {
             createdAt: number;
             /**
              * @description The issuer a record of a provider's move names (`oidc_former_provider_…`,
-             *     `oidc_identity_…`); `null` for the others.
+             *     `oidc_identity_…`), or what a record of `org_ai_updated` changed (`enabled`,
+             *     `model`, `key_set`, `key_cleared`, by commas, never a key); `null` for the
+             *     others.
              */
             detail: string | null;
             /** @description The record's identifier. */
@@ -7551,7 +7866,7 @@ export interface components {
             /** @description The new title. */
             title?: string | null;
             /**
-             * @description Fields to set (`viewType`, `filter`, `sortOptions`, `cardOrder`, ...), each
+             * @description Fields to set (`viewType`, `filter`, `sort`, `groupBy`, ...), each
              *     replacing the view's value under the same key.
              */
             updatedFields?: {
@@ -7719,6 +8034,15 @@ export interface components {
              */
             number: number | null;
             /**
+             * @description The card's place in its board's manual order: a view without sort options lists
+             *     the cards by it as strings compare (by code unit, not by a locale), and by `id`
+             *     where two have the same; the cards without one (`""`) come after them, oldest
+             *     first. The server gives it: a new card that comes without one goes last, a copy
+             *     right after the card it copies, and `moveViewCards` moves cards. Empty for a
+             *     template.
+             */
+            order: string;
+            /**
              * @description The identifier of the parent card on the same board; empty for a top-level card
              *     (depth 1). A card template has no parent.
              */
@@ -7742,6 +8066,12 @@ export interface components {
              *     writes it: what a request sends here is ignored.
              */
             recurredTo?: string;
+            /**
+             * Format: int32
+             * @description With `recurredTo`: the number of the card it names (`Card.number`), so that it can
+             *     be shown as `#12` without reading that card. The server writes it.
+             */
+            recurredToNumber?: number;
             /**
              * @description How the card repeats: when it is completed, the server makes the next card
              *     (`recurredTo`). Only on a board with a rule of done (`doneWhen`) and a due date
@@ -7861,8 +8191,8 @@ export interface components {
         CardMovesRequest: {
             /**
              * @description Optional live card on the same board after which `cardIds` are placed in the
-             *     view's `cardOrder`; `""` places them at the start, omitted/`null` appends or
-             *     preserves relative placement when none is specified.
+             *     board's manual order (`Card.order`), in the order they are listed in: `""` places
+             *     them at the start, omitted or `null` leaves every card where it is.
              */
             afterCardId?: string | null;
             /** @description Ordered card identifiers to move (`1..=200`, no duplicates). */
@@ -7874,10 +8204,17 @@ export interface components {
         };
         /** @description Response returned by `POST /w/{ws}/boards/{boardId}/views/{viewId}/card-moves`. */
         CardMovesResult: {
-            /** @description Updated cards when `groupPropertyId` modified their properties. */
+            /**
+             * @description The moved cards as the move left them, in the order of the request: with their
+             *     new `order` where `afterCardId` placed them, and their new value where
+             *     `groupPropertyId` gave them one. Empty where the move changed nothing of them.
+             */
             cards: components["schemas"]["Card"][];
-            /** @description Updated view block carrying the new `cardOrder`. */
-            view: components["schemas"]["Block"];
+            /**
+             * @description The other cards of the board whose `order` the move made anew to leave room (a
+             *     card that had none, or orders that grew too long): left out when there are none.
+             */
+            companionCards?: components["schemas"]["Card"][];
         };
         /**
          * @description Where a card opens.
@@ -7944,6 +8281,19 @@ export interface components {
              */
             text: string;
         };
+        /**
+         * @description What a gallery shows of the body of one card of a board
+         *     (`getBoardCardPreviews`, `getSharedCardPreviews`): only of a card whose body has an
+         *     image or text.
+         */
+        CardPreviewEntry: {
+            /** @description The card's identifier. */
+            id: string;
+            /** @description As `CardPreview::image_file_id`: empty if the body has no image. */
+            imageFileId: string;
+            /** @description As `CardPreview::text`: empty for a body without text. */
+            text: string;
+        };
         /** @description A property definition of a board's cards (`Container::card_properties`). */
         CardPropertyDefinition: {
             /** @description The property's identifier on its board; non-empty and unique on the board. */
@@ -7954,6 +8304,32 @@ export interface components {
             options: components["schemas"]["PropertyOption"][];
             /** @description The kind of values cards hold for this property. Left out in a request, `text`. */
             type: components["schemas"]["PropertyType"];
+        };
+        /** @description `1..=200` cards of a board set back at once, all or none (`revertCards`). */
+        CardRevertBatch: {
+            /** @description The cards, each named once. */
+            cards: components["schemas"]["CardRevertItem"][];
+        };
+        /** @description One card of a `CardRevertBatch`, and what it gets back. */
+        CardRevertItem: {
+            /**
+             * @description The card: a card of the board that is no template. One that is gone is passed
+             *     over, as an undo passes over what was deleted since.
+             */
+            cardId: string;
+            /** @description Identifiers of properties whose value the card is to lose. */
+            deletedProperties?: string[];
+            /**
+             * @description The place to give the card back in its board's order (`Card.order`), as the
+             *     server made it; `""` for none, which puts the card among those without one.
+             *     Left out, the card stays where it is.
+             */
+            order?: string | null;
+            takeBackNext?: components["schemas"]["TakeBackNext"] | null;
+            /** @description Property values to set back, by property identifier, as `patchCard` sets them. */
+            updatedProperties?: {
+                [key: string]: unknown;
+            };
         };
         /** @description A card as `getCard` reads it, and the reactions to it. */
         CardWithReactions: components["schemas"]["Card"] & {
@@ -8060,6 +8436,12 @@ export interface components {
         /** @description The part of the server configuration that the web client needs. */
         ClientConfig: {
             /**
+             * @description Whether Hangul (HWP, HWPX) documents are opened in the client, to be read or
+             *     edited (`allow_hwp_viewer`, on unless the server is configured otherwise). Off, a
+             *     client offers them as downloads only.
+             */
+            allowHwpViewer: boolean;
+            /**
              * @description Whether boards and wikis may be shared publicly through a read token: the
              *     setting `allow_public_links`.
              */
@@ -8083,12 +8465,24 @@ export interface components {
             /** @description How other users' names are displayed: the setting `name_display`. */
             nameDisplay: string;
             /**
+             * @description Where the server's privacy policy is read (`privacy_url`), as `termsUrl` is; `null`
+             *     for none.
+             */
+            privacyUrl: string | null;
+            /**
              * @description Whether what cards and pages say can be searched (`searchWorkspaceContent`):
              *     always, on this server. It searches its search server, or its database where none
              *     is configured; a search server that does not answer, or cannot hold the index,
              *     answers each search 503 (`search_unavailable`).
              */
             searchEnabled: boolean;
+            /**
+             * @description Where the server's terms of service are read (`terms_url`): an `https://` URL, or a
+             *     path of the server's own origin that starts with a single `/`; `null` for none.
+             *     With it or `privacyUrl`, a registration agrees to them, and says its person is 14
+             *     or older.
+             */
+            termsUrl: string | null;
             /**
              * Format: int32
              * @description How many whole days deleted items stay in the trash before housekeeping purges
@@ -8156,6 +8550,8 @@ export interface components {
              * @description The card's number on its board (`Card.number`).
              */
             number: number | null;
+            /** @description The card's place in its board's manual order, as `Card.order`. */
+            order: string;
             /** @description The identifier of the parent card; empty for a top-level card. */
             parentId: string;
             /** @description Property values keyed by property identifier, as `Card.properties`. */
@@ -8626,8 +9022,8 @@ export interface components {
             overdueCount: number;
             schedule: components["schemas"]["CourseSchedule"] | null;
             /**
-             * @description Today's calendar date (`YYYY-MM-DD`) in the caller's configured time zone (UTC when
-             *     set to `auto`).
+             * @description Today's calendar date (`YYYY-MM-DD`) in the caller's configured time zone (when set
+             *     to `auto`, in the device's `X-Fvoci-Time-Zone`, else UTC).
              */
             today: string;
             /**
@@ -9204,6 +9600,20 @@ export interface components {
              *     if they have none.
              */
             inviterName: string;
+            /**
+             * @description The organization the link leads into, named only where it takes no session
+             *     but one of its provider's (`ssoRequired`): the `org` of `startOidcLogin`.
+             */
+            organizationId?: string | null;
+            /**
+             * @description Whether the organization the link leads into takes no session but one made
+             *     through its provider (`ssoRequired` of its provider). Accepting the link then
+             *     refuses a signed-in session that was made otherwise, with 401 and the reason
+             *     `sso_required`; and a session a password makes, as a registration with the link
+             *     does, opens nothing of the organization. So for a link that lets in, the page leads
+             *     to the provider before any form (`startOidcLogin` with `organizationId`).
+             */
+            ssoRequired: boolean;
             /** @description The name of the workspace the link leads into; empty if it was given none. */
             workspaceName: string;
         };
@@ -10202,6 +10612,79 @@ export interface components {
              */
             linkPassword?: string;
         };
+        /** @description What an administrator sets of the organization's AI assistant. */
+        OrgAiSettingsChange: {
+            /**
+             * @description A new API key of the organization's own, stored sealed. Left out, the stored
+             *     one stays.
+             */
+            apiKey?: string;
+            /**
+             * @description `true` removes the organization's key: the operator's is used, if there is one.
+             *     Not together with `apiKey`.
+             */
+            clearApiKey?: boolean;
+            /** @description Whether the members may use the assistant. */
+            enabled: boolean;
+            /** @description The model to ask for; empty for the server's default. */
+            model?: string;
+        };
+        /** @description An organization's settings of the AI assistant, as its administrators read them. */
+        OrgAiSettingsView: {
+            /** @description The model asked for when `model` is empty: the server's. */
+            defaultModel: string;
+            /** @description Whose key a request uses now: the organization's before the operator's. */
+            effectiveSource: components["schemas"]["AiKeySource"];
+            /**
+             * @description Whether the members may use the assistant. Off until an administrator turns it
+             *     on: nothing of the organization goes to the provider before.
+             */
+            enabled: boolean;
+            /** @description Whether the organization stored an API key of its own. */
+            hasOrgApiKey: boolean;
+            /** @description What the organization's key is shown by (`…abcd`); empty without one. */
+            keyHint: string;
+            /** @description The model the organization asks for; empty for `defaultModel`. */
+            model: string;
+            /**
+             * @description Whether the server's operator gives a key the organization may use without one
+             *     of its own.
+             */
+            operatorKeyAvailable: boolean;
+            /** @description The provider: `anthropic`. */
+            provider: string;
+            /**
+             * Format: int64
+             * @description When the settings were last changed, in milliseconds since the Unix epoch; 0 if
+             *     they never were.
+             */
+            updatedAt: number;
+        };
+        /** @description What an administrator tries: a key before it is stored, or what is stored now. */
+        OrgAiTestRequest: {
+            /**
+             * @description A key to try in place of the one a request would use now. Left out, that one
+             *     is tried.
+             */
+            apiKey?: string;
+            /**
+             * @description A model to try in place of the organization's. Left out, the organization's
+             *     (or the server's default) is tried.
+             */
+            model?: string;
+        };
+        /** @description What a try of a key found. The key is not in it. */
+        OrgAiTestResult: {
+            /** @description The model tried. */
+            model: string;
+            /** @description How it ended. */
+            outcome: components["schemas"]["AiTestOutcome"];
+            /**
+             * @description Whose key was tried; `none` for `AiTestOutcome::NoKey`. A key given to try
+             *     counts as the organization's.
+             */
+            source: components["schemas"]["AiKeySource"];
+        };
         /**
          * @description What an organization is.
          * @enum {string}
@@ -10742,8 +11225,8 @@ export interface components {
          *     personal schedule.
          *
          *     Omitted or `null` members fall back to defaults: `fromDate` defaults to today in the
-         *     caller's configured time zone (UTC when `auto`), and `targetDate` / `studyDays` fall
-         *     back to the course's saved schedule.
+         *     caller's configured time zone (when `auto`, in the device's `X-Fvoci-Time-Zone`, else
+         *     UTC), and `targetDate` / `studyDays` fall back to the course's saved schedule.
          */
         RedistributeScheduleRequest: {
             /** @description Start date (`YYYY-MM-DD`) for redistribution; omitted or `null` uses caller's today. */
@@ -10839,6 +11322,16 @@ export interface components {
         RevertEmailChange: {
             /** @description The secret from the fragment of the link mailed with the notice of a change. */
             token: string;
+        };
+        /** @description What `revertCards` wrote. */
+        RevertedCards: {
+            /**
+             * @description The cards as they were set back, in the order of the request; a card that was
+             *     gone is not among them.
+             */
+            cards: components["schemas"]["Card"][];
+            /** @description The next cards taken back, now in the trash. */
+            deletedNextIds: string[];
         };
         /** @description What became of the address of an account a link was used for. */
         RevertedEmailChange: {
@@ -11036,6 +11529,16 @@ export interface components {
             /** @description The identifier of the subscribed user. */
             userId: string;
         };
+        /**
+         * @description The next card a completion made, to take back: it goes to the trash and the card it
+         *     follows repeats again as `recurrence` says.
+         */
+        TakeBackNext: {
+            /** @description The next card: the one the card names as `recurredTo`, and no other. */
+            nextId: string;
+            /** @description How the card repeats again once the next card is gone. */
+            recurrence: components["schemas"]["Recurrence"];
+        };
         /** @description A named group of people within a workspace. */
         Team: {
             /** @description The group's identifier. */
@@ -11178,7 +11681,8 @@ export interface components {
             count: number;
             /**
              * Format: int64
-             * @description Total completed duration in milliseconds (running timers contribute 0 until stopped).
+             * @description Total completed duration in milliseconds, of each entry only the part in the window
+             *     asked for (running timers contribute 0 until stopped).
              */
             totalMs: number;
         };
@@ -11863,8 +12367,8 @@ export interface components {
              */
             overdueUnits: components["schemas"]["LearningTodayItem"][];
             /**
-             * @description Today's calendar date (`YYYY-MM-DD`) in the caller's configured time zone (UTC when
-             *     set to `auto`).
+             * @description Today's calendar date (`YYYY-MM-DD`) in the caller's configured time zone (when set
+             *     to `auto`, in the device's `X-Fvoci-Time-Zone`, else UTC).
              */
             today: string;
             /**
@@ -12068,6 +12572,8 @@ export interface operations {
             header?: {
                 /** @description The languages the reader takes, as RFC 9110 writes them (`ko-KR, ko;q=0.9, en;q=0.8`). Read where the user's settings name no language the server writes in: the range of the highest `q` that names English or Korean decides, the first of them for equal `q`, and `*` is English. */
                 "Accept-Language"?: string;
+                /** @description The IANA name of the time zone of the device the request comes from (`Asia/Seoul`), as the browser says it. Read where the user's settings leave their time zone to the device (`auto`): the days a welcome board or a copy of a built-in template is moved to, and the day a course schedule, the learning of today, the Today hub and a learner's reviews count as today, are the days it is in that zone, and in UTC where the header is left out. A name that is no zone of the server's database is ignored, and the request goes on. */
+                "X-Fvoci-Time-Zone"?: string;
             };
             path?: never;
             cookie?: never;
@@ -12320,7 +12826,10 @@ export interface operations {
     completeEmailVerification: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The IANA name of the time zone of the device the request comes from (`Asia/Seoul`), as the browser says it. Read where the user's settings leave their time zone to the device (`auto`): the days a welcome board or a copy of a built-in template is moved to, and the day a course schedule, the learning of today, the Today hub and a learner's reviews count as today, are the days it is in that zone, and in UTC where the header is left out. A name that is no zone of the server's database is ignored, and the request goes on. */
+                "X-Fvoci-Time-Zone"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -12400,6 +12909,8 @@ export interface operations {
             header?: {
                 /** @description The languages the reader takes, as RFC 9110 writes them (`ko-KR, ko;q=0.9, en;q=0.8`). Read where the user's settings name no language the server writes in: the range of the highest `q` that names English or Korean decides, the first of them for equal `q`, and `*` is English. */
                 "Accept-Language"?: string;
+                /** @description The IANA name of the time zone of the device the request comes from (`Asia/Seoul`), as the browser says it. Read where the user's settings leave their time zone to the device (`auto`): the days a welcome board or a copy of a built-in template is moved to, and the day a course schedule, the learning of today, the Today hub and a learner's reviews count as today, are the days it is in that zone, and in UTC where the header is left out. A name that is no zone of the server's database is ignored, and the request goes on. */
+                "X-Fvoci-Time-Zone"?: string;
             };
             path?: never;
             cookie?: never;
@@ -12908,6 +13419,8 @@ export interface operations {
             header?: {
                 /** @description The languages the reader takes, as RFC 9110 writes them (`ko-KR, ko;q=0.9, en;q=0.8`). Read where the user's settings name no language the server writes in: the range of the highest `q` that names English or Korean decides, the first of them for equal `q`, and `*` is English. */
                 "Accept-Language"?: string;
+                /** @description The IANA name of the time zone of the device the request comes from (`Asia/Seoul`), as the browser says it. Read where the user's settings leave their time zone to the device (`auto`): the days a welcome board or a copy of a built-in template is moved to, and the day a course schedule, the learning of today, the Today hub and a learner's reviews count as today, are the days it is in that zone, and in UTC where the header is left out. A name that is no zone of the server's database is ignored, and the request goes on. */
+                "X-Fvoci-Time-Zone"?: string;
             };
             path?: never;
             cookie?: never;
@@ -13004,6 +13517,110 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Organization"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getOrgAiSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the organization. 404 unless the user of the session administers it; and 404 for the user's own space, which nobody administers. */
+                orgId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The settings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgAiSettingsView"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    putOrgAiSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the organization. 404 unless the user of the session administers it; and 404 for the user's own space, which nobody administers. */
+                orgId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrgAiSettingsChange"];
+            };
+        };
+        responses: {
+            /** @description The settings as stored. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgAiSettingsView"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    testOrgAi: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the organization. 404 unless the user of the session administers it; and 404 for the user's own space, which nobody administers. */
+                orgId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrgAiTestRequest"];
+            };
+        };
+        responses: {
+            /** @description How the try went. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgAiTestResult"];
                 };
             };
             /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
@@ -13853,6 +14470,8 @@ export interface operations {
             header?: {
                 /** @description The languages the reader takes, as RFC 9110 writes them (`ko-KR, ko;q=0.9, en;q=0.8`). Read where the user's settings name no language the server writes in: the range of the highest `q` that names English or Korean decides, the first of them for equal `q`, and `*` is English. */
                 "Accept-Language"?: string;
+                /** @description The IANA name of the time zone of the device the request comes from (`Asia/Seoul`), as the browser says it. Read where the user's settings leave their time zone to the device (`auto`): the days a welcome board or a copy of a built-in template is moved to, and the day a course schedule, the learning of today, the Today hub and a learner's reviews count as today, are the days it is in that zone, and in UTC where the header is left out. A name that is no zone of the server's database is ignored, and the request goes on. */
+                "X-Fvoci-Time-Zone"?: string;
             };
             path?: never;
             cookie?: never;
@@ -13943,14 +14562,16 @@ export interface operations {
             query: {
                 /** @description The read token of the board, as `getPublicLink` answers it while the board's public link is enabled. */
                 readToken: string;
-                /** @description Any value that is not empty asks for every block of the board, and the other parameters are not looked at. */
-                all?: string;
-                /** @description Asks for the one block with this identifier, in a list of one. 404 if the board has no such block. */
+                /** @description Asks for the one block with this identifier, in a list of one, and the other parameters are not looked at. 404 if the board has no such block. */
                 blockId?: string;
-                /** @description Narrows the list to the blocks below the block of this identifier. */
+                /** @description Asks for the blocks right below the block of this identifier, of the `type` `comment` or `attachment` (any other type, or none, is 400), a page at a time (`page`, `perPage`). A card's sub-cards come from `getSharedCards`, and each one with its body by `blockId`. */
                 parentId?: string;
-                /** @description Narrows the list to the blocks of this type, written as the blocks have it. */
+                /** @description The type of the blocks asked for, written as the blocks have it: `comment` or `attachment` with `parentId`, `view` without it (the board's views, whole). Anything else is 400. */
                 type?: string;
+                /** @description The page, counted from 0. Left out, the first one. Below 0 or above 2147483647 is 400. */
+                page?: number;
+                /** @description How many a page has, from 1 to 1000. Left out, 50. Anything else is 400: a longer list is read page after page. */
+                perPage?: number;
             };
             header?: never;
             path: {
@@ -13968,6 +14589,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Block"][];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getSharedCardPreviews: {
+        parameters: {
+            query: {
+                /** @description The read token of the board, as `getPublicLink` answers it while the board's public link is enabled. */
+                readToken: string;
+            };
+            header?: never;
+            path: {
+                /** @description The identifier of the board, the wiki, the diary or the course. */
+                containerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The previews of the board's cards. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardPreviewEntry"][];
                 };
             };
             /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
@@ -15026,9 +15682,9 @@ export interface operations {
     listTimeEntries: {
         parameters: {
             query?: {
-                /** @description Inclusive lower bound on `startedAt`, in milliseconds since the Unix epoch. */
+                /** @description Inclusive start of the window, in milliseconds since the Unix epoch: the entries that started in it, ran into it (`endedAt > from`) or, running, have run into it by now are listed, and `summary` counts only their time from `from` on. */
                 from?: number;
-                /** @description Inclusive upper bound on `startedAt`, in milliseconds since the Unix epoch. Must be greater than or equal to `from` when both are given. */
+                /** @description Inclusive end of the window, in milliseconds since the Unix epoch: the entries that started by `to` are listed, and `summary` counts only their time up to `to`. Must be greater than or equal to `from` when both are given. */
                 to?: number;
                 /** @description Narrows the list to entries of this kind: `lecture`, `study`, `work` or `other`. Anything else is 400. */
                 kind?: "lecture" | "study" | "work" | "other";
@@ -15231,7 +15887,10 @@ export interface operations {
     getAccountToday: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The IANA name of the time zone of the device the request comes from (`Asia/Seoul`), as the browser says it. Read where the user's settings leave their time zone to the device (`auto`): the days a welcome board or a copy of a built-in template is moved to, and the day a course schedule, the learning of today, the Today hub and a learner's reviews count as today, are the days it is in that zone, and in UTC where the header is left out. A name that is no zone of the server's database is ignored, and the request goes on. */
+                "X-Fvoci-Time-Zone"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -15341,6 +16000,75 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Workspace"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getAiStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Whether the assistant is available. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiStatus"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    aiAssist: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiAssistRequest"];
+            };
+        };
+        responses: {
+            /** @description The suggestion: whole as JSON, or streamed as server-sent events. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiAssistResult"];
+                    "text/event-stream": string;
                 };
             };
             /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
@@ -15607,6 +16335,40 @@ export interface operations {
             };
         };
     };
+    getBoardCardPreviews: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the board. */
+                boardId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The previews of the board's cards. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardPreviewEntry"][];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     getCards: {
         parameters: {
             query?: {
@@ -15810,6 +16572,47 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RestoredCards"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    revertCards: {
+        parameters: {
+            query?: {
+                /** @description `true` keeps the change from being told to anybody: the people it newly mentions, or gives a card to, get no notification of it. */
+                disableNotify?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the board. */
+                boardId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CardRevertBatch"];
+            };
+        };
+        responses: {
+            /** @description The cards as they were set back, and the next cards taken back. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevertedCards"];
                 };
             };
             /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
@@ -16617,7 +17420,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Updated view and modified cards. */
+            /** @description The moved cards and the cards numbered anew. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -17702,6 +18505,8 @@ export interface operations {
             header?: {
                 /** @description The languages the reader takes, as RFC 9110 writes them (`ko-KR, ko;q=0.9, en;q=0.8`). Read where the user's settings name no language the server writes in: the range of the highest `q` that names English or Korean decides, the first of them for equal `q`, and `*` is English. */
                 "Accept-Language"?: string;
+                /** @description The IANA name of the time zone of the device the request comes from (`Asia/Seoul`), as the browser says it. Read where the user's settings leave their time zone to the device (`auto`): the days a welcome board or a copy of a built-in template is moved to, and the day a course schedule, the learning of today, the Today hub and a learner's reviews count as today, are the days it is in that zone, and in UTC where the header is left out. A name that is no zone of the server's database is ignored, and the request goes on. */
+                "X-Fvoci-Time-Zone"?: string;
             };
             path: {
                 /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
@@ -17748,6 +18553,8 @@ export interface operations {
             header?: {
                 /** @description The languages the reader takes, as RFC 9110 writes them (`ko-KR, ko;q=0.9, en;q=0.8`). Read where the user's settings name no language the server writes in: the range of the highest `q` that names English or Korean decides, the first of them for equal `q`, and `*` is English. */
                 "Accept-Language"?: string;
+                /** @description The IANA name of the time zone of the device the request comes from (`Asia/Seoul`), as the browser says it. Read where the user's settings leave their time zone to the device (`auto`): the days a welcome board or a copy of a built-in template is moved to, and the day a course schedule, the learning of today, the Today hub and a learner's reviews count as today, are the days it is in that zone, and in UTC where the header is left out. A name that is no zone of the server's database is ignored, and the request goes on. */
+                "X-Fvoci-Time-Zone"?: string;
             };
             path: {
                 /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
@@ -19371,7 +20178,10 @@ export interface operations {
     redistributeMyCourseSchedule: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The IANA name of the time zone of the device the request comes from (`Asia/Seoul`), as the browser says it. Read where the user's settings leave their time zone to the device (`auto`): the days a welcome board or a copy of a built-in template is moved to, and the day a course schedule, the learning of today, the Today hub and a learner's reviews count as today, are the days it is in that zone, and in UTC where the header is left out. A name that is no zone of the server's database is ignored, and the request goes on. */
+                "X-Fvoci-Time-Zone"?: string;
+            };
             path: {
                 /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
                 workspaceId: string;
@@ -19624,7 +20434,10 @@ export interface operations {
     completeUnitReview: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The IANA name of the time zone of the device the request comes from (`Asia/Seoul`), as the browser says it. Read where the user's settings leave their time zone to the device (`auto`): the days a welcome board or a copy of a built-in template is moved to, and the day a course schedule, the learning of today, the Today hub and a learner's reviews count as today, are the days it is in that zone, and in UTC where the header is left out. A name that is no zone of the server's database is ignored, and the request goes on. */
+                "X-Fvoci-Time-Zone"?: string;
+            };
             path: {
                 /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
                 workspaceId: string;
@@ -19664,7 +20477,10 @@ export interface operations {
     getCourseSchedule: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The IANA name of the time zone of the device the request comes from (`Asia/Seoul`), as the browser says it. Read where the user's settings leave their time zone to the device (`auto`): the days a welcome board or a copy of a built-in template is moved to, and the day a course schedule, the learning of today, the Today hub and a learner's reviews count as today, are the days it is in that zone, and in UTC where the header is left out. A name that is no zone of the server's database is ignored, and the request goes on. */
+                "X-Fvoci-Time-Zone"?: string;
+            };
             path: {
                 /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
                 workspaceId: string;
@@ -19698,7 +20514,10 @@ export interface operations {
     putCourseSchedule: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The IANA name of the time zone of the device the request comes from (`Asia/Seoul`), as the browser says it. Read where the user's settings leave their time zone to the device (`auto`): the days a welcome board or a copy of a built-in template is moved to, and the day a course schedule, the learning of today, the Today hub and a learner's reviews count as today, are the days it is in that zone, and in UTC where the header is left out. A name that is no zone of the server's database is ignored, and the request goes on. */
+                "X-Fvoci-Time-Zone"?: string;
+            };
             path: {
                 /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
                 workspaceId: string;
@@ -19768,7 +20587,10 @@ export interface operations {
     redistributeCourseSchedule: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The IANA name of the time zone of the device the request comes from (`Asia/Seoul`), as the browser says it. Read where the user's settings leave their time zone to the device (`auto`): the days a welcome board or a copy of a built-in template is moved to, and the day a course schedule, the learning of today, the Today hub and a learner's reviews count as today, are the days it is in that zone, and in UTC where the header is left out. A name that is no zone of the server's database is ignored, and the request goes on. */
+                "X-Fvoci-Time-Zone"?: string;
+            };
             path: {
                 /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
                 workspaceId: string;
@@ -20603,7 +21425,10 @@ export interface operations {
     scheduleUnitReview: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The IANA name of the time zone of the device the request comes from (`Asia/Seoul`), as the browser says it. Read where the user's settings leave their time zone to the device (`auto`): the days a welcome board or a copy of a built-in template is moved to, and the day a course schedule, the learning of today, the Today hub and a learner's reviews count as today, are the days it is in that zone, and in UTC where the header is left out. A name that is no zone of the server's database is ignored, and the request goes on. */
+                "X-Fvoci-Time-Zone"?: string;
+            };
             path: {
                 /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
                 workspaceId: string;
@@ -21549,7 +22374,10 @@ export interface operations {
     getWorkspaceTodayReviews: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The IANA name of the time zone of the device the request comes from (`Asia/Seoul`), as the browser says it. Read where the user's settings leave their time zone to the device (`auto`): the days a welcome board or a copy of a built-in template is moved to, and the day a course schedule, the learning of today, the Today hub and a learner's reviews count as today, are the days it is in that zone, and in UTC where the header is left out. A name that is no zone of the server's database is ignored, and the request goes on. */
+                "X-Fvoci-Time-Zone"?: string;
+            };
             path: {
                 /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
                 workspaceId: string;
@@ -21581,7 +22409,10 @@ export interface operations {
     getWorkspaceLearningToday: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The IANA name of the time zone of the device the request comes from (`Asia/Seoul`), as the browser says it. Read where the user's settings leave their time zone to the device (`auto`): the days a welcome board or a copy of a built-in template is moved to, and the day a course schedule, the learning of today, the Today hub and a learner's reviews count as today, are the days it is in that zone, and in UTC where the header is left out. A name that is no zone of the server's database is ignored, and the request goes on. */
+                "X-Fvoci-Time-Zone"?: string;
+            };
             path: {
                 /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
                 workspaceId: string;
@@ -21718,6 +22549,8 @@ export interface operations {
             header?: {
                 /** @description The languages the reader takes, as RFC 9110 writes them (`ko-KR, ko;q=0.9, en;q=0.8`). Read where the user's settings name no language the server writes in: the range of the highest `q` that names English or Korean decides, the first of them for equal `q`, and `*` is English. */
                 "Accept-Language"?: string;
+                /** @description The IANA name of the time zone of the device the request comes from (`Asia/Seoul`), as the browser says it. Read where the user's settings leave their time zone to the device (`auto`): the days a welcome board or a copy of a built-in template is moved to, and the day a course schedule, the learning of today, the Today hub and a learner's reviews count as today, are the days it is in that zone, and in UTC where the header is left out. A name that is no zone of the server's database is ignored, and the request goes on. */
+                "X-Fvoci-Time-Zone"?: string;
             };
             path: {
                 /** @description The identifier of the workspace. 404 unless the user of the session works in it, a member who is no guest. */
@@ -22310,7 +23143,10 @@ export interface operations {
     getWorkspaceToday: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The IANA name of the time zone of the device the request comes from (`Asia/Seoul`), as the browser says it. Read where the user's settings leave their time zone to the device (`auto`): the days a welcome board or a copy of a built-in template is moved to, and the day a course schedule, the learning of today, the Today hub and a learner's reviews count as today, are the days it is in that zone, and in UTC where the header is left out. A name that is no zone of the server's database is ignored, and the request goes on. */
+                "X-Fvoci-Time-Zone"?: string;
+            };
             path: {
                 /** @description The identifier of the workspace. 404 unless the user of the session works in it, a member who is no guest. */
                 workspaceId: string;

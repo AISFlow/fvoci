@@ -15,14 +15,14 @@ mod s3;
 #[path = "file_storage_review/startup.rs"]
 mod startup;
 
-use fvoci_model::{Body, Card, ContainerVisibility, FileRecord, Upload, UploadPurpose};
+use fvoci_model::{Body, Card, ContainerVisibility, FileRecord, Upload, UploadPurpose, new_id};
 use fvoci_server::app::ChangeNotification;
 use fvoci_server::auth::now_millis;
-use fvoci_server::auth::secret::new_secret;
 use fvoci_server::storage::StorageError;
 use fvoci_store::StoreError;
 
 use common::{Setup, TEST_WORKSPACE_ID, TestServer};
+use fvoci_store::testing::time_sql;
 
 async fn recorded(ts: &TestServer) -> FileRecord {
     let board = ts
@@ -48,7 +48,7 @@ async fn abandoning_an_upload_with_a_path_alias_preserves_the_recorded_object() 
     let ts = Setup::native().start().await.init_basic().await;
     let file = recorded(&ts).await;
     let upload = Upload {
-        id: new_secret(),
+        id: new_id(),
         user_id: ts.client.me().await.id,
         purpose: UploadPurpose::File,
         container_id: file.container_id.clone(),
@@ -121,7 +121,8 @@ async fn a_body_checked_before_collection_cannot_commit_a_missing_image() {
     ts.app
         .store()
         .execute_unchecked(&format!(
-            "UPDATE files SET unreferenced_at = 1 WHERE id = '{}'",
+            "UPDATE files SET unreferenced_at = {} WHERE id = '{}'",
+            time_sql(1),
             file.id
         ))
         .await
@@ -208,7 +209,8 @@ async fn a_purge_mark_cannot_doom_the_bytes_of_a_newly_shown_image() {
     ts.app
         .store()
         .execute_unchecked(&format!(
-            "UPDATE files SET unreferenced_at = 1 WHERE id = '{}'",
+            "UPDATE files SET unreferenced_at = {} WHERE id = '{}'",
+            time_sql(1),
             file.id,
         ))
         .await

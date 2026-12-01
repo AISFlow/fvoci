@@ -24,7 +24,7 @@ pub(crate) use self::cleanup::{
 };
 use crate::Store;
 use crate::containers::inherited_members_source;
-use crate::db::{FromRow, Id, Param, Row, Scope};
+use crate::db::{FromRow, Id, Param, Row, Scope, Time};
 use crate::error::StoreError;
 use crate::notification_outbox::keep_newest;
 use crate::unit_progress::require_live_unit;
@@ -220,8 +220,8 @@ impl Store {
             let mut update = scope.sql("UPDATE unit_reviews SET completed_at = ");
             update
                 .changing_no_access()
-                .bind(now)
-                .push_bind(", updated_at = ", now)
+                .bind(Time(now))
+                .push_bind(", updated_at = ", Time(now))
                 .push_bind(" WHERE id = ", Id(review_id))
                 .push_bind(" AND container_id = ", Id(course_id))
                 .push_bind(" AND user_id = ", Id(user_id))
@@ -392,7 +392,7 @@ impl Store {
                 .push(" AND w.deleted_at IS NULL")
                 .push(" AND o.deleted_at IS NULL")
                 .push(" AND u.deleted_at IS NULL")
-                .push_bind(" AND u.erased_at = ", 0_i64)
+                .push(" AND u.erased_at IS NULL")
                 .push(&scope.same_organization(&[("ur", "b"), ("b", "c"), ("c", "w"), ("wm", "w")]))
                 .push(
                     " AND (EXISTS (\
@@ -413,8 +413,8 @@ impl Store {
             if let Some((date, created_at, id)) = after {
                 sql.push_bind(" AND (ur.scheduled_date > ", date)
                     .push_bind(" OR (ur.scheduled_date = ", date)
-                    .push_bind(" AND (ur.created_at > ", created_at)
-                    .push_bind(" OR (ur.created_at = ", created_at)
+                    .push_bind(" AND (ur.created_at > ", Time(created_at))
+                    .push_bind(" OR (ur.created_at = ", Time(created_at))
                     .push_bind(" AND ur.id > ", Id(id))
                     .push("))))");
             }
@@ -435,7 +435,7 @@ impl Store {
                         unit_id: row.id(4)?,
                         user_id: row.id(5)?,
                         scheduled_date: row.text(6)?,
-                        created_at: row.int(7)?,
+                        created_at: row.time(7)?,
                     })
                 })
                 .collect()
@@ -459,7 +459,7 @@ impl Store {
         self.transaction(async |scope| {
             let mut mark = scope.sql("UPDATE unit_reviews SET notified_at = ");
             mark.changing_no_access()
-                .bind(now)
+                .bind(Time(now))
                 .push_bind(" WHERE id = ", Id(&candidate.id))
                 .push_bind(" AND user_id = ", Id(&candidate.user_id))
                 .push_bind(" AND org_id = ", Id(&candidate.org_id))
@@ -482,9 +482,9 @@ impl Store {
                 .push_bind(", ", Id(&candidate.unit_id))
                 .push_bind(", ", Id(&candidate.container_id))
                 .push(", NULL, NULL")
-                .push_bind(", ", now)
-                .push_bind(", ", now)
-                .push(", 1, '[]', '[]', 0)");
+                .push_bind(", ", Time(now))
+                .push_bind(", ", Time(now))
+                .push(", 1, '[]', '[]', NULL)");
             scope.execute(insert).await?;
             keep_newest(scope, &candidate.user_id, most_of_a_person).await?;
             Ok(true)
@@ -518,8 +518,8 @@ async fn insert_review(
         .push(", NULL")
         .push_bind(", ", i64::from(new.interval_days))
         .push(", NULL")
-        .push_bind(", ", now)
-        .push_bind(", ", now)
+        .push_bind(", ", Time(now))
+        .push_bind(", ", Time(now))
         .push(
             ") RETURNING id, unit_id, container_id, scheduled_date, completed_at, \
              CAST(interval_days AS BIGINT), created_at, updated_at",
@@ -584,10 +584,10 @@ impl FromRow for UnitReview {
             unit_id: row.id(1)?,
             container_id: row.id(2)?,
             scheduled_date: row.text(3)?,
-            completed_at: row.opt_int(4)?,
+            completed_at: row.opt_time(4)?,
             interval_days: positive_u32(row.int(5)?),
-            created_at: row.int(6)?,
-            updated_at: row.int(7)?,
+            created_at: row.time(6)?,
+            updated_at: row.time(7)?,
         })
     }
 }
@@ -608,8 +608,8 @@ fn today_review_from_row(row: &Row, today: &str) -> Result<TodayReviewItem, Stor
         scheduled_date,
         interval_days,
         overdue_days: u32::try_from(overdue).unwrap_or(u32::MAX),
-        created_at: row.int(7)?,
-        updated_at: row.int(8)?,
+        created_at: row.time(7)?,
+        updated_at: row.time(8)?,
         suggested_next_interval_days: suggested,
         review_intervals,
     })

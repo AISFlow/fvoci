@@ -13,7 +13,7 @@ use fvoci_model::{
     today_in_time_zone,
 };
 
-use super::{App, Changes};
+use super::{App, Changes, Device};
 use crate::error::AppError;
 use crate::metrics::ScheduleRedistributionScope;
 
@@ -28,17 +28,22 @@ pub enum CourseEnrollment {
 }
 
 impl App {
-    /// Returns today's calendar date in the calling user's configured time zone (UTC
-    /// when `timeZone` is `auto`).
+    /// Returns today's calendar date for the calling user: in the time zone of their
+    /// settings; where those leave it to the device (`auto`), in the one the request
+    /// says `device` is in, if it names a zone of the server's database
+    /// ([`Device::in_time_zone`]); else in UTC.
     ///
     /// # Errors
     ///
     /// Returns the store's error if the user's settings cannot be read.
-    pub async fn caller_today(&self, user_id: &str) -> Result<DiaryDate, AppError> {
-        let settings = self.user_settings(user_id).await?;
+    pub async fn caller_today(
+        &self,
+        user_id: &str,
+        device: &Device,
+    ) -> Result<DiaryDate, AppError> {
         Ok(today_in_time_zone(
             self.schedule_now_millis(),
-            &settings.time_zone,
+            &self.user_time_zone(user_id, device).await?,
         ))
     }
 
@@ -54,8 +59,9 @@ impl App {
         course_id: &str,
         user_id: &str,
         enrollment: CourseEnrollment,
+        device: &Device,
     ) -> Result<CourseScheduleView, AppError> {
-        let today = self.caller_today(user_id).await?;
+        let today = self.caller_today(user_id, device).await?;
         self.course_schedule_view_at(course_id, user_id, enrollment, today)
             .await
     }
@@ -95,6 +101,7 @@ impl App {
         schedule: &ValidatedCourseSchedule,
         user_id: &str,
         enrollment: CourseEnrollment,
+        device: &Device,
     ) -> Result<CourseScheduleView, AppError> {
         let course = self.store().get_container(course_id).await?;
         let updated_ids = {
@@ -110,7 +117,7 @@ impl App {
                 .course_schedule_redistributed(ScheduleRedistributionScope::SharedAuto);
         }
         self.tell(Changes::in_workspace(&course.workspace_id).reread(updated_ids));
-        self.course_schedule_view(course_id, user_id, enrollment)
+        self.course_schedule_view(course_id, user_id, enrollment, device)
             .await
     }
 
@@ -137,8 +144,9 @@ impl App {
         request: &RedistributeScheduleRequest,
         user_id: &str,
         enrollment: CourseEnrollment,
+        device: &Device,
     ) -> Result<CourseScheduleView, AppError> {
-        let today = self.caller_today(user_id).await?;
+        let today = self.caller_today(user_id, device).await?;
         let course = self.store().get_container(course_id).await?;
         let updated_ids = {
             let _structure = self.collab().changing_structure(self, course_id).await;
@@ -166,8 +174,9 @@ impl App {
         course_id: &str,
         request: &RedistributeScheduleRequest,
         user_id: &str,
+        device: &Device,
     ) -> Result<CourseScheduleView, AppError> {
-        let today = self.caller_today(user_id).await?;
+        let today = self.caller_today(user_id, device).await?;
         self.store()
             .redistribute_personal_schedule(course_id, user_id, request, today)
             .await?;
@@ -198,7 +207,8 @@ impl App {
     }
 
     /// Returns `user_id`'s incomplete units due today and overdue across all enrolled
-    /// live courses in `workspace_id`, evaluated in `user_id`'s configured time zone.
+    /// live courses in `workspace_id`, on the day it is for `user_id`
+    /// ([`App::caller_today`]).
     ///
     /// # Errors
     ///
@@ -207,8 +217,9 @@ impl App {
         &self,
         workspace_id: &str,
         user_id: &str,
+        device: &Device,
     ) -> Result<WorkspaceLearningToday, AppError> {
-        let today = self.caller_today(user_id).await?;
+        let today = self.caller_today(user_id, device).await?;
         Ok(self
             .store()
             .get_workspace_learning_today(workspace_id, user_id, today)

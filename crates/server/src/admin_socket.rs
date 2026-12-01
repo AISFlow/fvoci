@@ -209,9 +209,20 @@ mod tests {
 
     use super::*;
 
-    /// A path short enough for a socket address, which the build directory is not.
+    /// The longest path a socket address holds on every system the tests run on (macOS
+    /// keeps 104 bytes for `sun_path`, the last for the closing NUL).
+    const LONGEST_SOCKET_PATH: usize = 103;
+
+    /// A path short enough for a socket address, which the build directory is not: in the
+    /// directory for temporary files if it fits there, in `/tmp` if not.
     fn socket_path() -> PathBuf {
-        std::env::temp_dir().join(format!("fvoci-{}.socket", new_id()))
+        let name = format!("fvoci-{}.socket", new_id());
+        let path = std::env::temp_dir().join(&name);
+        if path.as_os_str().len() <= LONGEST_SOCKET_PATH {
+            path
+        } else {
+            Path::new("/tmp").join(name)
+        }
     }
 
     fn mode(path: &Path) -> u32 {

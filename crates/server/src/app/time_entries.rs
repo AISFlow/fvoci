@@ -132,6 +132,7 @@ impl App {
             kind: query.kind,
             block_id: query.block_id,
             container_id: query.container_id,
+            now: Some(now_millis()),
         };
         Ok(self
             .store()

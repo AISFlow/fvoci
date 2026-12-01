@@ -49,6 +49,7 @@
       "lastCommentAt": 0,
       "modifiedBy": "<id:2>",
       "number": 1,
+      "order": "V",
       "parentId": "",
       "properties": {},
       "tasksDone": 0,
@@ -193,6 +194,7 @@
             "fields": {
               "icon": "x",
               "isTemplate": false,
+              "order": "V",
               "properties": {}
             },
             "id": "<id:4>",
@@ -569,6 +571,7 @@
         "lastCommentAt": "<ts>",
         "modifiedBy": "<id:22>",
         "number": 1,
+        "order": "V",
         "parentId": "",
         "properties": {},
         "tasksDone": 0,

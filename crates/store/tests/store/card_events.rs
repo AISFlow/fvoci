@@ -18,6 +18,7 @@ use serde_json::{Value, json};
 
 use crate::account_erasure::{T0, erase, founder};
 use crate::common::{self, TestStore};
+use fvoci_store::testing::time_sql;
 
 /// Every line of a card, on one page.
 const EVERY: Paging = Paging {
@@ -347,11 +348,10 @@ async fn a_card_keeps_its_five_hundred_newest_lines() {
     let rows: Vec<String> = (0..500)
         .map(|at| {
             format!(
-                "('{}', '{board_id}', '{}', 'title', '\"a\"', '\"b\"', {}, {})",
+                "('{}', '{board_id}', '{}', 'title', '\"a\"', '\"b\"', {at}, {at})",
                 new_id(),
                 card.id,
-                T0 + at,
-                T0 + at
+                at = time_sql(T0 + at)
             )
         })
         .collect();

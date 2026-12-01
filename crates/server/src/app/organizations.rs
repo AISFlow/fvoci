@@ -6,7 +6,7 @@ use std::net::IpAddr;
 use fvoci_model::{ContainerMember, ContainerRole, OrgKind, Session, UserWorkspace, WorkspaceRole};
 use fvoci_store::{Departure, DepartureRefused, LeftFrom, RemovalRefused};
 
-use super::App;
+use super::{App, Device};
 use crate::collab::AccessScope;
 use crate::error::{AppError, Reason};
 
@@ -29,22 +29,24 @@ impl App {
         name: &str,
         address: Option<IpAddr>,
     ) -> Result<UserWorkspace, AppError> {
-        self.start_organization_with_language(session, name, address, None)
+        self.start_organization_on(session, name, address, &Device::default())
             .await
     }
 
-    /// [`App::start_organization`], passing `accept_language` (`Accept-Language`) for
-    /// creating the new organization's default-workspace welcome board.
+    /// [`App::start_organization`], passing `device` for creating the new
+    /// organization's default-workspace welcome board: in the language of its
+    /// `Accept-Language`, and with the days of the time zone it says it is in, where
+    /// the account's settings name neither.
     ///
     /// # Errors
     ///
     /// As [`App::start_organization`].
-    pub async fn start_organization_with_language(
+    pub async fn start_organization_on(
         &self,
         session: &Session,
         name: &str,
         address: Option<IpAddr>,
-        accept_language: Option<&str>,
+        device: &Device,
     ) -> Result<UserWorkspace, AppError> {
         // Where one organization is taken, the first user started it by registering.
         if !self.settings().takes_several_organizations() {
@@ -72,7 +74,7 @@ impl App {
             &session.user_id,
             &started.workspace_id,
             OrgKind::Shared,
-            accept_language,
+            device,
         )
         .await;
         Ok(UserWorkspace {

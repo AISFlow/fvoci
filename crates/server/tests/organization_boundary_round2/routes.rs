@@ -61,6 +61,8 @@ pub(super) const WORKSPACE_ROUTES: &[(&str, &str, &str)] = &[
     ("GET", "/boards", "getWorkspaceBoards"),
     ("GET", "/containers", "listWorkspaceContainers"),
     ("GET", "/overview", "getWorkspaceOverview"),
+    ("GET", "/ai", "getAiStatus"),
+    ("POST", "/ai/assist", "aiAssist"),
     (
         "GET",
         "/containers/{containerId}/files",
@@ -689,6 +691,16 @@ pub(super) const WORKSPACE_ROUTES: &[(&str, &str, &str)] = &[
         "/boards/{boardId}/cards/batch-patch",
         "batchPatchCards",
     ),
+    (
+        "POST",
+        "/boards/{boardId}/cards/batch-revert",
+        "revertCards",
+    ),
+    (
+        "GET",
+        "/boards/{boardId}/card-previews",
+        "getBoardCardPreviews",
+    ),
     ("GET", "/boards/{boardId}/views", "getBoardViews"),
     ("GET", "/boards/{boardId}/views/{viewId}", "getBoardView"),
     (
@@ -807,6 +819,9 @@ fn route_body(operation: &str, user_id: &str, workspace: &str) -> Value {
         "importArchive" => json!({"uploadId": "missing-upload"}),
         "createImportUpload" => json!({"name": "archive.zip", "size": 0}),
         "appendCardMarkdown" => json!({"markdown": "said"}),
+        "aiAssist" => {
+            json!({"containerId": UNKNOWN_ID, "blockId": UNKNOWN_ID, "action": "summarize"})
+        }
         _ => json!({}),
     }
 }
@@ -1464,6 +1479,7 @@ pub(super) async fn compare_resource_routes(
                 "batchPatchCards" => {
                     json!({"cardIds": [block(absent)], "updatedProperties": {}})
                 }
+                "revertCards" => json!({"cards": [{"cardId": block(absent)}]}),
                 "createCardAttachment" => json!({"fileId": "missing-file"}),
                 "copyContainerToWorkspace" => json!({"targetWorkspaceId": workspace}),
                 "createUnit" => json!({"title": "new unit"}),

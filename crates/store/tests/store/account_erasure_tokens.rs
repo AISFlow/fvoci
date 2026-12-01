@@ -14,6 +14,7 @@ use serde_json::json;
 use crate::account_erasure::{NOBODY, T0, board_of, erase, founder, holding};
 use crate::common;
 use crate::provider_tokens::session;
+use fvoci_store::testing::time_sql;
 
 /// The name the leaver gave their token: what they wrote, as their own name is.
 const LEAVERS_TOKEN: &str = "leaver-laptop-token";
@@ -108,6 +109,7 @@ async fn store_written(store: &Store, written: &Written<'_>) {
         .tenant()
         .org_id()
         .expect("a handle of an organization");
+    let t0 = time_sql(T0);
     let digest = match common::db_type() {
         DbType::Postgres => "'\\x00'::bytea",
         DbType::Sqlite => "x'00'",
@@ -116,26 +118,26 @@ async fn store_written(store: &Store, written: &Written<'_>) {
         format!(
             "INSERT INTO body_versions (block_id, version, body_digest, files, kept_at, cause, \
              actor_token_id, actor_token_name) \
-             VALUES ('{card}', {version}, {digest}, '[]', {T0}, 'agent', '{token_id}', '{name}')"
+             VALUES ('{card}', {version}, {digest}, '[]', {t0}, 'agent', '{token_id}', '{name}')"
         ),
         format!(
             "INSERT INTO notifications (org_id, id, recipient_id, kind, source_id, block_id, \
-             container_id, actor_id, created_at, actor_token_name) VALUES ('{org_id}', '{}', \
-             '{recipient_id}', '{kind}', '{card}', '{card}', '{board}', '{actor_id}', {T0}, \
-             '{name}')",
+             container_id, actor_id, created_at, updated_at, actor_token_name) VALUES \
+             ('{org_id}', '{}', '{recipient_id}', '{kind}', '{card}', '{card}', '{board}', \
+             '{actor_id}', {t0}, {t0}, '{name}')",
             new_id()
         ),
         format!(
             "INSERT INTO notification_outbox (org_id, recipient_id, kind, source_id, block_id, \
              container_id, actor_id, seq, due_at, actor_token_name) VALUES ('{org_id}', '{recipient_id}', \
-             '{kind}', '{card}', '{card}', '{board}', '{actor_id}', {version}, {T0}, '{name}')"
+             '{kind}', '{card}', '{card}', '{board}', '{actor_id}', {version}, {t0}, '{name}')"
         ),
     ];
     if *document == Document::Waiting {
         statements.push(format!(
             "INSERT INTO body_docs (block_id, state, state_seq, log_end, projected_seq, \
              body_digest, epoch, created_at, updated_at, agent_token_id, agent_token_name) \
-             VALUES ('{card}', {digest}, 0, 0, 0, {digest}, 0, {T0}, {T0}, '{token_id}', \
+             VALUES ('{card}', {digest}, 0, 0, 0, {digest}, 0, {t0}, {t0}, '{token_id}', \
              '{name}')"
         ));
     }

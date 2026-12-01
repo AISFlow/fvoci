@@ -43,6 +43,7 @@ test('card hierarchy persists across reload and cascades delete/restore on the r
   await expect(dialog).toBeVisible();
 
   // Create a new sub-card inline and link the existing Done card.
+  await dialog.getByTestId('card-subcards-add').click();
   const input = dialog.getByTestId('subcard-new-input');
   await input.fill('Live Child');
   await input.press('Enter');

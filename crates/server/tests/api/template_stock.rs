@@ -172,19 +172,16 @@ async fn a_list_of_templates_that_are_owed_has_them_stored_in_the_background() {
     let ts = started_on_dead_storage(configure).await;
     set_mode(Path::new(&ts.app.config().file_storage_path), WRITABLE);
 
+    // Listed while they are stored, to see none or all; within a minute, as the attempt
+    // that takes a second alone takes more than ten under the load of a whole run.
+    let deadline = tokio::time::Instant::now() + Duration::from_mins(1);
     let mut templates = listed(&ts).await;
-    for _ in 0..100 {
-        if templates == TEMPLATES {
-            break;
-        }
+    while templates != TEMPLATES && tokio::time::Instant::now() < deadline {
         assert_eq!(templates, 0, "none of them or all of them");
         tokio::time::sleep(Duration::from_millis(100)).await;
         templates = listed(&ts).await;
     }
-    assert_eq!(
-        templates, TEMPLATES,
-        "stored within ten seconds of the list"
-    );
+    assert_eq!(templates, TEMPLATES, "stored within a minute of the list");
     assert!(!ts.app.owes_templates(), "nothing is owed");
     ts.teardown().await;
 }
@@ -214,7 +211,8 @@ async fn a_first_board_asked_for_while_the_templates_are_owed_stores_them() {
 }
 
 /// Somebody a link lets in while the templates are owed is let in without a welcome
-/// board, and makes the server try: the templates are there soon after.
+/// board, and makes the server try: the templates are there once the work the request
+/// started in the background is done.
 #[tokio::test]
 async fn a_member_let_in_while_the_templates_are_owed_has_them_stored_in_the_background() {
     fn configure(config: &mut Configuration) {
@@ -231,13 +229,13 @@ async fn a_member_let_in_while_the_templates_are_owed_has_them_stored_in_the_bac
         .post("/invitations/accept", &request)
         .await
         .check_ok();
-    for _ in 0..100 {
-        if !ts.app.owes_templates() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    assert!(!ts.app.owes_templates(), "stored soon after");
+    // Waited for as work, not by the clock: the attempt takes a second alone, and
+    // more than ten under the load of a whole run on one database.
+    assert!(
+        ts.app.finish_background(Duration::from_mins(1)).await,
+        "the work the request started ends"
+    );
+    assert!(!ts.app.owes_templates(), "stored by that work");
     let late = ts.login("late", PASSWORD).await;
     let boards = ts
         .app

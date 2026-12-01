@@ -100,7 +100,7 @@ impl CardsFilter {
         definitions: &[CardPropertyDefinition],
     ) -> bool {
         // A card whose properties are no object has none, as its card says.
-        let properties = block.fields.get("properties").and_then(Value::as_object);
+        let properties = block.card_values();
         title.is_none_or(|title| title.chooses(block))
             && self.under.as_ref().is_none_or(|under| match under {
                 CardsUnder::Top => block.parent_id.is_empty(),

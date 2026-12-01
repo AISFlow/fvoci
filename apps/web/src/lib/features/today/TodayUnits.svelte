@@ -28,17 +28,17 @@
         <li class="flex flex-wrap items-center gap-1 rounded-md border pr-1">
           <button
             type="button"
-            class="flex min-w-0 flex-1 items-center justify-between gap-3 rounded-md px-3 py-2 text-left hover:bg-accent/50 roomy:min-h-touch"
+            class="flex min-w-48 flex-1 flex-col items-start gap-0.5 rounded-md px-3 py-2 text-left hover:bg-accent/50 sm:flex-row sm:items-center sm:justify-between sm:gap-3 roomy:min-h-touch"
             onclick={() => {
               onOpen(unit);
             }}
           >
-            <span class="min-w-0 flex-1 truncate font-medium">{title}</span>
-            <span class="shrink-0 text-xs text-muted-foreground">
+            <span class="w-full truncate font-medium sm:w-auto sm:min-w-0 sm:flex-1">{title}</span>
+            <span class="max-w-full truncate text-xs text-muted-foreground sm:shrink-0">
               {spaceOf(unit)} · {unit.courseTitle || m.course_untitled()} · {unit.effectiveDate}
             </span>
           </button>
-          <span class="flex gap-1" data-testid="today-hub-put-off">
+          <span class="ml-auto flex shrink-0 gap-1 pb-1 sm:pb-0" data-testid="today-hub-put-off">
             {#each PUT_OFF_DAYS as days (days)}
               <Button
                 variant="ghost"

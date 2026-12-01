@@ -155,7 +155,7 @@ impl Store {
                 return Ok(InvitedConfirmation::Gone);
             }
             let mut user = signup.to_account();
-            user.email_verified_at = now.max(1);
+            user.email_verified_at = Some(now);
             accounts::insert_account(scope, &mut user, InstanceRole::User).await?;
             let_in(scope, &link, &user.id, inviter.of_container).await?;
             let org_id = scope.org_id().ok_or(StoreError::NoOrganization)?;
@@ -223,10 +223,10 @@ async fn lets_in(scope: &mut Scope<'_>, link: &Invitation) -> Result<bool, Store
     let mut sql = scope.sql("SELECT 1 FROM invitations AS i WHERE i.id = ");
     sql.bind(Id(&link.id))
         .push_bind(" AND i.org_id = ", scope.org()?)
-        .push_bind(" AND i.revoked_at = ", 0_i64)
+        .push(" AND i.revoked_at IS NULL")
         .push(
             " AND NOT EXISTS (SELECT 1 FROM invitations AS p WHERE p.id = i.parent_id \
-             AND p.org_id = i.org_id AND p.revoked_at <> 0)",
+             AND p.org_id = i.org_id AND p.revoked_at IS NOT NULL)",
         );
     push_invites(&mut sql);
     scope.exists(sql).await

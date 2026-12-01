@@ -11,10 +11,9 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use fvoci_model::{
-    Block, BlockError, BlockPatch, BlockPatchBatch, Body, Container, FileKey, FileRecord, JsonMap,
-    ListedFile, Upload, new_id,
+    Block, BlockError, BlockFields, BlockPatch, BlockPatchBatch, Body, Container, FileKey,
+    FileRecord, JsonMap, ListedFile, OLD_ATTACHMENT_FILE_FIELD, Upload, new_id,
 };
-use serde_json::Value;
 use tokio::io::AsyncRead;
 
 use super::App;
@@ -424,8 +423,11 @@ impl App {
     /// its copies.
     ///
     /// `container_id` is the board the blocks were copied from; `blocks` are the copies, as
-    /// they are stored already, and are changed along with what is stored. A block whose
-    /// file could not be copied ends up naming no file. The bodies pointed at their copies
+    /// they are stored already, and are changed along with what is stored. The store left
+    /// out of them the attachments whose file the board has no record of
+    /// (`Store::drop_attachments_of_no_record`); an attachment whose file is the board's
+    /// but could not be copied ends up naming no file, and the failure is logged, as the
+    /// copy is stored already. The bodies pointed at their copies
     /// are part of the copy, not a change of it: a copy begins without versions of its
     /// body, as a copied page does. For blocks that are not stored yet, see
     /// [`App::copy_card_files_into`].
@@ -493,10 +495,10 @@ impl App {
             let new_name = new_file_names.get(file_id).cloned().unwrap_or_default();
             block_ids.push(block.id.clone());
             let mut updated_fields = JsonMap::new();
-            updated_fields.insert("fileId".to_owned(), Value::String(new_name));
+            updated_fields.set_attachment_file(new_name);
             block_patches.push(BlockPatch {
                 updated_fields,
-                deleted_fields: vec!["attachmentId".to_owned()],
+                deleted_fields: vec![OLD_ATTACHMENT_FILE_FIELD.to_owned()],
                 ..BlockPatch::default()
             });
         }
@@ -537,9 +539,11 @@ impl App {
     /// about to be stored as copies of blocks of `source_container_id`, and points each block
     /// at its copy. Nothing is written to the blocks' store: the caller stores them.
     ///
-    /// A block whose file is not the source board's, or could not be copied, ends up
-    /// naming no file. Failures are logged and do not fail the call.
-    pub async fn copy_card_files_into(&self, source_container_id: &str, blocks: &mut [Block]) {
+    /// An attachment whose file is not the source board's, or could not be copied, is
+    /// left out, with its place in the `contentOrder` of the blocks that list it: no copy
+    /// is an attachment of nothing. One that names no file stays as it is. Failures are
+    /// logged and do not fail the call.
+    pub async fn copy_card_files_into(&self, source_container_id: &str, blocks: &mut Vec<Block>) {
         let new_file_names = match self.copy_card_files(source_container_id, blocks).await {
             Ok(names) => names,
             Err(error) => {
@@ -551,19 +555,21 @@ impl App {
                 HashMap::new()
             }
         };
+        fvoci_model::drop_attachments(blocks, |file| {
+            file.is_none_or(|file| new_file_names.contains_key(file))
+        });
         for block in blocks.iter_mut() {
             block.body = block
                 .body
                 .take()
                 .and_then(|body| rename_body_files(body, &new_file_names));
-            let Some(file_id) = block.attachment_file() else {
+            let Some(new_name) = block
+                .attachment_file()
+                .and_then(|file_id| new_file_names.get(file_id))
+            else {
                 continue;
             };
-            let new_name = new_file_names.get(file_id).cloned().unwrap_or_default();
-            block
-                .fields
-                .insert("fileId".to_owned(), Value::String(new_name));
-            block.fields.remove("attachmentId");
+            block.set_attachment_file(new_name.clone());
         }
     }
 

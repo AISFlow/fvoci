@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import NotificationsHost from '../../../src/app/NotificationsHost.svelte';
 import { Router } from '../../../src/app/router.svelte.ts';
-import TodayReviewsPage from '../../../src/app/TodayReviewsPage.svelte';
+import TodayHubPage from '../../../src/app/TodayHubPage.svelte';
 import TodayReviewsView from '$lib/features/course/TodayReviewsView.svelte';
 import UnitNotesPanel from '$lib/features/course/UnitNotesPanel.svelte';
 import UnitProgressControls from '$lib/features/course/UnitProgressControls.svelte';
@@ -257,9 +257,17 @@ describe('course unit reviews & notes UI', () => {
       expect(screen.getByTestId('unread-notifications')).toHaveTextContent('1');
     });
 
-    await fireEvent.click(screen.getByTestId('open-notifications'));
+    const bell = screen.getByTestId('open-notifications');
+    const rect = new DOMRect(0, 0, 32, 32);
+    const rectSpy = vi
+      .spyOn(bell, 'getClientRects')
+      .mockReturnValue(
+        Object.assign([rect], { item: (index: number) => (index === 0 ? rect : null) }),
+      );
+    await fireEvent.click(bell);
     const link = await screen.findByRole('link', { name: /Cell Cycle/ });
     expect(link).toHaveAttribute('href', `/w/${wsId}/courses/${course.id}/${u1.id}`);
+    rectSpy.mockRestore();
 
     await fireEvent.click(link);
     await waitFor(() => {
@@ -349,7 +357,7 @@ describe('course unit reviews & notes UI', () => {
     store.close();
   });
 
-  it('reads TodayReviewsPage anew when settings.timeZone changes', async () => {
+  it('reads the Reviews tab of TodayHubPage anew when settings.timeZone changes', async () => {
     // 2026-11-24T16:30:00Z is 2026-11-24 in UTC and 2026-11-25 in Asia/Seoul.
     const made = setup();
     made.world.useClock(() => Date.UTC(2026, 10, 24, 16, 30, 0));
@@ -371,7 +379,7 @@ describe('course unit reviews & notes UI', () => {
 
     const router = new Router('');
     router.go({ workspaceId: wsId, reviewsToday: true });
-    render(TodayReviewsPage, { workspace: made.workspace, router });
+    render(TodayHubPage, { workspace: made.workspace, router });
 
     // Explicitly switch to UTC -> 2026-11-25 review is in the future (empty).
     await made.workspace.changeSettings({ timeZone: 'UTC' });
@@ -379,7 +387,7 @@ describe('course unit reviews & notes UI', () => {
       expect(screen.getByTestId('today-reviews-empty')).toBeVisible();
     });
 
-    // Switch to Asia/Seoul -> TodayReviewsPage automatically reloads and shows the due-today item.
+    // Switch to Asia/Seoul -> TodayHubPage Reviews tab automatically reloads and shows the due-today item.
     await made.workspace.changeSettings({ timeZone: 'Asia/Seoul' });
     await waitFor(() => {
       expect(screen.getByTestId('today-reviews-list')).toBeVisible();

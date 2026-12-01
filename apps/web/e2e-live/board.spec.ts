@@ -15,6 +15,7 @@ import {
   signedIn,
   signInOnPage,
   watchErrors,
+  type Schemas,
 } from './support.ts';
 
 test.use({ locale: 'en-US' });
@@ -34,6 +35,7 @@ test('a board of the server is listed and opens with its views, cards and member
   // The reader has the one board: what the app opens by itself is it.
   const readerApi = await signedIn(base, reader);
   await putAwayWelcomeBoard(readerApi);
+  const readerMe = (await (await readerApi.get('/api/v1/users/me')).json()) as Schemas['User'];
   await readerApi.dispose();
   const api = await signedIn(base, owner);
   const board = await makeBoard(api, {
@@ -45,15 +47,21 @@ test('a board of the server is listed and opens with its views, cards and member
     ],
     members: [{ who: reader, role: 'viewer' }],
   });
+  const ownerMe = (await (await api.get('/api/v1/users/me')).json()) as Schemas['User'];
   await api.dispose();
 
   const errors = watchErrors(page);
   await page.goto('/');
   // Waited for before signing in: the app opens the first board of the
-  // sidebar by itself, and with it reads its members' names.
-  const byId = page.waitForRequest(
-    (request) => request.method() === 'POST' && /\/api\/v1\/w\/[^/]+\/users$/.test(request.url()),
-  );
+  // sidebar by itself, and with it reads its members' names. Ignore any
+  // `/ws` resync reread of the ten earlier workspace users.
+  const byId = page.waitForRequest((request) => {
+    if (request.method() !== 'POST' || !/\/api\/v1\/w\/[^/]+\/users$/.test(request.url())) {
+      return false;
+    }
+    const ids: unknown = request.postDataJSON();
+    return Array.isArray(ids) && ids.includes(ownerMe.id);
+  });
   await signInOnPage(page, reader);
 
   const sidebar = page.getByTestId('sidebar');
@@ -69,7 +77,7 @@ test('a board of the server is listed and opens with its views, cards and member
 
   const column = (name: string) =>
     page.locator('[data-column]').filter({
-      has: page.locator('h3').filter({ hasText: new RegExp(`^\\s*${name}\\s*$`) }),
+      has: page.locator('h2').filter({ hasText: new RegExp(`^\\s*${name}\\s*$`) }),
     });
   await expect(column('To do').locator('[data-card]')).toHaveCount(2);
   await expect(column('Done').locator('[data-card]')).toHaveCount(1);
@@ -78,7 +86,9 @@ test('a board of the server is listed and opens with its views, cards and member
   // Both members' names are asked for by their identifiers, though neither is on
   // the server's list of the workspace; the reader may only look. The header shows
   // who else is here now (nobody; presence.spec.ts has people come and go).
-  expect(((await byId).postDataJSON() as string[]).length).toBe(2);
+  expect(new Set((await byId).postDataJSON() as string[])).toEqual(
+    new Set([ownerMe.id, readerMe.id]),
+  );
   // Nobody else here: the group says it, and there is no button of faces.
   await expect(page.getByTestId('board-people')).toHaveAccessibleName(
     /^People viewing this board: 0, members: \d+$/,

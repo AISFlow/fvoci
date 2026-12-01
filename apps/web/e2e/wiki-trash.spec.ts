@@ -61,7 +61,8 @@ test.describe('the trash of a wiki’s pages', () => {
     await openApp(page);
     await wikiWithPages(page);
     await deleteWelcome(page);
-    await page.getByTestId('open-page-trash').click();
+    await hideTree(page);
+    await pressInBar(page, 'page-trash');
     const trash = page.getByTestId('page-trash');
     await expect(trash.getByRole('heading')).toHaveText('Deleted pages');
     const item = trash.getByTestId('trash-items').locator('li', { hasText: 'Welcome' });
@@ -95,11 +96,14 @@ test.describe('the trash of a wiki’s pages', () => {
 test.describe('the trash of a wiki’s pages at a phone’s width', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-  test('opened from the drawer of the tree, a page brought back shows in it', async ({ page }) => {
+  test('opened from the bar at a phone’s width, a page brought back shows in the tree', async ({
+    page,
+  }) => {
     await openApp(page);
     await wikiWithPages(page);
     await deleteWelcome(page);
-    await page.getByTestId('open-page-trash').click();
+    await hideTree(page);
+    await pressInBar(page, 'page-trash');
     const trash = page.getByTestId('page-trash');
     const box = await trash.boundingBox();
     expect(box && box.x >= 0 && box.x + box.width <= 390).toBe(true);

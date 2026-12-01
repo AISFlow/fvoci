@@ -10,6 +10,7 @@ use tokio::sync::Barrier;
 use tokio::task::JoinSet;
 
 use crate::common;
+use fvoci_store::testing::millis_sql;
 
 /// The titles of copies, in English, as a caller of the store brings them.
 const TITLES: CopyTitles = CopyTitles {
@@ -21,8 +22,9 @@ const TITLES: CopyTitles = CopyTitles {
 async fn recorded(store: &Store, user_id: &str) -> Vec<String> {
     store
         .texts_unchecked(&format!(
-            "SELECT CAST(welcomed_at AS TEXT) FROM users \
-             WHERE CAST(id AS TEXT) = '{user_id}' AND welcomed_at IS NOT NULL"
+            "SELECT CAST({} AS TEXT) FROM users \
+             WHERE CAST(id AS TEXT) = '{user_id}' AND welcomed_at IS NOT NULL",
+            millis_sql("welcomed_at")
         ))
         .await
         .expect("the record is read")

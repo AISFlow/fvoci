@@ -8,12 +8,18 @@
 //! - zero conflicts, zero cuts, zero `BlockPicker` waits (`reading_steps == 0`), and
 //! - canonical output identical byte-for-byte to `state_of(&doc)`.
 
+mod item;
+
 use fvoci_model::Body;
 use serde_json::Value;
 use yrs::encoding::write::Write as _;
 use yrs::updates::encoder::Encoder;
 use yrs::{Any, ClientID, ID, Number};
 
+use self::item::{
+    CONTENT_ANY, CONTENT_FORMAT, CONTENT_STRING, CONTENT_TYPE, ChunkEncoder, EmittedRef, ItemSpec,
+    ParentRef, TYPE_XML_ELEMENT, TYPE_XML_TEXT, encode_value_as_any, write_wire_item,
+};
 use super::{any_of, content_of, is_text, letters_of};
 use crate::FIELD;
 use crate::doc::StateCounts;
@@ -45,16 +51,6 @@ const _: () = {
     );
 };
 
-/// lib0 v1 item header flags and content kind tags matching `yrs::block`.
-const HAS_RIGHT_ORIGIN: u8 = 0x40;
-const HAS_PARENT_SUB: u8 = 0x20;
-const CONTENT_STRING: u8 = 4;
-const CONTENT_FORMAT: u8 = 6;
-const CONTENT_TYPE: u8 = 7;
-const CONTENT_ANY: u8 = 8;
-const TYPE_XML_ELEMENT: u8 = 3;
-const TYPE_XML_TEXT: u8 = 6;
-
 /// Whether [`encode_body_with_plan`] also captures [`ReadingCache`] and top-level block IDs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum CacheMode {
@@ -73,143 +69,6 @@ pub(super) struct EncodedBody {
     /// Set when unvalidated `Body::from_stored` values (nested/out-of-range attrs or
     /// non-canonical mark attrs) require `state_of(&doc)` + `scan` verification.
     pub(super) needs_verify: bool,
-}
-
-/// Reference to an item already emitted into an earlier or current client chunk.
-#[derive(Debug, Clone, Copy)]
-struct EmittedRef {
-    id: ID,
-    client_idx: u16,
-    piece_idx: u32,
-}
-
-/// Parent target of an item emitted with `right == None`.
-#[derive(Debug, Clone, Copy)]
-enum ParentRef {
-    Root,
-    Item(EmittedRef),
-}
-
-/// Metadata for one wire item emitted into the active [`ClientChunk`].
-#[derive(Debug, Clone, Copy)]
-struct ItemSpec<'a> {
-    parent: ParentRef,
-    right: Option<EmittedRef>,
-    member: Option<&'a str>,
-    clock_len: u32,
-    content_kind: u8,
-    holds: Holds,
-    utf8_len: u32,
-    has_non_bmp: bool,
-}
-
-/// Zero-overhead lib0 v1 byte buffer implementing `yrs`'s [`Encoder`] directly onto a
-/// single contiguous `Vec<u8>` so item byte lengths can be measured with `buf.len()`.
-struct ChunkEncoder(Vec<u8>);
-
-impl ChunkEncoder {
-    fn with_capacity(cap: usize) -> Self {
-        Self(Vec::with_capacity(cap))
-    }
-
-    #[inline]
-    fn len(&self) -> usize {
-        self.0.len()
-    }
-
-    #[inline]
-    fn as_slice(&self) -> &[u8] {
-        &self.0
-    }
-
-    #[inline]
-    fn write_id(&mut self, id: &ID) {
-        self.write_var(id.client.get());
-        self.write_var(id.clock);
-    }
-}
-
-impl yrs::encoding::write::Write for ChunkEncoder {
-    #[inline]
-    fn write_all(&mut self, buf: &[u8]) {
-        self.0.extend_from_slice(buf);
-    }
-
-    #[inline]
-    fn write_u8(&mut self, value: u8) {
-        self.0.push(value);
-    }
-}
-
-impl Encoder for ChunkEncoder {
-    #[inline]
-    fn to_vec(self) -> Vec<u8> {
-        self.0
-    }
-
-    #[inline]
-    fn reset_ds_cur_val(&mut self) {}
-
-    #[inline]
-    fn write_ds_clock(&mut self, clock: u32) {
-        self.write_var(clock);
-    }
-
-    #[inline]
-    fn write_ds_len(&mut self, len: u32) {
-        self.write_var(len);
-    }
-
-    #[inline]
-    fn write_left_id(&mut self, id: &ID) {
-        self.write_id(id);
-    }
-
-    #[inline]
-    fn write_right_id(&mut self, id: &ID) {
-        self.write_id(id);
-    }
-
-    #[inline]
-    fn write_client(&mut self, client: ClientID) {
-        self.write_var(client.get());
-    }
-
-    #[inline]
-    fn write_info(&mut self, info: u8) {
-        self.write_u8(info);
-    }
-
-    #[inline]
-    fn write_parent_info(&mut self, is_y_key: bool) {
-        self.write_var(u32::from(is_y_key));
-    }
-
-    #[inline]
-    fn write_type_ref(&mut self, info: u8) {
-        self.write_u8(info);
-    }
-
-    #[inline]
-    fn write_len(&mut self, len: u32) {
-        self.write_var(len);
-    }
-
-    #[inline]
-    fn write_any(&mut self, any: &Any) {
-        any.encode(self);
-    }
-
-    fn write_json(&mut self, any: &Any) {
-        let mut buf = String::new();
-        any.to_json(&mut buf);
-        self.write_string(buf.as_str());
-    }
-
-    #[inline]
-    fn write_key(&mut self, key: &str) {
-        self.write_string(key);
-    }
 }
 
 struct ClientChunk {
@@ -834,80 +693,6 @@ impl<'doc> WireBuilder<'doc> {
     fn finish(mut self) -> EncodedBody {
         self.top_level_ids.reverse();
         self.writer.finish(self.top_level_ids)
-    }
-}
-
-/// Encodes one lib0 v1 item directly into `enc` and returns the exact wire bytes written.
-fn write_wire_item(
-    enc: &mut ChunkEncoder,
-    spec: &ItemSpec<'_>,
-    write_content: impl FnOnce(&mut ChunkEncoder),
-) -> usize {
-    let start = enc.len();
-    let mut info = spec.content_kind;
-    if spec.right.is_some() {
-        info |= HAS_RIGHT_ORIGIN;
-    }
-    if spec.member.is_some() {
-        info |= HAS_PARENT_SUB;
-    }
-    enc.write_info(info);
-    if let Some(right_ref) = spec.right {
-        enc.write_right_id(&right_ref.id);
-    } else {
-        match spec.parent {
-            ParentRef::Root => {
-                enc.write_parent_info(true);
-                enc.write_string(FIELD);
-            }
-            ParentRef::Item(parent_ref) => {
-                enc.write_parent_info(false);
-                enc.write_left_id(&parent_ref.id);
-            }
-        }
-        if let Some(key) = spec.member {
-            enc.write_string(key);
-        }
-    }
-    write_content(enc);
-    enc.len() - start
-}
-
-/// Encodes a JSON attribute value directly in lib0 Any wire format without heap-allocating
-/// an intermediate [`Any`] for primitives (`Null`, `Bool`, `Number`, `String`). Returns
-/// `true` if `value` is complex or outside 53-bit integer bounds and needs post-decode
-/// verification (`scan` / canonical re-encoding).
-fn encode_value_as_any(enc: &mut ChunkEncoder, value: &Value) -> bool {
-    match value {
-        Value::Null => {
-            enc.write_u8(126);
-            false
-        }
-        Value::Bool(truth) => {
-            enc.write_u8(if *truth { 120 } else { 121 });
-            false
-        }
-        Value::String(text) => {
-            enc.write_u8(119);
-            enc.write_string(text);
-            false
-        }
-        Value::Number(number) => {
-            let num = number.as_i64().map_or_else(
-                || Number::try_i64(number.as_f64().unwrap_or(f64::NAN)),
-                Number::Int,
-            );
-            Any::Number(num).encode(enc);
-            matches!(
-                num,
-                Number::Int(n)
-                    if !(Number::I64_MIN_SAFE_INTEGER..=Number::I64_MAX_SAFE_INTEGER).contains(&n)
-            )
-        }
-        Value::Array(_) | Value::Object(_) => {
-            any_of(value).encode(enc);
-            true
-        }
     }
 }
 

@@ -10,6 +10,7 @@ use serde_json::json;
 use tokio_tungstenite::tungstenite::Message;
 
 use crate::common::{ROOT_WORKSPACE_ID, Setup, TestServer};
+use fvoci_store::testing::time_sql;
 
 /// How long the system's write below is held open.
 const HELD: Duration = Duration::from_secs(4);
@@ -321,7 +322,8 @@ async fn cleaning_up_another_users_ended_session_does_not_recheck_a_subscription
     ts.app
         .store()
         .execute_unchecked(&format!(
-            "UPDATE sessions SET expires_at = 1 WHERE CAST(user_id AS TEXT) = '{user2}'"
+            "UPDATE sessions SET expires_at = {} WHERE CAST(user_id AS TEXT) = '{user2}'",
+            time_sql(1)
         ))
         .await
         .expect("the other user's sessions end");

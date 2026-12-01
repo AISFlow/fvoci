@@ -21,7 +21,7 @@
  */
 import type { Node as DocumentNode, Schema } from '@tiptap/pm/model';
 
-import { markdownToBlocks } from './markdown.ts';
+import { markdownToBlocks, type Conversion } from './markdown.ts';
 
 /** A cell of the line that parts a Markdown table's head from its body: `---`, `:--:`. */
 const DELIMITER_CELL = /^:?-+:?$/;
@@ -69,12 +69,20 @@ export function looksLikeMarkdown(text: string): boolean {
   return (text.match(ENTRY)?.length ?? 0) >= 2;
 }
 
+/**
+ * The blocks a text in Markdown stands for, as a paste reads it: a line that starts
+ * with a date as Korean writes it (`2026. 11. 26.`) is text, not three lists, one in
+ * another (its first mark is escaped, a letter).
+ */
+export function readMarkdown(text: string): Conversion {
+  return markdownToBlocks(text.replace(NUMBER_BEFORE_NUMBER, '$1\\$2'));
+}
+
 /** The blocks of a pasted text that is Markdown; undefined for any other text. */
 export function pastedMarkdown(text: string, schema: Schema): DocumentNode[] | undefined {
   const marked = looksLikeMarkdown(text);
   if (!marked && !holdsTable(text)) return undefined;
-  // `2026. 11. 26.` would be three lists, one in another: its first mark is escaped, a letter.
-  const { content, notes } = markdownToBlocks(text.replace(NUMBER_BEFORE_NUMBER, '$1\\$2'));
+  const { content, notes } = readMarkdown(text);
   // What only looked like a table (`a | b` over a rule) and is read as none stays text;
   // a table past the limits is in it as its rows.
   const table = content.some((node) => node.type === 'table') || Boolean(notes.table);

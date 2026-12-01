@@ -14,6 +14,7 @@
 <script lang="ts">
   import LinkIcon from '@lucide/svelte/icons/link';
   import Maximize2Icon from '@lucide/svelte/icons/maximize-2';
+  import TypeIcon from '@lucide/svelte/icons/type';
   import type { Editor } from '@tiptap/core';
   import { NodeSelection, TextSelection } from '@tiptap/pm/state';
   import { on } from 'svelte/events';
@@ -23,6 +24,8 @@
   import { focusedFormat, keepEditorFocus, moveAlongBar, tabStop } from './bar-keys.ts';
   import { placeBubble, selectionRect } from './bubble-place.ts';
   import { FORMULA_ACTION, MARK_ACTIONS, type FormatAction } from './format-actions.ts';
+  import { selectedImageOf } from './image-alt.ts';
+  import ImageAltField from './ImageAltField.svelte';
   import { lightboxOf, type LightboxImage } from './image-zoom.ts';
   import LinkField from './LinkField.svelte';
 
@@ -56,8 +59,10 @@
 
   /** The address of a link is being written. */
   let linking = $state(false);
+  /** The alternative text (`alt`) of a chosen image is being written. */
+  let describing = $state(false);
 
-  /** The image chosen, as it is drawn. */
+  /** The image chosen, as it is drawn with a resolved `src`. */
   function chosenImage(): HTMLImageElement | undefined {
     const { selection } = editor.state;
     if (!(selection instanceof NodeSelection) || selection.node.type.name !== 'image') return;
@@ -65,16 +70,26 @@
     return dom instanceof HTMLImageElement && dom.hasAttribute('src') ? dom : undefined;
   }
 
+  function imageStateNow(..._changed: unknown[]) {
+    const selected = selectedImageOf(editor);
+    return {
+      selected: selected !== undefined,
+      zoomable: chosenImage() !== undefined,
+      hasAlt: (selected?.alt ?? '') !== '',
+    };
+  }
+  const imageState = $derived(imageStateNow(changes));
+
   /** What the bubble is over: chosen text, an image, or nothing; asked again on each change. */
   function kindNow(showing: boolean, ..._changed: unknown[]): 'text' | 'image' | undefined {
     if (!showing) return undefined;
-    if (chosenImage()) return 'image';
+    if (chosenImage() || (editable && selectedImageOf(editor))) return 'image';
     const { selection } = editor.state;
     if (!marks || !editable || !(selection instanceof TextSelection) || selection.empty) return;
     const code = selection.$from.parent.type.spec.code || selection.$to.parent.type.spec.code;
     return code ? undefined : 'text';
   }
-  const kind = $derived(kindNow(shown, changes));
+  const kind = $derived(kindNow(shown, changes, editable));
 
   /** Each button's state where the selection is now; asked again on each change. */
   function statesNow(over: typeof kind, ..._changed: unknown[]) {
@@ -94,13 +109,21 @@
   /** The mark's button focused last; Tab comes back to it, the arrows go to the rest. */
   let last = $state<string>();
   const stop = $derived(
-    tabStop(
-      [...states.marks, { action: { id: 'link' }, can: true }, states.formula].map((state) => ({
-        id: state.action.id,
-        can: state.can,
-      })),
-      last,
-    ),
+    kind === 'image'
+      ? tabStop(
+          [
+            { id: 'zoom', can: imageState.zoomable },
+            { id: 'alt', can: editable && imageState.selected },
+          ],
+          last,
+        )
+      : tabStop(
+          [...states.marks, { action: { id: 'link' }, can: true }, states.formula].map((state) => ({
+            id: state.action.id,
+            can: state.can,
+          })),
+          last,
+        ),
   );
 
   /**
@@ -151,7 +174,7 @@
     aria-label={m.editor_format_bar()}
     data-bubble={kind}
     data-editor-tool="bubble"
-    {@attach (bubble: HTMLElement) => placed(bubble, changes, kind, linking)}
+    {@attach (bubble: HTMLElement) => placed(bubble, changes, kind, linking, describing)}
     onmousedown={keepEditorFocus}
     onfocusin={(event) => {
       within = true;
@@ -162,24 +185,45 @@
       if (next instanceof Node && event.currentTarget.contains(next)) return;
       within = false;
       linking = false;
+      describing = false;
     }}
     onkeydown={(event) => {
-      if (!linking) moveAlongBar(event, event.currentTarget);
+      if (!linking && !describing) moveAlongBar(event, event.currentTarget);
     }}
   >
     {#if kind === 'image'}
-      <button
-        type="button"
-        class="doc-bubble-word"
-        data-format="zoom"
-        onclick={() => {
-          const image = chosenImage();
-          if (image) onZoom(lightboxOf(image));
-        }}
-      >
-        <Maximize2Icon aria-hidden="true" />
-        {m.editor_image_zoom()}
-      </button>
+      {#if describing && editable && imageState.selected}
+        <ImageAltField {editor} ondone={() => (describing = false)} />
+      {:else}
+        {#if imageState.zoomable}
+          <button
+            type="button"
+            class="doc-bubble-word"
+            data-format="zoom"
+            tabindex={stop === 'zoom' ? 0 : -1}
+            onclick={() => {
+              const image = chosenImage();
+              if (image) onZoom(lightboxOf(image));
+            }}
+          >
+            <Maximize2Icon aria-hidden="true" />
+            {m.editor_image_zoom()}
+          </button>
+        {/if}
+        {#if editable && imageState.selected}
+          <button
+            type="button"
+            class="doc-bubble-word"
+            data-format="alt"
+            aria-pressed={imageState.hasAlt}
+            tabindex={stop === 'alt' ? 0 : -1}
+            onclick={() => (describing = true)}
+          >
+            <TypeIcon aria-hidden="true" />
+            {m.editor_image_alt()}
+          </button>
+        {/if}
+      {/if}
     {:else if linking}
       <LinkField {editor} ondone={() => (linking = false)} />
     {:else}

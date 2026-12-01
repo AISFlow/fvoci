@@ -64,6 +64,7 @@
 
   let open = $state(false);
   let session = $state.raw<SearchSession | undefined>(undefined);
+  let searchedWorkspaceId: string | undefined;
   let dialog = $state<{ focusField: () => void; leaving: () => void }>();
   const opener = new Opener();
 
@@ -78,6 +79,18 @@
   /** Which opening of the search the places read last are of: an earlier one's are not shown. */
   let recentsTurn = 0;
 
+  // Drops open search hits (including personal diary entries) when the workspace locks or switches.
+  $effect(() => {
+    if (!session && !open) return;
+    if (workspace.entered !== 'ready' || workspace.info?.id !== searchedWorkspaceId) {
+      session?.close();
+      session = undefined;
+      recents = [];
+      recentsTurn += 1;
+      open = false;
+    }
+  });
+
   /** Where the focus goes back to: where it was, or the page where that is gone. */
   function returnTo(): HTMLElement | undefined {
     return opener.take() ?? document.querySelector('main') ?? undefined;
@@ -90,12 +103,15 @@
    */
   function openSearch(from?: HTMLElement): boolean {
     const workspaceId = workspace.info?.id;
-    if (!enabled.on || !workspaceId || otherOverlayOpen()) return false;
+    if (!enabled.on || workspace.entered !== 'ready' || !workspaceId || otherOverlayOpen()) {
+      return false;
+    }
     const focused = document.activeElement;
     // Not the field of the search that was just closed and is fading out: it goes.
     const kept = focused instanceof HTMLElement && !focused.closest('[data-search-dialog]');
     opener.hold(from ?? (kept ? focused : undefined));
     session?.close();
+    searchedWorkspaceId = workspaceId;
     const { backend } = workspace;
     const search: NumberedSearch = {
       find: (ask) => backend.search.find(workspaceId, ask),

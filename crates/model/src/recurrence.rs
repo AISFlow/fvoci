@@ -31,6 +31,10 @@ pub const RECURRENCE_FIELD: &str = "recurrence";
 /// The member of a completed card's fields that names the card made after it.
 pub const RECURRED_TO_FIELD: &str = "recurredTo";
 
+/// The member of a completed card's fields that holds the number of the card made
+/// after it (`Card.number` of the card [`RECURRED_TO_FIELD`] names), written with it.
+pub const RECURRED_TO_NUMBER_FIELD: &str = "recurredToNumber";
+
 /// The most periods one step of a repeat may span: a year of days.
 pub const MOST_PERIODS: u16 = 365;
 
@@ -340,6 +344,14 @@ pub(crate) fn is_recurrence_value(value: &Value) -> bool {
 /// Whether `value` may name the card made after a completed one.
 pub(crate) fn is_recurred_to_value(value: &Value) -> bool {
     value.as_str().is_some_and(crate::id::is_id)
+}
+
+/// Whether `value` may be the number of the card made after a completed one: a card
+/// number, from 1.
+pub(crate) fn is_recurred_to_number_value(value: &Value) -> bool {
+    value
+        .as_u64()
+        .is_some_and(|number| number >= 1 && u32::try_from(number).is_ok())
 }
 
 /// The value of the property of the rule of done (`definition`) that the next card

@@ -64,10 +64,13 @@ async fn handle_get_board_views(
         "access denied to board",
     )
     .await?;
-    let views = ws
+    let views: Vec<Block> = ws
         .app
         .blocks(&board_id, None, Some(&BlockType::View))
-        .await?;
+        .await?
+        .into_iter()
+        .map(Block::outward)
+        .collect();
     Ok(json_response(&views))
 }
 
@@ -98,7 +101,8 @@ async fn handle_get_board_view(
     let view = ws
         .app
         .block_of_board(&board_id, &view_id, BlockType::View)
-        .await?;
+        .await?
+        .outward();
     Ok(json_response(&view))
 }
 
@@ -184,7 +188,7 @@ async fn handle_restore_board_view(
     Path((_, board_id, view_id)): Path<(String, String, String)>,
 ) -> ApiResult {
     let on = ws.app.reach(&ws.caller.user_id, &board_id).await?;
-    let view = ws.app.restore_view(&on, &view_id).await?;
+    let view = ws.app.restore_view(&on, &view_id).await?.outward();
     Ok(json_response(&view))
 }
 
@@ -207,10 +211,10 @@ async fn handle_create_board_view(
 ) -> ApiResult {
     let on = ws.app.reach(&ws.caller.user_id, &board_id).await?;
     // Asked before the body is read, as every route asks.
-    on.require(ContainerPermission::ManageProperties, CREATE_VIEW_DENIED)?;
+    on.require(ContainerPermission::ManageCards, CREATE_VIEW_DENIED)?;
     let request: NewBoardView = decode_object(&body)?;
     let write = ws.app.create_board_view(&on, &request).await?;
-    Ok(created(&write))
+    Ok(created(&outward(write)))
 }
 
 /// Move a board view
@@ -232,10 +236,10 @@ async fn handle_move_board_view(
 ) -> ApiResult {
     let on = ws.app.reach(&ws.caller.user_id, &board_id).await?;
     // Asked before the body is read, as every route asks.
-    on.require(ContainerPermission::ManageProperties, MOVE_VIEW_DENIED)?;
+    on.require(ContainerPermission::ManageCards, MOVE_VIEW_DENIED)?;
     let request: BoardViewMove = decode_object(&body)?;
     let write = ws.app.move_board_view(&on, &view_id, &request).await?;
-    Ok(json_response(&write))
+    Ok(json_response(&outward(write)))
 }
 
 /// Duplicate a board view
@@ -259,11 +263,25 @@ async fn handle_duplicate_board_view(
 ) -> ApiResult {
     let on = ws.app.reach(&ws.caller.user_id, &board_id).await?;
     // Asked before the body is read, as every route asks.
-    on.require(ContainerPermission::ManageProperties, DUPLICATE_VIEW_DENIED)?;
+    on.require(ContainerPermission::ManageCards, DUPLICATE_VIEW_DENIED)?;
     let request: BoardViewDuplicate = decode_object(&body)?;
     let write = ws
         .app
         .duplicate_board_view(&on, &view_id, &request, accept_language(&headers))
         .await?;
-    Ok(created(&write))
+    Ok(created(&outward(write)))
+}
+
+/// A write of views as it is answered with: the view and the views numbered anew for it
+/// as they go out ([`Block::outward`]), without what no view has any more, which a view
+/// numbered anew may still be stored with.
+fn outward(write: BoardViewWrite) -> BoardViewWrite {
+    BoardViewWrite {
+        view: write.view.outward(),
+        companion_views: write
+            .companion_views
+            .into_iter()
+            .map(Block::outward)
+            .collect(),
+    }
 }

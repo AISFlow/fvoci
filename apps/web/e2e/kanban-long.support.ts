@@ -126,7 +126,6 @@ export async function makeLongColumn(
           hiddenGroups: [''],
           collapsedGroups: [],
           filter: { operation: 'and', filters: [] },
-          cardOrder: [],
           columnWidths: {},
           columnCalculations: {},
           groupCalculations: {},

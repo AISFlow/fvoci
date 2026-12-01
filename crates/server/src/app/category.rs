@@ -2,7 +2,9 @@
 
 use std::collections::HashSet;
 
-use fvoci_model::{Category, CategoryPatch, CategoryType};
+use fvoci_model::{
+    Category, CategoryPatch, CategoryType, MAX_TIME_MILLIS, RefusalReason, Refusals,
+};
 
 use super::App;
 use super::category_containers::category_of_workspace_takes;
@@ -11,6 +13,11 @@ use crate::error::{AppError, OrMissing};
 
 /// What a request misses that names a category the user does not have.
 pub(super) const CATEGORY: &str = "category";
+
+/// The highest place a new category may ask for (`i32::MAX`). Making one moves every
+/// category of the user in the workspace down by 10 (`Store::create_category`), so a place
+/// near `i64::MAX` would overflow that move, then and at every category made after it.
+const MOST_SORT_ORDER: i64 = 2_147_483_647;
 
 impl App {
     /// Returns the category with the given identifier, deleted or not, whoever owns it.
@@ -28,11 +35,13 @@ impl App {
     ///
     /// # Errors
     ///
-    /// Returns a bad request if the category is not valid, or the store's error if it
-    /// cannot be written or read back.
+    /// Returns a bad request if the category is not valid, has a time before the epoch or
+    /// after [`MAX_TIME_MILLIS`], or asks for a place past `i32::MAX`; or the store's
+    /// error if it cannot be written or read back.
     pub async fn create_category(&self, mut category: Category) -> Result<Category, AppError> {
         category.hydrate(now_millis());
         category.validate()?;
+        refuse_out_of_range(&category)?;
         self.store().create_category(&category).await?;
         let created = self.store().get_category(&category.id).await?;
         self.ws().broadcast_category_change(&created).await;
@@ -295,4 +304,32 @@ impl App {
             None => Ok(()),
         }
     }
+}
+
+/// Refuses what a client may choose of a new category past what the store keeps whole: a
+/// time before the epoch or after [`MAX_TIME_MILLIS`] (the last a JavaScript `Date` holds;
+/// `i64::MAX` itself would be stored as PostgreSQL's `infinity`), and a place past
+/// [`MOST_SORT_ORDER`].
+fn refuse_out_of_range(category: &Category) -> Result<(), AppError> {
+    let mut refused = Refusals::new();
+    for (member, time) in [
+        ("createdAt", category.created_at),
+        ("updatedAt", category.updated_at),
+    ] {
+        if !(0..=MAX_TIME_MILLIS).contains(&time) {
+            refused.refuse(
+                member,
+                RefusalReason::Invalid,
+                format!("{member} must be from 0 to {MAX_TIME_MILLIS}"),
+            );
+        }
+    }
+    if category.sort_order > MOST_SORT_ORDER {
+        refused.refuse(
+            "sortOrder",
+            RefusalReason::Invalid,
+            format!("sortOrder must be at most {MOST_SORT_ORDER}"),
+        );
+    }
+    refused.into_result().map_err(AppError::from)
 }

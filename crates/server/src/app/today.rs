@@ -9,7 +9,8 @@ use fvoci_model::{
 };
 use fvoci_store::{Making, TodayWindow};
 
-use super::App;
+use super::unit_reviews::day_in;
+use super::{App, Device};
 use crate::auth::now_millis;
 use crate::error::AppError;
 
@@ -18,7 +19,8 @@ const MEETINGS_LOOKAHEAD_MILLIS: i64 = 48 * 60 * 60 * 1_000;
 
 impl App {
     /// Returns the `'Today'` hub summary for `user_id` inside `workspace_id`, evaluated
-    /// on an organization-scoped handle.
+    /// on an organization-scoped handle, of the day it is in the caller's time zone as
+    /// [`App::user_today`] reads it for `device`.
     ///
     /// # Errors
     ///
@@ -28,20 +30,20 @@ impl App {
         &self,
         workspace_id: &str,
         user_id: &str,
+        device: &Device,
     ) -> Result<WorkspaceToday, AppError> {
         let now = now_millis();
-        let today_str = self.user_today(user_id, now).await?;
+        let tz = self.user_time_zone(user_id, device).await?;
+        let today_str = day_in(now, &tz)?;
         let today: DiaryDate = today_str
             .parse()
             .map_err(|_| AppError::internal("computed today date is invalid"))?;
-        let settings = self.store().get_user_settings(user_id).await?;
         let soon_date = add_days(&today_str, 1).unwrap_or_else(|| today_str.clone());
-        let sql_max_due_at = add_days(&soon_date, 1).unwrap_or_else(|| soon_date.clone());
-        let tz = settings.time_zone;
+        let sql_max_due_date = add_days(&soon_date, 1).unwrap_or_else(|| soon_date.clone());
         let window = TodayWindow {
             today,
             soon_date: &soon_date,
-            sql_max_due_at: &sql_max_due_at,
+            sql_max_due_at: &sql_max_due_date,
             now_millis: now,
             meetings_until_millis: now.saturating_add(MEETINGS_LOOKAHEAD_MILLIS),
             day_of_millis: |ms| day_at(ms, &tz).or_else(|| day_at(ms, &TimeZone::default())),
@@ -76,27 +78,31 @@ impl App {
     }
 
     /// Returns the account-wide `'Today'` hub summary across every workspace `session`
-    /// currently opens, reporting `locked_workspace_count` for workspaces excluded by
+    /// currently opens, of the day it is in the caller's time zone as [`App::user_today`]
+    /// reads it for `device`, reporting `locked_workspace_count` for workspaces excluded by
     /// unfulfilled SSO or personal-space password requirements.
     ///
     /// # Errors
     ///
     /// Returns the store's error if a query fails.
-    pub async fn account_today(&self, session: &Session) -> Result<AccountToday, AppError> {
+    pub async fn account_today(
+        &self,
+        session: &Session,
+        device: &Device,
+    ) -> Result<AccountToday, AppError> {
         let user_id = session.user_id.as_str();
         let now = now_millis();
-        let today_str = self.user_today(user_id, now).await?;
+        let tz = self.user_time_zone(user_id, device).await?;
+        let today_str = day_in(now, &tz)?;
         let today: DiaryDate = today_str
             .parse()
             .map_err(|_| AppError::internal("computed today date is invalid"))?;
-        let settings = self.store().get_user_settings(user_id).await?;
         let soon_date = add_days(&today_str, 1).unwrap_or_else(|| today_str.clone());
-        let sql_max_due_at = add_days(&soon_date, 1).unwrap_or_else(|| soon_date.clone());
-        let tz = settings.time_zone;
+        let sql_max_due_date = add_days(&soon_date, 1).unwrap_or_else(|| soon_date.clone());
         let window = TodayWindow {
             today,
             soon_date: &soon_date,
-            sql_max_due_at: &sql_max_due_at,
+            sql_max_due_at: &sql_max_due_date,
             now_millis: now,
             meetings_until_millis: now.saturating_add(MEETINGS_LOOKAHEAD_MILLIS),
             day_of_millis: |ms| day_at(ms, &tz).or_else(|| day_at(ms, &TimeZone::default())),

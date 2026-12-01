@@ -199,6 +199,8 @@ export function cardOf(card: Schemas['Card']): CardSummary {
         properties: card.properties,
         ...(card.recurrence ? { recurrence: card.recurrence } : {}),
         ...(card.recurredTo ? { recurredTo: card.recurredTo } : {}),
+        ...(card.recurredToNumber === undefined ? {} : { recurredToNumber: card.recurredToNumber }),
+        order: card.order,
       },
       createdAt: card.createdAt,
       updatedAt: card.updatedAt,
@@ -212,15 +214,11 @@ export function cardOf(card: Schemas['Card']): CardSummary {
   };
 }
 
-/** The previews of a card list asked for them, by card. */
-export function previewsOf(cards: readonly Schemas['Card'][]): Map<string, CardPreview> {
-  return new Map(
-    cards.flatMap((card) =>
-      card.preview
-        ? [[card.id, { imageFileId: card.preview.imageFileId, text: card.preview.text }]]
-        : [],
-    ),
-  );
+/** The previews the server gives alone (`getBoardCardPreviews`), by card. */
+export function previewEntriesOf(
+  entries: readonly Schemas['CardPreviewEntry'][],
+): Map<string, CardPreview> {
+  return new Map(entries.map(({ id, imageFileId, text }) => [id, { imageFileId, text }] as const));
 }
 
 /** A card read alone, with its body (a list of cards carries none). */

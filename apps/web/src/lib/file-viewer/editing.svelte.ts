@@ -240,6 +240,7 @@ export class EditingSession {
     return () => {
       window.removeEventListener('message', onMessage);
       frame.removeEventListener('load', onLoad);
+      clearTimeout(this.#timer);
       if (this.#frame === frame) this.#frame = undefined;
     };
   };

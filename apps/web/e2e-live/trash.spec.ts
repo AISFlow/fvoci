@@ -24,7 +24,7 @@ test.use({ locale: 'en-US' });
 
 function column(page: Page, name: string) {
   return page.locator('[data-column]').filter({
-    has: page.locator('h3').filter({ hasText: new RegExp(`^\\s*${name}\\s*$`) }),
+    has: page.locator('h2').filter({ hasText: new RegExp(`^\\s*${name}\\s*$`) }),
   });
 }
 

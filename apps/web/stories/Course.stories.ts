@@ -57,8 +57,14 @@ export const ReadOnly: Story = {
 export const ManagersMenu: Story = {
   args: { manager: true },
   play: async ({ canvasElement }) => {
-    await ensureTreeOpen(canvasElement);
-    await clickStory(canvasElement, '[data-testid="course-menu"]');
+    await storyElement(canvasElement, '[data-testid="top-bar"]');
+    const direct = canvasElement.querySelector<HTMLElement>('[data-testid="course-menu"]');
+    await clickStory(
+      canvasElement,
+      direct && getComputedStyle(direct).display !== 'none'
+        ? '[data-testid="course-menu"]'
+        : '[data-testid="bar-menu"]',
+    );
     await storyElement(canvasElement, '[data-action="edit-course"]');
   },
 };

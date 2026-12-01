@@ -11,6 +11,7 @@ use crate::admin::socket::{socket_path, socket_request};
 use crate::common::{
     Client, PASSWORD, ROOT_WORKSPACE_ID, ROOT_WS, Setup, TestServer, USER2_USERNAME,
 };
+use fvoci_store::testing::time_sql;
 
 const DELETION: &str = "/users/me/deletion";
 
@@ -219,7 +220,8 @@ async fn the_housekeeping_erases_an_account_whose_wait_ran_out() {
     th.app
         .store()
         .execute_unchecked(&format!(
-            "UPDATE users SET delete_after = 1 WHERE id = '{}'",
+            "UPDATE users SET delete_after = {} WHERE id = '{}'",
+            time_sql(1),
             user2.id
         ))
         .await
@@ -243,7 +245,7 @@ async fn the_housekeeping_erases_an_account_whose_wait_ran_out() {
         .app
         .store()
         .texts_unchecked(&format!(
-            "SELECT username || '|' || email FROM users WHERE id = '{}' AND erased_at > 0",
+            "SELECT username || '|' || email FROM users WHERE id = '{}' AND erased_at IS NOT NULL",
             user2.id
         ))
         .await
@@ -436,7 +438,8 @@ async fn erasing_an_account_removes_its_own_space_files(ts: &TestServer) {
     ts.app
         .store()
         .execute_unchecked(&format!(
-            "UPDATE users SET delete_after = 1 WHERE id = '{}'",
+            "UPDATE users SET delete_after = {} WHERE id = '{}'",
+            time_sql(1),
             user2.id
         ))
         .await

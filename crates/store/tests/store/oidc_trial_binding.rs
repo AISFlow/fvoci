@@ -12,6 +12,7 @@ use fvoci_store::{
 };
 
 use crate::common;
+use fvoci_store::testing::time_sql;
 
 const ONE: &str = "https://one.example.test";
 const TWO: &str = "https://two.example.test";
@@ -366,9 +367,12 @@ async fn spoil(store: &Store, organization: &Enforced, lacking: Lacking) {
             "login_provider_id = NULL, login_org_id = NULL, login_issuer = NULL, \
              login_subject = NULL, login_revision = NULL",
         ),
-        Lacking::Ended => session(&format!("expires_at = {NOW}")),
+        Lacking::Ended => session(&format!("expires_at = {}", time_sql(NOW))),
         Lacking::AccountDeleted => {
-            format!("UPDATE users SET deleted_at = 1 WHERE id = '{admin}'")
+            format!(
+                "UPDATE users SET deleted_at = {} WHERE id = '{admin}'",
+                time_sql(1)
+            )
         }
         Lacking::NoAdministrator => format!(
             "UPDATE organization_members SET role = '{}' WHERE user_id = '{admin}' \

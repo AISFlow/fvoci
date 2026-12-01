@@ -52,6 +52,7 @@
   import ViewerNotice from './ViewerNotice.svelte';
   import { display } from '$lib/display.svelte.ts';
   import type { EditedFile } from '$lib/file-viewer/editing.svelte.ts';
+  import { hangulRefused, isHangulName } from '$lib/file-viewer/hangul.ts';
   import { LeaseWatch, startEditing, type EditLease } from '$lib/file-viewer/lease.svelte.ts';
   import { frameAddress, ViewerSession, type ViewedFile } from '$lib/file-viewer/session.svelte.ts';
   import {
@@ -111,9 +112,9 @@
   let session = $state.raw(untrack(() => sessionOf(opening())));
   let listed = $state(false);
   let panel = $state<HTMLElement>();
-  /** Who edits the file, asked of a Hangul document whose versions the reader sees. */
+  /** Who edits the file, asked of a Hangul document whose versions the reader sees, where it opens. */
   const watch = untrack(() =>
-    versions && /\.hwpx?$/i.test(file.name) ? new LeaseWatch(versions) : undefined,
+    versions && isHangulName(file.name) && !hangulRefused() ? new LeaseWatch(versions) : undefined,
   );
   $effect(() => watch?.watch(untrack(() => released)));
   /** "Edit" is under way: its lease is asked for. */

@@ -13,6 +13,7 @@ use fvoci_store::{
 };
 
 use crate::common;
+use fvoci_store::testing::time_sql;
 
 /// Stores an open board of the workspace by the user through `store` and returns its
 /// identifier.
@@ -94,8 +95,9 @@ async fn the_boards_of_two_organizations_are_out_of_each_others_reach() {
         format!(
             "INSERT INTO containers (id, org_id, workspace_id, visibility, title, description, icon, \
              show_description, is_template, properties, card_properties, created_at, updated_at) \
-             VALUES ('{}', {org}, '{their_workspace}', 'open', '', '', '', false, false, '{{}}', '[]', 0, 0)",
-            new_id()
+             VALUES ('{}', {org}, '{their_workspace}', 'open', '', '', '', false, false, '{{}}', '[]', {zero}, {zero})",
+            new_id(),
+            zero = time_sql(0)
         )
     };
     let as_theirs = ours
@@ -234,7 +236,8 @@ async fn a_member_does_not_find_a_workspace_that_is_not_in_use() {
     let system = test.system();
     let trashed = system
         .execute_unchecked(&format!(
-            "UPDATE workspaces SET deleted_at = 5 WHERE id = '{second_workspace}'"
+            "UPDATE workspaces SET deleted_at = {} WHERE id = '{second_workspace}'",
+            time_sql(5)
         ))
         .await
         .expect("the workspace is put in the trash");
@@ -249,7 +252,8 @@ async fn a_member_does_not_find_a_workspace_that_is_not_in_use() {
 
     let deleted = system
         .execute_unchecked(&format!(
-            "UPDATE organizations SET deleted_at = 5 WHERE id = '{}'",
+            "UPDATE organizations SET deleted_at = {} WHERE id = '{}'",
+            time_sql(5),
             test.org_id
         ))
         .await
@@ -497,7 +501,8 @@ async fn the_organization_of_a_shared_board_is_for_the_holder_of_its_token() {
     let trashed = test
         .system()
         .execute_unchecked(&format!(
-            "UPDATE workspaces SET deleted_at = 5 WHERE id = '{workspace_id}'"
+            "UPDATE workspaces SET deleted_at = {} WHERE id = '{workspace_id}'",
+            time_sql(5)
         ))
         .await
         .expect("the workspace is put in the trash");

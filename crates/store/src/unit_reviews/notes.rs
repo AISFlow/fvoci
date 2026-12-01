@@ -5,7 +5,7 @@ use fvoci_model::{
 };
 
 use crate::Store;
-use crate::db::{FromRow, Id, Param, Row, Scope};
+use crate::db::{FromRow, Id, Param, Row, Scope, Time};
 use crate::error::StoreError;
 use crate::unit_progress::require_live_unit;
 
@@ -83,8 +83,8 @@ impl Store {
                 .push_bind(", ", Id(user_id))
                 .push_bind(", ", new.kind.as_str())
                 .push_bind(", ", new.content.as_str())
-                .push_bind(", ", now)
-                .push_bind(", ", now)
+                .push_bind(", ", Time(now))
+                .push_bind(", ", Time(now))
                 .push(
                     ") RETURNING id, unit_id, container_id, kind, content, created_at, updated_at",
                 );
@@ -130,7 +130,7 @@ impl Store {
             if let Some(content) = change.content.as_deref() {
                 sql.push_bind("content = ", content).push(", ");
             }
-            sql.push_bind("updated_at = ", now)
+            sql.push_bind("updated_at = ", Time(now))
                 .push_bind(" WHERE id = ", Id(note_id))
                 .push_bind(" AND container_id = ", Id(course_id))
                 .push_bind(" AND user_id = ", Id(user_id))
@@ -241,8 +241,8 @@ impl FromRow for UnitNote {
             container_id: row.id(2)?,
             kind: note_kind_from_row(row, 3)?,
             content: row.text(4)?,
-            created_at: row.int(5)?,
-            updated_at: row.int(6)?,
+            created_at: row.time(5)?,
+            updated_at: row.time(6)?,
         })
     }
 }

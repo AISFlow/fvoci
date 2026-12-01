@@ -8,8 +8,8 @@
 use std::collections::{HashMap, HashSet};
 
 use fvoci_model::{
-    BlockError, BlockType, CHAPTERS_PER_COURSE, COURSE_DEPTH, Container, ContainerKind,
-    ContainersAndBlocks, DiaryDate, MAX_CARD_DEPTH, PageLimits, PageNode, PageTree,
+    BlockError, BlockType, CARDS_PER_BOARD, CHAPTERS_PER_COURSE, COURSE_DEPTH, Container,
+    ContainerKind, ContainersAndBlocks, DiaryDate, MAX_CARD_DEPTH, PageLimits, PageNode, PageTree,
     UNITS_PER_COURSE,
 };
 use fvoci_store::StoreError;
@@ -342,7 +342,8 @@ fn check_tree(
 }
 
 /// Checks that the cards of a board in an archive have unique identifiers, no parent
-/// cycles, and stay within [`MAX_CARD_DEPTH`] levels.
+/// cycles, stay within [`MAX_CARD_DEPTH`] levels, and are at most [`CARDS_PER_BOARD`]
+/// that are no templates.
 fn check_board_cards(board_id: &str, blocks: &[BlockPlace<'_>]) -> Result<(), AppError> {
     let mut ids = HashSet::with_capacity(blocks.len());
     if let Some(twice) = blocks.iter().find(|block| !ids.insert(block.id)) {
@@ -357,6 +358,16 @@ fn check_board_cards(board_id: &str, blocks: &[BlockPlace<'_>]) -> Result<(), Ap
         .filter(|block| *block.block_type == BlockType::Card)
         .map(|block| (block.id, block))
         .collect();
+    let ordinary = cards.values().filter(|card| !card.is_template).count();
+    if usize::try_from(CARDS_PER_BOARD).is_ok_and(|most| ordinary > most) {
+        return Err(StoreError::InvalidBlock {
+            id: board_id.to_owned(),
+            source: BlockError::TooManyCards {
+                limit: CARDS_PER_BOARD,
+            },
+        }
+        .into());
+    }
     let max_depth = usize::try_from(MAX_CARD_DEPTH).unwrap_or(usize::MAX);
     for &block in blocks {
         if *block.block_type != BlockType::Card || block.parent_id.is_empty() {
@@ -541,6 +552,34 @@ mod tests {
         }
         let twice = refusal(ContainerKind::Wiki, &[("a", "", page()), ("a", "", page())]);
         assert!(twice.contains("two blocks"), "{twice}");
+    }
+
+    #[test]
+    fn a_board_of_more_cards_than_its_room_is_refused_before_anything_is_stored() {
+        let most = usize::try_from(CARDS_PER_BOARD).expect("a count");
+        let ids: Vec<String> = (0..=most).map(|index| format!("c{index}")).collect();
+        let mut archive = of("b", ContainerKind::Board, &[]);
+        archive.blocks = ids
+            .iter()
+            .map(|id| Block {
+                id: id.clone(),
+                container_id: "b".to_owned(),
+                block_type: BlockType::Card,
+                ..Block::default()
+            })
+            .collect();
+        let refused = check(&archive, LIMITS)
+            .err()
+            .map_or_default(|e| e.to_string());
+        let too_many = BlockError::TooManyCards {
+            limit: CARDS_PER_BOARD,
+        };
+        assert!(refused.contains(&too_many.to_string()), "{refused}");
+        // A template is not counted.
+        if let Some(last) = archive.blocks.last_mut() {
+            last.fields.insert("isTemplate".to_owned(), true.into());
+        }
+        assert!(check(&archive, LIMITS).is_ok());
     }
 
     #[test]

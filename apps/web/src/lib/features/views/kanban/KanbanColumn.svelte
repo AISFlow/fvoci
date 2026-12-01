@@ -272,13 +272,13 @@
 </script>
 
 {#snippet label()}
-  <h3 id="{panelId}-name" class="flex min-w-0 items-center text-sm font-medium">
+  <h2 id="{panelId}-name" class="flex min-w-0 items-center text-sm font-medium">
     {#if named}
       <OptionChip name={option.label} color={option.color} />
     {:else}
       <span class="truncate" title={name}>{name}</span>
     {/if}
-  </h3>
+  </h2>
   <span class="shrink-0 text-xs text-muted-foreground" data-column-count>
     <span aria-hidden="true">{group.cards.length}</span>
     <span class="sr-only">{m.kanban_card_count({ count: group.cards.length })}</span>
@@ -321,24 +321,23 @@
         }}
       />
     {:else if orderable}
-      <!--
-        The heading is the handle of the column where columns can be moved:
-        a mouse drags it at once, a finger after resting on it, and Space
-        picks the column up from the keyboard.
-      -->
-      <div
-        bind:this={heading}
-        data-drag-handle
-        data-drag-scope="column"
-        data-drag-carried={lifted ? columnIdOf(option.id) : undefined}
-        data-column-heading={option.id}
-        role="button"
-        tabindex="0"
-        aria-label={name}
-        aria-describedby={columnHelpId}
-        class="flex min-h-8 min-w-0 flex-1 cursor-grab items-center gap-2 self-stretch rounded-md pl-2 outline-none select-none [-webkit-touch-callout:none] focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        {@render label()}
+      <!-- Heading stays outside role="button" so screen readers list h2; sibling handle takes drags. -->
+      <div class="relative flex min-h-8 min-w-0 flex-1 items-center gap-2 self-stretch pl-2">
+        <div
+          bind:this={heading}
+          data-drag-handle
+          data-drag-scope="column"
+          data-drag-carried={lifted ? columnIdOf(option.id) : undefined}
+          data-column-heading={option.id}
+          role="button"
+          tabindex="0"
+          aria-label={name}
+          aria-describedby={columnHelpId}
+          class="absolute inset-0 cursor-grab rounded-md outline-none select-none [-webkit-touch-callout:none] focus-visible:ring-2 focus-visible:ring-ring"
+        ></div>
+        <div class="pointer-events-none relative flex min-w-0 items-center gap-2 select-none">
+          {@render label()}
+        </div>
       </div>
     {:else}
       <div

@@ -88,7 +88,9 @@ impl App {
     /// # Errors
     ///
     /// Returns 404 for what the user does not read in the workspace, a diary or an
-    /// entry of one, and an identifier of nothing or of no form of one, all alike; 400
+    /// entry of one, and an identifier of nothing or of no form of one, all alike, and
+    /// so for a user who is out of the workspace by the time the star would be put, or a
+    /// guest of it by then who is not invited to what it is on; 400
     /// with the reason `too_many_favorites` past [`MAX_FAVORITES`]; and the store's
     /// error if a statement fails.
     pub async fn add_favorite(
@@ -114,6 +116,12 @@ impl App {
                 Ok(())
             }
             FavoriteAdded::AlreadyThere => Ok(()),
+            // Out of the workspace, or a guest not invited to it, since its target was
+            // read: what they no longer read is not there, as for anything else they do
+            // not read.
+            FavoriteAdded::NotAMember | FavoriteAdded::NotInvited => {
+                Err(AppError::not_found("favorite target"))
+            }
             FavoriteAdded::Full => Err(AppError::bad_request(format_args!(
                 "a user keeps at most {MAX_FAVORITES} favorites in a workspace"
             ))

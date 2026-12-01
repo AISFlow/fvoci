@@ -6,6 +6,8 @@
  * download, and the worker the renderer runs in kept off the network and
  * stopped when the viewer closes; a long document read past the time limit
  * asks whether to wait on, and waited on is shown by the worker that read it.
+ * Where Hangul documents are not opened (`allowHwpViewer`; `?hwp=0` in
+ * memory), one is offered as a download, and nothing of rhwp is fetched.
  *
  * With `FVOCI_SCREENS=1` the tests also take pictures of each state into
  * `target/viewer-h1/` (light and dark), at every size the project runs at
@@ -141,6 +143,26 @@ test('an HWPX document opens in the viewer, and its pages are turned with the bu
   await page.keyboard.press('Escape');
   await expect(viewer(page)).toHaveCount(0);
   await ended;
+});
+
+test('where Hangul documents are not opened, one is offered as a download and nothing of rhwp is fetched', async ({
+  page,
+}) => {
+  const fetched: string[] = [];
+  page.on('request', (request) => fetched.push(new URL(request.url()).pathname));
+  const rhwp = /rhwp|\/hwp-|\.wasm$|viewer-frame|editor-frame/;
+  await openCard(page, '?hwp=0');
+  await view(page, '회의록.hwpx', koreanHwpx(), HWPX_TYPE);
+  await expect(viewer(page)).toHaveAttribute('data-status', 'hangul-off');
+  await expect(notice(page)).toContainText(
+    "Hangul (HWP, HWPX) documents can't be previewed or edited on this server.",
+  );
+  await expect(page.getByTestId('file-viewer-frame')).toHaveCount(0);
+  await expect(page.getByTestId('file-viewer-edit')).toHaveCount(0);
+  const download = page.waitForEvent('download');
+  await notice(page).getByRole('button', { name: 'Download' }).click();
+  expect((await download).suggestedFilename()).toBe('회의록.hwpx');
+  expect(fetched.filter((file) => rhwp.test(file))).toEqual([]);
 });
 
 test('an HWP document opens the same way', async ({ page }) => {

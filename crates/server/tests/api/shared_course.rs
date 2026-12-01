@@ -230,7 +230,7 @@ async fn course_link_boundaries_switches_presence_and_invariants() {
 
     // 1) Cross-kind routes, chapters, trashed units, wrong tokens -> 404.
     for rest in [
-        "/blocks?all=true",
+        "/blocks?type=view",
         "/cards",
         "/pages",
         &format!("/units/{}", shared.chapter),

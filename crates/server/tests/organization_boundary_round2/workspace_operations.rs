@@ -20,6 +20,7 @@ use reqwest::{Method, RequestBuilder};
 use serde_json::{Value, json};
 
 use super::common::{ApiResponse, Client, PASSWORD, Setup, TestServer};
+use super::fake_anthropic::FakeAnthropic;
 use super::fake_search::{FakeSearch, document};
 use super::routes::WORKSPACE_ROUTES;
 use super::{db_type_of_the_tests, open};
@@ -284,10 +285,12 @@ async fn every_contract_operation_is_exercised_by_both_founders() {
     let fake = super::fake_oidc::FakeProvider::start().await;
     let smtp = super::fake_smtp::FakeSmtp::start_on(0).await;
     let index = FakeSearch::start().await;
+    let anthropic = FakeAnthropic::start().await;
     let server = Setup::local_mode()
         .trusting_oidc_provider(&fake.certificate_der)
         .smtp(smtp.settings())
         .search(index.settings())
+        .ai(anthropic.settings())
         .configure(open)
         .configure(identity::configure)
         .configure(|config| config.mail.email_verification = true)
@@ -299,6 +302,7 @@ async fn every_contract_operation_is_exercised_by_both_founders() {
     let mut first = Case::founder(&server, &smtp, "parity-first", Vec::new()).await;
     actions::exercise(&mut first).await;
     search_content(&mut first, &index).await;
+    ask_the_assistant(&mut first).await;
     keep_a_diary(&mut first).await;
     service::exercise(&mut first, &server, &fake, &smtp).await;
     first.assert_complete();
@@ -307,6 +311,7 @@ async fn every_contract_operation_is_exercised_by_both_founders() {
     // The index now answers every search with the cards of both founders: what is the
     // first's is forbidden to the second, as everywhere here.
     search_content(&mut second, &index).await;
+    ask_the_assistant(&mut second).await;
     keep_a_diary(&mut second).await;
     service::exercise(&mut second, &server, &fake, &smtp).await;
     second.assert_complete();
@@ -332,6 +337,7 @@ async fn every_contract_operation_is_exercised_by_both_founders() {
     }
     server.teardown().await;
     smtp.stop().await;
+    anthropic.stop();
 }
 
 /// The founder searches what cards say, on a search server that answers every search
@@ -361,6 +367,38 @@ async fn search_content(case: &mut Case, index: &FakeSearch) {
         document(&case.org, &case.workspace, &board, &title, ""),
     );
     case.present("searchWorkspaceContent", &[], &card).await;
+}
+
+/// The founder, who administers the organization, turns its assistant on with the
+/// operator's key, tries the key, and asks about a card: the fake answers both
+/// organizations alike, and is asked about the founder's card alone.
+async fn ask_the_assistant(case: &mut Case) {
+    let title = format!("{} plan", case.label);
+    let board = case
+        .run(
+            "createBoard",
+            &[],
+            json!({"title": title, "visibility": "private"}),
+        )
+        .await
+        .value();
+    let board = case.remember(&board, "id");
+    let card = case
+        .run(
+            "createCard",
+            &[("boardId", &board)],
+            json!({"title": title}),
+        )
+        .await
+        .value();
+    let card = case.remember(&card, "id");
+    case.run("getOrgAiSettings", &[], json!({})).await;
+    case.run("putOrgAiSettings", &[], json!({"enabled": true}))
+        .await;
+    case.run("testOrgAi", &[], json!({})).await;
+    case.run("getAiStatus", &[], json!({})).await;
+    let asked = json!({"containerId": board, "blockId": card, "action": "summarize"});
+    case.run("aiAssist", &[], asked).await;
 }
 
 /// The founder keeps a diary in the space of their own, which alone has diaries: every

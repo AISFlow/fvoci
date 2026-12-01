@@ -133,6 +133,8 @@ const REACHED: &[(&str, Reaches)] = &[
     ("deleteCardAttachment", Reaches::BOARDS),
     ("restoreCardAttachment", Reaches::BOARDS),
     ("batchPatchCards", Reaches::BOARDS),
+    ("revertCards", Reaches::BOARDS),
+    ("getBoardCardPreviews", Reaches::BOARDS),
     ("getBoardViews", Reaches::BOARDS),
     ("getBoardView", Reaches::BOARDS),
     ("patchBoardView", Reaches::BOARDS),
@@ -233,6 +235,7 @@ const REACHED: &[(&str, Reaches)] = &[
     ("getSharedContainer", Reaches::LINKED),
     ("getSharedBlocks", Reaches::BOARDS),
     ("getSharedCards", Reaches::BOARDS),
+    ("getSharedCardPreviews", Reaches::BOARDS),
     ("getSharedFile", Reaches::LINKED),
     ("getSharedFileRecord", Reaches::LINKED),
     ("getSharedPageTree", Reaches::WIKIS),
@@ -329,7 +332,11 @@ struct World {
 
 impl World {
     async fn start() -> Self {
-        let ts = Setup::local_mode().start().await.init_basic().await;
+        Self::start_with(Setup::local_mode()).await
+    }
+
+    async fn start_with(setup: Setup) -> Self {
+        let ts = setup.start().await.init_basic().await;
         let (me, other) = (ts.client.me().await.id, ts.client2.me().await.id);
         let team = ts
             .client
@@ -783,6 +790,7 @@ impl World {
             "createBoardView" => json!({"title": "Board view"}),
             "moveBoardView" => json!({"after": null}),
             "batchPatchCards" => json!({"cardIds": [things.block], "updatedProperties": {}}),
+            "revertCards" => json!({"cards": [{"cardId": things.block}]}),
             "moveViewCards" | "batchDeleteCards" | "batchRestoreCards" => {
                 json!({"cardIds": [things.block]})
             }
@@ -1166,6 +1174,86 @@ async fn what_names_a_diary_in_a_body_is_refused() {
     assert_eq!(to_entry.problem(), to_nothing.problem());
     assert_eq!(ids(&client.get(&format!("{ws}/diaries")).await).len(), 1);
     world.ts.teardown().await;
+}
+
+/// The AI assistant is asked about a card of a board and a page of a wiki alone. In the
+/// user's own space, which has no assistant, a card and a page are refused for that
+/// (`ai_disabled`), while a diary, its entry, a course and its unit, named in the body
+/// as they are or crossed with the card, are not there as nothing is not: before the
+/// settings are looked at. In the organization's workspace a card and a page are
+/// answered, and a unit of a course is not there. The provider is sent the two alone.
+#[tokio::test]
+async fn the_assistant_reaches_a_card_and_a_page_and_nothing_of_a_diary() {
+    use crate::ai::{Place, a_card, a_page, assist, set};
+    let fake = crate::fake_anthropic::FakeAnthropic::start().await;
+    let world = World::start_with(Setup::local_mode().ai(fake.settings())).await;
+    let client = &world.ts.client;
+    let org_id = crate::oidc::org_of(&world.ts).await;
+    set(client, &org_id, &json!({"enabled": true})).await;
+    let own = world.own.clone();
+    let ws = format!("/w/{own}");
+    let [board, wiki, diary, course] = make_in_own_space(&world, &own).await;
+    let ask = async |ws: &str, container: &str, block: &str| {
+        let place = Place {
+            ws: ws.to_owned(),
+            container: container.to_owned(),
+            block: block.to_owned(),
+        };
+        assist(client, &place, "summarize").await
+    };
+    let nothing = ask(&ws, UNKNOWN_ID, UNKNOWN_ID).await;
+    nothing.check_not_found();
+    for things in [&board, &wiki] {
+        let refused = ask(&ws, &things.container, &things.block).await;
+        refused.check_forbidden();
+        assert_eq!(refused.error_reason(), "ai_disabled");
+    }
+    for things in [&diary, &course] {
+        for (container, block) in [
+            (&things.container, &things.block),
+            (&things.container, &board.block),
+            (&board.container, &things.block),
+        ] {
+            let answer = ask(&ws, container, block).await;
+            assert_eq!(answer.problem(), nothing.problem(), "{container} {block}");
+        }
+    }
+
+    let card = a_card(client, ROOT_WS).await;
+    let page = a_page(client, ROOT_WS).await;
+    assist(client, &card, "summarize").await.check_ok();
+    assist(client, &page, "checklist").await.check_ok();
+    let made_course = client
+        .post(
+            &format!("{ROOT_WS}/courses"),
+            &json!({"visibility": "private"}),
+        )
+        .await;
+    made_course.check_done();
+    let course_id = text(&made_course.value(), "id");
+    let unit = client
+        .post(
+            &format!("{ROOT_WS}/courses/{course_id}/units"),
+            &json!({"title": "a unit"}),
+        )
+        .await;
+    unit.check_done();
+    let in_org = ask(ROOT_WS, UNKNOWN_ID, UNKNOWN_ID).await;
+    for (container, block) in [
+        (course_id.as_str(), text(&unit.value(), "id")),
+        (diary.container.as_str(), diary.block.clone()),
+        (card.container.as_str(), diary.block.clone()),
+    ] {
+        let answer = ask(ROOT_WS, container, &block).await;
+        assert_eq!(answer.problem(), in_org.problem(), "{container} {block}");
+    }
+    assert_eq!(
+        fake.count(),
+        2,
+        "the card and the page were sent, and nothing else"
+    );
+    world.ts.teardown().await;
+    fake.stop();
 }
 
 /// The archive and the trash of a user's own space hold all three kinds, and the trash

@@ -25,7 +25,7 @@ use crate::course_cleanup::{self, PersonalCourseTable};
 use crate::course_meetings::{
     push_active_course_members_subquery, require_active_course_member, require_live_course,
 };
-use crate::db::{FromRow, Id, LockRank, Param, Row, RowLock, Scope};
+use crate::db::{FromRow, Id, LockRank, Param, Row, RowLock, Scope, Time};
 use crate::error::StoreError;
 
 /// Minimum active enrolled course members with a recorded score required to publish an
@@ -258,8 +258,8 @@ impl Store {
                 .push_bind(", ", Param::OptText(new.exam_date.clone()))
                 .push_bind(", ", new.max_score)
                 .push_bind(", ", &new.description)
-                .push_bind(", ", now)
-                .push_bind(", ", now)
+                .push_bind(", ", Time(now))
+                .push_bind(", ", Time(now))
                 .push(")");
             scope.execute(sql).await?;
             Ok(CourseExam {
@@ -326,7 +326,7 @@ impl Store {
                 .push_bind(", exam_date = ", Param::OptText(exam_date.clone()))
                 .push_bind(", max_score = ", max_score)
                 .push_bind(", description = ", &description)
-                .push_bind(", updated_at = ", now)
+                .push_bind(", updated_at = ", Time(now))
                 .push_bind(" WHERE id = ", Id(exam_id))
                 .push_bind(" AND org_id = ", org.clone())
                 .push_bind(" AND container_id = ", Id(course_id));
@@ -413,11 +413,11 @@ impl Store {
 
             let mut sql = scope.sql("UPDATE course_exams SET results_published_at = ");
             sql.changing_no_access()
-                .bind(now)
+                .bind(Time(now))
                 .push_bind(", published_average_score = ", rounded_avg)
                 .push_bind(", published_score_bucket = ", i64::from(bucket))
                 .push_bind(", published_submission_count = ", i64::from(count))
-                .push_bind(", updated_at = ", now)
+                .push_bind(", updated_at = ", Time(now))
                 .push_bind(" WHERE id = ", Id(exam_id))
                 .push_bind(" AND org_id = ", org.clone())
                 .push_bind(" AND container_id = ", Id(course_id));
@@ -471,7 +471,7 @@ impl Store {
             let mut sql =
                 scope.sql("UPDATE course_exams SET results_published_at = NULL, updated_at = ");
             sql.changing_no_access()
-                .bind(now)
+                .bind(Time(now))
                 .push_bind(" WHERE id = ", Id(exam_id))
                 .push_bind(" AND org_id = ", org.clone())
                 .push_bind(" AND container_id = ", Id(course_id));
@@ -568,7 +568,7 @@ impl Store {
                 .push_bind(", ", Id(user_id))
                 .push_bind(", ", score)
                 .push_bind(", ", &input.note)
-                .push_bind(", ", now)
+                .push_bind(", ", Time(now))
                 .push(
                     ") ON CONFLICT (exam_id, org_id, user_id) \
                      DO UPDATE SET score = excluded.score, note = excluded.note, \
@@ -623,8 +623,8 @@ async fn republish_frozen(
 ) -> Result<(), StoreError> {
     let mut sql = scope.sql("UPDATE course_exams SET results_published_at = ");
     sql.changing_no_access()
-        .bind(now)
-        .push_bind(", updated_at = ", now)
+        .bind(Time(now))
+        .push_bind(", updated_at = ", Time(now))
         .push_bind(" WHERE id = ", Id(exam_id))
         .push_bind(" AND org_id = ", org.clone())
         .push_bind(" AND container_id = ", Id(course_id));
@@ -705,7 +705,7 @@ async fn require_active_workspace_user(
     let mut user = scope.sql("SELECT 1 FROM users WHERE id = ");
     user.bind(Id(user_id))
         .push(" AND deleted_at IS NULL")
-        .push_bind(" AND erased_at = ", 0_i64)
+        .push(" AND erased_at IS NULL")
         .push_lock(scope.row_lock(LockRank::Users, user_id, RowLock::KeyShare));
     if !scope.exists(user).await? {
         return Err(StoreError::not_found("exam"));
@@ -808,7 +808,7 @@ async fn fetch_my_scores(
             MyExamScore {
                 score: row.float(1)?,
                 note: row.text(2)?,
-                updated_at: row.int(3)?,
+                updated_at: row.time(3)?,
             },
         );
     }
@@ -817,7 +817,7 @@ async fn fetch_my_scores(
 
 impl FromRow for StoredExam {
     fn from_row(row: &Row) -> Result<Self, StoreError> {
-        let results_published_at = row.opt_int(8)?;
+        let results_published_at = row.opt_time(8)?;
         let published_average_score = row.opt_float(9)?.filter(|v| v.is_finite());
         let published_score_bucket = row
             .opt_int(10)?
@@ -833,8 +833,8 @@ impl FromRow for StoredExam {
                 exam_date: row.opt_text(3)?,
                 max_score: row.float(4)?,
                 description: row.text(5)?,
-                created_at: row.int(6)?,
-                updated_at: row.int(7)?,
+                created_at: row.time(6)?,
+                updated_at: row.time(7)?,
                 my_score: None,
                 average_score: None,
                 score_count: 0,

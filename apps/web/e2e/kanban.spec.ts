@@ -378,7 +378,7 @@ test.describe('dragging with a finger', () => {
           return Math.abs(rect.left + rect.width / 2 - middle);
         };
         columns.sort((first, second) => distance(first) - distance(second));
-        return columns[0]?.querySelector('h3')?.textContent.trim() ?? '';
+        return columns[0]?.querySelector('h2')?.textContent.trim() ?? '';
       },
       box.x + box.width / 2,
     );
@@ -694,7 +694,7 @@ test.describe('the menu of a column', () => {
 
     await columnMenu(page, 'Waiting', 'color');
     await page.getByRole('radio', { name: 'Purple' }).click();
-    await expect(column(page, 'Waiting').locator('h3 [data-slot="option-chip"]')).toHaveAttribute(
+    await expect(column(page, 'Waiting').locator('h2 [data-slot="option-chip"]')).toHaveAttribute(
       'data-color',
       'purple',
     );

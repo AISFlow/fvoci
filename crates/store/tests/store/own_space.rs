@@ -6,6 +6,7 @@ use fvoci_model::{OrgKind, User, new_id};
 use fvoci_store::{DbType, Founding, StoreError, Tenant};
 
 use crate::common::{self};
+use fvoci_store::testing::time_sql;
 
 /// Whatever handle stores an account, the account has its own space afterwards: an
 /// organization of its own with one workspace, both without a name, the account the
@@ -109,8 +110,9 @@ async fn one_account_owns_one_space_which_stays_what_it_is() {
     let insert = |kind: &str, owner: &str| {
         format!(
             "INSERT INTO organizations (id, name, kind, owner_id, settings, created_at, updated_at) \
-             VALUES ('{}', '', '{kind}', {owner}, '{{}}', 1, 1)",
-            new_id()
+             VALUES ('{}', '', '{kind}', {owner}, '{{}}', {at}, {at})",
+            new_id(),
+            at = time_sql(1)
         )
     };
     let theirs = format!("'{owner}'");
@@ -220,7 +222,8 @@ async fn an_own_space_is_not_counted_among_the_organizations() {
     // The space is older than every organization there is.
     let aged = system
         .execute_unchecked(&format!(
-            "UPDATE organizations SET created_at = 1 WHERE id = '{own_org}'"
+            "UPDATE organizations SET created_at = {} WHERE id = '{own_org}'",
+            time_sql(1)
         ))
         .await
         .expect("aged");
@@ -253,6 +256,23 @@ async fn an_own_space_is_not_counted_among_the_organizations() {
         (resolved.kind, resolved.org_role),
         (OrgKind::Personal, None),
         "resolve_workspace agrees with org_role_of_user: nobody holds an org role in an own space"
+    );
+
+    // The organization out of use, nothing is the instance's: neither the space, older
+    // as it is, nor the system's organization.
+    let deleted = system
+        .execute_unchecked(&format!(
+            "UPDATE organizations SET deleted_at = {} WHERE id = '{}'",
+            time_sql(5),
+            test.org_id
+        ))
+        .await
+        .expect("deleted");
+    assert_eq!(deleted, 1);
+    assert_eq!(
+        unset.instance_organization().await.expect("read"),
+        None,
+        "no organization in use that people work in together"
     );
     test.teardown().await;
 }

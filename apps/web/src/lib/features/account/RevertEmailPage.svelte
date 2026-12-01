@@ -11,6 +11,7 @@
 -->
 <script lang="ts">
   import { m } from '$lib/i18n/paraglide/messages.js';
+  import { nameWindow } from '$lib/layout/window-title.svelte.ts';
   import { isBackendError } from '$lib/state/index.ts';
   import { Button } from '$lib/ui/button/index.js';
 
@@ -27,6 +28,7 @@
   }
 
   let { token, revert, homeHref, resetHref }: Props = $props();
+  nameWindow(() => [m.revert_email_title()]);
 
   /** The use of the link, once the button asked for it. */
   let reverting = $state.raw<Promise<string | undefined>>();

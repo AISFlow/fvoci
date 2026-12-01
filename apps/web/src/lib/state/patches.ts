@@ -80,6 +80,7 @@ export function applyCardPatch<T extends Card>(card: T, patch: CardPatch): T {
     // Set anew, it repeats anew: the card made before is no longer its next.
     if (!sameRecurrence(patch.recurrence ?? undefined, card.fields.recurrence)) {
       delete fields.recurredTo;
+      delete fields.recurredToNumber;
     }
     if (patch.recurrence === null) delete fields.recurrence;
     else fields.recurrence = structuredClone(patch.recurrence);

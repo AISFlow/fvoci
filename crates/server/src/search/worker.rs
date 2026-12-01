@@ -11,8 +11,7 @@ use std::collections::HashMap;
 
 use fvoci_store::{SearchChange, SearchDocument, SearchIndexMark, SearchTarget, Store};
 
-use super::client::{Client, ClientError, IndexFound, Operation, Refused};
-use super::index;
+use super::backend::{ClientError, IndexFound, Operation, Refused, SearchEngineBackend};
 use super::query::Scope;
 use super::version::Versions;
 use crate::auth::now_millis;
@@ -73,16 +72,16 @@ fn retry_at(now: i64, attempts: i64) -> i64 {
 /// before anything is written: both search servers make an index that is not there
 /// when a document is put into it, with no analyser of ours and under no wall, and
 /// answer as if nothing were amiss.
-async fn index_is_kept(store: &Store, client: &Client) -> Result<bool, Stopped> {
-    let IndexFound::Ours { version, uuid } = client.describe_index().await? else {
+async fn index_is_kept(store: &Store, backend: &SearchEngineBackend) -> Result<bool, Stopped> {
+    let IndexFound::Ours { version, uuid } = backend.describe_index().await? else {
         return Ok(false);
     };
     let found = SearchIndexMark {
-        name: client.index().to_owned(),
+        name: backend.index().to_owned(),
         uuid,
         version,
     };
-    Ok(version == index::VERSION && store.search_index_mark().await? == Some(found))
+    Ok(version == backend.definition_version() && store.search_index_mark().await? == Some(found))
 }
 
 /// Works off the rows that are due, a few rounds of them. `store` reaches every
@@ -95,7 +94,7 @@ async fn index_is_kept(store: &Store, client: &Client) -> Result<bool, Stopped> 
 /// had not settled are as they were.
 pub(super) async fn work_off(
     store: &Store,
-    client: &Client,
+    backend: &SearchEngineBackend,
     versions: &Versions,
     metrics: &Metrics,
 ) -> Result<usize, Stopped> {
@@ -106,7 +105,7 @@ pub(super) async fn work_off(
             break;
         }
         // Before every round: a run goes on for a while when everything is sent again.
-        if !index_is_kept(store, client).await? {
+        if !index_is_kept(store, backend).await? {
             return Err(Stopped::IndexLost);
         }
         looked_at += changes.len();
@@ -114,10 +113,10 @@ pub(super) async fn work_off(
             .into_iter()
             .partition(|change| change.target == SearchTarget::Container);
         for container in &containers {
-            send_container(store, client, versions, metrics, container).await?;
+            send_container(store, backend, versions, metrics, container).await?;
         }
         for blocks in blocks.chunks(DOCUMENTS_AT_ONCE) {
-            send_blocks(store, client, versions, metrics, blocks).await?;
+            send_blocks(store, backend, versions, metrics, blocks).await?;
         }
     }
     Ok(looked_at)
@@ -128,7 +127,7 @@ pub(super) async fn work_off(
 /// the time they were read.
 async fn send_blocks(
     store: &Store,
-    client: &Client,
+    backend: &SearchEngineBackend,
     versions: &Versions,
     metrics: &Metrics,
     changes: &[SearchChange],
@@ -151,7 +150,7 @@ async fn send_blocks(
             },
         })
         .collect();
-    let refusals = client.write(&operations).await?;
+    let refusals = backend.write(&operations).await?;
     let mut done = Vec::with_capacity(changes.len());
     for (change, refusal) in changes.iter().zip(refusals) {
         if let Some(refusal) = refusal {
@@ -175,15 +174,15 @@ async fn send_blocks(
 /// has none.
 async fn send_container(
     store: &Store,
-    client: &Client,
+    backend: &SearchEngineBackend,
     versions: &Versions,
     metrics: &Metrics,
     change: &SearchChange,
 ) -> Result<(), Stopped> {
     // What was put a moment ago is found by the removal only once the index was
     // refreshed.
-    client.refresh().await?;
-    client
+    backend.refresh().await?;
+    backend
         .remove_documents(&Scope::Container {
             org_id: &change.org_id,
             container_id: &change.id,
@@ -207,7 +206,7 @@ async fn send_container(
             .into_iter()
             .map(|document| Operation::Put { document, version })
             .collect();
-        let refusals = client.write(&operations).await?;
+        let refusals = backend.write(&operations).await?;
         for (operation, refusal) in operations.iter().zip(refusals) {
             let (Operation::Put { document, .. }, Some(refusal)) = (operation, refusal) else {
                 continue;

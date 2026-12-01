@@ -141,3 +141,45 @@ async fn the_card_list_gives_previews_when_asked() {
         .await
         .check_not_found();
 }
+
+/// The previews alone (`getBoardCardPreviews`, `getSharedCardPreviews`): of each card that
+/// is no template and whose body has an image or text, what the list with
+/// `preview=true` gives it, by the card's identifier; nothing of a card without either,
+/// nor of a template. A reader by the link gets the same; nobody else gets any.
+#[tokio::test]
+async fn the_previews_come_alone_of_the_cards_that_have_one() {
+    let th = Setup::local_mode().start().await.init_basic().await;
+    let (board, file_id, _) = board_with_previewed_card(&th).await;
+    th.client
+        .post(
+            &cards_path(&board.id),
+            &json!({"title": "template", "isTemplate": true, "body": {"type": "doc", "content": [
+                {"type": "paragraph", "content": [{"type": "text", "text": "kept to itself"}]},
+            ]}}),
+        )
+        .await
+        .check_created();
+    let cards: Vec<Value> = th.client.get(&cards_path(&board.id)).await.ok_json();
+    let with = cards
+        .iter()
+        .find(|card| card["title"] == json!("with"))
+        .expect("the card with a preview");
+    let expected = json!([{"id": with["id"], "imageFileId": file_id, "text": "가".repeat(199)}]);
+
+    let path = format!("{TEST_WS}/boards/{}/card-previews", board.id);
+    let previews: Value = th.client.get(&path).await.ok_json();
+    assert_eq!(previews, expected);
+
+    let token = th.share(&board.id).await;
+    let shared = format!("/shared/{}/card-previews?readToken={token}", board.id);
+    let read: Value = th.anonymous().get(&shared).await.ok_json();
+    assert_eq!(read, expected, "the same by the link");
+    th.anonymous()
+        .get(&format!(
+            "/shared/{}/card-previews?readToken=nope",
+            board.id
+        ))
+        .await
+        .check_not_found();
+    th.anonymous().get(&path).await.check_unauthorized();
+}

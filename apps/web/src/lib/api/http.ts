@@ -9,6 +9,7 @@
  * other mode writes `Origin: null`, which the server refuses (the contract's
  * preamble, "Requests that change something").
  */
+import { deviceTimeZone } from '../regional.ts';
 import {
   BackendError,
   ERROR_STATUSES,
@@ -25,6 +26,9 @@ export type ApiPath = keyof paths;
 
 /** The media type of the server's error answers (RFC 9457). */
 const PROBLEM = 'application/problem+json';
+
+/** The header that tells the server the time zone of the device (the contract's `X-Fvoci-Time-Zone`). */
+export const TIME_ZONE_HEADER = 'X-Fvoci-Time-Zone';
 
 /** The status an error answer is told by. One the boundary does not know is read as the server's own failure. */
 function errorStatus(status: number): ErrorStatus {
@@ -276,21 +280,22 @@ export class Http {
     return response.blob();
   }
 
-  /**
-   * Sends a request and reads the answer: its JSON, or undefined for 204.
-   * Rejects with a `BackendError`: the server's problem details, or status 0
-   * when no answer came.
-   */
-  async request<T>(
+  /** Sends a request and gives back the answer that is a success; rejects as `request` does. */
+  async #sent(
     path: ApiPath,
-    params: Record<string, string> = {},
-    options: RequestOptions = {},
-  ): Promise<T> {
+    params: Record<string, string>,
+    options: RequestOptions,
+  ): Promise<Response> {
     const method = options.method ?? 'GET';
     const headers: Record<string, string> = { Accept: `application/json, ${PROBLEM}` };
     // Every request but a reading one needs it; with it, a page of another
     // origin cannot make the browser send one (contract, "Requests that change something").
     if (method !== 'GET') headers['X-Requested-With'] = 'XMLHttpRequest';
+    // Where the reader's settings leave their time zone to the device, the server
+    // reckons the day of what it writes for them (a welcome board, a copy of a template)
+    // in this one: before they have set one, only the request can say.
+    const zone = deviceTimeZone();
+    if (zone !== undefined) headers[TIME_ZONE_HEADER] = zone;
     Object.assign(headers, options.headers);
     let body: string | Blob | undefined;
     if (options.bytes !== undefined) {
@@ -301,7 +306,7 @@ export class Http {
       body = JSON.stringify(options.json);
     }
     const address = this.url(path, params, options.query);
-    const response = await this.#send(
+    return this.#send(
       () =>
         fetch(address, {
           method,
@@ -314,6 +319,33 @@ export class Http {
       `${method} ${path}: no answer`,
       { rotates: options.rotates, signal: options.signal, rethrowAbort: true },
     );
+  }
+
+  /**
+   * Sends a request and gives back the answer as it comes, for a caller that
+   * reads its body itself (a stream of events, `options.headers` asking for
+   * it). Rejects as `request` does, before any of the body is read.
+   */
+  respond(
+    path: ApiPath,
+    params: Record<string, string> = {},
+    options: RequestOptions = {},
+  ): Promise<Response> {
+    return this.#sent(path, params, options);
+  }
+
+  /**
+   * Sends a request and reads the answer: its JSON, or undefined for 204.
+   * Rejects with a `BackendError`: the server's problem details, or status 0
+   * when no answer came.
+   */
+  async request<T>(
+    path: ApiPath,
+    params: Record<string, string> = {},
+    options: RequestOptions = {},
+  ): Promise<T> {
+    const method = options.method ?? 'GET';
+    const response = await this.#sent(path, params, options);
     // 204 says nothing, and 202 that the work waits for something (an address to
     // be confirmed): neither has a body.
     if (response.status === 204 || response.status === 202) return undefined as T;

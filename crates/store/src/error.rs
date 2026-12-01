@@ -128,6 +128,13 @@ pub enum StoreError {
     #[error("{0:?} is not an identifier")]
     InvalidId(String),
 
+    /// A statement was given a time, in milliseconds since the Unix epoch, that no
+    /// database holds: one before 4714 BC or after 294276 AD that is not `i64::MIN` or
+    /// `i64::MAX`, which are `-infinity` and `infinity`. Neither database is asked. The
+    /// HTTP layer answers it as a bad request.
+    #[error("{0} ms is not a time the database holds")]
+    TimeOutOfRange(i64),
+
     /// A place of the file storage given to a record, a mark of writing or an upload
     /// session is not spelled the one way ([`fvoci_model::is_storage_path`]). The
     /// server makes its places; it is the server's error.

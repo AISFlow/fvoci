@@ -4,6 +4,8 @@
 -->
 <script lang="ts">
   import MyTimeScreen from '$lib/features/time/MyTimeScreen.svelte';
+  import { m } from '$lib/i18n/paraglide/messages.js';
+  import { nameWindow } from '$lib/layout/window-title.svelte.ts';
   import { timeTracker, type TimeEntry, type Workspace } from '$lib/state/index.ts';
 
   import NotFound from './NotFound.svelte';
@@ -16,6 +18,8 @@
   }
 
   let { workspace, router }: Props = $props();
+
+  nameWindow(() => [m.time_title()]);
 
   const tracker = $derived(workspace.me?.id ? timeTracker(workspace) : undefined);
 </script>

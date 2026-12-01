@@ -38,6 +38,9 @@
     if (error?.reason === 'too_many_pages' && error.limit) {
       return m.app_problem_too_many_pages({ limit: error.limit });
     }
+    if (error?.reason === 'too_many_cards' && error.limit) {
+      return m.app_problem_too_many_cards({ limit: error.limit });
+    }
     if (error?.reason === 'too_many_units' && error.limit) {
       return m.app_problem_too_many_units({ limit: error.limit });
     }

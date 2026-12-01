@@ -7,7 +7,7 @@
 import { expect, test, type WebSocketRoute } from '@playwright/test';
 
 import { documentBoundary } from '../e2e/keyboard.support.ts';
-import { sidebar } from '../e2e/shell.support.ts';
+import { pressInBar, sidebar, topBar } from '../e2e/shell.support.ts';
 import {
   nameThePage,
   newWiki,
@@ -263,14 +263,13 @@ test('a wiki is renamed and described, deleted from its menu, and restored from 
   await page.getByTestId('wiki-first-page').click();
   await nameThePage(page, 'Welcome');
 
-  await showTree(page);
-  await page.getByTestId('wiki-menu').click();
-  await page.locator('[data-action="edit-wiki"]').click();
+  await hideTree(page);
+  await pressInBar(page, 'edit-wiki');
   const settings = page.getByTestId('wiki-settings');
   await settings.getByTestId('wiki-settings-name').fill('Guide');
   await settings.getByTestId('wiki-settings-description').fill('How we work.');
   await settings.getByTestId('wiki-settings-save').click();
-  await expect(page.getByTestId('wiki-header-title')).toHaveText('Guide');
+  await expect(topBar(page).getByTestId('board-title-text')).toHaveText('Guide');
   await expect
     .poll(async () => {
       const wikis = (await (
@@ -281,8 +280,7 @@ test('a wiki is renamed and described, deleted from its menu, and restored from 
     })
     .toEqual(['Guide', 'How we work.']);
 
-  await page.getByTestId('wiki-menu').click();
-  await page.locator('[data-action="delete-wiki"]').click();
+  await pressInBar(page, 'delete-wiki');
   await page.getByTestId('confirm-dialog').getByRole('button', { name: 'Delete' }).click();
   await expect(wikiScreen(page)).toHaveCount(0);
   await sidebar(page).getByRole('button', { name: 'Trash' }).click();

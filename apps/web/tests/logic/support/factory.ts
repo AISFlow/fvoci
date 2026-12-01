@@ -54,7 +54,6 @@ function createTestView(viewType: 'board' | 'table', board?: Container): BoardVi
       viewType,
       groupBy: 'property1',
       hiddenGroups: ['value1'],
-      cardOrder: ['card1', 'card2', 'card3'],
       sort: [
         { propertyId: 'property1', reversed: true },
         { propertyId: 'property2', reversed: false },

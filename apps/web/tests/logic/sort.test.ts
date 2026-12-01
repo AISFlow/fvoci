@@ -7,12 +7,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { cardsOfView, hiddenCardCount } from '$lib/logic/card-list.ts';
 import { calendarDate } from '$lib/logic/dates.ts';
 import { diagnostics } from '$lib/logic/diagnostics.ts';
-import { manualOrder, sortCards, titleOrCreatedOrder, type SortContext } from '$lib/logic/sort.ts';
+import {
+  manualComparator,
+  sortCards,
+  titleOrCreatedOrder,
+  type SortContext,
+} from '$lib/logic/sort.ts';
 import {
   createCard,
   createFilterGroup,
   setCardProperty,
   TITLE_COLUMN_ID,
+  withCardPlace,
   type Card,
   type PropertyTemplate,
   type PropertyValue,
@@ -65,7 +71,6 @@ const sortBy = (
 ): SortContext => ({
   templates,
   sort: options.map(([propertyId, reversed = false]) => ({ propertyId, reversed })),
-  cardOrder: [],
   locale: 'en',
   timeZone: 'UTC',
   ...extra,
@@ -95,15 +100,27 @@ describe('titleOrCreatedOrder', () => {
 });
 
 describe('manual order', () => {
-  const order = ['c', 'a', 'b'];
-  const manual = (cards: Card[]): string =>
-    ids(sortCards(cards, { ...sortBy([]), cardOrder: order }));
+  /** Cards `c`, `a` and `b` have places, in that order. */
+  const places: Record<string, string> = { c: 'V', a: 'W', b: 'X' };
+  const placed = (cards: Card[]): Card[] =>
+    cards.map((item) => {
+      const order = places[item.id];
+      return order ? withCardPlace(item, order) : item;
+    });
+  const manual = (cards: Card[]): string => ids(sortCards(placed(cards), sortBy([])));
 
-  it('follows the positions of the view', () => {
+  it('follows the places of the cards', () => {
     expect(manual([card('a', '1'), card('b', '2'), card('c', '3')])).toBe('c a b');
   });
 
-  it('puts cards without a position after all placed ones, oldest first', () => {
+  it('compares places by code unit, as the server does, and then by identifier', () => {
+    const upper = withCardPlace(card('u', 'u'), 'B');
+    const lower = withCardPlace(card('l', 'l'), 'a');
+    const tie = withCardPlace(card('t', 't'), 'a');
+    expect(ids(sortCards([lower, tie, upper], sortBy([])))).toBe('u l t');
+  });
+
+  it('puts cards without a place after all placed ones, oldest first', () => {
     const cards = [
       card('new2', 'aaa', {}, 3000),
       card('a', '1'),
@@ -114,11 +131,10 @@ describe('manual order', () => {
   });
 
   it('gives opposite answers for the two ways round (Q1)', () => {
-    const placed = card('a', '1');
-    const unplaced = card('x', 'new');
-    expect(manualOrder(order, placed, unplaced)).toBe(-1);
-    expect(manualOrder(order, unplaced, placed)).toBe(1);
-    expect(manualOrder(order, placed, placed)).toBe(0);
+    const [first, second] = placed([card('a', '1'), card('x', 'new')]) as [Card, Card];
+    expect(manualComparator(first, second)).toBe(-1);
+    expect(manualComparator(second, first)).toBe(1);
+    expect(manualComparator(first, first)).toBe(0);
   });
 
   it('gives the same result whatever order the cards come in', () => {
@@ -136,8 +152,8 @@ describe('manual order', () => {
   });
 
   it('does not change the list it is given', () => {
-    const cards = [card('a', '1'), card('b', '2'), card('c', '3')];
-    manual(cards);
+    const cards = placed([card('a', '1'), card('b', '2'), card('c', '3')]);
+    sortCards(cards, sortBy([]));
     expect(ids(cards)).toBe('a b c');
   });
 });
@@ -280,7 +296,6 @@ describe('the cards of a view', () => {
       filters: [{ propertyId: 't', condition: 'isNotEmpty', values: [] }],
     }),
     sort: [{ propertyId: 'n', reversed: false }],
-    cardOrder: [],
     shownProperties: [],
     dateProperty: undefined,
   };

@@ -135,7 +135,7 @@ export function deletedContainersOf(
       title: container.title,
       deletedAt,
       deletedBy,
-      kind: container.kind ?? 'board',
+      kind: container.kind,
     }));
   return pageOf(items.sort(latestFirst), paging);
 }
@@ -211,7 +211,7 @@ export function mayManageCards(
 ): void {
   const board = world.containers.get(boardId);
   // Only boards have cards: wikis, diaries and courses answer as not found.
-  if (!board || (board.kind ?? 'board') !== 'board') fail(404, 'no such board');
+  if (board?.kind !== 'board') fail(404, 'no such board');
   const member = world.members.get(boardId)?.find((each) => each.userId === userId);
   if (!member && board.visibility !== 'open') fail(404, 'no such board');
   if (member?.role !== 'admin' && member?.role !== 'editor') fail(403, refusal);

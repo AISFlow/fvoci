@@ -5,6 +5,8 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 
+import { manualComparator } from '$lib/logic/sort.ts';
+import { cardPlace, type Card } from '$lib/logic/wire.ts';
 import { BackendError, duplicateView } from '$lib/state/index.ts';
 import { refusedMember, type ChangeListener } from '$lib/state/backend.ts';
 import { droppedCardOrder, placeAmongAll } from '$lib/state/card-order.ts';
@@ -922,9 +924,10 @@ describe('templates', () => {
       backend.views(made?.id ?? ''),
     ]);
     expect(madeViews.length).toBe(sourceViews.length);
-    // A view's order of cards names the copies, as the server renames it.
-    const ordered = madeViews.flatMap((view) => view.fields.cardOrder);
-    expect(ordered.every((id) => madeCards.some((card) => card.id === id))).toBe(true);
+    // The copies keep the places of their cards, as the server copies them.
+    const inOrder = (cards: readonly Card[]): string[] =>
+      [...cards].sort(manualComparator).map((card) => `${card.title} ${cardPlace(card) ?? ''}`);
+    expect(inOrder(madeCards)).toEqual(inOrder(sourceCards));
   });
 });
 

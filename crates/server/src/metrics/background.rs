@@ -1,6 +1,6 @@
-//! The metrics of the background work and the login limits: how often the hourly jobs
-//! ran and failed, when they last ran and last did all their work, and how many attempts
-//! to sign in the limits refused.
+//! The metrics of the background work and the login limits: how often the recurring
+//! jobs ran and failed, when they last ran and last did all their work, and how many
+//! attempts to sign in the limits refused.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -16,16 +16,37 @@ pub(crate) enum Job {
     PurgeTrash,
     /// Throwing away the upload sessions that ended.
     CleanUpUploads,
+    /// Deleting the sessions and the registrations that ended.
+    CleanUpSessions,
+    /// Storing the built-in templates that are owed, which is nothing most of the time.
+    RestockTemplates,
+    /// Seeing to the index on the search server and sending it what changed, every
+    /// second. Not a job of a server without a search server.
+    SearchUpkeep,
+    /// Working off whom the changes are to be told to (the notifications), every
+    /// second. Not a job of a server that does it only when it is called.
+    TellPeople,
 }
 
 impl Job {
-    const ALL: [Self; 2] = [Self::PurgeTrash, Self::CleanUpUploads];
+    const ALL: [Self; 6] = [
+        Self::PurgeTrash,
+        Self::CleanUpUploads,
+        Self::CleanUpSessions,
+        Self::RestockTemplates,
+        Self::SearchUpkeep,
+        Self::TellPeople,
+    ];
 
     /// The value of the `job` label.
     fn as_str(self) -> &'static str {
         match self {
             Self::PurgeTrash => "purge_trash",
             Self::CleanUpUploads => "clean_up_uploads",
+            Self::CleanUpSessions => "clean_up_sessions",
+            Self::RestockTemplates => "restock_templates",
+            Self::SearchUpkeep => "search_upkeep",
+            Self::TellPeople => "tell_people",
         }
     }
 }
@@ -36,7 +57,8 @@ pub(crate) enum JobOutcome {
     /// It did all its work.
     Done,
     /// It could not do some or all of it: the store could not be read, or a file or
-    /// an upload session could not be removed. The log says what.
+    /// an upload session could not be removed, the search server did not take a
+    /// request, or a person could not be told of a change. The log says what.
     Failed,
 }
 
@@ -123,7 +145,14 @@ impl BackgroundMetrics {
             "job_runs_total",
             "How many times a background job ran, by job: purge_trash (the trash and the \
              files no block shows, hourly and at the start), clean_up_uploads (the upload \
-             sessions that ended, at the start and hourly).",
+             sessions that ended, at the start and hourly), clean_up_sessions (the \
+             sessions and registrations that ended, at the start and every interval), \
+             restock_templates (the built-in templates that are owed, every minute), \
+             search_upkeep (the index of the search and what is sent to it, every second \
+             but while the search server is left alone after a failure; a search server \
+             that cannot hold the index is a failed run every second; no runs on a \
+             server without a search server), \
+             tell_people (whom the changes are told to, every second).",
         )?;
         let failures = jobs(
             "job_failures_total",

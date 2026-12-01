@@ -71,7 +71,7 @@ impl Store {
                     title: node.title,
                     icon: node.icon,
                     parent_id: node.parent_id,
-                    deleted_at: row.int(2)?,
+                    deleted_at: row.time(2)?,
                     deleted_by: row.id(1)?,
                     below: went.saturating_sub(1),
                 });

@@ -2,6 +2,7 @@
 
 use base64::Engine as _;
 use fvoci_model::{Container, ContainerMember, DuplicateAs, Subscription, User, new_id};
+use fvoci_server::app::Device;
 use fvoci_store::{BlockFilter, DbType};
 use reqwest::Method;
 use serde_json::json;
@@ -293,7 +294,7 @@ async fn system_templates_are_shared_read_only_and_their_copies_belong_to_the_de
             &scene.user,
             &scene.b.workspace_id,
             DuplicateAs::Copy,
-            None,
+            &Device::default(),
         )
         .await
         .expect("an authorized template copy into B");

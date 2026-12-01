@@ -36,7 +36,7 @@ impl Cloudflare {
         let body = Sending {
             from: message.from.as_str(),
             to: message.to.as_str(),
-            subject: message.subject,
+            subject: &message.subject,
             text: &message.plain,
             html: &message.html,
         };

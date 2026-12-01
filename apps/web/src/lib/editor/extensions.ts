@@ -52,6 +52,19 @@ import { isAllowedHref, isFileId, isUserId } from './schema.ts';
 import { BodyDocument, BodyTable, BodyTableCell, BodyTableHeader, BodyTableRow } from './table.ts';
 import { BodyTaskItem } from './task-item.ts';
 
+function isAutoLinkable(url: string): boolean {
+  if (!isAllowedHref(url)) return false;
+  const hasProtocol = /^[a-z][a-z0-9+.-]*:\/\//i.test(url);
+  const hasMaybeProtocol = /^[a-z][a-z0-9+.-]*:/i.test(url);
+  const resolved = hasMaybeProtocol ? url : url.includes('@') ? `mailto:${url}` : `https://${url}`;
+  if (!isAllowedHref(resolved)) return false;
+  if (hasProtocol || (hasMaybeProtocol && !url.includes('@'))) return true;
+  const hostname =
+    (url.includes('@') ? (url.split('@').pop() ?? '') : url).split(/[/?#:]/)[0] ?? '';
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(hostname)) return false;
+  return hostname.includes('.');
+}
+
 /** A link keeps its target and nothing else; how it opens is the app's business, not the document's. */
 const BodyLink = Link.extend({
   addAttributes() {
@@ -69,6 +82,7 @@ const BodyLink = Link.extend({
   defaultProtocol: 'https',
   protocols: ['mailto'],
   isAllowedUri: (url) => isAllowedHref(url),
+  shouldAutoLink: isAutoLinkable,
   HTMLAttributes: { ...LINK_ATTRIBUTES },
 });
 

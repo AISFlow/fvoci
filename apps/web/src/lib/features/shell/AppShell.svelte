@@ -14,7 +14,7 @@
 </script>
 
 <script lang="ts">
-  import { tick, type Snippet } from 'svelte';
+  import { tick, untrack, type Snippet } from 'svelte';
 
   import { m } from '$lib/i18n/paraglide/messages.js';
   import type { ContainerPlace } from '$lib/logic/urls.ts';
@@ -49,13 +49,14 @@
 
   interface Props {
     workspace: Workspace;
+    initialSearch?: string | undefined;
     containerId: string | undefined;
     meTime?: boolean;
     timeHref?: string | undefined;
     onOpenTime?: (() => void) | undefined;
     todayHub?: { active: boolean; onOpen: () => void } | undefined;
-    reviewsToday?: { active: boolean; onOpen: () => void } | undefined;
-    learningToday?: { active: boolean; onOpen: () => void } | undefined;
+    reviewsToday?: boolean;
+    learningToday?: boolean;
     containerHref: (container: ContainerPlace) => string;
     /** Where the reader's stars lead (`SidebarFavorites`); none, no stars in the sidebar. */
     favoritePlaces?: FavoritePlaces | undefined;
@@ -79,13 +80,14 @@
 
   let {
     workspace,
+    initialSearch,
     containerId,
     meTime = false,
     timeHref,
     onOpenTime,
     todayHub,
-    reviewsToday,
-    learningToday,
+    reviewsToday = false,
+    learningToday = false,
     containerHref,
     favoritePlaces,
     sharedHref,
@@ -106,7 +108,9 @@
     children,
   }: Props = $props();
 
-  devReadout.start(location.search);
+  untrack(() => {
+    devReadout.start(initialSearch ?? location.search);
+  });
 
   const sidebar = new SidebarState();
   const stage = $derived(page.stage);
@@ -115,8 +119,17 @@
 
   let shell = $state<HTMLElement | null>(null);
   let panel = $state<HTMLElement | null>(null);
+  let mainPane = $state<HTMLElement | null>(null);
   let recordsOpen = $state(false);
   const worksHere = $derived(workspace.workspaces.some((one) => one.id === workspace.info?.id));
+
+  function skipToMain(event: MouseEvent): void {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+      return;
+    }
+    event.preventDefault();
+    focusRevealed(mainPane, { preventScroll: true });
+  }
 
   $effect(() => {
     if (!layout.drawer) sidebar.drawerOpen = false;
@@ -182,8 +195,6 @@
       onOpen: () => void (entry.onOpen(), (sidebar.drawerOpen = false)),
     };
   const todayHubEntry = $derived(drawerEntry(todayHub));
-  const reviewsEntry = $derived(drawerEntry(reviewsToday));
-  const todayEntry = $derived(drawerEntry(learningToday));
 
   function openSettings(): void {
     if (!drawerOut) {
@@ -257,6 +268,16 @@
   data-sidebar={layout.list === 'beside' ? 'fixed' : drawerOut ? 'drawer' : 'closed'}
   class="flex h-[calc(100dvh-var(--safe-top))] min-h-0 overflow-hidden"
 >
+  <a
+    href="#main-content"
+    data-testid="skip-to-main"
+    inert={drawerOut || paneCovered() || undefined}
+    class="sr-only focus:not-sr-only focus:fixed focus:top-[calc(var(--safe-top)+0.5rem)] focus:left-[calc(var(--safe-left)+0.5rem)] focus:z-50 focus:inline-flex focus:items-center focus:rounded-md focus:border focus:border-border focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-foreground focus:shadow-md focus:ring-2 focus:ring-ring focus:outline-none roomy:focus:min-h-touch"
+    onclick={skipToMain}
+  >
+    {m.shell_skip_to_main()}
+  </a>
+
   <SidebarStrip
     {workspace}
     {containerId}
@@ -264,8 +285,6 @@
     {timeHref}
     onOpenTime={closeDrawerThen(onOpenTime)}
     todayHub={todayHubEntry}
-    reviewsToday={reviewsEntry}
-    learningToday={todayEntry}
     {containerHref}
     hidden={!layout.strip}
     inert={drawerOut || paneCovered()}
@@ -312,8 +331,6 @@
       {timeHref}
       onOpenTime={closeDrawerThen(onOpenTime)}
       todayHub={todayHubEntry}
-      reviewsToday={reviewsEntry}
-      learningToday={todayEntry}
       {containerHref}
       favoritePlaces={favoritePlaces && {
         href: favoritePlaces.href,
@@ -332,6 +349,8 @@
   </div>
 
   <main
+    bind:this={mainPane}
+    id="main-content"
     class="@container/pane flex min-w-0 flex-1 flex-col outline-none"
     tabindex="-1"
     inert={drawerOut}
@@ -342,8 +361,8 @@
       {containerId}
       {meTime}
       todayHub={todayHub?.active === true}
-      reviewsToday={reviewsToday?.active === true}
-      learningToday={learningToday?.active === true}
+      {reviewsToday}
+      {learningToday}
       {sharedHref}
       menuButton={layout.menuButton}
       onOpenSidebar={openDrawer}

@@ -26,6 +26,8 @@ export interface DisplayContext {
   cardTitle?: (cardId: string) => string | undefined;
   /** The name a person is shown by, from the identifier of the user; a CSV names people by it. */
   personName?: (userId: string) => string;
+  /** The name of a file of the board, from its identifier, where it is known; a CSV names files by it. */
+  fileName?: (fileId: string) => string | undefined;
 }
 
 const isValid = (instant: number): boolean => Number.isFinite(instant);

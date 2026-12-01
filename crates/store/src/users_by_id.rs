@@ -8,13 +8,13 @@ use crate::error::StoreError;
 use crate::users::fetch_users;
 
 /// The columns of [`crate::users::USER_COLUMNS`], in its order, with the times of an erased
-/// account read as zero (and its `deleted_at` as `NULL`).
+/// account read as `NULL` (which the model says as zero, or as none).
 const ERASED_AS_NOBODY: &str = concat!(
     "id, username, email, password_hash, password_locked_at, \
-     CASE WHEN erased_at > 0 THEN 0 ELSE created_at END, \
-     CASE WHEN erased_at > 0 THEN 0 ELSE updated_at END, \
-     CASE WHEN erased_at > 0 THEN NULL ELSE deleted_at END, is_admin, display_name, \
-     CASE WHEN erased_at > 0 THEN 0 ELSE email_verified_at END, ",
+     CASE WHEN erased_at IS NULL THEN created_at END, \
+     CASE WHEN erased_at IS NULL THEN updated_at END, \
+     CASE WHEN erased_at IS NULL THEN deleted_at END, is_admin, display_name, \
+     CASE WHEN erased_at IS NULL THEN email_verified_at END, ",
     crate::person_names::name_columns!()
 );
 
@@ -68,11 +68,13 @@ pub(crate) async fn found_users_by_ids(
     }
     let mut sql = scope.sql(["SELECT ", ERASED_AS_NOBODY, " FROM users WHERE id IN ("]);
     sql.bind_list(user_ids.iter().map(|id| Id(id))).push(
-        ") AND (erased_at > 0 OR ((deleted_at IS NULL OR delete_after > 0 OR erase_started_at > 0)",
+        ") AND (erased_at IS NOT NULL OR ((deleted_at IS NULL OR delete_after IS NOT NULL \
+         OR erase_started_at IS NOT NULL)",
     );
     narrow(&mut sql, scope);
-    // Oldest first by the times answered, so that the order tells no more than they do.
-    sql.push(")) ORDER BY CASE WHEN erased_at > 0 THEN 0 ELSE created_at END, id");
+    // Oldest first by the times answered, so that the order tells no more than they do:
+    // an erased account, with none, first.
+    sql.push(")) ORDER BY CASE WHEN erased_at IS NULL THEN created_at END NULLS FIRST, id");
     fetch_users(scope, sql).await
 }
 
@@ -88,8 +90,7 @@ mod tests {
             .split(", ")
             .map(|column| {
                 column
-                    .strip_prefix("CASE WHEN erased_at > 0 THEN 0 ELSE ")
-                    .or_else(|| column.strip_prefix("CASE WHEN erased_at > 0 THEN NULL ELSE "))
+                    .strip_prefix("CASE WHEN erased_at IS NULL THEN ")
                     .and_then(|column| column.strip_suffix(" END"))
                     .unwrap_or(column)
             })

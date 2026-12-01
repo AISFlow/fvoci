@@ -78,8 +78,8 @@ const ATTRIBUTES = new Set([
   ...['image-rendering', 'shape-rendering', 'text-rendering', 'transform-origin'],
 ]);
 
-/** Where a picture's `href` may point: bytes the page carries. */
-const PICTURE = /^data:image\/[a-z0-9.+-]+[;,]/i;
+/** Where a picture's `href` may point: raster bytes the page carries (never nested SVG). */
+const PICTURE = /^data:image\/(?!svg)[a-z0-9.+-]+[;,]/i;
 
 /** A family list with the app's family before its generic family (or at its end). */
 export function withFallback(families: string): string {

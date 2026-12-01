@@ -1,0 +1,432 @@
+{
+  "description": "Shared test vectors of the places of a board's cards (`Card.order`): base-62 strings that compare by code unit and never end in '0'. `between` is the place between two others (none for an open end), as the server's order_between and the web app's orderBetween give it; `spread` the evenly spaced places spread_view_orders and spreadOrders give a board numbered anew; `place` where place_cards_at and placeCardsAt put `count` cards at `at` among the board's other cards (in their manual order), with the others numbered anew where there is no room.",
+  "between": [
+    {
+      "before": null,
+      "after": null,
+      "order": "V"
+    },
+    {
+      "before": "V",
+      "after": null,
+      "order": "W"
+    },
+    {
+      "before": null,
+      "after": "V",
+      "order": "U"
+    },
+    {
+      "before": "z",
+      "after": null,
+      "order": "z1"
+    },
+    {
+      "before": null,
+      "after": "01",
+      "order": "00z"
+    },
+    {
+      "before": "V",
+      "after": "W",
+      "order": "VV"
+    },
+    {
+      "before": "V",
+      "after": "V1",
+      "order": "V0V"
+    },
+    {
+      "before": "0V",
+      "after": "1",
+      "order": "0l"
+    },
+    {
+      "before": "Zz",
+      "after": "a",
+      "order": "ZzV"
+    },
+    {
+      "before": "V",
+      "after": "V01",
+      "order": "V00V"
+    },
+    {
+      "before": "a",
+      "after": "b",
+      "order": "aV"
+    },
+    {
+      "before": "A",
+      "after": "a",
+      "order": "N"
+    }
+  ],
+  "spread": [
+    {
+      "count": 0,
+      "orders": []
+    },
+    {
+      "count": 1,
+      "orders": ["V"]
+    },
+    {
+      "count": 2,
+      "orders": ["K", "f"]
+    },
+    {
+      "count": 3,
+      "orders": ["F", "V", "k"]
+    },
+    {
+      "count": 30,
+      "orders": [
+        "2",
+        "4",
+        "6",
+        "8",
+        "A",
+        "C",
+        "E",
+        "G",
+        "I",
+        "K",
+        "M",
+        "O",
+        "Q",
+        "S",
+        "U",
+        "W",
+        "Y",
+        "a",
+        "c",
+        "e",
+        "g",
+        "i",
+        "k",
+        "m",
+        "o",
+        "q",
+        "s",
+        "u",
+        "w",
+        "y"
+      ]
+    },
+    {
+      "count": 31,
+      "orders": [
+        "1w",
+        "3s",
+        "5o",
+        "7k",
+        "9g",
+        "Bc",
+        "DY",
+        "FV",
+        "HR",
+        "JN",
+        "LJ",
+        "NF",
+        "PB",
+        "R7",
+        "T3",
+        "V",
+        "Ww",
+        "Ys",
+        "ao",
+        "ck",
+        "eg",
+        "gc",
+        "iY",
+        "kV",
+        "mR",
+        "oN",
+        "qJ",
+        "sF",
+        "uB",
+        "w7",
+        "y3"
+      ]
+    },
+    {
+      "count": 100,
+      "orders": [
+        "0c",
+        "1E",
+        "1q",
+        "2S",
+        "34",
+        "3g",
+        "4I",
+        "4u",
+        "5W",
+        "68",
+        "6k",
+        "7M",
+        "7y",
+        "8a",
+        "9C",
+        "9o",
+        "AR",
+        "B3",
+        "Bf",
+        "CH",
+        "Ct",
+        "DV",
+        "E7",
+        "Ej",
+        "FL",
+        "Fx",
+        "GZ",
+        "HB",
+        "Hn",
+        "IP",
+        "J1",
+        "Jd",
+        "KF",
+        "Ks",
+        "LU",
+        "M6",
+        "Mi",
+        "NK",
+        "Nw",
+        "OY",
+        "PA",
+        "Pm",
+        "QO",
+        "R",
+        "Rc",
+        "SE",
+        "Sq",
+        "TS",
+        "U4",
+        "Ug",
+        "VJ",
+        "Vv",
+        "WX",
+        "X9",
+        "Xl",
+        "YN",
+        "Yz",
+        "Zb",
+        "aD",
+        "ap",
+        "bR",
+        "c3",
+        "cf",
+        "dH",
+        "dt",
+        "eV",
+        "f7",
+        "fk",
+        "gM",
+        "gy",
+        "ha",
+        "iC",
+        "io",
+        "jQ",
+        "k2",
+        "ke",
+        "lG",
+        "ls",
+        "mU",
+        "n6",
+        "ni",
+        "oK",
+        "ow",
+        "pY",
+        "qB",
+        "qn",
+        "rP",
+        "s1",
+        "sd",
+        "tF",
+        "tr",
+        "uT",
+        "v5",
+        "vh",
+        "wJ",
+        "wv",
+        "xX",
+        "y9",
+        "yl",
+        "zN"
+      ]
+    }
+  ],
+  "place": [
+    {
+      "note": "between two",
+      "others": [
+        {
+          "id": "a",
+          "order": "V",
+          "createdAt": 1
+        },
+        {
+          "id": "b",
+          "order": "W",
+          "createdAt": 2
+        },
+        {
+          "id": "c",
+          "order": "X",
+          "createdAt": 3
+        }
+      ],
+      "at": 1,
+      "count": 1,
+      "orders": ["VV"],
+      "renumbered": []
+    },
+    {
+      "note": "two before the first",
+      "others": [
+        {
+          "id": "a",
+          "order": "V",
+          "createdAt": 1
+        },
+        {
+          "id": "b",
+          "order": "W",
+          "createdAt": 2
+        },
+        {
+          "id": "c",
+          "order": "X",
+          "createdAt": 3
+        }
+      ],
+      "at": 0,
+      "count": 2,
+      "orders": ["U", "UV"],
+      "renumbered": []
+    },
+    {
+      "note": "two after the last",
+      "others": [
+        {
+          "id": "a",
+          "order": "V",
+          "createdAt": 1
+        },
+        {
+          "id": "b",
+          "order": "W",
+          "createdAt": 2
+        },
+        {
+          "id": "c",
+          "order": "X",
+          "createdAt": 3
+        }
+      ],
+      "at": 3,
+      "count": 2,
+      "orders": ["Y", "Z"],
+      "renumbered": []
+    },
+    {
+      "note": "three on an empty board",
+      "others": [],
+      "at": 0,
+      "count": 3,
+      "orders": ["V", "W", "X"],
+      "renumbered": []
+    },
+    {
+      "note": "after a card without a place: the board is numbered anew",
+      "others": [
+        {
+          "id": "a",
+          "order": "V",
+          "createdAt": 1
+        },
+        {
+          "id": "b",
+          "order": null,
+          "createdAt": 2
+        }
+      ],
+      "at": 2,
+      "count": 1,
+      "orders": ["k"],
+      "renumbered": [
+        ["a", "F"],
+        ["b", "V"]
+      ]
+    },
+    {
+      "note": "between two with the same place: the board is numbered anew",
+      "others": [
+        {
+          "id": "a",
+          "order": "V",
+          "createdAt": 1
+        },
+        {
+          "id": "b",
+          "order": "V",
+          "createdAt": 2
+        },
+        {
+          "id": "c",
+          "order": "W",
+          "createdAt": 3
+        }
+      ],
+      "at": 1,
+      "count": 1,
+      "orders": ["O"],
+      "renumbered": [
+        ["a", "C"],
+        ["b", "b"],
+        ["c", "n"]
+      ]
+    },
+    {
+      "note": "places that would grow too long: the board is numbered anew",
+      "others": [
+        {
+          "id": "a",
+          "order": "V000000000000000000000000000000001",
+          "createdAt": 1
+        },
+        {
+          "id": "b",
+          "order": "V000000000000000000000000000000002",
+          "createdAt": 2
+        }
+      ],
+      "at": 1,
+      "count": 1,
+      "orders": ["V"],
+      "renumbered": [
+        ["a", "F"],
+        ["b", "k"]
+      ]
+    },
+    {
+      "note": "cards without a place after the place are left alone",
+      "others": [
+        {
+          "id": "a",
+          "order": "V",
+          "createdAt": 1
+        },
+        {
+          "id": "b",
+          "order": null,
+          "createdAt": 2
+        }
+      ],
+      "at": 1,
+      "count": 2,
+      "orders": ["W", "X"],
+      "renumbered": []
+    }
+  ]
+}

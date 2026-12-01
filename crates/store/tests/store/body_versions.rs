@@ -10,6 +10,7 @@ use serde_json::json;
 
 use crate::boards::new_board;
 use crate::common;
+use fvoci_store::testing::time_sql;
 
 /// A body that says `text` and shows the files.
 pub(crate) fn body_showing(text: &str, names: &[&str]) -> Option<Body> {
@@ -752,7 +753,8 @@ async fn a_version_kept_before_the_causes_were_is_the_servers() {
         &test.database_connection(),
         &format!(
             "INSERT INTO body_versions (block_id, version, body, body_digest, files, kept_at) \
-             VALUES ('{card_id}', 1, NULL, {digest}, '[]', 5)"
+             VALUES ('{card_id}', 1, NULL, {digest}, '[]', {})",
+            time_sql(5)
         ),
     )
     .await;

@@ -2,6 +2,7 @@
 //! creator, and the trash it is purged from.
 
 use super::*;
+use fvoci_store::testing::time_sql;
 
 /// The parent of a block is a block of the same board that exists. A block with any
 /// other parent is refused as invalid, whether it is new or exists, and nothing is
@@ -276,7 +277,10 @@ async fn lists_of_blocks_are_ordered_by_creation_time_then_identifier() {
         .map(|&(number, created_at, _)| (ids[number].as_str(), created_at))
         .chain([(card_id.as_str(), 9000)])
         .map(|(id, created_at)| {
-            format!("UPDATE blocks SET created_at = {created_at} WHERE id = '{id}';")
+            format!(
+                "UPDATE blocks SET created_at = {} WHERE id = '{id}';",
+                time_sql(created_at)
+            )
         })
         .collect();
     common::execute_raw(&test.database_connection(), &set_times.join("\n")).await;

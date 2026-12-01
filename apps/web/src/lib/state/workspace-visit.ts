@@ -110,7 +110,7 @@ export async function enterWorkspaceVisit<B extends CacheableBoard>(
   host.leave(workspaceId, true);
   const workspace = store.workspaces.find((one) => one.id === workspaceId);
   if (!workspace) {
-    caches.evictWorkspace(workspaceId);
+    caches.dropMissingWorkspace(workspaceId);
     store.entered = 'missing';
     return;
   }

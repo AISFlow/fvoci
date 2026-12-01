@@ -11,6 +11,7 @@ use fvoci_model::{
 use fvoci_store::{DbType, Joining, Store, Tenant};
 
 use crate::common::{self, db_type};
+use fvoci_store::testing::time_sql;
 
 async fn create_course(store: &Store, workspace_id: &str, owner_id: &str) -> Container {
     let mut course = Container {
@@ -340,7 +341,8 @@ async fn summary_and_workspace_removal_enforce_active_member_rules() {
         .await
         .expect("pending u1");
     test.execute_unchecked(&format!(
-        "UPDATE users SET deleted_at = 1000 WHERE id = '{pending_delete}'"
+        "UPDATE users SET deleted_at = {} WHERE id = '{pending_delete}'",
+        time_sql(1000)
     ))
     .await
     .expect("marked pending deletion");
@@ -469,7 +471,8 @@ async fn org_admin_joining_end_and_soft_deleted_org_enforce_progress_bounds() {
     );
 
     test.execute_unchecked(&format!(
-        "UPDATE organizations SET deleted_at = 1000 WHERE id = '{}'",
+        "UPDATE organizations SET deleted_at = {} WHERE id = '{}'",
+        time_sql(1000),
         test.org_id
     ))
     .await
@@ -526,8 +529,10 @@ async fn postgres_org_isolation_and_cross_org_key_safety() {
     let cross_org_course_err = test
         .execute_unchecked(&format!(
             "INSERT INTO unit_progress (unit_id, container_id, user_id, completed_at, updated_at) \
-             VALUES ('{}', '{}', '{user_b}', 100, 100)",
-            unit_b.id, course_b.id
+             VALUES ('{}', '{}', '{user_b}', {at}, {at})",
+            unit_b.id,
+            course_b.id,
+            at = time_sql(100)
         ))
         .await;
     assert!(
@@ -541,8 +546,10 @@ async fn postgres_org_isolation_and_cross_org_key_safety() {
     let course_a = create_course(&test, &test.workspace_id, &user_a).await;
     test.execute_unchecked(&format!(
         "INSERT INTO unit_progress (unit_id, container_id, user_id, completed_at, updated_at) \
-         VALUES ('{}', '{}', '{user_b}', 100, 100)",
-        unit_b.id, course_a.id
+         VALUES ('{}', '{}', '{user_b}', {at}, {at})",
+        unit_b.id,
+        course_a.id,
+        at = time_sql(100)
     ))
     .await
     .expect("org A inserts its own row under its own course");

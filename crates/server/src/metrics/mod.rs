@@ -18,6 +18,7 @@ use scrape_read::ScrapeRead;
 
 mod accounts;
 mod background;
+mod collab;
 mod courses;
 mod database;
 mod files;
@@ -33,6 +34,7 @@ mod websocket;
 
 pub(crate) use accounts::{LoginOutcome, ResetMailDrop};
 pub(crate) use background::{Job, JobOutcome, LoginLimit};
+pub(crate) use collab::{WorkerExit, WorkerStart};
 pub(crate) use courses::{CourseSource, ScheduleRedistributionScope, UnitCompletionAction};
 pub(crate) use database::{Database, DbAccess, DbOutcome};
 pub(crate) use files::{FilesBackend, FilesOperation, FilesOutcome};
@@ -78,6 +80,7 @@ struct Kept {
     search: search::SearchMetrics,
     notifications: notifications::NotificationMetrics,
     courses: courses::CourseMetrics,
+    collab: collab::CollabMetrics,
 }
 
 impl Metrics {
@@ -123,6 +126,7 @@ impl Metrics {
         let search = search::SearchMetrics::register(&registry)?;
         let notifications = notifications::NotificationMetrics::register(&registry)?;
         let courses = courses::CourseMetrics::register(&registry)?;
+        let collab = collab::CollabMetrics::register(&registry)?;
         Ok(Self {
             kept: Some(Arc::new(Kept {
                 registry,
@@ -139,6 +143,7 @@ impl Metrics {
                 search,
                 notifications,
                 courses,
+                collab,
             })),
         })
     }

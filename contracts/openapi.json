@@ -303,6 +303,142 @@
         ],
         "type": "object"
       },
+      "AiAction": {
+        "description": "What the assistant is asked to do with a card or a page.",
+        "enum": [
+          "summarize",
+          "improve",
+          "checklist"
+        ],
+        "type": "string"
+      },
+      "AiAssistRequest": {
+        "additionalProperties": false,
+        "description": "What a member asks of the assistant about a card or a page they can read. The\nserver reads the block itself; what it answers is a suggestion, which changes\nnothing until the member takes it.",
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/AiAction",
+            "description": "What to do with it."
+          },
+          "blockId": {
+            "description": "The card or page.",
+            "maxLength": 36,
+            "type": "string"
+          },
+          "containerId": {
+            "description": "The board or wiki the block is in.",
+            "maxLength": 36,
+            "type": "string"
+          },
+          "language": {
+            "description": "The language to answer in (`ko`, `en-US`). Left out, the language of the text.",
+            "maxLength": 35,
+            "type": "string"
+          },
+          "prompt": {
+            "description": "The member's own words of what they want, besides the action.",
+            "maxLength": 2000,
+            "type": "string"
+          }
+        },
+        "required": [
+          "containerId",
+          "blockId",
+          "action"
+        ],
+        "type": "object"
+      },
+      "AiAssistResult": {
+        "description": "What the assistant suggests. Nothing of the block was changed: the member takes it,\nor leaves it.",
+        "properties": {
+          "model": {
+            "description": "The model that answered.",
+            "type": "string"
+          },
+          "result": {
+            "description": "The suggestion, as text (Markdown for a checklist).",
+            "type": "string"
+          },
+          "truncated": {
+            "description": "The answer stopped at its length limit (`AI_MAX_OUTPUT_TOKENS`, or the model's\ncontext): what came is a beginning. A rewrite cut short is not to be put in place\nof the body.",
+            "type": "boolean"
+          },
+          "usage": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AiUsage",
+                "description": "How many tokens it took, if the provider said."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "model",
+          "result",
+          "truncated",
+          "usage"
+        ],
+        "type": "object"
+      },
+      "AiKeySource": {
+        "description": "Whose API key the assistant of an organization uses.",
+        "enum": [
+          "org",
+          "operator",
+          "none"
+        ],
+        "type": "string"
+      },
+      "AiStatus": {
+        "description": "Whether a member may use the AI assistant in a workspace.",
+        "properties": {
+          "available": {
+            "description": "Whether the organization turned the assistant on and has a key to use.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "available"
+        ],
+        "type": "object"
+      },
+      "AiTestOutcome": {
+        "description": "How a try of a key ended.",
+        "enum": [
+          "ok",
+          "key_rejected",
+          "model_not_found",
+          "rate_limited",
+          "unreachable",
+          "no_key"
+        ],
+        "type": "string"
+      },
+      "AiUsage": {
+        "description": "How many tokens a request to the model took.",
+        "properties": {
+          "inputTokens": {
+            "description": "The tokens of what was sent.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "outputTokens": {
+            "description": "The tokens of the answer.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "inputTokens",
+          "outputTokens"
+        ],
+        "type": "object"
+      },
       "AmountUnit": {
         "description": "Unit of measure for a course unit's study amount.",
         "enum": [
@@ -468,7 +604,8 @@
           "copy_out_enabled",
           "api_tokens_enabled",
           "api_tokens_disabled",
-          "api_token_revoked"
+          "api_token_revoked",
+          "org_ai_updated"
         ],
         "type": "string"
       },
@@ -512,7 +649,7 @@
             "type": "integer"
           },
           "detail": {
-            "description": "The issuer a record of a provider's move names (`oidc_former_provider_…`,\n`oidc_identity_…`); `null` for the others.",
+            "description": "The issuer a record of a provider's move names (`oidc_former_provider_…`,\n`oidc_identity_…`), or what a record of `org_ai_updated` changed (`enabled`,\n`model`, `key_set`, `key_cleared`, by commas, never a key); `null` for the\nothers.",
             "type": [
               "string",
               "null"
@@ -792,7 +929,7 @@
           },
           "updatedFields": {
             "additionalProperties": true,
-            "description": "Fields to set (`viewType`, `filter`, `sortOptions`, `cardOrder`, ...), each\nreplacing the view's value under the same key.",
+            "description": "Fields to set (`viewType`, `filter`, `sort`, `groupBy`, ...), each\nreplacing the view's value under the same key.",
             "type": "object"
           }
         },
@@ -1011,6 +1148,10 @@
               "null"
             ]
           },
+          "order": {
+            "description": "The card's place in its board's manual order: a view without sort options lists\nthe cards by it as strings compare (by code unit, not by a locale), and by `id`\nwhere two have the same; the cards without one (`\"\"`) come after them, oldest\nfirst. The server gives it: a new card that comes without one goes last, a copy\nright after the card it copies, and `moveViewCards` moves cards. Empty for a\ntemplate.",
+            "type": "string"
+          },
           "parentId": {
             "description": "The identifier of the parent card on the same board; empty for a top-level card\n(depth 1). A card template has no parent.",
             "type": "string"
@@ -1034,6 +1175,12 @@
           "recurredTo": {
             "description": "Of a card that repeated when it was completed, the identifier of the card the\nserver made after it, which repeats in its place; left out otherwise. The server\nwrites it: what a request sends here is ignored.",
             "type": "string"
+          },
+          "recurredToNumber": {
+            "description": "With `recurredTo`: the number of the card it names (`Card.number`), so that it can\nbe shown as `#12` without reading that card. The server writes it.",
+            "format": "int32",
+            "minimum": 1,
+            "type": "integer"
           },
           "recurrence": {
             "$ref": "#/components/schemas/Recurrence",
@@ -1073,6 +1220,7 @@
           "lastCommentAt",
           "modifiedBy",
           "number",
+          "order",
           "parentId",
           "properties",
           "tasksDone",
@@ -1227,7 +1375,7 @@
         "description": "Request body for moving one or more cards within a board view (`card-moves`).",
         "properties": {
           "afterCardId": {
-            "description": "Optional live card on the same board after which `cardIds` are placed in the\nview's `cardOrder`; `\"\"` places them at the start, omitted/`null` appends or\npreserves relative placement when none is specified.",
+            "description": "Optional live card on the same board after which `cardIds` are placed in the\nboard's manual order (`Card.order`), in the order they are listed in: `\"\"` places\nthem at the start, omitted or `null` leaves every card where it is.",
             "type": [
               "string",
               "null"
@@ -1260,20 +1408,22 @@
         "description": "Response returned by `POST /w/{ws}/boards/{boardId}/views/{viewId}/card-moves`.",
         "properties": {
           "cards": {
-            "description": "Updated cards when `groupPropertyId` modified their properties.",
+            "description": "The moved cards as the move left them, in the order of the request: with their\nnew `order` where `afterCardId` placed them, and their new value where\n`groupPropertyId` gave them one. Empty where the move changed nothing of them.",
             "items": {
               "$ref": "#/components/schemas/Card"
             },
             "type": "array"
           },
-          "view": {
-            "$ref": "#/components/schemas/Block",
-            "description": "Updated view block carrying the new `cardOrder`."
+          "companionCards": {
+            "description": "The other cards of the board whose `order` the move made anew to leave room (a\ncard that had none, or orders that grew too long): left out when there are none.",
+            "items": {
+              "$ref": "#/components/schemas/Card"
+            },
+            "type": "array"
           }
         },
         "required": [
-          "cards",
-          "view"
+          "cards"
         ],
         "type": "object"
       },
@@ -1380,6 +1530,29 @@
         ],
         "type": "object"
       },
+      "CardPreviewEntry": {
+        "description": "What a gallery shows of the body of one card of a board\n(`getBoardCardPreviews`, `getSharedCardPreviews`): only of a card whose body has an\nimage or text.",
+        "properties": {
+          "id": {
+            "description": "The card's identifier.",
+            "type": "string"
+          },
+          "imageFileId": {
+            "description": "As `CardPreview::image_file_id`: empty if the body has no image.",
+            "type": "string"
+          },
+          "text": {
+            "description": "As `CardPreview::text`: empty for a body without text.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "imageFileId",
+          "text"
+        ],
+        "type": "object"
+      },
       "CardPropertyDefinition": {
         "additionalProperties": false,
         "description": "A property definition of a board's cards (`Container::card_properties`).",
@@ -1409,6 +1582,67 @@
           "name",
           "options",
           "type"
+        ],
+        "type": "object"
+      },
+      "CardRevertBatch": {
+        "additionalProperties": false,
+        "description": "`1..=200` cards of a board set back at once, all or none (`revertCards`).",
+        "properties": {
+          "cards": {
+            "description": "The cards, each named once.",
+            "items": {
+              "$ref": "#/components/schemas/CardRevertItem"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "cards"
+        ],
+        "type": "object"
+      },
+      "CardRevertItem": {
+        "additionalProperties": false,
+        "description": "One card of a `CardRevertBatch`, and what it gets back.",
+        "properties": {
+          "cardId": {
+            "description": "The card: a card of the board that is no template. One that is gone is passed\nover, as an undo passes over what was deleted since.",
+            "type": "string"
+          },
+          "deletedProperties": {
+            "description": "Identifiers of properties whose value the card is to lose.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "order": {
+            "description": "The place to give the card back in its board's order (`Card.order`), as the\nserver made it; `\"\"` for none, which puts the card among those without one.\nLeft out, the card stays where it is.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "takeBackNext": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TakeBackNext",
+                "description": "The next card to take back, where the change completed the card."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "updatedProperties": {
+            "additionalProperties": true,
+            "description": "Property values to set back, by property identifier, as `patchCard` sets them.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "cardId"
         ],
         "type": "object"
       },
@@ -1659,6 +1893,10 @@
       "ClientConfig": {
         "description": "The part of the server configuration that the web client needs.",
         "properties": {
+          "allowHwpViewer": {
+            "description": "Whether Hangul (HWP, HWPX) documents are opened in the client, to be read or\nedited (`allow_hwp_viewer`, on unless the server is configured otherwise). Off, a\nclient offers them as downloads only.",
+            "type": "boolean"
+          },
           "allowPublicLinks": {
             "description": "Whether boards and wikis may be shared publicly through a read token: the\nsetting `allow_public_links`.",
             "type": "boolean"
@@ -1687,9 +1925,23 @@
             "description": "How other users' names are displayed: the setting `name_display`.",
             "type": "string"
           },
+          "privacyUrl": {
+            "description": "Where the server's privacy policy is read (`privacy_url`), as `termsUrl` is; `null`\nfor none.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "searchEnabled": {
             "description": "Whether what cards and pages say can be searched (`searchWorkspaceContent`):\nalways, on this server. It searches its search server, or its database where none\nis configured; a search server that does not answer, or cannot hold the index,\nanswers each search 503 (`search_unavailable`).",
             "type": "boolean"
+          },
+          "termsUrl": {
+            "description": "Where the server's terms of service are read (`terms_url`): an `https://` URL, or a\npath of the server's own origin that starts with a single `/`; `null` for none.\nWith it or `privacyUrl`, a registration agrees to them, and says its person is 14\nor older.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "trashRetentionDays": {
             "description": "How many whole days deleted items stay in the trash before housekeeping purges\nthem (`trash_retention_days`, default 30).",
@@ -1699,12 +1951,15 @@
           }
         },
         "required": [
+          "allowHwpViewer",
           "allowPublicLinks",
           "featureFlags",
           "maxFileBytes",
           "maxImportBytes",
           "nameDisplay",
+          "privacyUrl",
           "searchEnabled",
+          "termsUrl",
           "trashRetentionDays"
         ],
         "type": "object"
@@ -1810,6 +2065,10 @@
               "null"
             ]
           },
+          "order": {
+            "description": "The card's place in its board's manual order, as `Card.order`.",
+            "type": "string"
+          },
           "parentId": {
             "description": "The identifier of the parent card; empty for a top-level card.",
             "type": "string"
@@ -1833,6 +2092,7 @@
           "hasBody",
           "id",
           "number",
+          "order",
           "parentId",
           "properties",
           "title",
@@ -2773,7 +3033,7 @@
             ]
           },
           "today": {
-            "description": "Today's calendar date (`YYYY-MM-DD`) in the caller's configured time zone (UTC when\nset to `auto`).",
+            "description": "Today's calendar date (`YYYY-MM-DD`) in the caller's configured time zone (when set\nto `auto`, in the device's `X-Fvoci-Time-Zone`, else UTC).",
             "type": "string"
           },
           "todayCount": {
@@ -3951,6 +4211,17 @@
             "description": "The name of who made the link: the name they are shown by, or their login name\nif they have none.",
             "type": "string"
           },
+          "organizationId": {
+            "description": "The organization the link leads into, named only where it takes no session\nbut one of its provider's (`ssoRequired`): the `org` of `startOidcLogin`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ssoRequired": {
+            "description": "Whether the organization the link leads into takes no session but one made\nthrough its provider (`ssoRequired` of its provider). Accepting the link then\nrefuses a signed-in session that was made otherwise, with 401 and the reason\n`sso_required`; and a session a password makes, as a registration with the link\ndoes, opens nothing of the organization. So for a link that lets in, the page leads\nto the provider before any form (`startOidcLogin` with `organizationId`).",
+            "type": "boolean"
+          },
           "workspaceName": {
             "description": "The name of the workspace the link leads into; empty if it was given none.",
             "type": "string"
@@ -3958,6 +4229,7 @@
         },
         "required": [
           "inviterName",
+          "ssoRequired",
           "workspaceName"
         ],
         "type": "object"
@@ -5719,6 +5991,128 @@
         },
         "type": "object"
       },
+      "OrgAiSettingsChange": {
+        "additionalProperties": false,
+        "description": "What an administrator sets of the organization's AI assistant.",
+        "properties": {
+          "apiKey": {
+            "description": "A new API key of the organization's own, stored sealed. Left out, the stored\none stays.",
+            "maxLength": 512,
+            "type": "string"
+          },
+          "clearApiKey": {
+            "description": "`true` removes the organization's key: the operator's is used, if there is one.\nNot together with `apiKey`.",
+            "type": "boolean"
+          },
+          "enabled": {
+            "description": "Whether the members may use the assistant.",
+            "type": "boolean"
+          },
+          "model": {
+            "description": "The model to ask for; empty for the server's default.",
+            "maxLength": 100,
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "type": "object"
+      },
+      "OrgAiSettingsView": {
+        "description": "An organization's settings of the AI assistant, as its administrators read them.",
+        "properties": {
+          "defaultModel": {
+            "description": "The model asked for when `model` is empty: the server's.",
+            "type": "string"
+          },
+          "effectiveSource": {
+            "$ref": "#/components/schemas/AiKeySource",
+            "description": "Whose key a request uses now: the organization's before the operator's."
+          },
+          "enabled": {
+            "description": "Whether the members may use the assistant. Off until an administrator turns it\non: nothing of the organization goes to the provider before.",
+            "type": "boolean"
+          },
+          "hasOrgApiKey": {
+            "description": "Whether the organization stored an API key of its own.",
+            "type": "boolean"
+          },
+          "keyHint": {
+            "description": "What the organization's key is shown by (`…abcd`); empty without one.",
+            "type": "string"
+          },
+          "model": {
+            "description": "The model the organization asks for; empty for `defaultModel`.",
+            "type": "string"
+          },
+          "operatorKeyAvailable": {
+            "description": "Whether the server's operator gives a key the organization may use without one\nof its own.",
+            "type": "boolean"
+          },
+          "provider": {
+            "description": "The provider: `anthropic`.",
+            "type": "string"
+          },
+          "updatedAt": {
+            "description": "When the settings were last changed, in milliseconds since the Unix epoch; 0 if\nthey never were.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "defaultModel",
+          "effectiveSource",
+          "enabled",
+          "hasOrgApiKey",
+          "keyHint",
+          "model",
+          "operatorKeyAvailable",
+          "provider",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "OrgAiTestRequest": {
+        "additionalProperties": false,
+        "description": "What an administrator tries: a key before it is stored, or what is stored now.",
+        "properties": {
+          "apiKey": {
+            "description": "A key to try in place of the one a request would use now. Left out, that one\nis tried.",
+            "maxLength": 512,
+            "type": "string"
+          },
+          "model": {
+            "description": "A model to try in place of the organization's. Left out, the organization's\n(or the server's default) is tried.",
+            "maxLength": 100,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "OrgAiTestResult": {
+        "description": "What a try of a key found. The key is not in it.",
+        "properties": {
+          "model": {
+            "description": "The model tried.",
+            "type": "string"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/AiTestOutcome",
+            "description": "How it ended."
+          },
+          "source": {
+            "$ref": "#/components/schemas/AiKeySource",
+            "description": "Whose key was tried; `none` for `AiTestOutcome::NoKey`. A key given to try\ncounts as the organization's."
+          }
+        },
+        "required": [
+          "model",
+          "outcome",
+          "source"
+        ],
+        "type": "object"
+      },
       "OrgKind": {
         "description": "What an organization is.",
         "enum": [
@@ -7035,6 +7429,11 @@
             "type": "/problems/too-many-chapters"
           },
           {
+            "reason": "too_many_cards",
+            "title": "Too many cards on the board",
+            "type": "/problems/too-many-cards"
+          },
+          {
             "reason": "too_many_organizations",
             "title": "Too many organizations made",
             "type": "/problems/too-many-organizations"
@@ -7048,6 +7447,36 @@
             "reason": "too_many_reactions",
             "title": "Too many emoji on the block",
             "type": "/problems/too-many-reactions"
+          },
+          {
+            "reason": "ai_disabled",
+            "title": "AI assistant turned off",
+            "type": "/problems/ai-disabled"
+          },
+          {
+            "reason": "ai_not_configured",
+            "title": "AI assistant not configured",
+            "type": "/problems/ai-not-configured"
+          },
+          {
+            "reason": "ai_key_unreadable",
+            "title": "API key of the organization unreadable",
+            "type": "/problems/ai-key-unreadable"
+          },
+          {
+            "reason": "ai_unavailable",
+            "title": "AI assistant unavailable",
+            "type": "/problems/ai-unavailable"
+          },
+          {
+            "reason": "ai_refused",
+            "title": "AI assistant declined",
+            "type": "/problems/ai-refused"
+          },
+          {
+            "reason": "ai_rate_limited",
+            "title": "Too many requests to the AI assistant",
+            "type": "/problems/ai-rate-limited"
           }
         ]
       },
@@ -7274,7 +7703,7 @@
       },
       "RedistributeScheduleRequest": {
         "additionalProperties": false,
-        "description": "Request body for manually redistributing a course's shared schedule or the caller's\npersonal schedule.\n\nOmitted or `null` members fall back to defaults: `fromDate` defaults to today in the\ncaller's configured time zone (UTC when `auto`), and `targetDate` / `studyDays` fall\nback to the course's saved schedule.",
+        "description": "Request body for manually redistributing a course's shared schedule or the caller's\npersonal schedule.\n\nOmitted or `null` members fall back to defaults: `fromDate` defaults to today in the\ncaller's configured time zone (when `auto`, in the device's `X-Fvoci-Time-Zone`, else\nUTC), and `targetDate` / `studyDays` fall back to the course's saved schedule.",
         "properties": {
           "fromDate": {
             "description": "Start date (`YYYY-MM-DD`) for redistribution; omitted or `null` uses caller's today.",
@@ -7434,6 +7863,30 @@
         },
         "required": [
           "token"
+        ],
+        "type": "object"
+      },
+      "RevertedCards": {
+        "description": "What `revertCards` wrote.",
+        "properties": {
+          "cards": {
+            "description": "The cards as they were set back, in the order of the request; a card that was\ngone is not among them.",
+            "items": {
+              "$ref": "#/components/schemas/Card"
+            },
+            "type": "array"
+          },
+          "deletedNextIds": {
+            "description": "The next cards taken back, now in the trash.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "cards",
+          "deletedNextIds"
         ],
         "type": "object"
       },
@@ -7884,6 +8337,25 @@
         ],
         "type": "object"
       },
+      "TakeBackNext": {
+        "additionalProperties": false,
+        "description": "The next card a completion made, to take back: it goes to the trash and the card it\nfollows repeats again as `recurrence` says.",
+        "properties": {
+          "nextId": {
+            "description": "The next card: the one the card names as `recurredTo`, and no other.",
+            "type": "string"
+          },
+          "recurrence": {
+            "$ref": "#/components/schemas/Recurrence",
+            "description": "How the card repeats again once the next card is gone."
+          }
+        },
+        "required": [
+          "nextId",
+          "recurrence"
+        ],
+        "type": "object"
+      },
       "Team": {
         "description": "A named group of people within a workspace.",
         "properties": {
@@ -8155,7 +8627,7 @@
             "type": "integer"
           },
           "totalMs": {
-            "description": "Total completed duration in milliseconds (running timers contribute 0 until stopped).",
+            "description": "Total completed duration in milliseconds, of each entry only the part in the window\nasked for (running timers contribute 0 until stopped).",
             "format": "int64",
             "type": "integer"
           }
@@ -9427,7 +9899,7 @@
             "type": "array"
           },
           "today": {
-            "description": "Today's calendar date (`YYYY-MM-DD`) in the caller's configured time zone (UTC when\nset to `auto`).",
+            "description": "Today's calendar date (`YYYY-MM-DD`) in the caller's configured time zone (when set\nto `auto`, in the device's `X-Fvoci-Time-Zone`, else UTC).",
             "type": "string"
           },
           "todayUnits": {
@@ -9640,7 +10112,7 @@
     }
   },
   "info": {
-    "description": "The API of an fvoci server.\n\n## Signing in\n\n`login` answers with a `Set-Cookie` header that carries the session: the cookie `__Host-fvoci_session` where the server is reached over HTTPS, `fvoci_session` over plain HTTP. It is `HttpOnly`, so a page's scripts never see it, and a browser sends it by itself. A client that is no browser may send the cookie's value as `Authorization: Bearer <value>` instead. The operations under `/shared/{containerId}` need no session: they read a shared board with its `readToken`, and look at no session that comes along.\n\n## Personal API tokens\n\nA user makes a personal API token (`createApiToken`) for an agent, which sends it as `Authorization: Bearer fvoci_pat_...`, never in a cookie. A token reaches the workspaces it names, of those its owner works in (no guest's), and the owner's own space if it was given that, but never a diary. It reads (`scope` `read`), or reads and writes the content of cards, pages, units, their comments and files (`write`): an operation says in its description whether a token is taken, and which. Every other operation answers a token with 403 and the reason `token_forbidden_endpoint`, the websocket too: what is of the account, of who is on what, of what is shared, and of an administrator is done by a person. A token that reads only is answered 403 with the reason `token_scope_insufficient` where an operation writes. A token sends at most 120 requests a minute, and the tokens that reach one organization 600 together; past that it is answered 429 with `Retry-After` and the reason `token_rate_limited`. It lasts as long as it was made for (90 days unless asked, at most 365, at most 90 where it reaches an organization that takes only sessions made through its provider), and ends with what ends its owner's sessions: a password changed, set or reset, the identity it was made through unlinked, the provider it was made through changed or removed, the account put out of use. An organization that takes only sessions made through its provider holds to its 90 days a token made before it did: older, the token is answered 401 there with the reason `token_expired_for_organization`.\n\nAn agent may instead speak the Model Context Protocol to `POST /api/v1/mcp` (`postMcp`), which takes a token and nothing else: its tools read and write as the operations above do, for the same token, with the same limits and refusals, and a token that reads only is told of no tool that writes.\n\n## Requests that change something\n\nEvery request whose method is not `GET`, `HEAD` or `OPTIONS` needs the header `X-Requested-With: XMLHttpRequest`, unless it has a bearer token, and is refused with 403 and the reason `csrf` without it. If it has an `Origin` header, the origin must be the server's own (or one the server was configured to accept); otherwise it is refused with 403 and the reason `foreign_origin`.\n\nA page should make these requests with `fetch` in its default mode, `cors`. The server sends its pages with `Referrer-Policy: no-referrer`, and under that policy a browser writes `Origin: null` on a changing request of any other mode (`same-origin`, `no-cors`, or a form the browser posts itself), which is refused as a foreign origin.\n\n## Answers\n\nAn operation answers 200 with a body, 201 with what it made, or 204 with no body. Every other status comes with a `Problem`, the problem details of RFC 9457, as `application/problem+json`: `type` names the kind of the problem and is the same for every problem of the kind, `title` is its name, `status` repeats the status and `detail` says what went wrong this time. `type` is `/problems/<name>` under the path the server is served at, the address of a page of text about the kind; `/problems` lists them, and so does `x-problem-types` of the schema `Problem`, as they are on a server at the root of its host (a server under a path has that path before each). `reason` tells apart causes a client must tell apart; a problem with a `reason` has the `type` of that name, written with hyphens, and any other the `type` of its status. `errors` lists what of the request was refused, each by a JSON Pointer into the body (`pointer`), the name of a parameter of the query or the path (`parameter`), or the name of a header (`header`). `limit` is the limit that was exceeded: bytes for a body that was too large (413), a count for too many of something. `instance` is the request, `urn:uuid:` and its `requestId`. A session that is missing or over is 401. What the user may not see is 404, as if it were not there; what they may see but not do is 403. A path that is no operation is 404 too, and a method an operation's path does not have is 405.\n\nA request without a session whose JSON body has more than 64 KiB is 413 before it is 401. A body larger than its route reads is 413 with the reason `request_too_large` and the `limit` in bytes.\n\nAny request may be answered 503 with the reason `database_busy`: the database did not take one of its statements in time (another write held the file, or no connection to it was to be had). That statement did nothing and may be taken a moment later. A request of one step may be sent again as it is; of one of several (`completeUpload`, `importArchive`) what was done before stays done, and sent again it is answered as its operation says.\n\nThe identifiers of users, workspaces, boards, blocks and categories are UUIDs, written lower-case with hyphens; a client takes every identifier as an opaque string. A `fileId` is no UUID: it is an unguessable name that ends in the file's extension. Times are milliseconds since the Unix epoch.\n\n## Lists\n\nEvery list comes in an order, and the description of each operation says which. Where it says nothing else, the order is that of creation, oldest first, and by identifier among what was created in the same millisecond.\n\n## The user's own space\n\nEvery account has a space of its own from the moment it is made, however it was made: an organization of the `kind` `personal` with the account as its only member and one workspace, which `getMyWorkspaces` lists with that `kind`. Its workspace is a workspace like another to the operations under `/w/{workspaceId}`: boards, wikis, files, search, the trash, export and import, and sharing by a public link (`setPublicLink`) work in it as anywhere. It has no name (a client calls it by the reader's language) and takes none.\n\nWhat it has not is other people, and anybody to administer it. Its identifier is 404 for every operation under `/org/{orgId}` (the organization and its settings, its members, its workspaces, joining one as an administrator, its audit log, its provider of sign-ins), for its owner as for anybody else, and no answer of those operations names it. Under its workspace these are 404, as for a workspace that is not there: `createInvitation`, `getInvitations`, `revokeInvitation`, `emailInvitation`, `setGuestInvitations`, `setWorkspaceRole`, `removeWorkspaceMember`, the operations on teams (`/w/{workspaceId}/teams` and what is under it) and on the teams of a board or a wiki (`/w/{workspaceId}/containers/{containerId}/teams`). It has no login page (`getLoginOptions`) and no sign-in through a provider starts for it. Nothing in it is moved to or from another organization but by export and import, and no reference reaches into it from outside or out of it. What changes in it is told to nobody else: the server's operator is posted no block of it (`block_change_webhooks`), and it is in no audit log anybody but its owner reads.\n\nAn account that was made by a sign-in through an organization's provider has no password (`hasPassword` of `getMe`), and until it has one its space is reached by any session of the account. It is given one by `setPassword`, so that its person reaches the space when they are no longer in that organization. Once the account has a password, the space takes only sessions that have shown it: one made with it (`login`), and one made through a provider that gave it since (`confirmPassword`). A provider is an organization's, and whoever holds it could make a session of the account. To a session made through a provider that has not given the password, the routes under the space's `/w/{workspaceId}` then answer 401 with the reason `password_sign_in_required`, `getMyWorkspaces` lists the space with `passwordRequired` true, `getMyMemberships` leaves its boards out, `getAccountDeletion` names it without what is in it, and the websocket follows nothing of it for such a session (`contracts/websocket.md`). The session stays and opens what it opened of the organizations.\n\nThere are two ways in from there. `confirmPassword` keeps the session: it gives the password once, and from then until it ends the session opens the space beside what it opened before, so that somebody whose organization takes only sessions made through its provider (`sso_required`) goes between that organization and the space without signing in again. Signing in with the password (`login`) opens the space too, in a new session, which such an organization then asks to sign in through its provider again. What a session confirmed opens the account's own space and nothing else: not what is another account's, and nothing of an organization that takes only sessions made through a provider other than the session's own. It goes with the session: a change of the password (`changePassword`, a reset, the operator's) ends the account's other sessions, as it always did, and what they confirmed with them. What is shared from the space by a public link is read without a session, and is not closed so.\n\nIt goes with its account: `getAccountDeletion` names it among `organizations` always, and while the account waits to be deleted it is closed with the account: what is shared from it by a public link answers 404 as a link that is not there, and answers again if the deletion is cancelled.\n\n## Bodies edited together\n\nWhile people edit a card's body together the server holds it as a Y document. What it refuses of an editor has the reason `update_refused`, `update_out_of_step`, `update_too_large`, `document_too_large` or `table_too_large` (`table_too_large` also comes from writing a body whole over HTTP when a table has more than 200 rows or more than 20 columns); `too_many_documents` and `document_unavailable` say that it cannot take the document for now. A write of a card's whole body here (a patch of the card or of blocks, a card stored again) first writes to the card what its editors typed: a `readAt` from before that is refused with 409, and if it cannot be written the write is refused with `document_unavailable`. The editors themselves speak to the server over the websocket, whose messages name the same reasons (`contracts/websocket.md`); `document_read_only`, `connection_too_slow`, `too_many_documents_joined`, `document_full`, `too_many_connections_joined` and `too_many_frames` come only there. The page of each kind says when it comes. `search_not_configured` comes from none of these operations: only from the reindex of the administration socket, on a server configured without a search server (a search there searches its database).\n\n## Request bodies\n\nA request schema lists the members a request is for. A member that is not required may be left out. `null` is a value only of a member whose schema allows it, and is then none; `null` for any other member is refused with 400, as a value of another type is. A member the schema marks as required is one the request cannot do without; where the server takes a missing one as empty instead of refusing the request, the result is that of the empty value (a login without a password is a failed login). A body with members the schema does not list is mostly not refused for them. The exceptions: `patchUserSettings`, `patchMe` and `createSubscription` refuse every member they do not know, `createBoard` and `createCategory` refuse an `id`, and `setPublicLink` refuses a `token`.",
+    "description": "The API of an fvoci server.\n\n## Signing in\n\n`login` answers with a `Set-Cookie` header that carries the session: the cookie `__Host-fvoci_session` where the server is reached over HTTPS, `fvoci_session` over plain HTTP. It is `HttpOnly`, so a page's scripts never see it, and a browser sends it by itself. A client that is no browser may send the cookie's value as `Authorization: Bearer <value>` instead. The operations under `/shared/{containerId}` need no session: they read a shared board with its `readToken`, and look at no session that comes along.\n\n## Personal API tokens\n\nA user makes a personal API token (`createApiToken`) for an agent, which sends it as `Authorization: Bearer fvoci_pat_...`, never in a cookie. A token reaches the workspaces it names, of those its owner works in (no guest's), and the owner's own space if it was given that, but never a diary. It reads (`scope` `read`), or reads and writes the content of cards, pages, units, their comments and files (`write`): an operation says in its description whether a token is taken, and which. Every other operation answers a token with 403 and the reason `token_forbidden_endpoint`, the websocket too: what is of the account, of who is on what, of what is shared, and of an administrator is done by a person. A token that reads only is answered 403 with the reason `token_scope_insufficient` where an operation writes. A token sends at most 120 requests a minute, and the tokens that reach one organization 600 together; past that it is answered 429 with `Retry-After` and the reason `token_rate_limited`. It lasts as long as it was made for (90 days unless asked, at most 365, at most 90 where it reaches an organization that takes only sessions made through its provider), and ends with what ends its owner's sessions: a password changed, set or reset, the identity it was made through unlinked, the provider it was made through changed or removed, the account put out of use. An organization that takes only sessions made through its provider holds to its 90 days a token made before it did: older, the token is answered 401 there with the reason `token_expired_for_organization`.\n\nAn agent may instead speak the Model Context Protocol to `POST /api/v1/mcp` (`postMcp`), which takes a token and nothing else: its tools read and write as the operations above do, for the same token, with the same limits and refusals, and a token that reads only is told of no tool that writes.\n\n## Requests that change something\n\nEvery request whose method is not `GET`, `HEAD` or `OPTIONS` needs the header `X-Requested-With: XMLHttpRequest`, unless it has a bearer token, and is refused with 403 and the reason `csrf` without it. If it has an `Origin` header, the origin must be the server's own (or one the server was configured to accept); otherwise it is refused with 403 and the reason `foreign_origin`.\n\nA page should make these requests with `fetch` in its default mode, `cors`. The server sends its pages with `Referrer-Policy: no-referrer`, and under that policy a browser writes `Origin: null` on a changing request of any other mode (`same-origin`, `no-cors`, or a form the browser posts itself), which is refused as a foreign origin.\n\n## Answers\n\nAn operation answers 200 with a body, 201 with what it made, or 204 with no body. Every other status comes with a `Problem`, the problem details of RFC 9457, as `application/problem+json`: `type` names the kind of the problem and is the same for every problem of the kind, `title` is its name, `status` repeats the status and `detail` says what went wrong this time. `type` is `/problems/<name>` under the path the server is served at, the address of a page of text about the kind; `/problems` lists them, and so does `x-problem-types` of the schema `Problem`, as they are on a server at the root of its host (a server under a path has that path before each). `reason` tells apart causes a client must tell apart; a problem with a `reason` has the `type` of that name, written with hyphens, and any other the `type` of its status. `errors` lists what of the request was refused, each by a JSON Pointer into the body (`pointer`), the name of a parameter of the query or the path (`parameter`), or the name of a header (`header`). `limit` is the limit that was exceeded: bytes for a body that was too large (413), a count for too many of something. `instance` is the request, `urn:uuid:` and its `requestId`. A session that is missing or over is 401. What the user may not see is 404, as if it were not there; what they may see but not do is 403. A path that is no operation is 404 too, and a method an operation's path does not have is 405.\n\nA request without a session whose JSON body has more than 64 KiB is 413 before it is 401. A body larger than its route reads is 413 with the reason `request_too_large` and the `limit` in bytes.\n\nAny request may be answered 503 with the reason `database_busy`: the database did not take one of its statements in time (another write held the file, or no connection to it was to be had). That statement did nothing and may be taken a moment later. A request of one step may be sent again as it is; of one of several (`completeUpload`, `importArchive`) what was done before stays done, and sent again it is answered as its operation says.\n\nThe identifiers of users, workspaces, boards, blocks and categories are UUIDs, written lower-case with hyphens; a client takes every identifier as an opaque string. A `fileId` is no UUID: it is an unguessable name that ends in the file's extension. Times are milliseconds since the Unix epoch.\n\n## Lists\n\nEvery list comes in an order, and the description of each operation says which. Where it says nothing else, the order is that of creation, oldest first, and by identifier among what was created in the same millisecond.\n\n## Cards of a board\n\nA board has at most 10000 cards that are no templates, sub-cards among them; those in the trash are not counted. Every write that would add one more (`createCard`, a template made a card, `duplicateCard`, the next card of a completed card that repeats, `batchRestoreCards`, `importArchive`) is refused with 400, the reason `too_many_cards` and the `limit`; a template is not counted. The board's manual order is the cards' own: each card has its place (`order`), which the server gives it (last, for a new card), and which only `moveViewCards`, `duplicateCard` and `revertCards` change. Cards are listed in it by `order` and identifier, and those without one after them, oldest first.\n\n## The user's own space\n\nEvery account has a space of its own from the moment it is made, however it was made: an organization of the `kind` `personal` with the account as its only member and one workspace, which `getMyWorkspaces` lists with that `kind`. Its workspace is a workspace like another to the operations under `/w/{workspaceId}`: boards, wikis, files, search, the trash, export and import, and sharing by a public link (`setPublicLink`) work in it as anywhere. It has no name (a client calls it by the reader's language) and takes none.\n\nWhat it has not is other people, and anybody to administer it. Its identifier is 404 for every operation under `/org/{orgId}` (the organization and its settings, its members, its workspaces, joining one as an administrator, its audit log, its provider of sign-ins), for its owner as for anybody else, and no answer of those operations names it. Under its workspace these are 404, as for a workspace that is not there: `createInvitation`, `getInvitations`, `revokeInvitation`, `emailInvitation`, `setGuestInvitations`, `setWorkspaceRole`, `removeWorkspaceMember`, the operations on teams (`/w/{workspaceId}/teams` and what is under it) and on the teams of a board or a wiki (`/w/{workspaceId}/containers/{containerId}/teams`). It has no login page (`getLoginOptions`) and no sign-in through a provider starts for it. Nothing in it is moved to or from another organization but by export and import, and no reference reaches into it from outside or out of it. What changes in it is told to nobody else: the server's operator is posted no block of it (`block_change_webhooks`), and it is in no audit log anybody but its owner reads.\n\nAn account that was made by a sign-in through an organization's provider has no password (`hasPassword` of `getMe`), and until it has one its space is reached by any session of the account. It is given one by `setPassword`, so that its person reaches the space when they are no longer in that organization. Once the account has a password, the space takes only sessions that have shown it: one made with it (`login`), and one made through a provider that gave it since (`confirmPassword`). A provider is an organization's, and whoever holds it could make a session of the account. To a session made through a provider that has not given the password, the routes under the space's `/w/{workspaceId}` then answer 401 with the reason `password_sign_in_required`, `getMyWorkspaces` lists the space with `passwordRequired` true, `getMyMemberships` leaves its boards out, `getAccountDeletion` names it without what is in it, and the websocket follows nothing of it for such a session (`contracts/websocket.md`). The session stays and opens what it opened of the organizations.\n\nThere are two ways in from there. `confirmPassword` keeps the session: it gives the password once, and from then until it ends the session opens the space beside what it opened before, so that somebody whose organization takes only sessions made through its provider (`sso_required`) goes between that organization and the space without signing in again. Signing in with the password (`login`) opens the space too, in a new session, which such an organization then asks to sign in through its provider again. What a session confirmed opens the account's own space and nothing else: not what is another account's, and nothing of an organization that takes only sessions made through a provider other than the session's own. It goes with the session: a change of the password (`changePassword`, a reset, the operator's) ends the account's other sessions, as it always did, and what they confirmed with them. What is shared from the space by a public link is read without a session, and is not closed so.\n\nIt goes with its account: `getAccountDeletion` names it among `organizations` always, and while the account waits to be deleted it is closed with the account: what is shared from it by a public link answers 404 as a link that is not there, and answers again if the deletion is cancelled.\n\n## Bodies edited together\n\nWhile people edit a card's body together the server holds it as a Y document. What it refuses of an editor has the reason `update_refused`, `update_out_of_step`, `update_too_large`, `document_too_large` or `table_too_large` (`table_too_large` also comes from writing a body whole over HTTP when a table has more than 200 rows or more than 20 columns); `too_many_documents` and `document_unavailable` say that it cannot take the document for now. A write of a card's whole body here (a patch of the card or of blocks, a card stored again) first writes to the card what its editors typed: a `readAt` from before that is refused with 409, and if it cannot be written the write is refused with `document_unavailable`. The editors themselves speak to the server over the websocket, whose messages name the same reasons (`contracts/websocket.md`); `document_read_only`, `connection_too_slow`, `too_many_documents_joined`, `document_full`, `too_many_connections_joined` and `too_many_frames` come only there. The page of each kind says when it comes. `search_not_configured` comes from none of these operations: only from the reindex of the administration socket, on a server configured without a search server (a search there searches its database).\n\n## Request bodies\n\nA request schema lists the members a request is for. A member that is not required may be left out. `null` is a value only of a member whose schema allows it, and is then none; `null` for any other member is refused with 400, as a value of another type is. A member the schema marks as required is one the request cannot do without; where the server takes a missing one as empty instead of refusing the request, the result is that of the empty value (a login without a password is a failed login). A body with members the schema does not list is mostly not refused for them. The exceptions: `patchUserSettings`, `patchMe` and `createSubscription` refuse every member they do not know, `createBoard` and `createCategory` refuse an `id`, and `setPublicLink` refuses a `token`.",
     "license": {
       "identifier": "MIT",
       "name": "MIT"
@@ -9860,6 +10332,15 @@
             "description": "The languages the reader takes, as RFC 9110 writes them (`ko-KR, ko;q=0.9, en;q=0.8`). Read where the user's settings name no language the server writes in: the range of the highest `q` that names English or Korean decides, the first of them for equal `q`, and `*` is English.",
             "in": "header",
             "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The IANA name of the time zone of the device the request comes from (`Asia/Seoul`), as the browser says it. Read where the user's settings leave their time zone to the device (`auto`): the days a welcome board or a copy of a built-in template is moved to, and the day a course schedule, the learning of today, the Today hub and a learner's reviews count as today, are the days it is in that zone, and in UTC where the header is left out. A name that is no zone of the server's database is ignored, and the request goes on.",
+            "in": "header",
+            "name": "X-Fvoci-Time-Zone",
             "required": false,
             "schema": {
               "type": "string"
@@ -10227,8 +10708,19 @@
     },
     "/api/v1/email-verification/complete": {
       "post": {
-        "description": "Consumes the token of the link mailed to a registration's address, within a day of\nthe mail and seven days of the registration: makes the account, and the\norganization and first workspace it registered with if it named one, and signs it in. The session\ncomes in the `Set-Cookie` header, as from `login`, and the answer says where the\naccount was let in. A link is used once, and a newer mail of the same registration\nends the links before it. A missing, ended, used or replaced token answers 400,\nnaming `token` in `errors`.\n\nOnly who registered finishes a registration, so that nobody is signed in to an\naccount whose password somebody else chose. In the browser the registration was\nmade from, which the cookie of `register` or `acceptInvitation` shows, the token is\nenough. Anywhere else a token that would confirm is answered 403 with the reason\n`password_required`, and the request is sent again with `password`, the password the\nregistration was made with: a wrong one is the 401 of `login` (`invalid_credentials`),\ncounted with the failed logins to the registration's user name, and too many are\n429. A request that is refused so leaves the link as it was. Nothing is asked of a\ntoken that confirms nothing, so the answers tell no more of whether a registration\nwaits than the token does.\n\nOn a server that takes one organization and has its first user by now,\nthe registration is removed and the answer is 403 with the reason\n`invitation_required`. A registration made by the link of an invitation\n(`acceptInvitation`) is let in as the acceptance would have let it in, and the answer\nnames the board of a guest's link (`containerId`); if the link lets nobody in any more\n(revoked, or who made it may no longer invite), the registration is removed and the\nanswer is 404 with the reason `invitation_unavailable`. Requests are counted by where they come from, as\nregistrations are, and too many are 429.\n\nAn account that a link for members lets in so is given its welcome board in the\nworkspace, unless it has one (`onboard` says more): written in the `language` of\nthe acceptance if that was English or Korean, or else in English.",
+        "description": "Consumes the token of the link mailed to a registration's address, within a day of\nthe mail and seven days of the registration: makes the account, and the\norganization and first workspace it registered with if it named one, and signs it in. The session\ncomes in the `Set-Cookie` header, as from `login`, and the answer says where the\naccount was let in. A link is used once, and a newer mail of the same registration\nends the links before it. A missing, ended, used or replaced token answers 400,\nnaming `token` in `errors`.\n\nOnly who registered finishes a registration, so that nobody is signed in to an\naccount whose password somebody else chose. In the browser the registration was\nmade from, which the cookie of `register` or `acceptInvitation` shows, the token is\nenough. Anywhere else a token that would confirm is answered 403 with the reason\n`password_required`, and the request is sent again with `password`, the password the\nregistration was made with: a wrong one is the 401 of `login` (`invalid_credentials`),\ncounted with the failed logins to the registration's user name, and too many are\n429. A request that is refused so leaves the link as it was. Nothing is asked of a\ntoken that confirms nothing, so the answers tell no more of whether a registration\nwaits than the token does.\n\nOn a server that takes one organization and has its first user by now,\nthe registration is removed and the answer is 403 with the reason\n`invitation_required`. A registration made by the link of an invitation\n(`acceptInvitation`) is let in as the acceptance would have let it in, and the answer\nnames the board of a guest's link (`containerId`); if the link lets nobody in any more\n(revoked, or who made it may no longer invite), the registration is removed and the\nanswer is 404 with the reason `invitation_unavailable`. Requests are counted by where they come from, as\nregistrations are, and too many are 429.\n\nAn account that a link for members lets in so is given its welcome board in the\nworkspace, unless it has one (`onboard` says more): written in the `language` of\nthe acceptance if that was English or Korean, or else in English, with the dates of\nthe day it is in the time zone `X-Fvoci-Time-Zone` says where the account's settings\nleave it to the device.",
         "operationId": "completeEmailVerification",
+        "parameters": [
+          {
+            "description": "The IANA name of the time zone of the device the request comes from (`Asia/Seoul`), as the browser says it. Read where the user's settings leave their time zone to the device (`auto`): the days a welcome board or a copy of a built-in template is moved to, and the day a course schedule, the learning of today, the Today hub and a learner's reviews count as today, are the days it is in that zone, and in UTC where the header is left out. A name that is no zone of the server's database is ignored, and the request goes on.",
+            "in": "header",
+            "name": "X-Fvoci-Time-Zone",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -10338,13 +10830,22 @@
     },
     "/api/v1/invitations/accept": {
       "post": {
-        "description": "Lets somebody into the workspace the link of `token` leads into, and answers where\nthat is. A request with a session lets in the user of the session, and names no\n`account` (400 if it does). A request without one makes the `account` it names and\nlets that in: the account's members are checked as `register` checks them (400,\nwith `errors`, which name them under `/account`), and a name or an email address\nthat is taken is 409 with the reason `username_taken` or `email_taken`. Accepting\ndoes not sign in.\n\nA member's link makes the account a member of the workspace and of its\norganization; who is a guest of the workspace becomes a member, and who works there\nalready stays what they are. A guest's link puts the account on its board, in the\nlink's role or the higher one the account has there: who is no member of the\nworkspace becomes a guest of it (and no member of its organization), and who is one\nstays what they are in it. The answer names the board then (`containerId`). The account\nis made, the membership stored and the use of the link counted together or not at\nall, and an acceptance that changes nothing uses nothing of the link.\n\nOn a server that asks for the email address of a registration to be confirmed\n(`emailVerification` of `getLoginOptions`), a new `account` waits for its address,\nunless the link was made for one recipient of a mailed guest link at that address,\nwhich the mail proves: the answer is 202 with no body, nobody is let in, and the\nlink mailed to the address (`completeEmailVerification`) makes the account and lets\nit in, as this acceptance would have, and signs it in. The 202 sets the cookie of\nthe browser the registration was made from, as `register` does. The registration counts as a\nuse of the link from the start, so a link for one guest lets nobody else in\nmeanwhile, and it holds its name and address as an account would. Not confirmed in\nseven days, it is removed and gives the use back. A new `account` from the browser\nof a registration that waits still (by this link, another, or `register`) replaces\nthat registration: its name and address are free for the account, and the use it\ntook of a link is given back, so that a link for one guest takes the same person\nagain with the address put right. `language` is the language of the\nmail (English or Korean).\n\nA session that the link's organization does not take (it takes no password,\n`ssoRequired`, and the session was not made through its provider) is 401 with the\nreason `sso_required` and its `orgId`, and lets nobody in.\n\nA token that lets nobody in is 404 with the reason `invitation_unavailable`,\nwhatever is wrong with it: there is no such link, it ended, it was used as often as\nit may be, it was revoked, or who made it may no longer invite. Requests are counted\nby where they come from, and too many are 429.\n\nAn account that a link for members lets in is given its welcome board in the\nworkspace, a private board of its own, unless it has one (`onboard` says more):\nwritten in the language of the account's settings, or else in `language` for an\naccount made here, if that is English or Korean, or else in the one\n`Accept-Language` prefers. An account whose address is confirmed first is given\nit then (`completeEmailVerification`).",
+        "description": "Lets somebody into the workspace the link of `token` leads into, and answers where\nthat is. A request with a session lets in the user of the session, and names no\n`account` (400 if it does). A request without one makes the `account` it names and\nlets that in: the account's members are checked as `register` checks them (400,\nwith `errors`, which name them under `/account`), and a name or an email address\nthat is taken is 409 with the reason `username_taken` or `email_taken`. Accepting\ndoes not sign in.\n\nA member's link makes the account a member of the workspace and of its\norganization; who is a guest of the workspace becomes a member, and who works there\nalready stays what they are. A guest's link puts the account on its board, in the\nlink's role or the higher one the account has there: who is no member of the\nworkspace becomes a guest of it (and no member of its organization), and who is one\nstays what they are in it. The answer names the board then (`containerId`). The account\nis made, the membership stored and the use of the link counted together or not at\nall, and an acceptance that changes nothing uses nothing of the link.\n\nOn a server that asks for the email address of a registration to be confirmed\n(`emailVerification` of `getLoginOptions`), a new `account` waits for its address,\nunless the link was made for one recipient of a mailed guest link at that address,\nwhich the mail proves: the answer is 202 with no body, nobody is let in, and the\nlink mailed to the address (`completeEmailVerification`) makes the account and lets\nit in, as this acceptance would have, and signs it in. The 202 sets the cookie of\nthe browser the registration was made from, as `register` does. The registration counts as a\nuse of the link from the start, so a link for one guest lets nobody else in\nmeanwhile, and it holds its name and address as an account would. Not confirmed in\nseven days, it is removed and gives the use back. A new `account` from the browser\nof a registration that waits still (by this link, another, or `register`) replaces\nthat registration: its name and address are free for the account, and the use it\ntook of a link is given back, so that a link for one guest takes the same person\nagain with the address put right. `language` is the language of the\nmail (English or Korean).\n\nA session that the link's organization does not take (it takes no password,\n`ssoRequired`, and the session was not made through its provider) is 401 with the\nreason `sso_required` and its `orgId`, and lets nobody in.\n\nA token that lets nobody in is 404 with the reason `invitation_unavailable`,\nwhatever is wrong with it: there is no such link, it ended, it was used as often as\nit may be, it was revoked, or who made it may no longer invite. Requests are counted\nby where they come from, and too many are 429.\n\nAn account that a link for members lets in is given its welcome board in the\nworkspace, a private board of its own, unless it has one (`onboard` says more):\nwritten in the language of the account's settings, or else in `language` for an\naccount made here, if that is English or Korean, or else in the one\n`Accept-Language` prefers; its dates are those of the day it is for the account, in\nthe time zone of its settings or, where those leave it to the device, in the one\n`X-Fvoci-Time-Zone` says. An account whose address is confirmed first is given\nit then (`completeEmailVerification`).",
         "operationId": "acceptInvitation",
         "parameters": [
           {
             "description": "The languages the reader takes, as RFC 9110 writes them (`ko-KR, ko;q=0.9, en;q=0.8`). Read where the user's settings name no language the server writes in: the range of the highest `q` that names English or Korean decides, the first of them for equal `q`, and `*` is English.",
             "in": "header",
             "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The IANA name of the time zone of the device the request comes from (`Asia/Seoul`), as the browser says it. Read where the user's settings leave their time zone to the device (`auto`): the days a welcome board or a copy of a built-in template is moved to, and the day a course schedule, the learning of today, the Today hub and a learner's reviews count as today, are the days it is in that zone, and in UTC where the header is left out. A name that is no zone of the server's database is ignored, and the request goes on.",
+            "in": "header",
+            "name": "X-Fvoci-Time-Zone",
             "required": false,
             "schema": {
               "type": "string"
@@ -11050,6 +11551,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The IANA name of the time zone of the device the request comes from (`Asia/Seoul`), as the browser says it. Read where the user's settings leave their time zone to the device (`auto`): the days a welcome board or a copy of a built-in template is moved to, and the day a course schedule, the learning of today, the Today hub and a learner's reviews count as today, are the days it is in that zone, and in UTC where the header is left out. A name that is no zone of the server's database is ignored, and the request goes on.",
+            "in": "header",
+            "name": "X-Fvoci-Time-Zone",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -11201,6 +11711,153 @@
         "summary": "Change an organization",
         "tags": [
           "organization"
+        ]
+      }
+    },
+    "/api/v1/org/{orgId}/ai": {
+      "get": {
+        "description": "Whether the organization's members may use the AI assistant, the model it asks for,\nand whose key it uses: the organization's own (`hasOrgApiKey`, shown by `keyHint`)\nbefore the server operator's (`operatorKeyAvailable`). `effectiveSource` says which\na request uses now. An organization that never set it has it off.",
+        "operationId": "getOrgAiSettings",
+        "parameters": [
+          {
+            "description": "The identifier of the organization. 404 unless the user of the session administers it; and 404 for the user's own space, which nobody administers.",
+            "in": "path",
+            "name": "orgId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgAiSettingsView"
+                }
+              }
+            },
+            "description": "The settings."
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now."
+          }
+        },
+        "summary": "The AI assistant of an organization",
+        "tags": [
+          "ai"
+        ]
+      },
+      "put": {
+        "description": "`enabled` turns the assistant on or off for every member; while it is off nothing of\nthe organization is sent to the provider. `model` empty asks for the server's\ndefault. `apiKey` stores a key of the organization's own, sealed with the server's\nkey (409 `secret_key_required` without one) and never answered; left out, the stored\nkey stays; `clearApiKey` true removes it, and the operator's is used if there is one.\nWhat changed is written to the organization's audit log (`org_ai_updated`), by name,\nnever the key.",
+        "operationId": "putOrgAiSettings",
+        "parameters": [
+          {
+            "description": "The identifier of the organization. 404 unless the user of the session administers it; and 404 for the user's own space, which nobody administers.",
+            "in": "path",
+            "name": "orgId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrgAiSettingsChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgAiSettingsView"
+                }
+              }
+            },
+            "description": "The settings as stored."
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now."
+          }
+        },
+        "summary": "Set the AI assistant of an organization",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/org/{orgId}/ai/test": {
+      "post": {
+        "description": "Asks the provider for the model with a key, which costs no tokens: `apiKey` to try\none before it is stored, or, left out, the one a request would use now. `model`\nleft out tries the organization's. `outcome` says how it went; the key is not in the\nanswer. A try counts against the hourly limits of the assistant, as a request of the\nadministrator in the organization (429 `ai_rate_limited`).",
+        "operationId": "testOrgAi",
+        "parameters": [
+          {
+            "description": "The identifier of the organization. 404 unless the user of the session administers it; and 404 for the user's own space, which nobody administers.",
+            "in": "path",
+            "name": "orgId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrgAiTestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgAiTestResult"
+                }
+              }
+            },
+            "description": "How the try went."
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now."
+          }
+        },
+        "summary": "Try a key of the AI assistant",
+        "tags": [
+          "ai"
         ]
       }
     },
@@ -12397,6 +13054,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The IANA name of the time zone of the device the request comes from (`Asia/Seoul`), as the browser says it. Read where the user's settings leave their time zone to the device (`auto`): the days a welcome board or a copy of a built-in template is moved to, and the day a course schedule, the learning of today, the Today hub and a learner's reviews count as today, are the days it is in that zone, and in UTC where the header is left out. A name that is no zone of the server's database is ignored, and the request goes on.",
+            "in": "header",
+            "name": "X-Fvoci-Time-Zone",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -12528,7 +13194,7 @@
     },
     "/api/v1/shared/{containerId}/blocks": {
       "get": {
-        "description": "The live blocks of the board: all of them (`all`), one (`blockId`), or those below a\nblock and of a type (`parentId`, `type`), read with its read token as\n`getSharedContainer` is; a wiki's or a course's token reads no blocks (404). No block names a\nuser: `createdBy` and `modifiedBy` are empty, so is the `userId` of every mention in\na body, and so is each user that\nthe board's person properties (`person`, `multiPerson`, `createdBy`, `updatedBy`)\nname in a card's `fields.properties` and in the clauses of a view's `fields.filter`;\na list keeps its length, so how many people a card has still shows. A card's values\nof properties the board does not define are left out, and a view grouped by a person\nproperty keeps of `visibleGroups`, `hiddenGroups`, `collapsedGroups` and\n`groupCalculations` only the group of the cards without a value (`\"\"`). A reference\nin a body keeps its `id` if it names a card of this board, and has an empty one for\nanything else: of what is elsewhere in the workspace nothing is told, nor whether\nthere is anything. Oldest\nfirst; the blocks that one request made come in the order that request had them in.",
+        "description": "Live blocks of the board, read with its read token as `getSharedContainer` is: one\n(`blockId`), a page of the comments or the attachments right below a block\n(`parentId` with `type=comment` or `type=attachment`, and `page`, `perPage` of at\nmost 100: more is 400 with the `limit`), or the\nboard's views (`type=view`). Any other request is refused (400), the sub-cards below\na card too: the link reads no more than that at once, and the cards, sub-cards among\nthem, come a page at a time, without their bodies, from `getSharedCards`. A wiki's or\na course's token reads no blocks (404). No block names a\nuser: `createdBy` and `modifiedBy` are empty, so is the `userId` of every mention in\na body, and so is each user that\nthe board's person properties (`person`, `multiPerson`, `createdBy`, `updatedBy`)\nname in a card's `fields.properties` and in the clauses of a view's `fields.filter`;\na list keeps its length, so how many people a card has still shows. A card's values\nof properties the board does not define are left out, and a view grouped by a person\nproperty keeps of `visibleGroups`, `hiddenGroups`, `collapsedGroups` and\n`groupCalculations` only the group of the cards without a value (`\"\"`). A reference\nin a body keeps its `id` if it names a card of this board, and has an empty one for\nanything else: of what is elsewhere in the workspace nothing is told, nor whether\nthere is anything. Oldest\nfirst; the blocks that one request made come in the order that request had them in.",
         "operationId": "getSharedBlocks",
         "parameters": [
           {
@@ -12550,16 +13216,7 @@
             }
           },
           {
-            "description": "Any value that is not empty asks for every block of the board, and the other parameters are not looked at.",
-            "in": "query",
-            "name": "all",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Asks for the one block with this identifier, in a list of one. 404 if the board has no such block.",
+            "description": "Asks for the one block with this identifier, in a list of one, and the other parameters are not looked at. 404 if the board has no such block.",
             "in": "query",
             "name": "blockId",
             "required": false,
@@ -12568,7 +13225,7 @@
             }
           },
           {
-            "description": "Narrows the list to the blocks below the block of this identifier.",
+            "description": "Asks for the blocks right below the block of this identifier, of the `type` `comment` or `attachment` (any other type, or none, is 400), a page at a time (`page`, `perPage`). A card's sub-cards come from `getSharedCards`, and each one with its body by `blockId`.",
             "in": "query",
             "name": "parentId",
             "required": false,
@@ -12577,12 +13234,35 @@
             }
           },
           {
-            "description": "Narrows the list to the blocks of this type, written as the blocks have it.",
+            "description": "The type of the blocks asked for, written as the blocks have it: `comment` or `attachment` with `parentId`, `view` without it (the board's views, whole). Anything else is 400.",
             "in": "query",
             "name": "type",
             "required": false,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "description": "The page, counted from 0. Left out, the first one. Below 0 or above 2147483647 is 400.",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "How many a page has, from 1 to 1000. Left out, 50. Anything else is 400: a longer list is read page after page.",
+            "in": "query",
+            "name": "perPage",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
             }
           }
         ],
@@ -12615,6 +13295,64 @@
           {}
         ],
         "summary": "The blocks of a shared board",
+        "tags": [
+          "public-links"
+        ]
+      }
+    },
+    "/api/v1/shared/{containerId}/card-previews": {
+      "get": {
+        "description": "What `getBoardCardPreviews` gives of the board, read with its read token as\n`getSharedContainer` is; a wiki's or a course's token reads none (404). The text has\nno mentions in it, and the image `getSharedFile` gives. Oldest first, all of them at\nonce.",
+        "operationId": "getSharedCardPreviews",
+        "parameters": [
+          {
+            "description": "The identifier of the board, the wiki, the diary or the course.",
+            "in": "path",
+            "name": "containerId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The read token of the board, as `getPublicLink` answers it while the board's public link is enabled.",
+            "in": "query",
+            "name": "readToken",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CardPreviewEntry"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "The previews of the board's cards."
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now."
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "What a gallery shows of the cards of a shared board",
         "tags": [
           "public-links"
         ]
@@ -14050,11 +14788,11 @@
     },
     "/api/v1/users/me/time/entries": {
       "get": {
-        "description": "Returns one page of the user's own time entries across every organization open to this\nsession, newest first (`startedAt DESC, id DESC`), together with `summary` totals over\nevery matching entry across all pages. Completed entries contribute `endedAt - startedAt`\nto `summary`; a running entry (`endedAt` is `null`) is counted in `summary.count` and\ncontributes `0` milliseconds until stopped.\n\nOptional filters: `from` (`startedAt >= from`), `to` (`startedAt <= to`), `kind`,\n`blockId`, `containerId`, plus standard `page` and `perPage` pagination.",
+        "description": "Returns one page of the user's own time entries across every organization open to this\nsession, newest first (`startedAt DESC, id DESC`), together with `summary` totals over\nevery matching entry across all pages. A window (`from`, `to`, both inclusive) holds\nevery entry that meets it, also one that started before it and ran into it, and a\ncompleted entry contributes to `summary` the part of `[startedAt, endedAt)` that falls\nin it: a day's total is the time spent in that day, of an entry over midnight too.\nWithout a window it contributes `endedAt - startedAt`. A running entry (`endedAt` is\n`null`) is counted in `summary.count` and contributes `0` milliseconds until stopped.\n\nOptional filters: `from`, `to`, `kind`, `blockId`, `containerId`, plus standard `page`\nand `perPage` pagination.",
         "operationId": "listTimeEntries",
         "parameters": [
           {
-            "description": "Inclusive lower bound on `startedAt`, in milliseconds since the Unix epoch.",
+            "description": "Inclusive start of the window, in milliseconds since the Unix epoch: the entries that started in it, ran into it (`endedAt > from`) or, running, have run into it by now are listed, and `summary` counts only their time from `from` on.",
             "in": "query",
             "name": "from",
             "required": false,
@@ -14064,7 +14802,7 @@
             }
           },
           {
-            "description": "Inclusive upper bound on `startedAt`, in milliseconds since the Unix epoch. Must be greater than or equal to `from` when both are given.",
+            "description": "Inclusive end of the window, in milliseconds since the Unix epoch: the entries that started by `to` are listed, and `summary` counts only their time up to `to`. Must be greater than or equal to `from` when both are given.",
             "in": "query",
             "name": "to",
             "required": false,
@@ -14362,8 +15100,19 @@
     },
     "/api/v1/users/me/today": {
       "get": {
-        "description": "Aggregates incomplete cards assigned to the caller that are due today, due soon, or\noverdue across every workspace opened by the current session, together with scheduled\nunits on enrolled courses, pending spaced-repetition reviews due today or earlier, and\nupcoming study meetings within 48 hours. Workspaces locked behind an unfulfilled SSO\nprovider or personal-space password confirmation are omitted and counted in\n`lockedWorkspaceCount`.",
+        "description": "Aggregates incomplete cards assigned to the caller that are due today, due soon, or\noverdue across every workspace opened by the current session, together with scheduled\nunits on enrolled courses, pending spaced-repetition reviews due today or earlier, and\nupcoming study meetings within 48 hours. Workspaces locked behind an unfulfilled SSO\nprovider or personal-space password confirmation are omitted and counted in\n`lockedWorkspaceCount`. Today is the day in the caller's time zone: that of their\nsettings, or where those say `auto` the device's (`X-Fvoci-Time-Zone`), else UTC.",
         "operationId": "getAccountToday",
+        "parameters": [
+          {
+            "description": "The IANA name of the time zone of the device the request comes from (`Asia/Seoul`), as the browser says it. Read where the user's settings leave their time zone to the device (`auto`): the days a welcome board or a copy of a built-in template is moved to, and the day a course schedule, the learning of today, the Today hub and a learner's reviews count as today, are the days it is in that zone, and in UTC where the header is left out. A name that is no zone of the server's database is ignored, and the request goes on.",
+            "in": "header",
+            "name": "X-Fvoci-Time-Zone",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -14522,6 +15271,107 @@
           "workspaces"
         ],
         "x-fvoci-api-token": "read"
+      }
+    },
+    "/api/v1/w/{workspaceId}/ai": {
+      "get": {
+        "description": "Whether the members of the workspace's organization may ask the AI assistant: its\nadministrators turned it on, and there is a key to use (the organization's own, or\nthe server operator's). Never in a user's own space. A client shows the assistant\nwhere this is true, and never on a diary. A guest of the workspace, who is let onto\nsome of its boards alone, is not answered: the workspace is not there for them.",
+        "operationId": "getAiStatus",
+        "parameters": [
+          {
+            "description": "The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too.",
+            "in": "path",
+            "name": "workspaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiStatus"
+                }
+              }
+            },
+            "description": "Whether the assistant is available."
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now."
+          }
+        },
+        "summary": "Whether the AI assistant is available",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/w/{workspaceId}/ai/assist": {
+      "post": {
+        "description": "Sends the title and the plain text of the body (mentions and references left out, up\nto 60,000 characters together) of a card of a board or a page of a wiki that the user\nreads, with what is asked (`action`, and `prompt`, the user's own words), to the\nprovider of the organization's assistant, and answers with its suggestion. Nothing of\nthe block is changed: the user takes the suggestion, or leaves it. A guest of the\nworkspace is not answered, as the workspace is not there for them (404). A block of\nanother container, a block that is no card and no page, and anything of a diary are\nnot found (404), and nothing is sent; who may see a board but not read it is\nrefused (403). Then the organization's settings are asked: the assistant turned off\nis 403 (`ai_disabled`), no key to use 503 (`ai_not_configured`), a key that does not\nopen 503 (`ai_key_unreadable`). Then a block to be rewritten whole (`improve`) whose\ntitle and body together run past the 60,000 characters the assistant is given is\nrefused (400, at `blockId`, `too_long`): the title takes its share first, so a long\ntitle leaves the body less, and a body that does not fit in what is left is cut, and\nthe rewrite of a cut document could not replace the body. A summary or a list of it\nis answered. Then the hourly limits, 429\n(`ai_rate_limited`) with `Retry-After`. A provider that does not take the request is\n503 (`ai_unavailable`), a model that declines is 409 (`ai_refused`).\n\nWith `Accept: text/event-stream` the answer streams as server-sent events: `delta`\nevents whose data is `{\"text\": …}`, the text that follows, then one `done` event\nwhose data is the `AiAssistResult` (`truncated` true for an answer that stopped at its\nlength limit: a beginning, and no rewrite to put in place of the body). A comment\n(`: ping`) comes whenever nothing else did for 15 seconds, as while the model thinks.\nA stream that breaks off ends with an `error`\nevent whose data is `{\"status\": …, \"reason\": …}` (`ai_unavailable`, `ai_refused`),\nand what came before it is not to be used. Otherwise the answer is the\n`AiAssistResult` as JSON, once it is whole.",
+        "operationId": "aiAssist",
+        "parameters": [
+          {
+            "description": "The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too.",
+            "in": "path",
+            "name": "workspaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiAssistRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiAssistResult"
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The suggestion: whole as JSON, or streamed as server-sent events."
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now."
+          }
+        },
+        "summary": "Ask the AI assistant about a card or a page",
+        "tags": [
+          "ai"
+        ]
       }
     },
     "/api/v1/w/{workspaceId}/archive/export": {
@@ -14932,6 +15782,62 @@
         "x-fvoci-api-token": "read"
       }
     },
+    "/api/v1/w/{workspaceId}/boards/{boardId}/card-previews": {
+      "get": {
+        "description": "For whoever reads the board: of each card that is no template and whose body has an\nimage or text, what `getCards` with `preview=true` gives as its `preview` (the file of\nthe body's first image, which `getFile` gives, and the beginning of its text), and\nnothing else of the card. A card without either is left out. Oldest first, all of\nthem at once: read from what was worked out of each body when it was stored, without\nreading a body.\n\nA personal API token is taken, of either scope (`read` or `write`).",
+        "operationId": "getBoardCardPreviews",
+        "parameters": [
+          {
+            "description": "The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too.",
+            "in": "path",
+            "name": "workspaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The identifier of the board.",
+            "in": "path",
+            "name": "boardId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CardPreviewEntry"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "The previews of the board's cards."
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now."
+          }
+        },
+        "summary": "What a gallery shows of the cards of a board",
+        "tags": [
+          "cards"
+        ],
+        "x-fvoci-api-token": "read"
+      }
+    },
     "/api/v1/w/{workspaceId}/boards/{boardId}/cards": {
       "get": {
         "description": "One page of the board's cards, for the board's members. Oldest first; the pages cut\nthat order. With `preview=true` each card has its `preview` (the first image and the beginning of the\ntext of its body), which a list without it leaves out.\n\n`q`, `parentId`, `assigneeId`, `propertyId` with `propertyValue` and `updatedSince`\nchoose the cards the page is of, all of them that are sent; `sort` orders them\notherwise. With `compact=true` each card is given in short (`CompactCard`).\n\nA personal API token is taken, of either scope (`read` or `write`).",
@@ -15090,7 +15996,7 @@
         "x-fvoci-api-token": "read"
       },
       "post": {
-        "description": "The server chooses the identifier, the creator and the times. For editors.\n\n`parentId` places an ordinary card below another live, non-template card of the same\nboard, at most three levels deep (top-level = 1, child = 2, grandchild = 3); empty,\n`null`, or omitted makes a top-level card. Template cards (`isTemplate: true`) cannot\nhave a parent or sub-cards. Invalid parents or cycles answer 400 at `/parentId`\n(depth > 3 with reason `card_too_deep` and `limit: 3`).\n\n`recurrence` makes the card repeat, only on a board with a `doneWhen` and a\n`dueDatePropertyId`: elsewhere 400 at `/recurrence` with reason\n`recurrence_needs_board_rules`.\nA template keeps its recurrence and makes no next card.\n\nThe value of a card relation property (of the `type` `relation`) is `null` or a list\nof relation link objects (`{\"card\": \"<cardId>\", \"kind\": \"fs\" | \"ss\" | \"ff\" | \"sf\",\n\"lagDays\": -3650..=3650}`), naming other cards of the board, in the trash or not,\neach once (even if `kind` differs), at most 50 (a value over it from before may be\nwritten with fewer of its cards, not with another). `kind` defaults to `\"fs\"` and\n`lagDays` defaults to `0` when omitted, unknown fields and plain string arrays are\nrefused with 400, and stored links always include all three fields normalized. Any\nother refusal is 400 with the reason `relation_not_a_list`, `relation_to_itself`,\n`relation_repeated`, `relation_too_many` (with the `limit`), `relation_not_a_card`\n(a block of the board that is no card), `relation_cycle` (ordering dependencies form\na cycle on the board) or `relation_card_not_found`: no card of that\nidentifier on the board, which is also the answer for a card of another board. Every\nwrite of a card checks so (`createCard`, `patchCard`, `batchPatchCards`)\nthe values it changes, and does not ask again for a card that a value named before.\n\nA personal API token is taken that writes (`write`); one that reads only is answered 403 with the reason `token_scope_insufficient`.",
+        "description": "The server chooses the identifier, the creator and the times. For editors.\n\n`parentId` places an ordinary card below another live, non-template card of the same\nboard, at most three levels deep (top-level = 1, child = 2, grandchild = 3); empty,\n`null`, or omitted makes a top-level card. Template cards (`isTemplate: true`) cannot\nhave a parent or sub-cards. Invalid parents or cycles answer 400 at `/parentId`\n(depth > 3 with reason `card_too_deep` and `limit: 3`).\n\n`recurrence` makes the card repeat, only on a board with a `doneWhen` and a\n`dueDatePropertyId`: elsewhere 400 at `/recurrence` with reason\n`recurrence_needs_board_rules`.\nA template keeps its recurrence and makes no next card.\n\nA board has at most 10000 cards that are no templates (sub-cards counted, those in\nthe trash not): one more is 400 with the reason `too_many_cards` and the `limit`, as\nis the completion of a card that repeats whose next card would be one more. A template\nis not counted, so a full board still takes one. A new card that comes without an\n`order` goes last in the board's manual order.\n\nThe value of a card relation property (of the `type` `relation`) is `null` or a list\nof relation link objects (`{\"card\": \"<cardId>\", \"kind\": \"fs\" | \"ss\" | \"ff\" | \"sf\",\n\"lagDays\": -3650..=3650}`), naming other cards of the board, in the trash or not,\neach once (even if `kind` differs), at most 50 (a value over it from before may be\nwritten with fewer of its cards, not with another). `kind` defaults to `\"fs\"` and\n`lagDays` defaults to `0` when omitted, unknown fields and plain string arrays are\nrefused with 400, and stored links always include all three fields normalized. Any\nother refusal is 400 with the reason `relation_not_a_list`, `relation_to_itself`,\n`relation_repeated`, `relation_too_many` (with the `limit`), `relation_not_a_card`\n(a block of the board that is no card), `relation_cycle` (ordering dependencies form\na cycle on the board) or `relation_card_not_found`: no card of that\nidentifier on the board, which is also the answer for a card of another board. Every\nwrite of a card checks so (`createCard`, `patchCard`, `batchPatchCards`)\nthe values it changes, and does not ask again for a card that a value named before.\n\nA personal API token is taken that writes (`write`); one that reads only is answered 403 with the reason `token_scope_insufficient`.",
         "operationId": "createCard",
         "parameters": [
           {
@@ -15301,7 +16207,7 @@
     },
     "/api/v1/w/{workspaceId}/boards/{boardId}/cards/batch-restore": {
       "post": {
-        "description": "Restores `1..=200` distinct deleted cards on `boardId` in one transaction and returns\nall restored cards (including restored sub-cards).",
+        "description": "Restores `1..=200` distinct deleted cards on `boardId` in one transaction and returns\nall restored cards (including restored sub-cards). Where the board would have more\nthan 10000 cards that are no templates, none comes back: 400 with the reason\n`too_many_cards` and the `limit`.",
         "operationId": "batchRestoreCards",
         "parameters": [
           {
@@ -15356,6 +16262,77 @@
           }
         },
         "summary": "Restore multiple deleted cards atomically",
+        "tags": [
+          "cards"
+        ]
+      }
+    },
+    "/api/v1/w/{workspaceId}/boards/{boardId}/cards/batch-revert": {
+      "post": {
+        "description": "What an undo of a change of several cards sends, in one request: each of `1..=200`\ndistinct cards of the board gets values back (`updatedProperties`), loses values\n(`deletedProperties`), takes a place in the board's order back (`order`, as the server\nmade it, `\"\"` for none), and, where the change completed a card that repeats, takes\nback the next card the server made then (`takeBackNext`), all or none in one\ntransaction under the board's lock.\n\nA card in the board's trash is passed over, as an undo passes over what was deleted\nsince; one that is no card of the board, or a template, is 400. A next card is taken\nback only where the card names it as `recurredTo` (400 otherwise): it goes to the\ntrash, with what is below it, and the card repeats again as `takeBackNext.recurrence`\nsays; one gone already leaves the card repeating again, and one that made a next card\nof its own since stays, with the card that made it, which then does not repeat\nagain. Values are checked as `patchCard` checks them, the Gantt dependencies too.\nMore cards are 400 with the `limit`. For the board's editors.",
+        "operationId": "revertCards",
+        "parameters": [
+          {
+            "description": "The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too.",
+            "in": "path",
+            "name": "workspaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The identifier of the board.",
+            "in": "path",
+            "name": "boardId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`true` keeps the change from being told to anybody: the people it newly mentions, or gives a card to, get no notification of it.",
+            "in": "query",
+            "name": "disableNotify",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CardRevertBatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevertedCards"
+                }
+              }
+            },
+            "description": "The cards as they were set back, and the next cards taken back."
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now."
+          }
+        },
+        "summary": "Set cards back as they were",
         "tags": [
           "cards"
         ]
@@ -16161,7 +17138,7 @@
     },
     "/api/v1/w/{workspaceId}/boards/{boardId}/cards/{cardId}/duplicate": {
       "post": {
-        "description": "Pre-copies referenced storage files under `loose_objects` marks and commits the\nduplicated card, sub-cards, attachment blocks, `files` records, and initial\n`body_versions` in a single database transaction. If any storage file copy fails, no\ncloned blocks or dangling `fileId` references are stored.",
+        "description": "Pre-copies referenced storage files under `loose_objects` marks and commits the\nduplicated card, sub-cards, attachment blocks, `files` records, and initial\n`body_versions` in a single database transaction. If any storage file copy fails, no\ncloned blocks or dangling `fileId` references are stored. The copy, and the copies of\nthe cards below it, come right after the card in the board's order (`Card.order`).\nWhere the board would have more than 10000 cards that are no templates, the copy is\n400 with the reason `too_many_cards` and the `limit`; a copy as a template is not\ncounted.",
         "operationId": "duplicateCard",
         "parameters": [
           {
@@ -16759,7 +17736,7 @@
     },
     "/api/v1/w/{workspaceId}/boards/{boardId}/views/{viewId}/card-moves": {
       "post": {
-        "description": "Updates `cardOrder` on `viewId` and optionally assigns `groupValue` to\n`groupPropertyId` on `1..=200` distinct cards in a single database transaction,\nvalidating card property types/options and emitting assignee notifications.",
+        "description": "Places `1..=200` distinct cards, in the order they are named, right after\n`afterCardId` in the board's manual order (`Card.order`; `\"\"` at its start, none\nleaves every card where it is), and optionally assigns `groupValue` to\n`groupPropertyId` on each, in a single database transaction, validating card\nproperty types/options and emitting assignee notifications. The other cards of the\nboard keep their places unless the moved ones have no room between their new\nneighbours: then the board is numbered anew, and those that changed come back as\n`companionCards`. The view is not written: it only has to belong to the board.",
         "operationId": "moveViewCards",
         "parameters": [
           {
@@ -16818,7 +17795,7 @@
                 }
               }
             },
-            "description": "Updated view and modified cards."
+            "description": "The moved cards and the cards numbered anew."
           },
           "default": {
             "content": {
@@ -18633,6 +19610,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The IANA name of the time zone of the device the request comes from (`Asia/Seoul`), as the browser says it. Read where the user's settings leave their time zone to the device (`auto`): the days a welcome board or a copy of a built-in template is moved to, and the day a course schedule, the learning of today, the Today hub and a learner's reviews count as today, are the days it is in that zone, and in UTC where the header is left out. A name that is no zone of the server's database is ignored, and the request goes on.",
+            "in": "header",
+            "name": "X-Fvoci-Time-Zone",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -18718,6 +19704,15 @@
             "description": "The languages the reader takes, as RFC 9110 writes them (`ko-KR, ko;q=0.9, en;q=0.8`). Read where the user's settings name no language the server writes in: the range of the highest `q` that names English or Korean decides, the first of them for equal `q`, and `*` is English.",
             "in": "header",
             "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The IANA name of the time zone of the device the request comes from (`Asia/Seoul`), as the browser says it. Read where the user's settings leave their time zone to the device (`auto`): the days a welcome board or a copy of a built-in template is moved to, and the day a course schedule, the learning of today, the Today hub and a learner's reviews count as today, are the days it is in that zone, and in UTC where the header is left out. A name that is no zone of the server's database is ignored, and the request goes on.",
+            "in": "header",
+            "name": "X-Fvoci-Time-Zone",
             "required": false,
             "schema": {
               "type": "string"
@@ -21334,7 +22329,7 @@
     },
     "/api/v1/w/{workspaceId}/courses/{courseId}/my-schedule/redistribute": {
       "post": {
-        "description": "Explicitly redistributes only the caller's incomplete live units in outline tree order\nfrom `fromDate` (default: caller's today in their configured `timeZone`) to\n`targetDate` (default: course's saved `targetDate`) across `studyDays` (default:\ncourse's saved `studyDays`), updating only the caller's own `unit_progress.plannedDate`\nrows. Completed units and shared unit `scheduledDate` values are untouched. Available\nto any enrolled course member (including viewers and invited guests) and\npersonal-space owners; unjoined readers of an open course are refused with 403.\nPersonal redistributions never broadcast over websockets, never enter search indexes\nor archives, and emit no webhooks or audit logs.",
+        "description": "Explicitly redistributes only the caller's incomplete live units in outline tree order\nfrom `fromDate` (default: caller's today in their configured `timeZone`, or the device's\nwhen it is `auto`) to `targetDate` (default: course's saved `targetDate`) across\n`studyDays` (default: course's saved `studyDays`), updating only the caller's own\n`unit_progress.plannedDate` rows. Completed units and shared unit `scheduledDate` values are untouched. Available\nto any enrolled course member (including viewers and invited guests) and\npersonal-space owners; unjoined readers of an open course are refused with 403.\nPersonal redistributions never broadcast over websockets, never enter search indexes\nor archives, and emit no webhooks or audit logs.",
         "operationId": "redistributeMyCourseSchedule",
         "parameters": [
           {
@@ -21351,6 +22346,15 @@
             "in": "path",
             "name": "courseId",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The IANA name of the time zone of the device the request comes from (`Asia/Seoul`), as the browser says it. Read where the user's settings leave their time zone to the device (`auto`): the days a welcome board or a copy of a built-in template is moved to, and the day a course schedule, the learning of today, the Today hub and a learner's reviews count as today, are the days it is in that zone, and in UTC where the header is left out. A name that is no zone of the server's database is ignored, and the request goes on.",
+            "in": "header",
+            "name": "X-Fvoci-Time-Zone",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -21783,6 +22787,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The IANA name of the time zone of the device the request comes from (`Asia/Seoul`), as the browser says it. Read where the user's settings leave their time zone to the device (`auto`): the days a welcome board or a copy of a built-in template is moved to, and the day a course schedule, the learning of today, the Today hub and a learner's reviews count as today, are the days it is in that zone, and in UTC where the header is left out. A name that is no zone of the server's database is ignored, and the request goes on.",
+            "in": "header",
+            "name": "X-Fvoci-Time-Zone",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -21868,7 +22881,7 @@
         ]
       },
       "get": {
-        "description": "Returns the course's shared schedule settings (`schedule`, or `null` if unset),\ntoday's calendar date (`today`) computed in the caller's configured `timeZone` (UTC\nwhen set to `auto`), `todayCount`, `overdueCount`, and every live unit in outline\ntree order (chapters and trashed units excluded). For enrolled members and\npersonal-space owners, each unit includes the caller's own `myPlannedDate`,\n`effectiveDate` (`myPlannedDate ?? scheduledDate`), `completed`, and `overdue`\n(`!completed && effectiveDate < today`). Unjoined readers of an open course receive\n`myPlannedDate: null` and `completed: false`. Other users' personal planned dates are\nnever disclosed. Overdue units never auto-shift when read.\n\nA personal API token is taken, of either scope (`read` or `write`).",
+        "description": "Returns the course's shared schedule settings (`schedule`, or `null` if unset),\ntoday's calendar date (`today`) computed in the caller's configured `timeZone` (when\nset to `auto`, in the device's `X-Fvoci-Time-Zone`, else UTC), `todayCount`, `overdueCount`, and every live unit in outline\ntree order (chapters and trashed units excluded). For enrolled members and\npersonal-space owners, each unit includes the caller's own `myPlannedDate`,\n`effectiveDate` (`myPlannedDate ?? scheduledDate`), `completed`, and `overdue`\n(`!completed && effectiveDate < today`). Unjoined readers of an open course receive\n`myPlannedDate: null` and `completed: false`. Other users' personal planned dates are\nnever disclosed. Overdue units never auto-shift when read.\n\nA personal API token is taken, of either scope (`read` or `write`).",
         "operationId": "getCourseSchedule",
         "parameters": [
           {
@@ -21885,6 +22898,15 @@
             "in": "path",
             "name": "courseId",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The IANA name of the time zone of the device the request comes from (`Asia/Seoul`), as the browser says it. Read where the user's settings leave their time zone to the device (`auto`): the days a welcome board or a copy of a built-in template is moved to, and the day a course schedule, the learning of today, the Today hub and a learner's reviews count as today, are the days it is in that zone, and in UTC where the header is left out. A name that is no zone of the server's database is ignored, and the request goes on.",
+            "in": "header",
+            "name": "X-Fvoci-Time-Zone",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -21939,6 +22961,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The IANA name of the time zone of the device the request comes from (`Asia/Seoul`), as the browser says it. Read where the user's settings leave their time zone to the device (`auto`): the days a welcome board or a copy of a built-in template is moved to, and the day a course schedule, the learning of today, the Today hub and a learner's reviews count as today, are the days it is in that zone, and in UTC where the header is left out. A name that is no zone of the server's database is ignored, and the request goes on.",
+            "in": "header",
+            "name": "X-Fvoci-Time-Zone",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -21981,7 +23012,7 @@
     },
     "/api/v1/w/{workspaceId}/courses/{courseId}/schedule/redistribute": {
       "post": {
-        "description": "Explicitly redistributes the shared `scheduledDate` of all live units in outline tree\norder from `fromDate` (default: caller's today in their configured `timeZone`) to\n`targetDate` (default: course's saved `targetDate`) across `studyDays` (default:\ncourse's saved `studyDays`), weighted by each unit's study `amount` (default 1). For\neditors and admins of the course (and personal-space owners); viewers and unjoined\nreaders are refused with 403. Announces modified blocks to websocket listeners and\nwebhooks in the background and never reads any user's personal progress.",
+        "description": "Explicitly redistributes the shared `scheduledDate` of all live units in outline tree\norder from `fromDate` (default: caller's today in their configured `timeZone`, or the\ndevice's when it is `auto`) to `targetDate` (default: course's saved `targetDate`)\nacross `studyDays` (default: course's saved `studyDays`), weighted by each unit's\nstudy `amount` (default 1). For editors and admins of the course (and personal-space\nowners); viewers and unjoined readers are refused with 403. Announces modified blocks to websocket listeners and\nwebhooks in the background and never reads any user's personal progress.",
         "operationId": "redistributeCourseSchedule",
         "parameters": [
           {
@@ -21998,6 +23029,15 @@
             "in": "path",
             "name": "courseId",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The IANA name of the time zone of the device the request comes from (`Asia/Seoul`), as the browser says it. Read where the user's settings leave their time zone to the device (`auto`): the days a welcome board or a copy of a built-in template is moved to, and the day a course schedule, the learning of today, the Today hub and a learner's reviews count as today, are the days it is in that zone, and in UTC where the header is left out. A name that is no zone of the server's database is ignored, and the request goes on.",
+            "in": "header",
+            "name": "X-Fvoci-Time-Zone",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -23495,6 +24535,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The IANA name of the time zone of the device the request comes from (`Asia/Seoul`), as the browser says it. Read where the user's settings leave their time zone to the device (`auto`): the days a welcome board or a copy of a built-in template is moved to, and the day a course schedule, the learning of today, the Today hub and a learner's reviews count as today, are the days it is in that zone, and in UTC where the header is left out. A name that is no zone of the server's database is ignored, and the request goes on.",
+            "in": "header",
+            "name": "X-Fvoci-Time-Zone",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -24989,7 +26038,7 @@
     },
     "/api/v1/w/{workspaceId}/learning/reviews/today": {
       "get": {
-        "description": "Returns the caller's own pending reviews whose `scheduledDate` is on or before today\n(in the caller's configured time zone, or UTC) across all live courses of the\nworkspace in which the caller is an active member. Ordered by `scheduledDate`\nascending, then `createdAt` ascending, then `id` ascending. Other users' reviews are\nnever returned.",
+        "description": "Returns the caller's own pending reviews whose `scheduledDate` is on or before today\n(in the caller's time zone: that of their settings, or where those say `auto` the\ndevice's, `X-Fvoci-Time-Zone`, else UTC) across all live courses of the\nworkspace in which the caller is an active member. Ordered by `scheduledDate`\nascending, then `createdAt` ascending, then `id` ascending. Other users' reviews are\nnever returned.",
         "operationId": "getWorkspaceTodayReviews",
         "parameters": [
           {
@@ -24997,6 +26046,15 @@
             "in": "path",
             "name": "workspaceId",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The IANA name of the time zone of the device the request comes from (`Asia/Seoul`), as the browser says it. Read where the user's settings leave their time zone to the device (`auto`): the days a welcome board or a copy of a built-in template is moved to, and the day a course schedule, the learning of today, the Today hub and a learner's reviews count as today, are the days it is in that zone, and in UTC where the header is left out. A name that is no zone of the server's database is ignored, and the request goes on.",
+            "in": "header",
+            "name": "X-Fvoci-Time-Zone",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -25035,7 +26093,7 @@
     },
     "/api/v1/w/{workspaceId}/learning/today": {
       "get": {
-        "description": "Returns the caller's incomplete units due today (`effectiveDate == today`) and\noverdue (`effectiveDate < today`) across all live courses in this workspace that the\ncaller is enrolled in (direct membership or inherited group role), evaluated in the\ncaller's configured `timeZone` (UTC when set to `auto`). `todayUnits` are ordered by\ncourse creation order (`createdAt`, `courseId`) and then outline order within each\ncourse; `overdueUnits` are ordered by `effectiveDate` ascending (oldest first), then\ncourse creation order, then outline order. Never includes private courses the caller\nis not enrolled in (even for workspace or organization admins) and never reads\nanother user's personal `plannedDate` or completion status.\n\nA personal API token is taken, of either scope (`read` or `write`).",
+        "description": "Returns the caller's incomplete units due today (`effectiveDate == today`) and\noverdue (`effectiveDate < today`) across all live courses in this workspace that the\ncaller is enrolled in (direct membership or inherited group role), evaluated in the\ncaller's configured `timeZone` (when set to `auto`, in the device's\n`X-Fvoci-Time-Zone`, else UTC). `todayUnits` are ordered by\ncourse creation order (`createdAt`, `courseId`) and then outline order within each\ncourse; `overdueUnits` are ordered by `effectiveDate` ascending (oldest first), then\ncourse creation order, then outline order. Never includes private courses the caller\nis not enrolled in (even for workspace or organization admins) and never reads\nanother user's personal `plannedDate` or completion status.\n\nA personal API token is taken, of either scope (`read` or `write`).",
         "operationId": "getWorkspaceLearningToday",
         "parameters": [
           {
@@ -25043,6 +26101,15 @@
             "in": "path",
             "name": "workspaceId",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The IANA name of the time zone of the device the request comes from (`Asia/Seoul`), as the browser says it. Read where the user's settings leave their time zone to the device (`auto`): the days a welcome board or a copy of a built-in template is moved to, and the day a course schedule, the learning of today, the Today hub and a learner's reviews count as today, are the days it is in that zone, and in UTC where the header is left out. A name that is no zone of the server's database is ignored, and the request goes on.",
+            "in": "header",
+            "name": "X-Fvoci-Time-Zone",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -25230,7 +26297,7 @@
     },
     "/api/v1/w/{workspaceId}/onboard": {
       "post": {
-        "description": "Copies the built-in welcome board for the user, as a private board of their own in\nthe workspace: what a new account starts on. It is written in the language of the\nuser's settings; where that is left to the device, or is one the board is not\nwritten in, in the one `Accept-Language` prefers; failing both, in English. Every\nrequest makes another copy.\n\nWhoever starts an organization asks for it. An account that comes into an\norganization as a member (by a link, by a registration made by a link, or by\nsigning in through the organization's provider) is given one without asking, in\nthe workspace it comes into, unless it has one: an account is given one once,\nwhatever it comes into after, and a guest none.",
+        "description": "Copies the built-in welcome board for the user, as a private board of their own in\nthe workspace: what a new account starts on. It is written in the language of the\nuser's settings; where that is left to the device, or is one the board is not\nwritten in, in the one `Accept-Language` prefers; failing both, in English. Its dates\nare those of the day it is for the user: in the time zone of their settings, or, where\nthose leave it to the device, in the one `X-Fvoci-Time-Zone` says; else in UTC. Every\nrequest makes another copy.\n\nWhoever starts an organization asks for it. An account that comes into an\norganization as a member (by a link, by a registration made by a link, or by\nsigning in through the organization's provider) is given one without asking, in\nthe workspace it comes into, unless it has one: an account is given one once,\nwhatever it comes into after, and a guest none.",
         "operationId": "onboard",
         "parameters": [
           {
@@ -25246,6 +26313,15 @@
             "description": "The languages the reader takes, as RFC 9110 writes them (`ko-KR, ko;q=0.9, en;q=0.8`). Read where the user's settings name no language the server writes in: the range of the highest `q` that names English or Korean decides, the first of them for equal `q`, and `*` is English.",
             "in": "header",
             "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The IANA name of the time zone of the device the request comes from (`Asia/Seoul`), as the browser says it. Read where the user's settings leave their time zone to the device (`auto`): the days a welcome board or a copy of a built-in template is moved to, and the day a course schedule, the learning of today, the Today hub and a learner's reviews count as today, are the days it is in that zone, and in UTC where the header is left out. A name that is no zone of the server's database is ignored, and the request goes on.",
+            "in": "header",
+            "name": "X-Fvoci-Time-Zone",
             "required": false,
             "schema": {
               "type": "string"
@@ -26168,7 +27244,7 @@
     },
     "/api/v1/w/{workspaceId}/today": {
       "get": {
-        "description": "Returns the caller's due/overdue incomplete cards, scheduled course units, due\nreviews, and upcoming study meetings inside `workspaceId`. 404 for guests and\nnon-members.\n\nA personal API token is taken, of either scope (`read` or `write`).",
+        "description": "Returns the caller's due/overdue incomplete cards, scheduled course units, due\nreviews, and upcoming study meetings inside `workspaceId`, on the day it is in the\ncaller's time zone as `getAccountToday` reads it. 404 for guests and non-members.\n\nA personal API token is taken, of either scope (`read` or `write`).",
         "operationId": "getWorkspaceToday",
         "parameters": [
           {
@@ -26176,6 +27252,15 @@
             "in": "path",
             "name": "workspaceId",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The IANA name of the time zone of the device the request comes from (`Asia/Seoul`), as the browser says it. Read where the user's settings leave their time zone to the device (`auto`): the days a welcome board or a copy of a built-in template is moved to, and the day a course schedule, the learning of today, the Today hub and a learner's reviews count as today, are the days it is in that zone, and in UTC where the header is left out. A name that is no zone of the server's database is ignored, and the request goes on.",
+            "in": "header",
+            "name": "X-Fvoci-Time-Zone",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -28147,6 +29232,10 @@
     {
       "description": "The Model Context Protocol server, by which an agent with a personal API token reads and writes what the token reaches through tools, as the operations above do.",
       "name": "mcp"
+    },
+    {
+      "description": "The AI assistant: an organization's settings of it, for its administrators, and the suggestions it makes about a card or a wiki page its members read. Nothing is sent to the provider until an administrator turns it on, and nothing of a diary ever is.",
+      "name": "ai"
     }
   ]
 }

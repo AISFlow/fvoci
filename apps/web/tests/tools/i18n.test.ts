@@ -8,7 +8,17 @@ import path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { COMPLETE_LOCALES, compareKeys, keyErrors, messageKeys } from '../../tools/i18n/keys.ts';
+import {
+  COMPLETE_LOCALES,
+  compareKeys,
+  keyErrors,
+  messageKeys,
+  messagePlaceholders,
+  messageReferences,
+  placeholderErrors,
+  placeholdersOf,
+  unusedKeys,
+} from '../../tools/i18n/keys.ts';
 
 const WEB_ROOT = path.resolve(import.meta.dirname, '../..');
 
@@ -21,75 +31,20 @@ function textsOf(message: unknown): string[] {
   return [];
 }
 
-interface Placeholders {
-  /** The names of the values put in at run time: `{name}`, `{count: number}`. */
-  values: Set<string>;
-  /** The names of the tags: `{#b}…{/b}`, `{#br/}`. */
-  tags: Set<string>;
-  /** What paraglide would take as text or leave open instead of refusing. */
-  problems: string[];
-}
-
-/** The values and tags of a text in the inlang message format, and what is not closed. */
-function placeholdersOf(text: string): Placeholders {
-  const values = new Set<string>();
-  const tags = new Set<string>();
-  const problems: string[] = [];
-  const open: string[] = [];
-  for (let index = 0; index < text.length; index += 1) {
-    const char = text[index];
-    if (char === '\\') {
-      index += 1;
-    } else if (char === '}') {
-      problems.push(`a "}" that closes nothing at ${index}`);
-    } else if (char === '{') {
-      const end = text.indexOf('}', index);
-      const next = text.indexOf('{', index + 1);
-      if (end === -1 || (next !== -1 && next < end)) {
-        problems.push(`a "{" that is not closed at ${index}`);
-        continue;
-      }
-      const inside = text.slice(index + 1, end).trim();
-      index = end;
-      if (inside.startsWith('#')) {
-        const standalone = inside.endsWith('/');
-        const name = inside.slice(1, standalone ? -1 : undefined).trim();
-        tags.add(name);
-        if (!standalone) open.push(name);
-      } else if (inside.startsWith('/')) {
-        const name = inside.slice(1).trim();
-        if (open.pop() !== name) problems.push(`{/${name}} closes no {#${name}}`);
-      } else {
-        values.add(inside.split(/[\s:]/)[0] ?? inside);
-      }
-    }
-  }
-  for (const name of open) problems.push(`{#${name}} is not closed`);
-  return { values, tags, problems };
-}
-
-/** The placeholders of every text of a message, together. */
-function placeholdersOfMessage(message: unknown): Placeholders {
-  const all: Placeholders = { values: new Set(), tags: new Set(), problems: [] };
-  for (const one of textsOf(message).map(placeholdersOf)) {
-    for (const value of one.values) all.values.add(value);
-    for (const tag of one.tags) all.tags.add(tag);
-    all.problems.push(...one.problems);
-  }
-  return all;
-}
-
 describe('the values and tags of a message', () => {
-  it('are read from the text, with escaped braces left out', () => {
-    const found = placeholdersOf(
-      'Move {#b}{name}{/b} and {count: number} cards \\{not this\\}{#br/}',
-    );
+  it('are read from the text, as written', () => {
+    const found = placeholdersOf('Move {#b}{name}{/b} and {count: number} cards {#br/}');
     expect([...found.values]).toEqual(['name', 'count']);
     expect([...found.tags]).toEqual(['b', 'br']);
+    expect([...found.tokens]).toEqual(['{#b}', '{name}', '{/b}', '{count: number}', '{#br/}']);
     expect(found.problems).toEqual([]);
   });
 
-  it('are refused when a brace or a tag is not closed, or closes nothing', () => {
+  it('are refused when a brace is escaped, not closed, or closes nothing', () => {
+    expect(placeholdersOf('Hi \\{name\\}').problems).toEqual([
+      'an escaped brace "\\{" at 3; write it without the backslash',
+      'an escaped brace "\\}" at 9; write it without the backslash',
+    ]);
     expect(placeholdersOf('Hi {name').problems).toHaveLength(1);
     expect(placeholdersOf('Hi name}').problems).toHaveLength(1);
     expect(placeholdersOf('{#b}bold').problems).toEqual(['{#b} is not closed']);
@@ -104,7 +59,7 @@ describe('the values and tags of a message', () => {
         match: { 'countPlural=one': '{count} card', 'countPlural=*': '{#b}{count}{/b} cards' },
       },
     ];
-    const found = placeholdersOfMessage(message);
+    const found = messagePlaceholders(message);
     expect([...found.values]).toEqual(['count']);
     expect([...found.tags]).toEqual(['b']);
   });
@@ -165,6 +120,127 @@ describe('key sets', () => {
   });
 });
 
+describe('the placeholders of a key across locales', () => {
+  it('accepts a locale that puts in the same values, in another order', () => {
+    const base = new Map([['greet', 'Hi {name}, you have {count} cards']]);
+    const korean = new Map([['greet', '카드 {count}장을 가진 {name}님, 안녕하세요']]);
+    expect(
+      placeholderErrors(
+        new Map([
+          ['en', base],
+          ['ko', korean],
+        ]),
+        'en',
+      ),
+    ).toEqual([]);
+  });
+
+  it('names a value the base locale has and the locale lacks, and the reverse', () => {
+    const base = new Map([['greet', 'Hi {name}']]);
+    expect(
+      placeholderErrors(
+        new Map([
+          ['en', base],
+          ['ko', new Map([['greet', '안녕하세요']])],
+        ]),
+        'en',
+      ),
+    ).toEqual(['ko greet: missing {name} of the base locale']);
+    expect(
+      placeholderErrors(
+        new Map([
+          ['en', base],
+          ['ko', new Map([['greet', '안녕하세요 {name} {extra}']])],
+        ]),
+        'en',
+      ),
+    ).toEqual(['ko greet: extra {extra} the base locale lacks']);
+  });
+
+  it('refuses an escaped placeholder as a problem of the text itself', () => {
+    const korean = new Map([['greet', '안녕하세요 \\{name\\}']]);
+    expect(
+      placeholderErrors(
+        new Map([
+          ['en', new Map([['greet', 'Hi {name}']])],
+          ['ko', korean],
+        ]),
+        'en',
+      ),
+    ).toEqual([
+      'ko greet: an escaped brace "\\{" at 6; write it without the backslash',
+      'ko greet: an escaped brace "\\}" at 12; write it without the backslash',
+      'ko greet: missing {name} of the base locale',
+    ]);
+  });
+
+  it('compares every text of a message with variants', () => {
+    const base = new Map([
+      [
+        'count',
+        [{ match: { 'countPlural=one': '{count} card', 'countPlural=*': '{count} cards' } }],
+      ],
+    ]);
+    const korean = new Map([
+      [
+        'count',
+        [{ match: { 'countPlural=one': '카드 {count}장', 'countPlural=*': '카드 {count}장' } }],
+      ],
+    ]);
+    expect(
+      placeholderErrors(
+        new Map([
+          ['en', base],
+          ['ko', korean],
+        ]),
+        'en',
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe('the message references of a source', () => {
+  it('reads m.name, m[\'name\'] and m["name"]', () => {
+    expect(
+      new Set(
+        messageReferences('m.app_name(); m[\'ContentBlock.Delete\'](); m["wiki_move_drop_hint"]()'),
+      ),
+    ).toEqual(new Set(['app_name', 'ContentBlock.Delete', 'wiki_move_drop_hint']));
+  });
+
+  it('does not read a comment or a string that looks like a call', () => {
+    expect(messageReferences('// m.fake_key()')).toEqual([]);
+    expect(messageReferences('/* m.fake_key() */')).toEqual([]);
+    expect(messageReferences('<!-- m.fake_key() -->')).toEqual([]);
+    expect(messageReferences('const text = "m.fake_key()"')).toEqual([]);
+    expect(messageReferences("const text = 'm.fake_key()'")).toEqual([]);
+    expect(messageReferences('const text = `m.fake_key()`')).toEqual([]);
+  });
+
+  it('reads a call in a template expression, but not the text around it', () => {
+    expect(messageReferences('const text = `m.fake_key() ${m.real_key()}`')).toEqual(['real_key']);
+  });
+
+  it('reads a call in a Svelte attribute and a legacy id in an attribute expression', () => {
+    const source = '<p title={m[\'A.b\']()} aria-label="{m.label_key()}">x</p>';
+    expect(new Set(messageReferences(source))).toEqual(new Set(['A.b', 'label_key']));
+  });
+
+  it('does not read the properties of another object', () => {
+    expect(messageReferences('messages.foo(); someM.bar()')).toEqual([]);
+  });
+});
+
+describe('the use of the keys', () => {
+  it('names a key no source refers to', () => {
+    expect(unusedKeys(['app_name', 'stale'], ['app_name'])).toEqual(['stale']);
+  });
+
+  it('keeps a key a legacy id is called by', () => {
+    expect(unusedKeys(['ContentBlock.Delete'], ['ContentBlock.Delete'])).toEqual([]);
+  });
+});
+
 describe('the message files', () => {
   const settings = JSON.parse(
     readFileSync(path.join(WEB_ROOT, 'project.inlang/settings.json'), 'utf8'),
@@ -192,15 +268,10 @@ describe('the message files', () => {
   });
 
   it('name the product where the English text named it "Boards", and only there', () => {
-    for (const id of [
-      'BoardPage.newVersion',
-      'error.invalid-read-only-board',
-      'error.not-logged-in',
-    ]) {
-      expect(messages('en')[id]).toContain('fvoci');
-      expect(messages('en')[id]).not.toContain('Boards');
-      expect(messages('ko')[id]).toContain('fvoci');
-    }
+    const id = 'BoardPage.newVersion';
+    expect(messages('en')[id]).toContain('fvoci');
+    expect(messages('en')[id]).not.toContain('Boards');
+    expect(messages('ko')[id]).toContain('fvoci');
     // The default category of the sidebar holds boards and wikis: it is shown as "General".
     expect(messages('en')['SidebarCategories.CategoryMenu.DeleteModal.Body']).toContain(
       'the General category',
@@ -213,8 +284,8 @@ describe('the message files', () => {
     const problems: string[] = [];
     for (const locale of settings.locales) {
       for (const [id, message] of Object.entries(messages(locale))) {
-        const own = placeholdersOfMessage(message);
-        const base = placeholdersOfMessage(english[id]);
+        const own = messagePlaceholders(message);
+        const base = messagePlaceholders(english[id]);
         for (const problem of own.problems) problems.push(`${locale} ${id}: ${problem}`);
         for (const value of own.values) {
           if (!base.values.has(value))

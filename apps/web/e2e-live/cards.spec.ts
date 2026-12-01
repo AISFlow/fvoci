@@ -21,7 +21,7 @@ test.use({ locale: 'en-US' });
 
 function column(page: Page, name: string) {
   return page.locator('[data-column]').filter({
-    has: page.locator('h3').filter({ hasText: new RegExp(`^\\s*${name}\\s*$`) }),
+    has: page.locator('h2').filter({ hasText: new RegExp(`^\\s*${name}\\s*$`) }),
   });
 }
 
@@ -194,9 +194,18 @@ test('a card carried to another column and a place in it is moved on the server'
   await page.keyboard.press('Space');
   await expect.poll(() => titlesIn('Done')).toEqual(['Sweep', 'Dust']);
 
-  // On the server: the card's value, and its place in the view's order.
+  // On the server: the card's value, and its place in the board's order.
   const sweep = board.cards.Sweep ?? '';
   const dust = board.cards.Dust ?? '';
+  const placeOf = async (id: string): Promise<string> =>
+    (
+      (await (
+        await api.get(`/api/v1/w/${board.workspaceId}/cards/${id}`)
+      ).json()) as Schemas['Card']
+    ).order;
+  /** Whether `first` stands before `second` in the board's order, by code unit. */
+  const placedBefore = async (first: string, second: string): Promise<boolean> =>
+    (await placeOf(first)) < (await placeOf(second));
   await expect
     .poll(
       async () =>
@@ -207,35 +216,15 @@ test('a card carried to another column and a place in it is moved on the server'
         ).properties,
     )
     .toEqual({ status: board.options.Done });
-  await expect
-    .poll(async () => {
-      const view = (await (
-        await api.get(
-          `/api/v1/w/${board.workspaceId}/boards/${board.boardId}/views/${board.viewId}`,
-        )
-      ).json()) as Schemas['Block'];
-      const order = (view.fields.cardOrder ?? []) as string[];
-      return order.includes(sweep) && order.indexOf(sweep) < order.indexOf(dust);
-    })
-    .toBe(true);
+  await expect.poll(() => placedBefore(sweep, dust)).toBe(true);
 
-  // Within a column: Dust above Sweep. Only the view's order changes.
+  // Within a column: Dust above Sweep. Only the places of the cards change.
   await card('Dust').focus();
   await page.keyboard.press('Space');
   await page.keyboard.press('ArrowUp');
   await page.keyboard.press('Space');
   await expect.poll(() => titlesIn('Done')).toEqual(['Dust', 'Sweep']);
-  await expect
-    .poll(async () => {
-      const view = (await (
-        await api.get(
-          `/api/v1/w/${board.workspaceId}/boards/${board.boardId}/views/${board.viewId}`,
-        )
-      ).json()) as Schemas['Block'];
-      const order = (view.fields.cardOrder ?? []) as string[];
-      return order.includes(dust) && order.indexOf(dust) < order.indexOf(sweep);
-    })
-    .toBe(true);
+  await expect.poll(() => placedBefore(dust, sweep)).toBe(true);
 
   await page.reload();
   await expect.poll(() => titlesIn('Done')).toEqual(['Dust', 'Sweep']);

@@ -121,8 +121,8 @@ impl Store {
                     block_type: crate::blocks::block_type_column(row, 2, "type")?,
                     title: row.text(3)?,
                     fields: row.json_map(4, "fields")?,
-                    created_at: row.int(5)?,
-                    updated_at: row.int(6)?,
+                    created_at: row.time(5)?,
+                    updated_at: row.time(6)?,
                     ..Block::default()
                 }));
             }
@@ -302,7 +302,7 @@ impl Store {
                     kind: node.kind,
                     title: node.title,
                     parent_id: node.parent_id,
-                    deleted_at: row.int(2)?,
+                    deleted_at: row.time(2)?,
                     deleted_by: row.id(1)?,
                     below: went.saturating_sub(1),
                 });

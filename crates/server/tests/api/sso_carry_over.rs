@@ -20,6 +20,7 @@ use crate::common::{Client, ROOT_WORKSPACE_ID, TEST_WORKSPACE_ID, TestServer};
 use crate::fake_oidc::{FakeProvider, Person};
 use crate::oidc::{org_of, set_provider};
 use crate::sso_move::{records, server_for_two, settings_of};
+use fvoci_store::testing::time_sql;
 
 /// A browser of somebody who is not signed in: it follows no redirect by itself, keeps
 /// its cookies, and trusts both providers' certificates.
@@ -619,7 +620,10 @@ async fn after_the_keeping_ended_nothing_is_held_or_carried_over() {
                 .json(&json!({ "createdAt": kept_since }));
             Client::send(ended).await.check_no_content();
         } else {
-            let lapse = "UPDATE oidc_former_providers SET expires_at = 1";
+            let lapse = &format!(
+                "UPDATE oidc_former_providers SET expires_at = {}",
+                time_sql(1)
+            );
             let store = ts.app.store().system();
             store.execute_unchecked(lapse).await.expect("lapsed");
         }
@@ -661,7 +665,10 @@ async fn a_return_after_the_keeping_ended_carries_nothing_over() {
     old.sign_in_as(Person::new(ADA, "ada@old.example.com"));
     let carry_over = format!("/auth/oidc/held/carry-over?org={org_id}");
     let back = browser.to_provider(&carry_over).await.expect("started");
-    let lapse = "UPDATE oidc_former_providers SET expires_at = 1";
+    let lapse = &format!(
+        "UPDATE oidc_former_providers SET expires_at = {}",
+        time_sql(1)
+    );
     let store = ts.app.store().system();
     store.execute_unchecked(lapse).await.expect("lapsed");
 
@@ -839,6 +846,55 @@ async fn starting_anew_keeps_the_rules_of_a_first_sign_in() {
     }
     assert_eq!(count(&ts, "users").await, users, "no account made");
     assert_eq!(count(&ts, "oidc_held_sign_ins").await, 0, "each is taken");
+    ts.teardown().await;
+    old.stop();
+    new.stop();
+}
+
+/// A sign-in held while the organization moves keeps the texts of the token as the
+/// sign-in takes them: an address or a name with U+0000 is none, so that the sign-in is
+/// held in PostgreSQL, which keeps U+0000 in no text, as it is in SQLite.
+#[tokio::test]
+async fn a_held_sign_in_keeps_no_text_with_u0000() {
+    let (old, new) = (FakeProvider::start().await, FakeProvider::start().await);
+    let Moved { ts, org_id, .. } = moved(&old, &new).await;
+    let mut named = Person::new("held-nul-name", "held-name@new.example.com");
+    named.name = Some("Na\0me".to_owned());
+    let mut user_named = Person::new("held-nul-user", "held-user@new.example.com");
+    user_named.preferred_username = Some("pre\0ferred".to_owned());
+    for person in [
+        named,
+        Person::new("held-nul-email", "held\0@new.example.com"),
+        user_named,
+    ] {
+        let subject = person.subject.clone();
+        new.sign_in_as(person);
+        let visitor = Visitor::new(&ts, &[&old, &new]);
+        assert_eq!(
+            visitor.sign_in(&org_id).await,
+            held_page(&org_id),
+            "{subject}"
+        );
+    }
+    let mut kept = ts
+        .app
+        .store()
+        .system()
+        .texts_unchecked(
+            "SELECT subject || '|' || email || '|' || name || '|' || preferred_username \
+             FROM oidc_held_sign_ins WHERE subject LIKE 'held-nul-%'",
+        )
+        .await
+        .expect("the held sign-ins are read");
+    kept.sort();
+    assert_eq!(
+        kept,
+        [
+            "held-nul-email||Person held-nul-email|",
+            "held-nul-name|held-name@new.example.com||",
+            "held-nul-user|held-user@new.example.com|Person held-nul-user|",
+        ]
+    );
     ts.teardown().await;
     old.stop();
     new.stop();

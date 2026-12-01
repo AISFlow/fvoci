@@ -366,7 +366,6 @@ describe('the cards a view shows', () => {
       viewType: 'table',
       sort: [],
       filter: { operation: 'and', filters: [] },
-      cardOrder: [],
     },
   } as unknown as BoardView;
 

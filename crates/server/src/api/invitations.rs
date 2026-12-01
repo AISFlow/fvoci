@@ -19,13 +19,13 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use super::auth::address_of;
-use super::contract::params::{AcceptLanguage, InvitationId, PeopleWorkspaceId};
+use super::contract::params::{AcceptLanguage, DeviceTimeZone, InvitationId, PeopleWorkspaceId};
 use super::contract::tag;
 use super::session::optional_session_of;
 use super::signup_cookie::{marker_of, with_marker};
 use super::workspace::{InShared, InWorkspace};
 use super::{
-    ApiResult, OptionalSession, accept_language, created, decode_object, json_response, no_content,
+    ApiResult, OptionalSession, created, decode_object, device, json_response, no_content,
 };
 use crate::app::{Accepting, Admission, App, Inviting};
 use crate::client_address::ClientAddress;
@@ -369,14 +369,16 @@ async fn handle_preview_invitation(
 /// workspace, a private board of its own, unless it has one (`onboard` says more):
 /// written in the language of the account's settings, or else in `language` for an
 /// account made here, if that is English or Korean, or else in the one
-/// `Accept-Language` prefers. An account whose address is confirmed first is given
+/// `Accept-Language` prefers; its dates are those of the day it is for the account, in
+/// the time zone of its settings or, where those leave it to the device, in the one
+/// `X-Fvoci-Time-Zone` says. An account whose address is confirmed first is given
 /// it then (`completeEmailVerification`).
 #[utoipa::path(
     post,
     path = "/invitations/accept",
     operation_id = "acceptInvitation",
     tag = tag::WORKSPACES,
-    params(AcceptLanguage),
+    params(AcceptLanguage, DeviceTimeZone),
     request_body = AcceptInvitation,
     security((), ("sessionCookie" = []), ("bearerToken" = [])),
     responses(
@@ -436,7 +438,7 @@ async fn handle_accept_invitation(
             &request.token,
             accepting,
             address_of(client),
-            accept_language(&headers),
+            &device(&headers),
         )
         .await
         .map_err(|error| error.under(ACCOUNT))?;

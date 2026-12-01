@@ -150,7 +150,7 @@ export function containerActions(
   home: Category,
 ): MenuAction[] {
   const { workspace } = menus;
-  const kind = container.kind ?? 'board';
+  const { kind } = container;
   const wiki = kind === 'wiki';
   const moves = movesOf(workspace, container, home);
   const unjoined = container.id === menus.containerId && menus.openContainerJoinable === true;

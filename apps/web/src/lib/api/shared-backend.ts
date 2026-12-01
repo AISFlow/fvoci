@@ -42,14 +42,19 @@ import {
   cardOf,
   cardOfBlock,
   commentOf,
-  previewsOf,
+  previewEntriesOf,
   viewOf,
   type Schemas,
 } from './convert.ts';
 import { unitDetailOf, unitOf } from './courses.ts';
+import { ClientConfig } from './content-search.ts';
+import { pagesInTurn } from './pages-in-turn.ts';
 import { Http, type ApiPath } from './http.ts';
 import { SHARED_UNIT_REVIEWS } from './unit-reviews.ts';
 import { pageDetailOf, pageOf } from './wikis.ts';
+
+/** The most comments or attachments below a card a page of the link holds. */
+export const SHARED_CHILDREN_PER_PAGE = 100;
 
 /** The place the shared board is shown in: no workspace of anybody's. */
 export const SHARED_PLACE = 'shared';
@@ -103,6 +108,7 @@ export class SharedBackend implements Backend {
   readonly reactions = undefined;
   /** Personal time tracking is strictly owner-only and never available on public links. */
   readonly time = undefined;
+  readonly assistant = undefined;
   /** No search through a public link: the board is all there is to read. */
   readonly search: Backend['search'] = {
     enabled: () => Promise.resolve(false),
@@ -223,6 +229,8 @@ export class SharedBackend implements Backend {
     },
   };
   readonly #http: Http;
+  /** The server's settings for clients, which it gives to anybody (`getClientConfig`). */
+  readonly #config: ClientConfig;
   readonly #containerId: string;
   readonly #readToken: string;
   readonly #settings: AccountSettings;
@@ -241,10 +249,16 @@ export class SharedBackend implements Backend {
     settings: AccountSettings = DEFAULT_ACCOUNT_SETTINGS,
   ) {
     this.#http = new Http(basePath, 'omit');
+    this.#config = new ClientConfig(this.#http);
     this.presence = new SharedPresence(basePath, containerId, readToken);
     this.#containerId = containerId;
     this.#readToken = readToken;
     this.#settings = settings;
+  }
+
+  /** Whether Hangul documents are opened (`allowHwpViewer`), for a reader by the link too. */
+  async allowsHwpViewer(): Promise<boolean> {
+    return (await this.#config.read()).allowHwpViewer;
   }
 
   /** Every address of the reader's is made here: the board's, with the token. */
@@ -327,10 +341,7 @@ export class SharedBackend implements Backend {
 
   async cardPreviews(boardId: string): Promise<Map<string, CardPreview>> {
     this.#only(boardId);
-    const cards = await pagesTogether((paging) =>
-      this.#read<Schemas['Card'][]>('/cards', {}, { ...paging, preview: 'true' }),
-    );
-    return previewsOf(cards);
+    return previewEntriesOf(await this.#read<Schemas['CardPreviewEntry'][]>('/card-previews'));
   }
 
   /** A card with its body: its block, which carries the body a list of cards does not. */
@@ -355,9 +366,17 @@ export class SharedBackend implements Backend {
     return (await this.#children(boardId, cardId, 'attachment')).map(attachmentOf);
   }
 
-  #children(boardId: string, parentId: string, type: string): Promise<Schemas['Block'][]> {
+  /** The comments or the attachments below a card, which the link gives in pages of 100. */
+  #children(
+    boardId: string,
+    parentId: string,
+    type: 'comment' | 'attachment',
+  ): Promise<Schemas['Block'][]> {
     this.#only(boardId);
-    return this.#read<Schemas['Block'][]>('/blocks', {}, { parentId, type });
+    return pagesInTurn(
+      (paging) => this.#read<Schemas['Block'][]>('/blocks', {}, { parentId, type, ...paging }),
+      SHARED_CHILDREN_PER_PAGE,
+    );
   }
 
   fileBytes(containerId: string, fileId: string, signal?: AbortSignal): Promise<Blob> {
@@ -456,6 +475,7 @@ export class SharedBackend implements Backend {
   duplicateCard: Backend['duplicateCard'] = refused;
   moveViewCards: Backend['moveViewCards'] = refused;
   batchPatchCards: Backend['batchPatchCards'] = refused;
+  revertCards: Backend['revertCards'] = refused;
   batchDeleteCards: Backend['batchDeleteCards'] = refused;
   batchRestoreCards: Backend['batchRestoreCards'] = refused;
   patchCard: Backend['patchCard'] = refused;

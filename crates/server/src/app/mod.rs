@@ -7,6 +7,7 @@ mod accept_language;
 mod access;
 mod account_deletion;
 mod account_erasure;
+mod ai;
 mod api_tokens;
 mod audience;
 mod auth;
@@ -17,6 +18,7 @@ mod body_markdown;
 mod body_versions;
 mod caller;
 mod card_filters;
+mod card_reverts;
 mod card_writes;
 mod cards;
 mod category;
@@ -76,11 +78,16 @@ mod server_lock;
 mod slots;
 mod snapshots;
 
-pub use board_ops::BoardStart;
+pub use accept_language::Device;
+pub use board_ops::{
+    BoardStart, DELETE_CARDS_DENIED, DUPLICATE_CARD_DENIED, MOVE_CARDS_DENIED, PATCH_CARDS_DENIED,
+    RESTORE_CARDS_DENIED,
+};
 pub use board_parts::{
     ATTACH_DENIED, ATTACHMENTS_DENIED, CREATE_VIEW_DENIED, DUPLICATE_VIEW_DENIED, MOVE_VIEW_DENIED,
     VIEWS_DENIED,
 };
+pub use card_reverts::REVERT_CARDS_DENIED;
 pub use card_writes::{CREATE_CARD_DENIED, NewCardRequest, PATCH_CARD_DENIED};
 pub(crate) use changes::Changes;
 pub use comments::is_comment_on;
@@ -119,6 +126,7 @@ mod workspace_members;
 mod workspaces;
 
 pub use access::{ContainerAccess, DeletedContainerAccess, as_managed};
+pub use ai::{Assisting, Suggesting, ai_key_context};
 pub use audience::{Audience, Former, UnsaidByLink};
 pub use blocks::ChangeNotification;
 pub(crate) use body_markdown::comment_text_of_markdown;
@@ -193,7 +201,7 @@ use crate::auth::hash_queue::HashQueue;
 use crate::auth::limiter::{Limits, LoginLimiter};
 use crate::auth::oidc::fetch::{Addresses, Fetcher};
 use crate::collab::Collab;
-use crate::config::{Configuration, Settings};
+use crate::config::{Configuration, LegalUrl, Settings};
 use crate::error::{AppError, Reason};
 use crate::metrics::{Metrics, OpenUploads, Pool};
 use crate::realtime::Hub;
@@ -345,6 +353,8 @@ struct Inner {
     file_leases: file_leases::FileLeases,
     /// The search of bodies, on the search server if one is configured.
     search: Search,
+    /// The AI assistant's client of the provider, and its limits.
+    assistant: crate::ai::Assistant,
     /// Optional fixed Unix timestamp in milliseconds for deterministic schedule timezone tests.
     #[cfg(feature = "test-util")]
     schedule_now_millis: std::sync::Mutex<Option<i64>>,
@@ -403,9 +413,11 @@ impl App {
             |capacity: u32| slots::Slots::new(usize::try_from(capacity).unwrap_or(usize::MAX));
         let exports = slots(config.max_concurrent_exports);
         let imports = slots(config.max_concurrent_imports);
-        let collab = Collab::new(&config.collab)
+        let collab = Collab::with_metrics(&config.collab, &metrics)
             .context("unable to find the executable to start the collab workers from")?;
         let search = Search::from_config(&config.search).context("unable to set up the search")?;
+        let assistant = crate::ai::Assistant::new(config.ai.service()?)
+            .context("unable to set up the AI assistant")?;
         // From before the first request: what changes is noted for the search server.
         if search.configured() {
             store.keep_search_outbox();
@@ -449,6 +461,7 @@ impl App {
                 shared_reads: SharedReads::default(),
                 file_leases: file_leases::FileLeases::default(),
                 search,
+                assistant,
                 #[cfg(feature = "test-util")]
                 schedule_now_millis: std::sync::Mutex::default(),
             }),
@@ -805,6 +818,10 @@ impl App {
         }
         let (exports, imports) = self.archives_running();
         metrics.set_archives_running(exports, imports);
+        // The queues' places are semaphores: what they say is what is queued, to the
+        // message, and no count of ours can drift from it.
+        let unsent = self.unsent_mail();
+        metrics.set_mail_queue(unsent.recovery, unsent.invitations);
         let pool = self.store().pool_status();
         metrics.set_pool(Pool {
             connections: pool.connections,
@@ -852,6 +869,8 @@ impl App {
     pub fn client_config(&self) -> ClientConfig {
         let config = self.config();
         let limits = self.limits();
+        let legal = self.settings().legal();
+        let link = |url: Option<&LegalUrl>| url.map(|url| url.as_str().to_owned());
         ClientConfig {
             allow_public_links: config.allow_public_links,
             name_display: config.name_display.clone(),
@@ -862,6 +881,9 @@ impl App {
             // Every server searches bodies: on its search server, or on its database
             // where none is configured. One that cannot hold the index answers 503.
             search_enabled: true,
+            terms_url: link(legal.terms.as_ref()),
+            privacy_url: link(legal.privacy.as_ref()),
+            allow_hwp_viewer: config.legal.allow_hwp_viewer,
         }
     }
 

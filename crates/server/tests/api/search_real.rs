@@ -1,29 +1,39 @@
 //! The search of what cards say against a real search server: Elasticsearch or
-//! `OpenSearch` with the nori plugin, named by the environment. Ignored unless asked for:
+//! `OpenSearch` with the nori plugin, or Meilisearch, named by the environment. Ignored
+//! unless asked for:
 //!
 //! ```text
 //! FVOCI_SEARCH_TEST_URL=http://127.0.0.1:19207 \
 //!   cargo test -p fvoci-server --test api search_real -- --ignored --nocapture
+//!
+//! FVOCI_SEARCH_TEST_ENGINE=meilisearch FVOCI_SEARCH_TEST_API_KEY=<key> \
+//! FVOCI_SEARCH_TEST_URL=http://127.0.0.1:19217 \
+//!   cargo test -p fvoci-server --test api search_real -- --ignored --nocapture
 //! ```
 //!
-//! With `FVOCI_SEARCH_TEST_USERNAME` and `FVOCI_SEARCH_TEST_PASSWORD` the server signs
-//! in with them. The test makes an index of its own name and removes it at the end. It
-//! writes cards of a board and pages of a wiki through the API, waits until the server
-//! has sent them, and asks the questions of [`QUESTIONS`]: the ones marked as required
-//! must find their card or page, and all of them are written, with what they found, to
-//! the file `FVOCI_SEARCH_TEST_REPORT` names (a table, for the record of what nori finds
-//! as it is configured here). Then a page, the board and the wiki go to the trash, and
-//! their documents with them.
+//! `FVOCI_SEARCH_TEST_ENGINE` is `opensearch` (the default) or `meilisearch`. With
+//! `FVOCI_SEARCH_TEST_USERNAME` and `FVOCI_SEARCH_TEST_PASSWORD` the server signs in with
+//! them (not to Meilisearch); with `FVOCI_SEARCH_TEST_API_KEY` by a key (`ApiKey` to the
+//! first, `Bearer` to the second). The test makes an index of its own name and removes
+//! it at the end. It writes cards of a board and pages of a wiki through the API, waits
+//! until the server has sent them, and asks the questions of [`QUESTIONS`]: the ones
+//! marked as required must find their card or page, and all of them are written, with
+//! what they found, to the file `FVOCI_SEARCH_TEST_REPORT` names (a table, for the
+//! record of what the search server finds as it is configured here). A card of the
+//! root workspace shows that the workspaces are searched apart. Then a page, the boards
+//! and the wiki go to the trash, and their documents with them.
 
 use std::fmt::Write as _;
 use std::time::Duration;
 
-use fvoci_model::{Container, ContainerKind, ContainerVisibility, SearchHit, SearchKind, new_id};
+use fvoci_model::{
+    Card, Container, ContainerKind, ContainerVisibility, SearchHit, SearchKind, new_id,
+};
 use fvoci_server::config::search::SearchSettings;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::boards::new_board;
-use crate::common::{Setup, TEST_WORKSPACE_ID, TEST_WS, TestServer};
+use crate::common::{ROOT_WORKSPACE_ID, ROOT_WS, Setup, TEST_WORKSPACE_ID, TEST_WS, TestServer};
 use crate::content_search::{new_card, search};
 use crate::search_pages::{new_page, new_wiki};
 
@@ -101,7 +111,7 @@ enum Expect {
 }
 
 /// The questions: what is typed, what it is to find, and what it tries.
-const QUESTIONS: [(&str, Expect, &str); 32] = [
+const QUESTIONS: [(&str, Expect, &str); 34] = [
     (
         "환불 규정",
         Expect::Required("고객 응대 안내"),
@@ -206,10 +216,42 @@ const QUESTIONS: [(&str, Expect, &str); 32] = [
     ),
     ("환급", Expect::Nothing, "글자가 비슷한 다른 낱말"),
     ("배", Expect::Nothing, "낱말의 첫 글자"),
+    (
+        "?",
+        Expect::Nothing,
+        "낱말 없이 부호뿐: 낱말이 없는 질의는 모든 문서를 돌려주면 안 된다",
+    ),
+    ("...", Expect::Nothing, "낱말 없이 부호뿐(여럿)"),
 ];
 
 fn env(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|value| !value.is_empty())
+}
+
+/// Which search server the test is run against.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Engine {
+    OpenSearch,
+    Meilisearch,
+}
+
+impl Engine {
+    fn from_env() -> Self {
+        match env("FVOCI_SEARCH_TEST_ENGINE").as_deref() {
+            None | Some("opensearch") => Self::OpenSearch,
+            Some("meilisearch") => Self::Meilisearch,
+            Some(other) => {
+                panic!("FVOCI_SEARCH_TEST_ENGINE is opensearch or meilisearch, not {other:?}")
+            }
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::OpenSearch => "opensearch",
+            Self::Meilisearch => "meilisearch",
+        }
+    }
 }
 
 /// A request to the search server itself, signed in as the server is.
@@ -221,15 +263,60 @@ fn direct(
     let request = reqwest::Client::new()
         .request(method, format!("{}{path}", settings.search_url))
         .timeout(Duration::from_secs(30));
-    if settings.search_username.is_empty() {
+    if !settings.search_api_key.is_empty() {
+        let scheme = if settings.search_engine == "meilisearch" {
+            "Bearer"
+        } else {
+            "ApiKey"
+        };
+        request.header(
+            "authorization",
+            format!("{scheme} {}", settings.search_api_key),
+        )
+    } else if settings.search_username.is_empty() {
         request
     } else {
         request.basic_auth(&settings.search_username, Some(&settings.search_password))
     }
 }
 
+/// What the search server says it is: its distribution and version.
+async fn flavor(settings: &SearchSettings, engine: Engine) -> String {
+    match engine {
+        Engine::OpenSearch => {
+            let version: Value = direct(settings, reqwest::Method::GET, "/")
+                .send()
+                .await
+                .expect("the search server answers")
+                .json()
+                .await
+                .expect("what it is");
+            format!(
+                "{} {}",
+                version["version"]["distribution"]
+                    .as_str()
+                    .unwrap_or("elasticsearch"),
+                version["version"]["number"].as_str().unwrap_or("?")
+            )
+        }
+        Engine::Meilisearch => {
+            let version: Value = direct(settings, reqwest::Method::GET, "/version")
+                .send()
+                .await
+                .expect("the search server answers")
+                .json()
+                .await
+                .expect("what it is");
+            format!(
+                "meilisearch {}",
+                version["pkgVersion"].as_str().unwrap_or("?")
+            )
+        }
+    }
+}
+
 /// Has the upkeep send what changed until nothing is left, and the index show it.
-async fn sent_and_shown(th: &TestServer, settings: &SearchSettings) {
+async fn sent_and_shown(th: &TestServer, settings: &SearchSettings, engine: Engine) {
     let everyone = th.app.housekeeping();
     for _ in 0..50 {
         fvoci_server::search::tend(&th.app).await;
@@ -239,28 +326,97 @@ async fn sent_and_shown(th: &TestServer, settings: &SearchSettings) {
         }
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
-    let index = &settings.search_index;
-    direct(
-        settings,
-        reqwest::Method::POST,
-        &format!("/{index}/_refresh"),
-    )
-    .send()
-    .await
-    .expect("the index is refreshed");
-}
-
-/// How many documents the index of the test holds.
-async fn count(settings: &SearchSettings) -> usize {
-    let index = &settings.search_index;
-    let counted: Value = direct(settings, reqwest::Method::GET, &format!("/{index}/_count"))
+    // Meilisearch shows a write when its task has succeeded, which the upkeep waits for.
+    if engine == Engine::OpenSearch {
+        let index = &settings.search_index;
+        direct(
+            settings,
+            reqwest::Method::POST,
+            &format!("/{index}/_refresh"),
+        )
         .send()
         .await
-        .expect("the search server counts")
-        .json()
-        .await
-        .expect("a count");
-    usize::try_from(counted["count"].as_u64().expect("a number")).expect("a count")
+        .expect("the index is refreshed");
+    }
+}
+
+/// How many documents of cards and pages the index of the test holds.
+async fn count(settings: &SearchSettings, engine: Engine) -> usize {
+    let index = &settings.search_index;
+    match engine {
+        Engine::OpenSearch => {
+            let counted: Value =
+                direct(settings, reqwest::Method::GET, &format!("/{index}/_count"))
+                    .send()
+                    .await
+                    .expect("the search server counts")
+                    .json()
+                    .await
+                    .expect("a count");
+            usize::try_from(counted["count"].as_u64().expect("a number")).expect("a count")
+        }
+        Engine::Meilisearch => {
+            let stats: Value = direct(
+                settings,
+                reqwest::Method::GET,
+                &format!("/indexes/{index}/stats"),
+            )
+            .send()
+            .await
+            .expect("the search server counts")
+            .json()
+            .await
+            .expect("the statistics");
+            let all = usize::try_from(stats["numberOfDocuments"].as_u64().expect("a number"))
+                .expect("a count");
+            // The document that marks the index is no card and no page.
+            all.checked_sub(1).expect("the marker is there")
+        }
+    }
+}
+
+/// Removes the index of the test, and waits until it is gone.
+async fn remove_index(settings: &SearchSettings, engine: Engine) {
+    let index = &settings.search_index;
+    match engine {
+        Engine::OpenSearch => {
+            let removed = direct(settings, reqwest::Method::DELETE, &format!("/{index}"))
+                .send()
+                .await
+                .expect("the index of the test is removed");
+            assert!(removed.status().is_success(), "{}", removed.status());
+        }
+        Engine::Meilisearch => {
+            let queued: Value = direct(
+                settings,
+                reqwest::Method::DELETE,
+                &format!("/indexes/{index}"),
+            )
+            .send()
+            .await
+            .expect("the index of the test is removed")
+            .json()
+            .await
+            .expect("a task");
+            let task = queued["taskUid"].as_u64().expect("a task number");
+            for _ in 0..100 {
+                let state: Value =
+                    direct(settings, reqwest::Method::GET, &format!("/tasks/{task}"))
+                        .send()
+                        .await
+                        .expect("the task is asked about")
+                        .json()
+                        .await
+                        .expect("its state");
+                match state["status"].as_str() {
+                    Some("succeeded") => return,
+                    Some("failed" | "canceled") => panic!("the index was not removed: {state}"),
+                    _ => tokio::time::sleep(Duration::from_millis(100)).await,
+                }
+            }
+            panic!("the index of the test was not removed in time");
+        }
+    }
 }
 
 /// A snippet with what matched between brackets.
@@ -275,68 +431,33 @@ fn shown(hit: &SearchHit) -> String {
     })
 }
 
-#[tokio::test]
-#[ignore = "needs a search server with nori, named by FVOCI_SEARCH_TEST_URL"]
-#[expect(
-    clippy::too_many_lines,
-    reason = "one run against one search server: write, wait, ask, record"
-)]
-async fn korean_questions_find_their_cards_on_a_real_search_server() {
-    let url = env("FVOCI_SEARCH_TEST_URL").expect("FVOCI_SEARCH_TEST_URL names the search server");
-    let settings = SearchSettings {
-        search_url: url,
-        search_username: env("FVOCI_SEARCH_TEST_USERNAME").unwrap_or_default(),
-        search_password: env("FVOCI_SEARCH_TEST_PASSWORD").unwrap_or_default(),
-        search_index: format!("fvoci-test-{}", &new_id()[24..]),
-        search_requests_per_second: 0,
-        upkeep_by_hand: true,
-        ..SearchSettings::default()
-    };
-    let version: Value = direct(&settings, reqwest::Method::GET, "/")
-        .send()
-        .await
-        .expect("the search server answers")
-        .json()
-        .await
-        .expect("what it is");
-    let flavor = format!(
-        "{} {}",
-        version["version"]["distribution"]
-            .as_str()
-            .unwrap_or("elasticsearch"),
-        version["version"]["number"].as_str().unwrap_or("?")
-    );
-    let th = Setup::native()
-        .search(settings.clone())
-        .start()
-        .await
-        .init_basic()
-        .await;
-    fvoci_server::search::tend(&th.app).await;
-    let board: Container = th
-        .client
-        .create_board(&new_board(
-            TEST_WORKSPACE_ID,
-            ContainerVisibility::Private,
-            "한국어",
-        ))
-        .await
-        .created_json();
-    let wiki = new_wiki(&th.client).await;
-    let mut refund_page = String::new();
+/// The titles of what a search found.
+fn titles(hits: &[SearchHit]) -> Vec<&str> {
+    hits.iter().map(|hit| hit.title.as_str()).collect()
+}
+
+/// The cards of a board and the pages of a wiki that [`WRITTEN`] lists, through the API:
+/// the identifier of the first page, which the test trashes by itself.
+async fn write_the_world(th: &TestServer, board: &Container, wiki: &str) -> String {
+    let mut first_page = String::new();
     for (title, text) in WRITTEN {
         if PAGES.contains(&title) {
-            let page = new_page(&th.client, &wiki, "", title, text).await;
-            if refund_page.is_empty() {
-                refund_page = page.id;
+            let page = new_page(&th.client, wiki, "", title, text).await;
+            if first_page.is_empty() {
+                first_page = page.id;
             }
         } else {
             new_card(&th.client, &board.id, title, text).await;
         }
     }
+    first_page
+}
+
+/// A card with a body as long as one may be, whose last word is [`END_OF_THE_LONGEST`].
+async fn write_the_longest_body(th: &TestServer, board: &Container) {
     // A body as long as one may be: longer than what the highlighter of either search
     // server reads unless the index says otherwise.
-    let word = " zyzzyva";
+    let word = format!(" {END_OF_THE_LONGEST}");
     let line = "refund policy words ";
     // The JSON around the text of a body of one paragraph.
     let frame =
@@ -347,18 +468,52 @@ async fn korean_questions_find_their_cards_on_a_real_search_server() {
         line.repeat(room / line.len()),
         "x".repeat(room % line.len())
     );
-    assert_eq!(long.len() + frame.len(), fvoci_model::BODY_MAX_BYTES);
+    assert_eq!(
+        long.len() + frame.len(),
+        fvoci_model::BODY_MAX_BYTES,
+        "a body as long as one may be"
+    );
     new_card(&th.client, &board.id, "긴 본문", &long).await;
-    sent_and_shown(&th, &settings).await;
-    let in_the_long_one: Vec<SearchHit> = search(&th.client, TEST_WS, "zyzzyva").await.ok_json();
+}
 
+/// The last word of the longest body.
+const END_OF_THE_LONGEST: &str = "zyzzyva";
+
+/// The word that a card of each of two workspaces holds.
+const ISOLATED: &str = "격리실험";
+
+/// A card of the root workspace and a card of the test workspace that hold the same
+/// word, each found in its own workspace and never in the other. The root workspace's
+/// board: for the test to trash.
+async fn write_two_workspaces(th: &TestServer, board: &Container) -> Container {
+    let root = th
+        .create_board(ROOT_WORKSPACE_ID, ContainerVisibility::Private)
+        .await;
+    let body = json!({"type": "doc", "content": [
+        {"type": "paragraph", "content": [{"type": "text", "text": ISOLATED}]},
+    ]});
+    let _: Card = th
+        .client
+        .post(
+            &format!("{ROOT_WS}/boards/{}/cards", root.id),
+            &json!({"title": "다른 워크스페이스의 카드", "body": body}),
+        )
+        .await
+        .created_json();
+    new_card(&th.client, &board.id, "이 워크스페이스의 카드", ISOLATED).await;
+    root
+}
+
+/// Asks the questions of [`QUESTIONS`]: the table of what they found, and the questions
+/// that missed what they were required to find.
+async fn ask_the_questions(th: &TestServer, flavor: &str) -> (String, Vec<&'static str>) {
     let mut table = format!(
         "### {flavor}\n\n| 질문 | 보려는 것 | 찾을 것 | 바란 대로인가 | 찾은 것(순서대로) | 조각 |\n|---|---|---|---|---|---|\n"
     );
     let mut missed = Vec::new();
     for (question, expect, tries) in QUESTIONS {
         let hits: Vec<SearchHit> = search(&th.client, TEST_WS, question).await.ok_json();
-        let titles: Vec<&str> = hits.iter().map(|hit| hit.title.as_str()).collect();
+        let found = titles(&hits);
         let (wanted, required) = match expect {
             Expect::Required(title) => (title, true),
             Expect::Hoped(title) => (title, false),
@@ -370,7 +525,7 @@ async fn korean_questions_find_their_cards_on_a_real_search_server() {
                     table,
                     "| {question} | {tries} | (없음) | {} | {} | |",
                     if hits.is_empty() { "예" } else { "아니오" },
-                    titles.join(", "),
+                    found.join(", "),
                 );
                 continue;
             }
@@ -391,60 +546,140 @@ async fn korean_questions_find_their_cards_on_a_real_search_server() {
             "| {question} | {tries} | {wanted} ({word}){} | {} | {} | {} |",
             if required { "" } else { ", 바람" },
             if hit.is_some() { "예" } else { "아니오" },
-            titles.join(", "),
+            found.join(", "),
             hit.map_or_default(shown),
         );
     }
+    (table, missed)
+}
+
+#[tokio::test]
+#[ignore = "needs a search server, named by FVOCI_SEARCH_TEST_URL"]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one run against one search server: write, wait, ask, record"
+)]
+async fn korean_questions_find_their_cards_on_a_real_search_server() {
+    let engine = Engine::from_env();
+    let url = env("FVOCI_SEARCH_TEST_URL").expect("FVOCI_SEARCH_TEST_URL names the search server");
+    let settings = SearchSettings {
+        search_url: url,
+        search_engine: engine.name().to_owned(),
+        search_username: env("FVOCI_SEARCH_TEST_USERNAME").unwrap_or_default(),
+        search_password: env("FVOCI_SEARCH_TEST_PASSWORD").unwrap_or_default(),
+        search_api_key: env("FVOCI_SEARCH_TEST_API_KEY").unwrap_or_default(),
+        search_index: format!("fvoci-test-{}", &new_id()[24..]),
+        search_requests_per_second: 0,
+        upkeep_by_hand: true,
+        ..SearchSettings::default()
+    };
+    let flavor = flavor(&settings, engine).await;
+    let th = Setup::native()
+        .search(settings.clone())
+        .start()
+        .await
+        .init_basic()
+        .await;
+    fvoci_server::search::tend(&th.app).await;
+    let board: Container = th
+        .client
+        .create_board(&new_board(
+            TEST_WORKSPACE_ID,
+            ContainerVisibility::Private,
+            "한국어",
+        ))
+        .await
+        .created_json();
+    let wiki = new_wiki(&th.client).await;
+    let refund_page = write_the_world(&th, &board, &wiki).await;
+    write_the_longest_body(&th, &board).await;
+    let root_board = write_two_workspaces(&th, &board).await;
+    sent_and_shown(&th, &settings, engine).await;
+    let at_the_end: Vec<SearchHit> = search(&th.client, TEST_WS, END_OF_THE_LONGEST)
+        .await
+        .ok_json();
+    let at_the_start: Vec<SearchHit> = search(&th.client, TEST_WS, "refund").await.ok_json();
+    let here: Vec<SearchHit> = search(&th.client, TEST_WS, ISOLATED).await.ok_json();
+    let there: Vec<SearchHit> = search(&th.client, ROOT_WS, ISOLATED).await.ok_json();
+
+    let (mut table, missed) = ask_the_questions(&th, &flavor).await;
     // The case the search was asked for, with the piece of the body that matched.
     let refund: Vec<SearchHit> = search(&th.client, TEST_WS, "환불 규정").await.ok_json();
-    // Its page goes to the trash, and then the board and the wiki with the others: the
+    // Its page goes to the trash, and then the boards and the wiki with the others: the
     // search server holds none of them any more.
     th.client
         .delete(&format!("{TEST_WS}/wikis/{wiki}/pages/{refund_page}"))
         .await
         .check_no_content();
-    sent_and_shown(&th, &settings).await;
+    sent_and_shown(&th, &settings, engine).await;
     let trashed: Vec<SearchHit> = search(&th.client, TEST_WS, "환불 규정").await.ok_json();
-    let others = count(&settings).await;
+    let others = count(&settings, engine).await;
     for container in [&board.id, &wiki] {
         th.client
             .delete(&format!("{TEST_WS}/containers/{container}"))
             .await
             .check_no_content();
     }
-    sent_and_shown(&th, &settings).await;
-    let none = count(&settings).await;
-    let removed = direct(
-        &settings,
-        reqwest::Method::DELETE,
-        &format!("/{}", settings.search_index),
-    )
-    .send()
-    .await
-    .expect("the index of the test is removed");
+    th.client
+        .delete(&format!("{ROOT_WS}/containers/{}", root_board.id))
+        .await
+        .check_no_content();
+    sent_and_shown(&th, &settings, engine).await;
+    let none = count(&settings, engine).await;
+    remove_index(&settings, engine).await;
     th.teardown().await;
 
+    table.push_str("\nThe longest body and the workspaces:\n\n| search | found |\n|---|---|\n");
+    for (what, hits) in [
+        ("refund (the start of the longest body)", &at_the_start),
+        ("zyzzyva (the last word of the longest body)", &at_the_end),
+        (ISOLATED, &here),
+        ("(the same, searched in the root workspace)", &there),
+    ] {
+        let _ = writeln!(table, "| {what} | {} |", titles(hits).join(", "));
+    }
     if let Some(report) = env("FVOCI_SEARCH_TEST_REPORT") {
         std::fs::write(&report, &table).expect("the table is written");
     }
-    assert!(removed.status().is_success(), "{}", removed.status());
-    assert_eq!(
-        in_the_long_one
-            .iter()
-            .map(|hit| hit.title.as_str())
-            .collect::<Vec<_>>(),
-        ["긴 본문"],
-        "a word at the end of the longest body is found, and the search answered"
-    );
+    // The first words of the longest body are found, and shown in a piece of it.
+    assert_eq!(titles(&at_the_start), ["긴 본문"], "on {flavor}");
     assert!(
-        in_the_long_one[0].snippet.iter().any(|part| part.matched),
+        at_the_start[0].snippet.iter().any(|part| part.matched),
         "and marked in its piece"
     );
+    let shown_chars: usize = at_the_start[0]
+        .snippet
+        .iter()
+        .map(|part| part.text.chars().count())
+        .sum();
+    assert!(
+        shown_chars < 1000,
+        "a piece, not the body: {shown_chars} characters"
+    );
+    match engine {
+        Engine::OpenSearch => {
+            assert_eq!(
+                titles(&at_the_end),
+                ["긴 본문"],
+                "a word at the end of the longest body is found, and the search answered"
+            );
+            assert!(
+                at_the_end[0].snippet.iter().any(|part| part.matched),
+                "and marked in its piece"
+            );
+        }
+        // Meilisearch indexes the first 65,535 words of an attribute: the search is
+        // answered, and finds the word where it is within them only.
+        Engine::Meilisearch => assert!(at_the_end.len() <= 1, "{at_the_end:?}"),
+    }
+    assert_eq!(titles(&here), ["이 워크스페이스의 카드"], "on {flavor}");
+    assert_eq!(titles(&there), ["다른 워크스페이스의 카드"], "on {flavor}");
     assert_eq!(trashed, [], "a page in the trash is found no more");
     assert_eq!(
         others,
-        WRITTEN.len(),
-        "its document was removed, and no other"
+        WRITTEN.len() + 2,
+        "the document of the page in the trash was removed, and no other: the longest \
+         body and the two of the workspaces are the two more"
     );
     assert_eq!(
         none, 0,

@@ -49,7 +49,36 @@ async function openTaskCard(page: Page): Promise<string> {
   await page.goto(boardPath(place.boardId, place.viewId, place.cardId));
   await expect(page.getByTestId('card-dialog')).toBeVisible();
   await expect(page.getByTestId('card-comments')).toBeVisible();
+  await expect(page.getByTestId('card-body')).toHaveAttribute('data-editor', 'ready');
   return place.cardId;
+}
+
+/** Holds the next upload under way until aborted by stopping it or released, without a clock race. */
+async function holdNextUpload(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const { backend } = (window as unknown as { fvociDev: Dev }).fvociDev as unknown as {
+      backend: DevBackend & {
+        upload: (id: string, file: File, options?: { signal?: AbortSignal }) => Promise<unknown>;
+      };
+    };
+    const refusal = await backend.card('nowhere', 'nothing').catch((error: unknown) => error);
+    const BackendError = (refusal as { constructor: new (status: number, body: object) => Error })
+      .constructor;
+    const original = backend.upload.bind(backend);
+    backend.upload = (id, uploaded, options) => {
+      backend.upload = original;
+      return new Promise((_resolve, reject) => {
+        const abort = (): void => {
+          reject(new BackendError(0, { detail: 'the call was given up' }));
+        };
+        if (options?.signal?.aborted) {
+          abort();
+          return;
+        }
+        options?.signal?.addEventListener('abort', abort, { once: true });
+      });
+    };
+  });
 }
 
 async function latency(page: Page, milliseconds: number): Promise<void> {
@@ -219,7 +248,7 @@ test('the keyboard reaches the stack over the card’s dialog by F8; Escape goes
   await openTaskCard(page);
   const attached = page.getByTestId('card-attachments').locator('[data-attachment]');
   const before = await attached.count();
-  await latency(page, 1500);
+  await holdNextUpload(page);
   await page.getByTestId('attach-input').setInputFiles([file('keys.txt')]);
   const card = cardOf(page, 'keys.txt');
   await expect(card).toBeVisible();
@@ -241,7 +270,9 @@ test('the keyboard reaches the stack over the card’s dialog by F8; Escape goes
 
   // Stopped with the keyboard alone.
   await page.keyboard.press('F8');
+  await expect(close).toBeFocused();
   await page.keyboard.press('Enter');
+  await expect(card.getByRole('button', { name: 'Keep going' })).toBeFocused();
   await page.keyboard.press('Shift+Tab');
   await expect(card.getByRole('button', { name: 'Stop', exact: true })).toBeFocused();
   await page.keyboard.press('Enter');
@@ -249,7 +280,6 @@ test('the keyboard reaches the stack over the card’s dialog by F8; Escape goes
   // The focus is not left on the page, from where Escape would close the dialog: it is back.
   await expect(field).toBeFocused();
   await expect(page.getByTestId('card-dialog')).toBeVisible();
-  await latency(page, 40);
   await expect(page.getByTestId('card-uploads').locator('[data-upload]')).toHaveCount(0);
   await expect(attached).toHaveCount(before);
 

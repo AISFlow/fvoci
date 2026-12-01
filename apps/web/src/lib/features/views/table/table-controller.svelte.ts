@@ -27,7 +27,7 @@ import {
   type PropertyTemplate,
   type PropertyValue,
 } from '$lib/logic/wire.ts';
-import type { BoardStore } from '$lib/state/index.ts';
+import { newCardDraft, type BoardStore } from '$lib/state/index.ts';
 
 import { activationOf, Selection } from '../selection.svelte.ts';
 
@@ -358,6 +358,7 @@ export class TableController {
     const properties: Record<string, PropertyValue> = propertiesThatMeetFilterGroup(
       view.fields.filter,
       board.board.cardProperties,
+      board.workspace.me?.id,
     );
     const groupBy = this.groupBy;
     if (list?.group && groupBy && !this.#groupFixed) {
@@ -370,10 +371,7 @@ export class TableController {
       }
       if (list.collapsed) this.toggleGroup(list);
     }
-    const draft = Object.fromEntries(
-      Object.entries(properties).filter(([, value]) => value !== ''),
-    );
-    const card = await board.createCard({ properties: draft });
+    const card = await board.createCard(await newCardDraft(board, view, properties));
     if (card) {
       await tick();
       this.editing.start(card.id, TITLE_COLUMN_ID);

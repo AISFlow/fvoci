@@ -8,7 +8,7 @@
 use fvoci_model::{ContainerKind, SearchKind};
 
 use crate::Store;
-use crate::db::{Dialect, FromRow, Id, Row, Scope, Sql};
+use crate::db::{FromRow, Id, Row, Scope, Sql};
 use crate::error::StoreError;
 
 /// Bounded parameters however many identifiers are asked for.
@@ -49,10 +49,7 @@ const DOCUMENT_COLUMNS: &str = "b.id, w.org_id, bo.workspace_id, b.container_id,
 /// a template of its board's cards). What is in the trash is no block, and has none. More `AND` conditions on `b` may follow.
 pub(crate) fn select_documents(scope: &Scope<'_>, columns: &'static str) -> Sql {
     // Only the JSON `true`, as `block_derived` reads it: not `1`, nor `"true"`.
-    let no_template = match scope.dialect() {
-        Dialect::Sqlite => "json_type(b.fields, '$.isTemplate') IS NOT 'true'",
-        Dialect::Postgres => "(b.fields->'isTemplate')::text IS DISTINCT FROM 'true'",
-    };
+    let no_template = scope.json_is_not_true("b.fields", fvoci_model::TEMPLATE_FIELD);
     let mut sql = scope.sql([
         "SELECT ",
         columns,
@@ -61,11 +58,9 @@ pub(crate) fn select_documents(scope: &Scope<'_>, columns: &'static str) -> Sql 
     sql.push(&scope.same_organization(&[("bo", "b")]))
         .push(" JOIN workspaces AS w ON w.id = bo.workspace_id")
         .push(&scope.same_organization(&[("w", "bo")]))
-        .push([
-            " WHERE bo.is_template = false AND bo.is_builtin = false AND ",
-            no_template,
-            " AND b.type IN (",
-        ])
+        .push(" WHERE bo.is_template = false AND bo.is_builtin = false AND ")
+        .push(&no_template)
+        .push(" AND b.type IN (")
         .bind_list(
             SearchKind::ALL
                 .iter()

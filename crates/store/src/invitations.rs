@@ -19,7 +19,7 @@ use fvoci_model::{
 use crate::accounts::{self, Which};
 use crate::audit::{self, AuditEntry};
 use crate::containers::{find_member, save_member};
-use crate::db::{FromRow, Id, LockRank, OptId, Param, Row, RowLock, Scope, Sql};
+use crate::db::{FromRow, Id, LockRank, OptId, Param, Row, RowLock, Scope, Sql, Time};
 use crate::error::{StoreError, Taken};
 use crate::link_locks::{self, Turn};
 use crate::trash::{self, TrashedRoles};
@@ -187,8 +187,8 @@ impl Store {
                 .push_bind(", ", Param::OptText(container_role.map(str::to_owned)))
                 .push_bind(", ", link.token_hash)
                 .push_bind(", ", Id(link.created_by))
-                .push_bind(", ", link.now)
-                .push_bind(", ", link.expires_at)
+                .push_bind(", ", Time(link.now))
+                .push_bind(", ", Time(link.expires_at))
                 .push_bind(", ", Param::OptInt(link.max_uses))
                 .push_bind(
                     ", ",
@@ -275,13 +275,13 @@ impl Store {
             // a registration by the link, and a deletion of their board.
             link_locks::hold_links_of_organization(scope).await?;
             let mut sql = scope.sql("UPDATE invitations AS i SET revoked_at = ");
-            sql.bind(now.max(1))
+            sql.bind(Time(now))
                 .push_bind(" WHERE i.id = ", Id(invitation_id))
                 .push_bind(" AND i.workspace_id = ", Id(workspace_id))
                 .push_bind(" AND i.org_id = ", scope.org()?)
                 // A used link may still have children to go with it.
-                .push_bind(" AND i.revoked_at = ", 0_i64)
-                .push_bind(" AND i.expires_at > ", now);
+                .push(" AND i.revoked_at IS NULL")
+                .push_bind(" AND i.expires_at > ", Time(now));
             if let Some(user_id) = created_by {
                 sql.push_bind(" AND i.created_by = ", Id(user_id));
             }
@@ -289,7 +289,7 @@ impl Store {
                 return Ok(false);
             }
             let mut sql = scope.sql("UPDATE invitations AS i SET revoked_at = ");
-            sql.bind(now.max(1))
+            sql.bind(Time(now))
                 .push_bind(" WHERE i.parent_id = ", Id(invitation_id))
                 .push_bind(" AND i.org_id = ", scope.org()?)
                 .push_bind(" AND i.uses = ", 0_i64);
@@ -322,8 +322,8 @@ impl Store {
             ]);
             sql.bind(scope.org()?)
                 .push_bind(" AND i.token_hash = ", token_hash)
-                .push_bind(" AND i.revoked_at = ", 0_i64)
-                .push_bind(" AND i.expires_at > ", now);
+                .push(" AND i.revoked_at IS NULL")
+                .push_bind(" AND i.expires_at > ", Time(now));
             scope.first(sql).await
         })
         .await
@@ -708,11 +708,11 @@ fn select_listed(scope: &Scope<'_>, now: i64) -> Result<Sql, StoreError> {
         " FROM invitations AS i WHERE i.org_id = ",
     ]);
     sql.bind(scope.org()?)
-        .push_bind(" AND i.revoked_at = ", 0_i64)
-        .push_bind(" AND i.expires_at > ", now)
+        .push(" AND i.revoked_at IS NULL")
+        .push_bind(" AND i.expires_at > ", Time(now))
         .push(" AND (i.max_uses IS NULL OR i.uses < i.max_uses OR EXISTS (SELECT 1 FROM invitations AS c WHERE c.parent_id = i.id AND c.org_id = i.org_id")
-        .push_bind(" AND c.revoked_at = ", 0_i64)
-        .push_bind(" AND c.expires_at > ", now)
+        .push(" AND c.revoked_at IS NULL")
+        .push_bind(" AND c.expires_at > ", Time(now))
         .push(" AND c.uses = 0))");
     Ok(sql)
 }
@@ -734,8 +734,8 @@ fn select_live_by_token(
 /// made from that browser took of the link does not count against it, since what the
 /// browser does next replaces that registration and gives the use back.
 pub(crate) fn push_live_but_for(sql: &mut Sql, now: i64, replacing: Option<&str>) {
-    sql.push_bind(" AND i.revoked_at = ", 0_i64)
-        .push_bind(" AND i.expires_at > ", now)
+    sql.push(" AND i.revoked_at IS NULL")
+        .push_bind(" AND i.expires_at > ", Time(now))
         .push(" AND (i.max_uses IS NULL OR i.uses");
     if let Some(browser) = replacing {
         sql.push_bind(
@@ -776,8 +776,8 @@ impl FromRow for Invitation {
                 Some(container_role.parse().map_err(corrupt("container_role"))?)
             },
             created_by: row.id(5)?,
-            created_at: row.int(6)?,
-            expires_at: row.int(7)?,
+            created_at: row.time(6)?,
+            expires_at: row.time(7)?,
             // No link may be used zero times: a column without a number is one without
             // such an end.
             max_uses: (max_uses > 0).then_some(max_uses),

@@ -54,7 +54,8 @@ export function faceContextOf(board: BoardStore, view: BoardView): FaceContext {
     regional: board.workspace.regional,
     users: board.workspace.users,
     hierarchy: {
-      progressOf: (cardId) => subcardProgress(cardId, childrenMap, templates, statusProp),
+      progressOf: (cardId) =>
+        subcardProgress(cardId, childrenMap, templates, statusProp, board.board?.doneWhen),
       parentOf: (card) => {
         if (card.parentId === '') return undefined;
         const parent = byId.get(card.parentId);
@@ -94,8 +95,9 @@ export function propertiesForColumn(
   view: BoardView,
   groupBy: string,
   optionId: string,
+  meId?: string,
 ): Record<string, PropertyValue> {
-  const met = propertiesThatMeetFilterGroup(view.fields.filter, board.cardProperties);
+  const met = propertiesThatMeetFilterGroup(view.fields.filter, board.cardProperties, meId);
   const properties: Record<string, PropertyValue> = Object.fromEntries(
     Object.entries(met).filter(([propertyId]) => propertyId !== groupBy),
   );

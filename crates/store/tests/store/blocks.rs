@@ -22,6 +22,7 @@ use tokio::sync::Barrier;
 use tokio::task::JoinSet;
 
 use crate::common;
+use fvoci_store::testing::time_sql;
 
 mod edges;
 mod races;
@@ -788,7 +789,10 @@ async fn updated_at_moves_on_with_every_change() {
     let ahead = existing_block(store, &block_id).await.updated_at + 3_600_000;
     common::execute_raw(
         &test.database_connection(),
-        &format!("UPDATE blocks SET updated_at = {ahead} WHERE id = '{block_id}'"),
+        &format!(
+            "UPDATE blocks SET updated_at = {} WHERE id = '{block_id}'",
+            time_sql(ahead)
+        ),
     )
     .await;
     store
@@ -907,6 +911,66 @@ async fn a_preview_reads_one_character_past_its_length() {
         "the accented letter is left out whole"
     );
 
+    test.teardown().await;
+}
+
+/// One block read as a list reads it (`get_listed_block`) is the one the list gives:
+/// without its body, with the summary and the preview the store worked out of the body
+/// when it was written, which are the body's own; no such block is not found.
+#[tokio::test]
+async fn one_block_is_read_as_the_list_reads_it() {
+    let test = common::setup().await;
+    let store = &test.store;
+    let Fixture { board_id, .. } = fixture(store).await;
+    let [user_id] = users(store).await;
+    let task = |checked: bool, words: &str| {
+        json!({"type": "taskItem", "attrs": {"checked": checked}, "content": [
+            {"type": "paragraph", "content": [{"type": "text", "text": words}]},
+        ]})
+    };
+    let image = save_file(store, &board_id, "picture.png").await.stored_name;
+    let body = Body::parse(json!({"type": "doc", "content": [
+        {"type": "paragraph", "content": [{"type": "text", "text": "가나다😀 ".repeat(60)}]},
+        {"type": "image", "attrs": {"fileId": image}},
+        {"type": "taskList", "content": [task(true, "one"), task(false, "two")]},
+    ]}))
+    .expect("the body is allowed");
+    let mut card = Block {
+        block_type: BlockType::Card,
+        body: body.clone(),
+        ..block(&new_id(), &board_id)
+    };
+    store
+        .insert_block(&mut card, &user_id)
+        .await
+        .expect("the card is inserted");
+
+    let one = store.get_listed_block(&card.id).await.expect("read");
+    let listed = store
+        .get_listed_blocks(
+            &BlockFilter::container(&board_id),
+            fvoci_store::Previews::With,
+        )
+        .await
+        .expect("the cards are listed");
+    assert_eq!(listed.as_slice(), std::slice::from_ref(&one), "as the list");
+    assert_eq!(one.block.body, None, "without its body");
+    let body = body.expect("a body");
+    assert_eq!(one.summary, body.summary(), "the body's own summary");
+    let preview = one.preview.as_ref().expect("a preview");
+    assert_eq!(preview.first_image.as_deref(), Some(image.as_str()));
+    assert_eq!(
+        fvoci_model::CardPreview::new(image.clone(), &preview.text),
+        fvoci_model::CardPreview::of(&body),
+        "the body's own preview"
+    );
+    assert!(
+        store
+            .get_listed_block(&new_id())
+            .await
+            .is_err_and(|error| error.is_not_found()),
+        "no such block"
+    );
     test.teardown().await;
 }
 

@@ -1,15 +1,15 @@
 /**
- * Where dragged cards land in the manual order of a view.
+ * Where dragged cards land in the manual order of a board.
  *
- * A view keeps one flat list of card identifiers (`cardOrder`), whatever its
- * columns are. Dropping cards at a place in a column means: take them out of
- * the list, and put them back just before the card that is at that place in
- * the column, or just after the column's last card when they were dropped at
- * its end.
+ * The board's cards stand in one flat order (each card's own `order`),
+ * whatever the columns of a view are. Dropping cards at a place in a column
+ * means: take them out of the order, and put them back just before the card
+ * that is at that place in the column, or just after the column's last card
+ * when they were dropped at its end.
  */
 
 /**
- * The new `cardOrder`.
+ * The order of the board's cards after the drop, as identifiers.
  *
  * - `shown`: every card of the view in the order it is shown now.
  * - `column`: the cards of the column the drop is in, in shown order,

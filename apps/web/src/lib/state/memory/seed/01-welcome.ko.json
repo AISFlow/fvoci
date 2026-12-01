@@ -95,20 +95,6 @@
       "type": "view",
       "title": "가이드",
       "fields": {
-        "cardOrder": [
-          "a0825cf8-c93e-5361-b6ce-a1c788531158",
-          "0318c5dc-6f2c-565f-85f0-a6b25f7a9b6e",
-          "2b1c5b9c-3d5c-53b1-991b-59c041fd22f5",
-          "603481df-f2fe-585f-82f8-7d4b6413cf3a",
-          "082b3bb6-1623-56ed-989b-d9a179c49f0e",
-          "430842d5-e669-5b81-82ba-f325d20bbf9d",
-          "80fdb5ab-38aa-5917-929f-93342dcbf14a",
-          "d1e693bb-e55c-5417-8e2c-841dc141f54b",
-          "bd5a25b1-25aa-5ca1-b529-e278a81e1ed3",
-          "c1111111-2222-5333-8444-555555555501",
-          "c1111111-2222-5333-8444-555555555502",
-          "c1111111-2222-5333-8444-555555555503"
-        ],
         "collapsedGroups": [],
         "columnCalculations": {},
         "columnWidths": {},
@@ -138,20 +124,6 @@
       "type": "view",
       "title": "표",
       "fields": {
-        "cardOrder": [
-          "a0825cf8-c93e-5361-b6ce-a1c788531158",
-          "0318c5dc-6f2c-565f-85f0-a6b25f7a9b6e",
-          "2b1c5b9c-3d5c-53b1-991b-59c041fd22f5",
-          "603481df-f2fe-585f-82f8-7d4b6413cf3a",
-          "082b3bb6-1623-56ed-989b-d9a179c49f0e",
-          "430842d5-e669-5b81-82ba-f325d20bbf9d",
-          "80fdb5ab-38aa-5917-929f-93342dcbf14a",
-          "d1e693bb-e55c-5417-8e2c-841dc141f54b",
-          "bd5a25b1-25aa-5ca1-b529-e278a81e1ed3",
-          "c1111111-2222-5333-8444-555555555501",
-          "c1111111-2222-5333-8444-555555555502",
-          "c1111111-2222-5333-8444-555555555503"
-        ],
         "collapsedGroups": [],
         "columnCalculations": {
           "__title": "count",
@@ -187,20 +159,6 @@
       "type": "view",
       "title": "갤러리",
       "fields": {
-        "cardOrder": [
-          "a0825cf8-c93e-5361-b6ce-a1c788531158",
-          "0318c5dc-6f2c-565f-85f0-a6b25f7a9b6e",
-          "2b1c5b9c-3d5c-53b1-991b-59c041fd22f5",
-          "603481df-f2fe-585f-82f8-7d4b6413cf3a",
-          "082b3bb6-1623-56ed-989b-d9a179c49f0e",
-          "430842d5-e669-5b81-82ba-f325d20bbf9d",
-          "80fdb5ab-38aa-5917-929f-93342dcbf14a",
-          "d1e693bb-e55c-5417-8e2c-841dc141f54b",
-          "bd5a25b1-25aa-5ca1-b529-e278a81e1ed3",
-          "c1111111-2222-5333-8444-555555555501",
-          "c1111111-2222-5333-8444-555555555502",
-          "c1111111-2222-5333-8444-555555555503"
-        ],
         "collapsedGroups": [],
         "columnCalculations": {},
         "columnWidths": {},
@@ -222,20 +180,6 @@
       "type": "view",
       "title": "달력",
       "fields": {
-        "cardOrder": [
-          "a0825cf8-c93e-5361-b6ce-a1c788531158",
-          "0318c5dc-6f2c-565f-85f0-a6b25f7a9b6e",
-          "2b1c5b9c-3d5c-53b1-991b-59c041fd22f5",
-          "603481df-f2fe-585f-82f8-7d4b6413cf3a",
-          "082b3bb6-1623-56ed-989b-d9a179c49f0e",
-          "430842d5-e669-5b81-82ba-f325d20bbf9d",
-          "80fdb5ab-38aa-5917-929f-93342dcbf14a",
-          "d1e693bb-e55c-5417-8e2c-841dc141f54b",
-          "bd5a25b1-25aa-5ca1-b529-e278a81e1ed3",
-          "c1111111-2222-5333-8444-555555555501",
-          "c1111111-2222-5333-8444-555555555502",
-          "c1111111-2222-5333-8444-555555555503"
-        ],
         "collapsedGroups": [],
         "columnCalculations": {},
         "columnWidths": {},
@@ -258,20 +202,6 @@
       "type": "view",
       "title": "간트",
       "fields": {
-        "cardOrder": [
-          "a0825cf8-c93e-5361-b6ce-a1c788531158",
-          "0318c5dc-6f2c-565f-85f0-a6b25f7a9b6e",
-          "2b1c5b9c-3d5c-53b1-991b-59c041fd22f5",
-          "603481df-f2fe-585f-82f8-7d4b6413cf3a",
-          "082b3bb6-1623-56ed-989b-d9a179c49f0e",
-          "430842d5-e669-5b81-82ba-f325d20bbf9d",
-          "80fdb5ab-38aa-5917-929f-93342dcbf14a",
-          "d1e693bb-e55c-5417-8e2c-841dc141f54b",
-          "bd5a25b1-25aa-5ca1-b529-e278a81e1ed3",
-          "c1111111-2222-5333-8444-555555555501",
-          "c1111111-2222-5333-8444-555555555502",
-          "c1111111-2222-5333-8444-555555555503"
-        ],
         "collapsedGroups": [],
         "columnCalculations": {},
         "columnWidths": {},
@@ -300,6 +230,7 @@
       "fields": {
         "icon": "👋",
         "isTemplate": false,
+        "order": "4",
         "properties": {
           "5bfbc5cb-596f-5a90-9d0a-8c2b259bf5ad": "ffe5f982-6255-5683-8eec-59f68f1bc939",
           "71019124-7b11-5930-9898-f92ad857b013": "d9774bd7-74f8-54db-b3cc-cd275479abe9",
@@ -496,6 +427,7 @@
       "fields": {
         "icon": "🧭",
         "isTemplate": false,
+        "order": "9",
         "properties": {
           "5bfbc5cb-596f-5a90-9d0a-8c2b259bf5ad": "de9f9830-d321-5ea0-93eb-75474b12a7a9",
           "71019124-7b11-5930-9898-f92ad857b013": "d9774bd7-74f8-54db-b3cc-cd275479abe9",
@@ -668,6 +600,7 @@
       "fields": {
         "icon": "🏷️",
         "isTemplate": false,
+        "order": "E",
         "properties": {
           "5bfbc5cb-596f-5a90-9d0a-8c2b259bf5ad": "de9f9830-d321-5ea0-93eb-75474b12a7a9",
           "71019124-7b11-5930-9898-f92ad857b013": "d9774bd7-74f8-54db-b3cc-cd275479abe9",
@@ -818,6 +751,7 @@
       "fields": {
         "icon": "🔎",
         "isTemplate": false,
+        "order": "J",
         "properties": {
           "5bfbc5cb-596f-5a90-9d0a-8c2b259bf5ad": "de9f9830-d321-5ea0-93eb-75474b12a7a9",
           "71019124-7b11-5930-9898-f92ad857b013": "d9774bd7-74f8-54db-b3cc-cd275479abe9",
@@ -970,6 +904,7 @@
       "fields": {
         "icon": "✍️",
         "isTemplate": false,
+        "order": "N",
         "properties": {
           "5bfbc5cb-596f-5a90-9d0a-8c2b259bf5ad": "de9f9830-d321-5ea0-93eb-75474b12a7a9",
           "71019124-7b11-5930-9898-f92ad857b013": "bdc2ac7b-dd27-5112-8c19-fac84dc54503",
@@ -1428,6 +1363,7 @@
       "fields": {
         "icon": "📎",
         "isTemplate": false,
+        "order": "S",
         "properties": {
           "5bfbc5cb-596f-5a90-9d0a-8c2b259bf5ad": "de9f9830-d321-5ea0-93eb-75474b12a7a9",
           "71019124-7b11-5930-9898-f92ad857b013": "3f2385b2-9b0d-5aa6-aaef-87834c60a36b",
@@ -1565,6 +1501,7 @@
       "fields": {
         "icon": "📚",
         "isTemplate": false,
+        "order": "X",
         "properties": {
           "5bfbc5cb-596f-5a90-9d0a-8c2b259bf5ad": "de9f9830-d321-5ea0-93eb-75474b12a7a9",
           "71019124-7b11-5930-9898-f92ad857b013": "e6a530b5-a4cd-5d31-b3d8-1bd2bafad7f0",
@@ -1715,6 +1652,7 @@
       "fields": {
         "icon": "🧩",
         "isTemplate": false,
+        "order": "c",
         "properties": {
           "5bfbc5cb-596f-5a90-9d0a-8c2b259bf5ad": "de9f9830-d321-5ea0-93eb-75474b12a7a9",
           "71019124-7b11-5930-9898-f92ad857b013": "d9774bd7-74f8-54db-b3cc-cd275479abe9",
@@ -1905,6 +1843,7 @@
       "fields": {
         "icon": "🤝",
         "isTemplate": false,
+        "order": "g",
         "properties": {
           "5bfbc5cb-596f-5a90-9d0a-8c2b259bf5ad": "de9f9830-d321-5ea0-93eb-75474b12a7a9",
           "71019124-7b11-5930-9898-f92ad857b013": "4f67cfad-2507-5e05-8267-bc7815d86019",
@@ -2012,6 +1951,7 @@
       "fields": {
         "icon": "🎓",
         "isTemplate": false,
+        "order": "l",
         "properties": {
           "5bfbc5cb-596f-5a90-9d0a-8c2b259bf5ad": "de9f9830-d321-5ea0-93eb-75474b12a7a9",
           "71019124-7b11-5930-9898-f92ad857b013": "e6a530b5-a4cd-5d31-b3d8-1bd2bafad7f0",
@@ -2043,6 +1983,7 @@
       "fields": {
         "icon": "⚡",
         "isTemplate": false,
+        "order": "q",
         "properties": {
           "5bfbc5cb-596f-5a90-9d0a-8c2b259bf5ad": "de9f9830-d321-5ea0-93eb-75474b12a7a9",
           "71019124-7b11-5930-9898-f92ad857b013": "d9774bd7-74f8-54db-b3cc-cd275479abe9",
@@ -2074,6 +2015,7 @@
       "fields": {
         "icon": "🔔",
         "isTemplate": false,
+        "order": "v",
         "properties": {
           "5bfbc5cb-596f-5a90-9d0a-8c2b259bf5ad": "de9f9830-d321-5ea0-93eb-75474b12a7a9",
           "71019124-7b11-5930-9898-f92ad857b013": "4f67cfad-2507-5e05-8267-bc7815d86019",

@@ -1,0 +1,9 @@
+postgres-database-migration
+
+This skill is from timescale/pg-aiguide (https://github.com/timescale/pg-aiguide),
+skills/postgres-database-migration at commit 1aef6e452b97fae580d57677a807fd0d601ddc7b,
+licensed under the Apache License, Version 2.0 (LICENSE in this directory).
+
+fvoci changed SKILL.md and references/: a section on how migrations are made in this
+repository, and corrections of lock levels, examples, backfill loops and validation
+queries.

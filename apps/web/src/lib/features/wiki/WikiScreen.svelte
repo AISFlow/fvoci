@@ -49,7 +49,6 @@
   import OutlineColumns from './OutlineColumns.svelte';
   import { PageOutline } from './page-outline.svelte.ts';
   import PageTree from './PageTree.svelte';
-  import WikiHeader from './WikiHeader.svelte';
   import PageView from './PageView.svelte';
   import { TreeOpen } from './tree-open.svelte.ts';
 
@@ -69,14 +68,6 @@
     pageActions?: Snippet<[PageStore]> | undefined;
     /** Asks to delete a page; left out where pages are not deleted here. */
     onDelete?: ((page: WikiPage) => void) | undefined;
-    /** Asks to edit the wiki's name, description and icon (its managers'). */
-    onEditWiki: () => void;
-    /** Asks to delete the wiki (its managers'). */
-    onDeleteWiki: () => void;
-    /** Asks to show the wiki's deleted pages (its editors'). */
-    onOpenTrash: () => void;
-    /** Asks to show the wiki's people (`ShareDialog`). */
-    onShare: () => void;
     /** Something to tell at the head of the page (a page shown was deleted). */
     notice?: string | undefined;
     onDismissNotice?: (() => void) | undefined;
@@ -93,10 +84,6 @@
     body,
     pageActions,
     onDelete,
-    onEditWiki,
-    onDeleteWiki,
-    onOpenTrash,
-    onShare,
     notice,
     onDismissNotice,
     takeFocus = false,
@@ -285,7 +272,7 @@
       'flex min-h-0 flex-col bg-background',
       narrow
         ? 'absolute inset-y-0 left-0 z-30 w-[min(18rem,85%)] border-r shadow-lg'
-        : 'w-64 shrink-0 border-r',
+        : 'w-72 shrink-0 border-r',
       narrow &&
         (drawer
           ? '[transition:translate_200ms_ease-out]'
@@ -300,13 +287,6 @@
         </IconButton>
       </div>
     {/if}
-    <WikiHeader
-      {wiki}
-      onEdit={onEditWiki}
-      onDelete={onDeleteWiki}
-      onTrash={onOpenTrash}
-      {onShare}
-    />
     <PageTree
       {wiki}
       currentId={page?.pageId}

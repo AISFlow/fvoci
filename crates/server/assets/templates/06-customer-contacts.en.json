@@ -106,13 +106,6 @@
       "type": "view",
       "title": "All customers",
       "fields": {
-        "cardOrder": [
-          "eeaecdaf-abe3-5c1e-8561-455aeda25ac7",
-          "34fa1e65-2064-54ff-a5b5-50a4d0264de1",
-          "c37d24ca-4e08-5554-a6b3-9c31a1c50976",
-          "b8374612-f12d-51f2-add5-b969215f3356",
-          "1e83fc81-5ea1-521b-b5b3-74d5e1c60b52"
-        ],
         "collapsedGroups": [],
         "columnCalculations": {
           "__title": "count",
@@ -156,13 +149,6 @@
       "type": "view",
       "title": "By stage",
       "fields": {
-        "cardOrder": [
-          "eeaecdaf-abe3-5c1e-8561-455aeda25ac7",
-          "34fa1e65-2064-54ff-a5b5-50a4d0264de1",
-          "c37d24ca-4e08-5554-a6b3-9c31a1c50976",
-          "b8374612-f12d-51f2-add5-b969215f3356",
-          "1e83fc81-5ea1-521b-b5b3-74d5e1c60b52"
-        ],
         "collapsedGroups": [],
         "columnCalculations": {},
         "columnWidths": {},
@@ -194,13 +180,6 @@
       "type": "view",
       "title": "Open deals",
       "fields": {
-        "cardOrder": [
-          "eeaecdaf-abe3-5c1e-8561-455aeda25ac7",
-          "34fa1e65-2064-54ff-a5b5-50a4d0264de1",
-          "c37d24ca-4e08-5554-a6b3-9c31a1c50976",
-          "b8374612-f12d-51f2-add5-b969215f3356",
-          "1e83fc81-5ea1-521b-b5b3-74d5e1c60b52"
-        ],
         "collapsedGroups": [],
         "columnCalculations": {
           "06a33a0e-b88f-5e48-9e8a-683f27986949": "sum"
@@ -248,13 +227,6 @@
       "type": "view",
       "title": "Days to call",
       "fields": {
-        "cardOrder": [
-          "eeaecdaf-abe3-5c1e-8561-455aeda25ac7",
-          "34fa1e65-2064-54ff-a5b5-50a4d0264de1",
-          "c37d24ca-4e08-5554-a6b3-9c31a1c50976",
-          "b8374612-f12d-51f2-add5-b969215f3356",
-          "1e83fc81-5ea1-521b-b5b3-74d5e1c60b52"
-        ],
         "collapsedGroups": [],
         "columnCalculations": {},
         "columnWidths": {},
@@ -281,6 +253,7 @@
       "fields": {
         "icon": "🏢",
         "isTemplate": false,
+        "order": "A",
         "properties": {
           "c98ec0be-784b-5243-931d-b2989975ff1c": "edfd6766-e5a3-5595-afdf-964f6ef8da9d",
           "8f0b0a71-6d15-51dc-8ea1-f4aac8c80783": "Purchasing",
@@ -385,6 +358,7 @@
       "fields": {
         "icon": "🏬",
         "isTemplate": false,
+        "order": "K",
         "properties": {
           "c98ec0be-784b-5243-931d-b2989975ff1c": "cffc2417-ac86-5815-acdb-5ed0b74bf624",
           "8f0b0a71-6d15-51dc-8ea1-f4aac8c80783": "Head of operations",
@@ -433,6 +407,7 @@
       "fields": {
         "icon": "🏭",
         "isTemplate": false,
+        "order": "V",
         "properties": {
           "c98ec0be-784b-5243-931d-b2989975ff1c": "a1c05e25-1bbc-5252-a408-e83f31a73fd2",
           "8f0b0a71-6d15-51dc-8ea1-f4aac8c80783": "Owner",
@@ -467,6 +442,7 @@
       "fields": {
         "icon": "🏫",
         "isTemplate": false,
+        "order": "f",
         "properties": {
           "c98ec0be-784b-5243-931d-b2989975ff1c": "1b78a142-f648-5a60-8a86-16933769f012",
           "8f0b0a71-6d15-51dc-8ea1-f4aac8c80783": "Office manager",
@@ -543,6 +519,7 @@
       "fields": {
         "icon": "🏪",
         "isTemplate": false,
+        "order": "p",
         "properties": {
           "c98ec0be-784b-5243-931d-b2989975ff1c": "4d19697b-67b2-59c3-beb5-9b0385393563",
           "8f0b0a71-6d15-51dc-8ea1-f4aac8c80783": "Purchasing",

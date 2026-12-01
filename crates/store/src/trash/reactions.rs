@@ -10,7 +10,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use serde_json::Value;
 
 use super::watchers::{forget_kept, trash_of_organization};
-use crate::db::{Dialect, Id, Scope};
+use crate::db::{Dialect, Id, Scope, Time};
 use crate::error::StoreError;
 use crate::users;
 
@@ -49,7 +49,7 @@ pub(super) async fn reactions_of(
                 .push(StoredReaction {
                     user_id: row.id(1)?,
                     emoji: row.text(2)?,
-                    created_at: row.int(3)?,
+                    created_at: row.time(3)?,
                 });
         }
     }
@@ -136,7 +136,7 @@ impl KeptReactions {
                 });
                 sql.bind(Id(&reaction.user_id))
                     .push_bind(", ", reaction.emoji.as_str())
-                    .push_bind(", ", reaction.created_at)
+                    .push_bind(", ", Time(reaction.created_at))
                     .push_bind(" FROM blocks AS b WHERE b.id = ", Id(block_id));
                 if postgres {
                     sql.push(

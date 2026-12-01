@@ -9,6 +9,7 @@ use fvoci_store::{
 };
 
 use crate::common;
+use fvoci_store::testing::time_sql;
 
 const T0: i64 = 1_000_000;
 const HASH: &str = "hash";
@@ -452,7 +453,8 @@ async fn a_change_that_waits_goes_with_the_password_and_with_the_account() {
                 .expect("a link")
     );
     test.execute_unchecked(&format!(
-        "UPDATE users SET deleted_at = {T0} WHERE id = '{}'",
+        "UPDATE users SET deleted_at = {} WHERE id = '{}'",
+        time_sql(T0),
         ada.id
     ))
     .await

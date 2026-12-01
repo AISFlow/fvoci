@@ -37,13 +37,22 @@ function sharedPath(courseId: string, token: string, unitId?: string): string {
   return `/shared/${parts.map(encodeURIComponent).join('/')}?r=${encodeURIComponent(token)}`;
 }
 
+/**
+ * What a reader by the course's link must not ask: a request to the API that is
+ * no reading, or not of the course under `/api/v1/shared` or of the server's
+ * settings for clients (`getClientConfig`, which anybody reads: whether Hangul
+ * documents are opened), or that carries a cookie; or any socket subscription.
+ */
 function strayRequestsOf(page: Page, courseId: string): string[] {
   const stray: string[] = [];
   page.on('request', (request) => {
     const url = new URL(request.url());
     if (!url.pathname.startsWith('/api/')) return;
     const said = `${request.method()} ${url.pathname}`;
-    if (request.method() !== 'GET' || !url.pathname.startsWith(`/api/v1/shared/${courseId}`)) {
+    const read =
+      url.pathname.startsWith(`/api/v1/shared/${courseId}`) ||
+      url.pathname === '/api/v1/client-config';
+    if (request.method() !== 'GET' || !read) {
       stray.push(said);
     }
     void request.allHeaders().then((headers) => {
@@ -297,7 +306,7 @@ test('public course link reader strips outside references & user identities, and
   const ownerErrors = watchErrors(ownerPage);
   await ownerPage.goto(coursePath(workspaceId, course.id, u1.id));
   await signInOnPage(ownerPage, owner);
-  await ownerPage.getByTestId('share-course').click();
+  await pressInBar(ownerPage, 'share-course');
   const shareDialog = ownerPage.getByTestId('share-dialog');
   await expect(shareDialog).toBeVisible();
   await shareDialog.getByTestId('share-public').click();

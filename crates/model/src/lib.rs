@@ -7,6 +7,7 @@
 //! identifiers begin with the time they were made.
 
 mod account_deletion;
+mod ai;
 mod allowlist;
 mod api_token;
 mod archive;
@@ -19,16 +20,20 @@ mod body_markdown;
 mod body_version;
 mod card;
 mod card_event;
+mod card_order;
 mod card_property;
+mod card_revert;
 mod category;
 mod client_config;
 mod comment_version;
 mod container;
+mod container_copy;
 mod container_teams;
 mod containers_and_blocks;
 mod course_exam;
 mod course_meeting;
 mod course_schedule;
+mod csv_cell;
 mod date_value;
 mod deleted_item;
 mod diary;
@@ -76,7 +81,17 @@ pub use account_deletion::{
     ACCOUNT_DELETION_GRACE_DAYS, AccountDeletion, AccountDeletionAsked, DeleteAccountRequest,
     DeletionProof, Leaving, LeavingOrganization, OrganizationName,
 };
-pub use allowlist::{body_node_types, is_allowed_href, is_file_id};
+pub use ai::{
+    AI_KEY_HINT_CHARS, AI_MAX_API_KEY_CHARS, AI_MAX_CONTEXT_CHARS, AI_MAX_LANGUAGE_CHARS,
+    AI_MAX_MODEL_CHARS, AI_MAX_OUTPUT_TOKENS, AI_MAX_PROMPT_CHARS, AiAction, AiAssistRequest,
+    AiAssistResult, AiKeySource, AiStatus, AiTestOutcome, AiUsage, DEFAULT_AI_MODEL,
+    OrgAiSettingsChange, OrgAiSettingsView, OrgAiTestRequest, OrgAiTestResult, ai_key_hint,
+    is_ai_api_key, is_ai_model_name,
+};
+pub use allowlist::{
+    NodeRule, body_node_types, check_node_attributes, check_text_node, is_allowed_href, is_file_id,
+    node_rule,
+};
 pub use api_token::{
     API_TOKEN_DEFAULT_DAYS, API_TOKEN_MAX_DAYS, API_TOKEN_MAX_LIVE, API_TOKEN_NAME_MAX_CHARS,
     API_TOKEN_PREFIX, API_TOKEN_SHOWN_CHARS, ApiToken, ApiTokenScope, ApiTokenWorkspace,
@@ -88,12 +103,15 @@ pub use auth::{
     DISPLAY_NAME_MAX_LENGTH, LoginRequest, MAXIMUM_EMAIL_BYTES, MAXIMUM_PASSWORD_BYTES,
     MINIMUM_PASSWORD_LENGTH, NewAccount, NewOrganization, ORGANIZATION_NAME_MAX_LENGTH,
     RegisterRequest, Registration, SetPasswordRequest, USERNAME_MAX_LENGTH, check_new_password,
-    display_name, is_email_valid, organization_name,
+    display_name, is_email_valid, is_invisible_or_control, organization_name,
 };
 pub use block::{
-    BLOCK_FIELDS_MAX_CHARS, BLOCK_TITLE_MAX_CHARS, Block, BlockError, BlockPatch, BlockPatchBatch,
-    BlockType, CARD_FIELDS_MAX_CHARS, COMMENT_AGENT_TOKEN_NAME, ParseBlockTypeError,
-    PropertyChanges, stamp_modification_metadata,
+    ATTACHMENT_FILE_FIELD, ATTACHMENT_SIZE_FIELD, BLOCK_FIELDS_MAX_CHARS, BLOCK_TITLE_MAX_CHARS,
+    Block, BlockError, BlockFields, BlockPatch, BlockPatchBatch, BlockType, CARD_FIELDS_MAX_CHARS,
+    CARD_VALUES_FIELD, COMMENT_AGENT_TOKEN_NAME, CONTENT_ORDER_FIELD, DEFAULT_TEMPLATE_FIELD,
+    OLD_ATTACHMENT_FILE_FIELD, ParseBlockTypeError, PropertyChanges, TEMPLATE_FIELD,
+    VIEW_FILTER_FIELD, VIEW_TYPE_FIELD, card_number_as_sent, drop_attachments,
+    stamp_modification_metadata,
 };
 pub use block_ids::{
     UnmatchedRelation, collect_block_references, generate_block_ids, renew_block_ids,
@@ -116,9 +134,14 @@ pub use body_version::{
     ParseBodyVersionCauseError,
 };
 pub use card::{
-    CARD_PREVIEW_TEXT_LENGTH, Card, CardError, CardPatch, CardPreview, CompactCard, MAX_CARD_DEPTH,
+    CARD_ICON_FIELD, CARD_PREVIEW_TEXT_LENGTH, CARDS_PER_BOARD, Card, CardError, CardPatch,
+    CardPreview, CardPreviewEntry, CompactCard, MAX_CARD_DEPTH,
 };
 pub use card_event::{CardChange, CardEvent, CardEventKind, ParseCardEventKindError, card_changes};
+pub use card_order::{
+    CARD_ORDER_MAX_CHARS, CARD_ORDER_STORED_MAX_CHARS, CardPlacing, PlacedCard, card_order_of,
+    is_card_order, place_cards_at, sort_placed,
+};
 pub use card_property::{
     CardPropertyDefinition, CardPropertyError, DATE_PROPERTY_TYPE, ParsePropertyColorError,
     ParsePropertyTypeError, PersonProperties, PropertyColor, PropertyOption, PropertyType,
@@ -126,6 +149,7 @@ pub use card_property::{
     validate_card_property_definitions, validate_card_property_kinds,
     validate_card_property_values,
 };
+pub use card_revert::{CardRevertBatch, CardRevertItem, RevertedCards, TakeBackNext};
 pub use category::{
     CATEGORY_CONTAINERS_SORT_ORDER_GAP, Category, CategoryContainerMetadata, CategoryContainers,
     CategoryError, CategoryType, ContainerCategoryWebsocketData, DEFAULT_CATEGORY_NAME,
@@ -138,6 +162,9 @@ pub use container::{
     ContainerMemberPatch, ContainerPatch, ContainerRole, ContainerSearchField, ContainerVisibility,
     MemberRef, MinimumRole, ParseContainerKindError, ParseContainerSearchFieldError,
     ParseContainerVisibilityError,
+};
+pub use container_copy::{
+    ContainerCopy, CopiedSchedule, CopyTitle, ScheduleNote, move_copied_days,
 };
 pub use container_teams::{ContainerTeam, ContainerTeamRole};
 pub use containers_and_blocks::{
@@ -168,6 +195,7 @@ pub use course_schedule::{
     build_workspace_learning_today, distribute_units, outline_units, shift_unit_scheduled_date,
     study_dates_in_range, today_in_time_zone,
 };
+pub use csv_cell::{guarded_csv_text, runs_as_formula};
 pub use date_value::{
     DateValueError, add_days, check_date_value, date_property_ids, day_at, days_between,
     is_calendar_date, move_dates, utc_date,
@@ -214,7 +242,7 @@ pub use organization::{
 pub use overview::{OverviewContainer, OverviewPerson, OverviewWorkspace, WorkspaceOverview};
 pub use page::{
     DeletedPage, NewPage, OrderError, PAGE_ICON_FIELD, PAGE_ORDER_FIELD, Page, PageDuplicate,
-    PageMove, PageNode, PagePatch, order_between, sort_pages,
+    PageMove, PageNode, PagePatch, is_order, order_between, sort_pages,
 };
 pub use page_tree::{DEFAULT_PAGE_DEPTH, DEFAULT_WIKI_PAGES, PageLimits, PageTree, Place};
 pub use person_name::{
@@ -229,8 +257,8 @@ pub use reaction::{
     ParseEmojiError, REACTION_KINDS_PER_BLOCK, Reaction, UnitWithReactions,
 };
 pub use recurrence::{
-    InvalidRecurrence, MOST_PERIODS, RECURRED_TO_FIELD, RECURRENCE_FIELD, Recurrence,
-    RecurrenceAnchor, RecurrenceUnit, not_done_value, with_tasks_unchecked,
+    InvalidRecurrence, MOST_PERIODS, RECURRED_TO_FIELD, RECURRED_TO_NUMBER_FIELD, RECURRENCE_FIELD,
+    Recurrence, RecurrenceAnchor, RecurrenceUnit, not_done_value, with_tasks_unchecked,
 };
 pub use refusal::{NAME_SHOWN_CHARS, Refusal, RefusalReason, Refusals, shown_name};
 pub use relation::{

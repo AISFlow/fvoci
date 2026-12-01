@@ -8,8 +8,14 @@
   import type { Attachment } from 'svelte/attachments';
 
   import BodyView from '$lib/editor/BodyView.svelte';
+  import {
+    registerContainerBarTools,
+    wikiBarTools,
+  } from '$lib/features/shell/container-bar-tools.svelte.ts';
+  import TopBar from '$lib/features/shell/TopBar.svelte';
   import WikiScreen from '$lib/features/wiki/WikiScreen.svelte';
   import { m } from '$lib/i18n/paraglide/messages.js';
+  import { paneCovered } from '$lib/layout/over-pane.svelte.ts';
   import { firstPage } from '$lib/logic/page-tree.ts';
   import { WikiStore, type PageStore } from '$lib/state/index.ts';
   import { MemoryBackend } from '$lib/state/memory/backend.ts';
@@ -93,13 +99,36 @@
 
   onMount(() => {
     let store: WikiStore | undefined;
+    let deactivate: (() => void) | undefined;
+    let unregisterTools: (() => void) | undefined;
+    let disposed = false;
     void seed().then((ready) => {
+      if (disposed) {
+        ready.store.close();
+        example.workspace.close();
+        return;
+      }
       store = ready.store;
+      deactivate = example.workspace.activateContainer(ready.store);
+      unregisterTools = registerContainerBarTools(example.workspace, ready.store.wikiId, () =>
+        wikiBarTools({
+          title: ready.store.wiki?.title || m.wiki_untitled(),
+          canEdit: ready.store.canEdit,
+          canManage: ready.store.canManage,
+          onShare: () => undefined,
+          onTrash: () => undefined,
+          onEdit: () => undefined,
+          onDelete: () => undefined,
+        }),
+      );
       wiki = ready.store;
       shown = ready.deepest ?? firstPage(ready.store.pages)?.id;
     });
     return () => {
+      disposed = true;
+      unregisterTools?.();
       store?.close();
+      deactivate?.();
       example.workspace.close();
     };
   });
@@ -112,33 +141,39 @@
   });
 </script>
 
-<div class="@container/pane h-[36rem]" data-testid="wiki-example">
+<div class="@container/pane flex h-[36rem] flex-col" data-testid="wiki-example">
   {#if wiki?.status === 'ready'}
-    <WikiScreen
-      {wiki}
-      page={wiki.openPage}
-      pageHref={(id: string) => `#${id}`}
-      onOpenPage={(id: string) => {
-        shown = id;
-      }}
-      onEditWiki={() => undefined}
-      onDeleteWiki={() => undefined}
-      onOpenTrash={() => undefined}
-      onShare={() => undefined}
-    >
-      {#snippet missingPage()}
-        <p>{m.app_problem_load()}</p>
-      {/snippet}
-      {#snippet body(store: PageStore, headings: Attachment<HTMLElement>)}
-        <div {@attach headings}>
-          <BodyView doc={outlined ? HEADED : store.body} resolveUser={() => ''}>
-            {#snippet empty()}
-              <p class="text-muted-foreground">{m.wiki_page_body_empty()}</p>
-            {/snippet}
-          </BodyView>
-        </div>
-      {/snippet}
-    </WikiScreen>
+    <TopBar
+      workspace={example.workspace}
+      containerId={wiki.wikiId}
+      sharedHref={() => '#'}
+      menuButton={false}
+      onOpenSidebar={() => undefined}
+      inert={paneCovered()}
+    />
+    <div class="min-h-0 flex-1">
+      <WikiScreen
+        {wiki}
+        page={wiki.openPage}
+        pageHref={(id: string) => `#${id}`}
+        onOpenPage={(id: string) => {
+          shown = id;
+        }}
+      >
+        {#snippet missingPage()}
+          <p>{m.app_problem_load()}</p>
+        {/snippet}
+        {#snippet body(store: PageStore, headings: Attachment<HTMLElement>)}
+          <div {@attach headings}>
+            <BodyView doc={outlined ? HEADED : store.body} resolveUser={() => ''}>
+              {#snippet empty()}
+                <p class="text-muted-foreground">{m.wiki_page_body_empty()}</p>
+              {/snippet}
+            </BodyView>
+          </div>
+        {/snippet}
+      </WikiScreen>
+    </div>
   {:else}
     <p role="status">{m.app_loading()}</p>
   {/if}

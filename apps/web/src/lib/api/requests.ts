@@ -39,6 +39,7 @@ import { ServerNotifications } from './notifications.ts';
 import { ServerPeople } from './people.ts';
 import { ServerReferences } from './references.ts';
 import { ServerTime } from './time.ts';
+import { ServerAssistant } from './ai.ts';
 import { ServerReactions } from './reactions.ts';
 import { ServerWatches } from './watches.ts';
 import { ServerWikis } from './wikis.ts';
@@ -96,6 +97,8 @@ export class ServerRequests extends AccountRequests implements TrashReads {
   readonly reactions: ServerReactions;
   /** Personal time tracking entries and active timer of the signed-in reader. */
   readonly time: ServerTime;
+  /** The AI assistant of the organizations the reader works in. */
+  readonly assistant: ServerAssistant;
   /** The workspace the reader is in (`enter`): the paths of its boards are under it. */
   #workspaceId: string | undefined;
   /**
@@ -113,6 +116,7 @@ export class ServerRequests extends AccountRequests implements TrashReads {
     this.apiTokens = new ServerApiTokens(http);
     this.notifications = new ServerNotifications(http);
     this.time = new ServerTime(http);
+    this.assistant = new ServerAssistant(http);
     this.bodyVersions = new ServerBodyVersions((path, params, options) =>
       this.inWorkspace(path, params, options),
     );

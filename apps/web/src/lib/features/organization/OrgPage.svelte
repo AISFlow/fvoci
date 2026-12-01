@@ -4,8 +4,9 @@
   (`OrgSso.svelte`, one line until it is set up), the members and their roles,
   its policies (`OrgPolicy.svelte`: its name, and the switches of the public
   links, of copying out and, while it takes its single sign-on alone, of
-  personal API tokens), the members' tokens that reach it
-  (`OrgApiTokens.svelte`), and what was done to the organization.
+  personal API tokens), its AI assistant (`OrgAi.svelte`), the members'
+  tokens that reach it (`OrgApiTokens.svelte`), and what was done to the
+  organization.
   An administrator manages here; what is in a workspace they read by joining
   it. A refused change is told in a line at the top; the lists show what the
   server has.
@@ -20,13 +21,16 @@
 
   import AuditList from '$lib/components/audit/AuditList.svelte';
   import { m } from '$lib/i18n/paraglide/messages.js';
+  import { nameWindow } from '$lib/layout/window-title.svelte.ts';
   import type { OrgAdmin, OrgRefusal } from '$lib/state/org-admin.svelte.ts';
-  import type { OidcSettings } from '$lib/state/oidc.ts';
+  import type { OrgAiChange } from '$lib/state/assistant.ts';
+  import { safeOidcAuthorizationUrl, type OidcSettings } from '$lib/state/oidc.ts';
   import type { OrgMember } from '$lib/state/organization.ts';
   import { Button } from '$lib/ui/button/index.js';
   import ConfirmDialog from '$lib/components/confirm/ConfirmDialog.svelte';
   import PersonProfile from '$lib/components/person/PersonProfile.svelte';
 
+  import OrgAi from './OrgAi.svelte';
   import OrgApiTokens from './OrgApiTokens.svelte';
   import OrgPolicy from './OrgPolicy.svelte';
   import OrgWorkspaces from './OrgWorkspaces.svelte';
@@ -40,11 +44,27 @@
     homeHref: string;
     workspaceHref: (workspaceId: string) => string;
     onSsoSignIn: () => Promise<void>;
+    /** The address, with its origin, that leads the organization's people to its single sign-on. */
+    ssoSignInAddress?: string;
     /** What is shown of an organization this session does not open. */
     closed?: Snippet;
   }
 
-  let { admin, locale, meId, homeHref, workspaceHref, closed, onSsoSignIn }: Props = $props();
+  let {
+    admin,
+    locale,
+    meId,
+    homeHref,
+    workspaceHref,
+    closed,
+    onSsoSignIn,
+    ssoSignInAddress,
+  }: Props = $props();
+
+  nameWindow(() => [
+    admin.status === 'ready' ? admin.organization?.name : undefined,
+    m.org_title(),
+  ]);
 
   const REFUSALS: Record<OrgRefusal, () => string> = {
     name_taken: m.org_refused_name_taken,
@@ -65,7 +85,7 @@
 
   /** Sends the browser to sign in through the pending settings; it comes back to this page. */
   async function tryPending(): Promise<void> {
-    location.assign(await admin.startOidcTrial());
+    location.assign(safeOidcAuthorizationUrl(await admin.startOidcTrial()));
   }
 
   const named = (member: OrgMember): string =>
@@ -73,7 +93,8 @@
 </script>
 
 <main
-  class="mx-auto flex min-h-dvh w-full max-w-3xl flex-col gap-6 px-4 py-6"
+  tabindex="-1"
+  class="mx-auto flex min-h-dvh w-full max-w-3xl flex-col gap-6 px-4 py-6 outline-none"
   data-testid="org-page"
 >
   <header class="flex items-center gap-2">
@@ -129,6 +150,7 @@
         discard={() => admin.discardOidcPending()}
         endFormer={(createdAt: number) => admin.endOidcFormer(createdAt)}
         onTry={tryPending}
+        signInAddress={ssoSignInAddress}
       />
     {/key}
 
@@ -205,6 +227,14 @@
     </section>
 
     <OrgPolicy {admin} />
+
+    {#key admin.orgId}
+      <OrgAi
+        read={() => admin.aiSettings()}
+        save={(change: OrgAiChange) => admin.saveAiSettings(change)}
+        test={(apiKey?: string, model?: string) => admin.testAi(apiKey, model)}
+      />
+    {/key}
 
     {#key admin.orgId}
       <OrgApiTokens

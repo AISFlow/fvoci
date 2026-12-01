@@ -332,6 +332,28 @@ pub mod testing {
         }
     }
 
+    /// What the block cache of a document counts, summed block by block as updates are
+    /// taken rather than read from the whole document.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub struct CachedTotals {
+        /// The size of the body as its limit is measured, `None` for no body.
+        pub body_bytes: Option<usize>,
+        /// The nodes of the body, the document itself not counted.
+        pub nodes: u64,
+        /// The board views of the body.
+        pub board_views: u64,
+    }
+
+    /// What the block cache `doc` carries counts, `None` where it carries none.
+    #[must_use]
+    pub fn cached_totals(doc: &crate::BodyDoc) -> Option<CachedTotals> {
+        doc.blocks().map(|blocks| CachedTotals {
+            body_bytes: blocks.body_bytes(),
+            nodes: blocks.nodes(),
+            board_views: blocks.board_views(),
+        })
+    }
+
     pub use crate::reading::List;
 
     /// How many steps the library takes to read a state into an empty document

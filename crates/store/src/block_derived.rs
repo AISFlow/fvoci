@@ -5,13 +5,14 @@
 //! transaction, so that nothing that follows from a block is left as it was when the
 //! block changes.
 
+use fvoci_model::BlockFields;
 use fvoci_model::{
     Block, BlockType, Container, ContainerKind, JsonMap, SearchKind, assigned_users,
     extract_card_due_point, is_card_done, is_id,
 };
 use serde_json::Value;
 
-use crate::db::{Dialect, Id, Param, Scope, SqlFragment};
+use crate::db::{Dialect, Id, OptTime, Param, Scope, SqlFragment};
 use crate::error::StoreError;
 use crate::file_refs::{self, NewBodyFiles};
 use crate::search_outbox;
@@ -164,7 +165,7 @@ pub(crate) async fn forget_block(
         scope.execute(sql).await?;
     }
     // A card's activity names its organization on PostgreSQL alone: a SQLite database
-    // holds one, and its rows name none (schema/sqlite/0002_card_events.sql).
+    // holds one, and its rows name none (schema/sqlite/0001_baseline.sql).
     let mut events = scope.sql("DELETE FROM card_events WHERE card_id = ");
     events.changing_no_access().bind(Id(block_id));
     if let Some(org) = org.filter(|_| scope.dialect() == Dialect::Postgres) {
@@ -273,14 +274,14 @@ async fn sync_one_card_derived(
     card_id: &str,
     fields: &JsonMap,
 ) -> Result<(), StoreError> {
-    let is_card_template = fields.get("isTemplate") == Some(&Value::Bool(true));
+    let is_card_template = fields.says_template();
     let empty_props = JsonMap::new();
     let values = fields
         .get("properties")
         .and_then(Value::as_object)
         .unwrap_or(&empty_props);
 
-    let (due_at, due_millis, is_done, assignees) = if board.is_template || is_card_template {
+    let (due_date, due_millis, is_done, assignees) = if board.is_template || is_card_template {
         (None, None, false, Vec::new())
     } else {
         let due = extract_card_due_point(values, board.effective_due_date_property_id());
@@ -290,17 +291,17 @@ async fn sync_one_card_derived(
             .filter(|uid| is_id(uid))
             .collect();
         (
-            due.as_ref().map(|d| d.due_at.clone()),
+            due.as_ref().map(|d| d.due_date.clone()),
             due.and_then(|d| d.due_millis),
             done,
             existing_user_ids(scope, &candidate_users).await?,
         )
     };
 
-    let mut upd = scope.sql("UPDATE blocks SET due_at = ");
+    let mut upd = scope.sql("UPDATE blocks SET due_date = ");
     upd.changing_no_access()
-        .bind(Param::OptText(due_at))
-        .push_bind(", due_millis = ", Param::OptInt(due_millis))
+        .bind(Param::OptText(due_date))
+        .push_bind(", due_at = ", OptTime(due_millis))
         .push_bind(", is_done = ", is_done)
         .push_bind(" WHERE id = ", Id(card_id));
     scope.execute(upd).await?;

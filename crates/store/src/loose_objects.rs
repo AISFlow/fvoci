@@ -13,7 +13,7 @@ use fvoci_model::{FileKey, FileRecord};
 
 use crate::SYSTEM_ORG_ID;
 use crate::Store;
-use crate::db::{Dialect, FromRow, Id, OptId, Row, Scope};
+use crate::db::{Dialect, FromRow, Id, OptId, Row, Scope, Sql, Time};
 use crate::error::StoreError;
 use crate::files;
 
@@ -60,8 +60,8 @@ pub struct LooseObject {
     pub retry_at: i64,
     /// How many of its removals failed.
     pub attempts: i64,
-    /// When its last removal was tried; 0 before the first.
-    pub last_attempt_at: i64,
+    /// When its last removal was tried; `None` before the first.
+    pub last_attempt_at: Option<i64>,
     /// The kind of the error of its last removal; empty before the first failure.
     pub last_error: String,
 }
@@ -101,8 +101,8 @@ impl Store {
                 scope.sql("INSERT INTO loose_objects (path, state, created_at, retry_at) VALUES (");
             sql.bind(path)
                 .push_bind(", ", LooseState::Writing.as_str())
-                .push_bind(", ", scope.now_millis())
-                .push_bind(", ", doom_at)
+                .push_bind(", ", Time(scope.now_millis()))
+                .push_bind(", ", Time(doom_at))
                 .push(")");
             scope.execute(sql).await?;
             Ok(())
@@ -142,7 +142,7 @@ impl Store {
         self.with_write_conn(async |scope| {
             let mut sql = scope.sql("UPDATE loose_objects SET state = ");
             sql.bind(LooseState::Doomed.as_str())
-                .push_bind(", retry_at = ", remove_at)
+                .push_bind(", retry_at = ", Time(remove_at))
                 .push_bind(" WHERE path = ", path)
                 .push_bind(" AND state = ", LooseState::Writing.as_str());
             Ok(scope.execute(sql).await? > 0)
@@ -160,7 +160,7 @@ impl Store {
             let mut sql = scope.sql("UPDATE loose_objects SET state = ");
             sql.bind(LooseState::Doomed.as_str())
                 .push_bind(" WHERE state = ", LooseState::Writing.as_str())
-                .push_bind(" AND retry_at <= ", now);
+                .push_bind(" AND retry_at <= ", Time(now));
             scope.execute(sql).await
         })
         .await
@@ -184,7 +184,7 @@ impl Store {
                 " FROM loose_objects WHERE state = ",
             ]);
             sql.bind(LooseState::Doomed.as_str())
-                .push_bind(" AND retry_at <= ", now)
+                .push_bind(" AND retry_at <= ", Time(now))
                 .push_bind(" ORDER BY retry_at, path LIMIT ", limit);
             scope.all(sql).await
         })
@@ -221,7 +221,7 @@ impl Store {
             let mut sql = scope.sql("DELETE FROM loose_objects WHERE path = ");
             sql.bind(path)
                 .push_bind(" AND state = ", LooseState::Doomed.as_str())
-                .push_bind(" AND retry_at <= ", due_by);
+                .push_bind(" AND retry_at <= ", Time(due_by));
             scope.execute(sql).await?;
             Ok(())
         })
@@ -243,9 +243,9 @@ impl Store {
     ) -> Result<(), StoreError> {
         self.with_write_conn(async |scope| {
             let mut sql = scope.sql("UPDATE loose_objects SET attempts = attempts + 1, ");
-            sql.push_bind("last_attempt_at = ", now)
+            sql.push_bind("last_attempt_at = ", Time(now))
                 .push_bind(", last_error = ", error_kind)
-                .push_bind(", retry_at = ", retry_at)
+                .push_bind(", retry_at = ", Time(retry_at))
                 .push_bind(" WHERE path = ", path)
                 .push_bind(" AND state = ", LooseState::Doomed.as_str());
             scope.execute(sql).await?;
@@ -277,30 +277,17 @@ impl Store {
         {
             return Err(StoreError::InvalidPath((*path).to_owned()));
         }
+        // A statement takes a place once, and lists a few hundred.
+        let paths: Vec<&str> = paths
+            .iter()
+            .copied()
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect();
         self.transaction(async |scope| {
-            let names_org = scope.dialect() == Dialect::Postgres && !scope.has_org();
-            let key = match scope.dialect() {
-                Dialect::Sqlite => "path",
-                Dialect::Postgres => "org_id, path",
-            };
-            let now = scope.now_millis();
             let mut listed = 0;
-            for path in paths {
-                let mut sql =
-                    scope.sql("INSERT INTO loose_objects (path, state, created_at, retry_at");
-                sql.push(if names_org { ", org_id" } else { "" })
-                    .push_bind(") SELECT ", *path)
-                    .push_bind(", ", LooseState::Doomed.as_str())
-                    .push_bind(", ", now)
-                    .push_bind(", ", now);
-                if names_org {
-                    let org = OptId(FileKey::parse(path).map_or("", |key| key.org_id));
-                    sql.push_bind(", COALESCE((SELECT id FROM organizations WHERE id = ", org)
-                        .push_bind("), ", Id(SYSTEM_ORG_ID))
-                        .push(")");
-                }
-                // SQLite reads an upsert after a SELECT only behind a WHERE.
-                sql.push([" WHERE true ON CONFLICT (", key, ") DO NOTHING"]);
+            for chunk in paths.chunks(DOOMED_PER_STATEMENT) {
+                let sql = unrecorded_doomed(scope, chunk);
                 listed += scope.execute(sql).await?;
             }
             Ok(listed)
@@ -341,8 +328,50 @@ impl Store {
     }
 }
 
-/// How many objects one statement of [`doom`] lists.
+/// How many objects one statement of [`doom`] and of [`Store::doom_unrecorded`] lists.
 const DOOMED_PER_STATEMENT: usize = 500;
+
+/// The statement that lists the objects at `paths` as doomed and due at once, but those
+/// listed already: by a handle that reaches every organization (PostgreSQL), each the
+/// organization's whose key it is, or the system organization's when that is no
+/// organization there is.
+fn unrecorded_doomed(scope: &Scope<'_>, paths: &[&str]) -> Sql {
+    let now = Time(scope.now_millis());
+    let doomed = LooseState::Doomed.as_str();
+    let mut sql = scope.sql("INSERT INTO loose_objects (path, state, created_at, retry_at");
+    if scope.dialect() == Dialect::Postgres && !scope.has_org() {
+        sql.push_bind(", org_id) SELECT v.column1, ", doomed)
+            .push_bind(", ", now)
+            .push_bind(", ", now)
+            .push_bind(", COALESCE(o.id, ", Id(SYSTEM_ORG_ID))
+            .push(") FROM (VALUES ");
+        for (index, path) in paths.iter().enumerate() {
+            let org = OptId(FileKey::parse(path).map_or("", |key| key.org_id));
+            sql.push_bind(if index == 0 { "(" } else { ", (" }, *path)
+                .push_bind(", ", org)
+                .push(")");
+        }
+        sql.push(
+            ") AS v LEFT JOIN organizations AS o ON o.id = v.column2 \
+             ON CONFLICT (org_id, path) DO NOTHING",
+        );
+        return sql;
+    }
+    sql.push(") VALUES ");
+    for (index, path) in paths.iter().enumerate() {
+        sql.push_bind(if index == 0 { "(" } else { ", (" }, *path)
+            .push_bind(", ", doomed)
+            .push_bind(", ", now)
+            .push_bind(", ", now)
+            .push(")");
+    }
+    let key = match scope.dialect() {
+        Dialect::Sqlite => "path",
+        Dialect::Postgres => "org_id, path",
+    };
+    sql.push([" ON CONFLICT (", key, ") DO NOTHING"]);
+    sql
+}
 
 /// Records a file whose object was written at the place it names and takes the mark of
 /// [`Store::mark_writing`] away, in the caller's transaction. Returns whether the place
@@ -388,8 +417,8 @@ pub(crate) async fn doom(
         for (index, &(path, org_id)) in chunk.iter().enumerate() {
             sql.push_bind(if index == 0 { "(" } else { ", (" }, path.as_str())
                 .push_bind(", ", LooseState::Doomed.as_str())
-                .push_bind(", ", now)
-                .push_bind(", ", now);
+                .push_bind(", ", Time(now))
+                .push_bind(", ", Time(now));
             if names_org {
                 // None is refused by the column: a row is some organization's.
                 sql.push_bind(", ", OptId(org_id.as_deref().unwrap_or_default()));
@@ -424,10 +453,10 @@ impl FromRow for LooseObject {
         Ok(LooseObject {
             path: row.text(0)?,
             state: LooseState::parse(&row.text(1)?)?,
-            created_at: row.int(2)?,
-            retry_at: row.int(3)?,
+            created_at: row.time(2)?,
+            retry_at: row.time(3)?,
             attempts: row.int(4)?,
-            last_attempt_at: row.int(5)?,
+            last_attempt_at: row.opt_time(5)?,
             last_error: row.text(6)?,
         })
     }

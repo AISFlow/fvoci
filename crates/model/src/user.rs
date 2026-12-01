@@ -84,19 +84,19 @@ pub struct User {
     #[serde(skip)]
     pub email: String,
     /// When `email` was verified (by confirmation link or by the operator), in
-    /// milliseconds since the Unix epoch; zero when `email` is empty or was entered
+    /// milliseconds since the Unix epoch; `None` when `email` is empty or was entered
     /// without mail verification.
     #[serde(skip)]
-    pub email_verified_at: i64,
+    pub email_verified_at: Option<i64>,
     /// The hash of the password, as a PHC string.
     #[serde(skip)]
     pub password_hash: String,
     /// Since when the password is taken nowhere, in milliseconds since the Unix epoch;
-    /// zero while it is taken. A link mailed to an address the account had gave that
+    /// `None` while it is taken. A link mailed to an address the account had gave that
     /// address back then, and a new password set through a reset link or by the
     /// operator ends it. The account still has a password.
     #[serde(skip)]
-    pub password_locked_at: i64,
+    pub password_locked_at: Option<i64>,
     /// Creation time in milliseconds since the Unix epoch; zero for a deleted account
     /// (an empty `username`).
     pub created_at: i64,
@@ -134,7 +134,7 @@ impl User {
     /// Whether the password is taken nowhere ([`Self::password_locked_at`]).
     #[must_use]
     pub fn password_is_locked(&self) -> bool {
-        self.password_locked_at != 0
+        self.password_locked_at.is_some()
     }
 }
 

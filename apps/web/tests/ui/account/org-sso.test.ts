@@ -21,7 +21,10 @@ const provider: OidcProvider = {
   former: null,
 };
 
-function mount(value: OidcProvider | undefined = provider) {
+const ADDRESS = 'https://app.example.test/base/login?org=org-a';
+
+/** `null` for an organization that has no provider yet. */
+function mount(value: OidcProvider | null = provider, signInAddress?: string) {
   const save = vi.fn(async (settings: OidcSettings): Promise<OidcProvider> => ({
     ...provider,
     ...settings,
@@ -31,10 +34,65 @@ function mount(value: OidcProvider | undefined = provider) {
   const discard = vi.fn(() => Promise.resolve());
   const onTry = vi.fn(() => Promise.resolve());
   const endFormer = vi.fn((_createdAt: number) => Promise.resolve());
-  const read = vi.fn(() => Promise.resolve(value));
-  render(OrgSso, { read, save, remove, onSignIn, discard, onTry, endFormer });
+  const read = vi.fn(() => Promise.resolve(value ?? undefined));
+  render(OrgSso, {
+    read,
+    save,
+    remove,
+    onSignIn,
+    discard,
+    onTry,
+    endFormer,
+    ...(signInAddress === undefined ? {} : { signInAddress }),
+  });
   return { read, save, remove, onSignIn, discard, onTry, endFormer };
 }
+
+describe('the sign-in address of an organization with single sign-on', () => {
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, 'clipboard');
+  });
+
+  it('is shown for the provider that is set up, and copied with one press', async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    mount(provider, ADDRESS);
+    expect(await screen.findByTestId('sso-login-url')).toHaveValue(ADDRESS);
+    await fireEvent.click(screen.getByTestId('sso-login-copy'));
+    await vi.waitFor(() => {
+      expect(writeText).toHaveBeenCalledExactlyOnceWith(ADDRESS);
+    });
+    expect(await screen.findByText('Sign-in address copied.')).toBeInTheDocument();
+  });
+
+  it('says so beside the address when it cannot be copied', async () => {
+    const writeText = vi.fn(() => Promise.reject(new Error('denied')));
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    mount(provider, ADDRESS);
+    await fireEvent.click(await screen.findByTestId('sso-login-copy'));
+    await vi.waitFor(() => {
+      expect(within(screen.getByTestId('sso-login-address')).getByRole('status')).toHaveTextContent(
+        'Could not copy. Select the sign-in address and copy it.',
+      );
+    });
+  });
+
+  it('is not shown before a provider is set up, nor for one that takes no sign-in', async () => {
+    mount(null, ADDRESS);
+    await screen.findByTestId('sso-off');
+    expect(screen.queryByTestId('sso-login-address')).not.toBeInTheDocument();
+    cleanup();
+    mount({ ...provider, enabled: false }, ADDRESS);
+    await screen.findByTestId('sso-client');
+    expect(screen.queryByTestId('sso-login-address')).not.toBeInTheDocument();
+  });
+
+  it('is not shown where the page was given none', async () => {
+    mount();
+    await screen.findByTestId('sso-client');
+    expect(screen.queryByTestId('sso-login-address')).not.toBeInTheDocument();
+  });
+});
 
 describe('the SSO settings', () => {
   it('keeps a stored secret out of the form and unchanged on save', async () => {

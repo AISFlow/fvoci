@@ -15,6 +15,7 @@ use sha2::{Digest as _, Sha256};
 use super::common::ROOT_WS;
 use super::common::{Client, ROOT_WORKSPACE_ID, Setup};
 use super::{answer, db_type_of_the_tests, open};
+use fvoci_store::testing::time_sql;
 
 async fn upload(app: &App, user: &str, board: &str, bytes: &[u8]) -> Upload {
     let upload = app
@@ -271,9 +272,14 @@ impl Scene {
                 "",
                 "the other organization's author is hidden"
             );
-            for part in ["blocks", "cards"] {
+            // The card by itself (a link reads its blocks a shape at a time), and the cards.
+            let card = format!("&blockId={}", self.card_b.id);
+            for (part, shape) in [("blocks", card.as_str()), ("cards", "")] {
                 let listed = client
-                    .get(&format!("/shared/{}/{part}?readToken={token_b}", b.id))
+                    .get(&format!(
+                        "/shared/{}/{part}?readToken={token_b}{shape}",
+                        b.id
+                    ))
                     .await
                     .ok_json::<Vec<serde_json::Value>>();
                 assert!(
@@ -363,7 +369,8 @@ impl Scene {
         b_app
             .store()
             .execute_unchecked(&format!(
-                "UPDATE uploads SET expires_at = 1 WHERE id = '{}'",
+                "UPDATE uploads SET expires_at = {} WHERE id = '{}'",
+                time_sql(1),
                 expired.id
             ))
             .await
@@ -500,7 +507,7 @@ async fn cancelling_a_misbound_upload_does_not_delete_another_orgs_recorded_file
         )
         .await
         .expect("well-shaped upload metadata");
-    forged.id = fvoci_server::auth::secret::new_secret();
+    forged.id = fvoci_model::new_id();
     forged.container_id = scene.a.id.clone();
     forged.user_id = scene.ts.client2.me().await.id;
     forged.path = victim.path.clone();
@@ -558,8 +565,9 @@ async fn purging_a_trash_row_does_not_delete_another_orgs_file() {
         .store()
         .execute_unchecked(&format!(
             "INSERT INTO deleted_containers (id, workspace_id, deleted_at, deletion_id, container, members, \
-             files) VALUES ('{}', '{ROOT_WORKSPACE_ID}', 0, '{}', '{{}}', '[]', '{files}')",
+             files) VALUES ('{}', '{ROOT_WORKSPACE_ID}', {}, '{}', '{{}}', '[]', '{files}')",
             new_id(),
+            time_sql(0),
             new_id()
         ))
         .await;

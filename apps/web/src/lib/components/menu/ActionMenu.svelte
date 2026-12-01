@@ -29,7 +29,7 @@
   import { tick, type Snippet } from 'svelte';
 
   import { overlayPresentation, type OverlayPresentation } from '$lib/layout/presentation.ts';
-  import { Opener } from '$lib/focus.ts';
+  import { Opener, withDialogOpener } from '$lib/focus.ts';
   import { insets, page } from '$lib/layout/room.svelte.ts';
   import { isApplePlatform } from '$lib/keys.ts';
   import { cutTitle } from '$lib/components/cut-title.ts';
@@ -81,28 +81,45 @@
   let dropdownTrigger = $state<HTMLElement | null>(null);
   /** The `afterClose` of the line chosen, for once the menu has closed. */
   let afterClose: (() => void) | undefined;
+  let sheetTrigger: HTMLElement | null = null;
 
   function choose(action: MenuAction): void {
+    const menuTrigger = returnFocus?.() ?? opener.peek();
+    sheetTrigger = menuTrigger;
     open = false;
     afterClose = action.afterClose;
-    action.run?.();
+    withDialogOpener(menuTrigger, () => {
+      action.run?.();
+    });
   }
 
   /** Once the menu has closed and the focus is back: what the line chosen left for then. */
-  function closed(): void {
+  function closed(menuTrigger?: HTMLElement | null): void {
     const next = afterClose;
     afterClose = undefined;
-    next?.();
+    if (!next) return;
+    withDialogOpener(menuTrigger, () => {
+      next();
+    });
   }
 
   /** The dropdown closed: the focus where `returnFocus` says, or on the trigger before `afterClose`. */
   function closedDropdown(event: Event): void {
-    const back = returnFocus?.() ?? (afterClose ? dropdownTrigger : null);
-    if (back?.isConnected) {
+    const triggerTarget = returnFocus?.() ?? dropdownTrigger;
+    const active = document.activeElement;
+    const movedIntoDialog =
+      active instanceof HTMLElement &&
+      Boolean(active.closest('[data-slot="dialog-content"], [data-slot="alert-dialog-content"]'));
+    if (movedIntoDialog) {
       event.preventDefault();
-      back.focus({ preventScroll: true });
+    } else {
+      const back = returnFocus?.() ?? (afterClose ? dropdownTrigger : null);
+      if (back?.isConnected) {
+        event.preventDefault();
+        back.focus({ preventScroll: true });
+      }
     }
-    closed();
+    closed(triggerTarget);
   }
 
   /** A link's line pressed: answered here, or (a new tab or window asked for) left to the browser. */
@@ -218,7 +235,9 @@
       }}
       onSelect={() => {
         afterClose = action.afterClose;
-        action.run?.();
+        withDialogOpener(returnFocus?.() ?? dropdownTrigger, () => {
+          action.run?.();
+        });
       }}
     >
       {@render dropdownLine(action)}
@@ -277,7 +296,11 @@
     {title}
     {subtitle}
     returnFocus={() => returnFocus?.() ?? opener.take()}
-    onClosed={closed}
+    onClosed={() => {
+      const triggerTarget = returnFocus?.() ?? sheetTrigger;
+      sheetTrigger = null;
+      closed(triggerTarget);
+    }}
   >
     <ul class="px-2 pb-2" role="menu" aria-label={title} data-menu={uid}>
       {#each actions as action (action.id)}

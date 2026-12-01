@@ -10,11 +10,11 @@ use crate::permissions::ContainerPermission;
 
 /// What who may not edit the board is refused changing its views with.
 pub const VIEWS_DENIED: &str = "access denied to change board views";
-/// What who may not change the board's properties is refused making a view with.
+/// What who may not edit the board is refused making a view with.
 pub const CREATE_VIEW_DENIED: &str = "access denied to create board view";
-/// What who may not change the board's properties is refused moving a view with.
+/// What who may not edit the board is refused moving a view with.
 pub const MOVE_VIEW_DENIED: &str = "access denied to move board view";
-/// What who may not change the board's properties is refused copying a view with.
+/// What who may not edit the board is refused copying a view with.
 pub const DUPLICATE_VIEW_DENIED: &str = "access denied to duplicate board view";
 /// What who may not edit the board is refused attaching a file to a card with.
 pub const ATTACH_DENIED: &str = "access denied to attach file to card";

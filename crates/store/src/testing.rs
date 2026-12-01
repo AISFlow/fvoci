@@ -46,6 +46,46 @@ pub fn db_type_of_the_tests() -> DbType {
     }
 }
 
+/// A time, `millis` milliseconds since the Unix epoch, as a statement a test writes by
+/// hand spells it on the database of the tests ([`db_type_of_the_tests`]): the number
+/// on SQLite, which keeps the milliseconds, and the `timestamptz` it is on PostgreSQL,
+/// counted exactly from the epoch; `i64::MAX` and `i64::MIN` are its `infinity` and
+/// `-infinity`, as the store binds them.
+#[must_use]
+pub fn time_sql(millis: i64) -> String {
+    match (db_type_of_the_tests(), millis) {
+        (DbType::Sqlite, _) => millis.to_string(),
+        (DbType::Postgres, i64::MAX) => "TIMESTAMPTZ 'infinity'".to_owned(),
+        (DbType::Postgres, i64::MIN) => "TIMESTAMPTZ '-infinity'".to_owned(),
+        (DbType::Postgres, _) => {
+            format!("(TIMESTAMPTZ 'epoch' + {millis} * INTERVAL '1 millisecond')")
+        }
+    }
+}
+
+/// A length of time of `millis` milliseconds, to add to a time or take from it in a
+/// statement a test writes by hand: the number on SQLite, an `interval` on PostgreSQL.
+#[must_use]
+pub fn duration_sql(millis: i64) -> String {
+    match db_type_of_the_tests() {
+        DbType::Sqlite => millis.to_string(),
+        DbType::Postgres => format!("({millis} * INTERVAL '1 millisecond')"),
+    }
+}
+
+/// The time in `expression` as its milliseconds since the Unix epoch, a `BIGINT`, in a
+/// statement a test writes by hand: the expression on SQLite, its epoch counted down
+/// to the millisecond on PostgreSQL, as the store reads a time.
+#[must_use]
+pub fn millis_sql(expression: &str) -> String {
+    match db_type_of_the_tests() {
+        DbType::Sqlite => expression.to_owned(),
+        DbType::Postgres => {
+            format!("CAST(FLOOR(EXTRACT(EPOCH FROM {expression}) * 1000) AS BIGINT)")
+        }
+    }
+}
+
 /// An empty database that belongs to one test.
 #[derive(Debug)]
 pub struct TestDatabase {
@@ -468,82 +508,11 @@ pub async fn forget_migration(db_type: DbType, database_connection: &str, versio
 
 /// The tables that are no organization's; every other table of the schema is behind
 /// the wall between organizations.
-pub const GLOBAL_TABLES: [&str; 14] = crate::schema::GLOBAL_TABLES;
+pub const GLOBAL_TABLES: [&str; 13] = crate::schema::GLOBAL_TABLES;
 
 /// The tables that hold rows of organizations, and the organizations themselves, each
 /// behind the wall on PostgreSQL.
-pub const ORG_TABLES: [&str; 54] = crate::schema::ORG_TABLES;
-
-/// Takes away again, as the owner of the schema `database_connection` connects to, what
-/// the migrations after the baseline made, newest first: the schema is the baseline's.
-/// Their record is left as it is.
-///
-/// # Panics
-///
-/// Panics if the database cannot be reached or a statement fails.
-pub async fn undo_the_migrations_after_the_baseline(db_type: DbType, database_connection: &str) {
-    let store = Store::open(db_type, database_connection)
-        .await
-        .unwrap_or_else(|error| panic!("connecting to the test database: {error}"));
-    store
-        .with_write_conn(undo_after_the_baseline)
-        .await
-        .unwrap_or_else(|error| panic!("undoing the migrations after the baseline: {error}"));
-    store.close().await;
-}
-
-/// The statements of [`crate::schema::UNDONE_FOR_TESTS`], in their order.
-async fn undo_after_the_baseline(scope: &mut crate::db::Scope<'_>) -> Result<(), StoreError> {
-    for (_, statements) in crate::schema::UNDONE_FOR_TESTS {
-        for statement in statements {
-            scope.execute(scope.sql(*statement)).await?;
-        }
-    }
-    Ok(())
-}
-
-/// Replaces the record of the migrations of the schema `database_connection` connects
-/// to, as its owner, with the record the last server before the baseline wrote, every
-/// migration of its chain applied, and takes away what the migrations after the
-/// baseline made ([`undo_the_migrations_after_the_baseline`]): the database as that
-/// server left it, whose schema is the baseline's.
-///
-/// # Panics
-///
-/// Panics if the database cannot be reached or the record cannot be written.
-pub async fn write_the_record_before_the_baseline(db_type: DbType, database_connection: &str) {
-    let store = Store::open(db_type, database_connection)
-        .await
-        .unwrap_or_else(|error| panic!("connecting to the test database: {error}"));
-    let record = crate::schema::record_before_the_baseline(store.dialect());
-    store
-        .with_write_conn(async |scope| {
-            undo_after_the_baseline(scope).await?;
-            scope
-                .execute(scope.sql("DELETE FROM _sqlx_migrations"))
-                .await?;
-            for (version, checksum) in record {
-                let bytes = (0..checksum.len())
-                    .step_by(2)
-                    .map(|at| u8::from_str_radix(&checksum[at..at + 2], 16))
-                    .collect::<Result<Vec<u8>, _>>()
-                    .unwrap_or_else(|error| panic!("the checksum of {version}: {error}"));
-                let mut sql = scope.sql(
-                    "INSERT INTO _sqlx_migrations \
-                     (version, description, success, checksum, execution_time) VALUES (",
-                );
-                sql.bind(*version)
-                    .push(", 'before the baseline', TRUE, ")
-                    .bind(crate::db::Param::Bytes(bytes))
-                    .push(", 0)");
-                scope.execute(sql).await?;
-            }
-            Ok(())
-        })
-        .await
-        .unwrap_or_else(|error| panic!("writing the record before the baseline: {error}"));
-    store.close().await;
-}
+pub const ORG_TABLES: [&str; 55] = crate::schema::ORG_TABLES;
 
 impl Store {
     /// A handle to the same database whose writes of blocks note nothing to tell
@@ -667,6 +636,32 @@ impl Store {
         self.with_conn(async |scope| {
             let sql = scope.sql_unchecked(query);
             scope.all(sql).await
+        })
+        .await
+    }
+
+    /// What a transaction's `lock_timeout` is after `Scope::wait_for_turn`
+    /// takes `key`, starting from the store's own limit or from `before` if given: for
+    /// the test that taking a turn leaves the transaction's limit as it found it.
+    /// PostgreSQL only.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError::Database`] if a statement fails.
+    pub async fn lock_timeout_after_waiting_for_a_turn(
+        &self,
+        key: i64,
+        before: Option<&str>,
+    ) -> Result<String, StoreError> {
+        self.transaction(async |scope| {
+            if let Some(limit) = before {
+                let mut sql = scope.sql("SELECT set_config('lock_timeout', ");
+                sql.bind(limit).push(", true)");
+                scope.fetch_optional(sql).await?;
+            }
+            scope.wait_for_turn(key).await?;
+            let sql = scope.sql("SELECT current_setting('lock_timeout')");
+            Ok(scope.first(sql).await?.unwrap_or_default())
         })
         .await
     }

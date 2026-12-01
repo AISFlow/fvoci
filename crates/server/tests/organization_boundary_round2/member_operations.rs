@@ -61,7 +61,7 @@ struct Named {
 /// too, for what the sweep names: one board and one card for every operation. Any
 /// other 404 fails the test, as an answer of the second organization equal to a
 /// wrong first one would hide a lookup in another organization.
-const NOT_THERE_FOR_A_MEMBER: [&str; 52] = [
+const NOT_THERE_FOR_A_MEMBER: [&str; 55] = [
     // No workspace of an organization has a diary: a diary is of a user's own space.
     "getDiaries",
     "createDiary",
@@ -86,6 +86,7 @@ const NOT_THERE_FOR_A_MEMBER: [&str; 52] = [
     "deleteOrgWorkspace",
     "getOidcProvider",
     "getOrgApiTokens",
+    "getOrgAiSettings",
     "getOrgAudit",
     "getOrgMembers",
     "getOrgWorkspaces",
@@ -94,12 +95,14 @@ const NOT_THERE_FOR_A_MEMBER: [&str; 52] = [
     "leaveOrgWorkspace",
     "patchOrganization",
     "putOidcProvider",
+    "putOrgAiSettings",
     "putOrgRole",
     "removeOrgMember",
     "renameOrgWorkspace",
     "restoreOrgWorkspace",
     "revokeOrgApiToken",
     "startOidcTrial",
+    "testOrgAi",
     // A token the member never made.
     "revokeApiToken",
     // A link the member did not make, and the empty body of the sweep.
@@ -281,6 +284,10 @@ impl Named {
                 "endedAt": 2_000,
             }),
             "patchTimeEntry" => json!({ "note": "updated" }),
+            // The card the member is on: the organization has the assistant off.
+            "aiAssist" => {
+                json!({ "containerId": self.board, "blockId": self.card, "action": "summarize" })
+            }
             _ => json!({}),
         }
     }
@@ -788,6 +795,7 @@ const MEMBER_READ_OPERATIONS: &[&str] = &[
     "getMyOrganizations",
     "getActiveTimeEntry",
     "listTimeEntries",
+    "getAiStatus",
 ];
 
 #[tokio::test]

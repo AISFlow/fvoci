@@ -10,6 +10,7 @@ import {
   type Workspace,
 } from '$lib/state/index.ts';
 
+import { restorableWorkspace } from './address.svelte.ts';
 import { workspaceIdOf, type Router } from './router.svelte.ts';
 
 export interface SignInFlowContext {
@@ -44,6 +45,7 @@ export async function completePasswordSignIn(
   await workspace?.load(
     workspaceIdOf(router.route),
     isNew ? undefined : (settings) => ctx.followsLanguage(settings),
+    () => restorableWorkspace(router, workspace),
   );
   if (workspace?.status === 'signedOut') {
     throw new BackendError(401, {

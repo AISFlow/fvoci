@@ -4,6 +4,7 @@
   and comments (read-only for unjoined readers of an open course).
 -->
 <script lang="ts">
+  import PlusIcon from '@lucide/svelte/icons/plus';
   import type { Attachment } from 'svelte/attachments';
 
   import { bodyReferences } from '$lib/features/card/body-references.ts';
@@ -18,6 +19,7 @@
   import type { UnitOpenings } from '$lib/features/course/unit-openings.svelte.ts';
   import { m } from '$lib/i18n/paraglide/messages.js';
   import {
+    courseReviews,
     embeddedBoards,
     type CourseStore,
     type UnitStore,
@@ -35,6 +37,13 @@
   }
 
   let { workspace, store, unit, openings, outlined }: Props = $props();
+
+  let startedNoteFor = $state<string | undefined>(undefined);
+  const reviewStore = $derived(courseReviews(store));
+  const unitNotes = $derived(reviewStore.notesUnitId === unit.unitId ? reviewStore.notes : []);
+  const notesExpanded = $derived(
+    unitNotes.length > 0 || startedNoteFor === unit.unitId || reviewStore.notesStatus === 'failed',
+  );
 </script>
 
 <div {@attach outlined}>
@@ -49,9 +58,29 @@
   />
 </div>
 {#if unit.status === 'ready'}
-  <CommentReactions reactions={unit.comments} blockId={unit.unitId} />
+  <div class="flex flex-wrap items-center gap-2 empty:hidden" data-testid="unit-footer-actions">
+    <CommentReactions
+      reactions={unit.comments}
+      blockId={unit.unitId}
+    />{#if store.canTrackProgress && !notesExpanded}<Button
+        variant="ghost"
+        size="sm"
+        class="text-muted-foreground roomy:min-h-touch"
+        data-testid="unit-notes-add"
+        onclick={() => {
+          startedNoteFor = unit.unitId;
+        }}
+      >
+        <PlusIcon class="size-3.5" aria-hidden="true" />{m.unit_notes_submit()}
+      </Button>{/if}
+  </div>
   <UnitReviewsPanel course={store} unitId={unit.unitId} {openings} />
-  <UnitNotesPanel course={store} unitId={unit.unitId} />
+  <UnitNotesPanel
+    course={store}
+    unitId={unit.unitId}
+    bind:startedFor={startedNoteFor}
+    hideCollapsedTrigger
+  />
 {/if}
 <CardBacklinks {workspace} blockId={unit.unitId} of="unit" heading="h2" />
 {#if unit.status === 'ready' && unit.comments.status === 'ready'}

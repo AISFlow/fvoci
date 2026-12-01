@@ -125,7 +125,8 @@ pub(crate) async fn undelete_block(
         .fetch_optional(sql)
         .await?
         .ok_or_else(block_not_in_trash)?;
-    if !containers::lock_container(scope, &row.id(0)?).await? {
+    let container_id = row.id(0)?;
+    if !containers::lock_container(scope, &container_id).await? {
         return Err(block_not_in_trash());
     }
     let mut sql = scope.sql("SELECT deletion_id FROM deleted_blocks WHERE id = ");
@@ -145,6 +146,9 @@ pub(crate) async fn undelete_block(
         .map(|row| block_from_json(row, 0))
         .collect::<Result<_, StoreError>>()?;
     let rerooted = card_hierarchy::check_restore(scope, &family).await?;
+    // The cards that come back, sub-cards too, are held to the board's room.
+    let adding = family.iter().filter(|block| block.takes_number()).count();
+    crate::card_room::check_room(scope, &container_id, adding, block_id).await?;
 
     let now = scope.now_millis();
     let unroot = |block: &mut Block| {

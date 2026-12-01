@@ -20,7 +20,7 @@
   import CardFace from '$lib/components/card-face/CardFace.svelte';
   import { m } from '$lib/i18n/paraglide/messages.js';
   import type { Card } from '$lib/logic/wire.ts';
-  import type { BoardStore } from '$lib/state/index.ts';
+  import { boardPresence, type BoardStore } from '$lib/state/index.ts';
 
   import { badgesOf, type FaceContext } from './board-data.ts';
   import CardMenu from './CardMenu.svelte';
@@ -78,6 +78,12 @@
   const badges = $derived(badgesOf(card));
   const subcards = $derived(face.hierarchy?.progressOf(card.id));
   const parentHint = $derived(face.hierarchy?.parentOf(card));
+  const hasPresence = $derived(boardPresence(board).forCard(card.id).length > 0);
+  const labelledBy = $derived(
+    [`${uid}-title`, selected && `${uid}-selected`, hasPresence && `${uid}-presence`]
+      .filter(Boolean)
+      .join(' '),
+  );
   const menuLabel = $derived(
     m.kanban_card_menu({ title: card.title || m['KanbanCard.untitled']() }),
   );
@@ -127,7 +133,7 @@
     data-card={card.id}
     data-selected={selected ? '' : undefined}
     tabindex="0"
-    aria-labelledby="{uid}-title"
+    aria-labelledby={labelledBy}
     aria-describedby={describedBy}
     class="cursor-pointer rounded-md outline-none select-none [-webkit-touch-callout:none] focus-visible:ring-2 focus-visible:ring-ring"
     onclick={onClick}
@@ -150,10 +156,15 @@
       {selected}
       menuRoom
     >
-      {#snippet readers()}<CardPresence {board} cardId={card.id} class="mt-2" />{/snippet}
+      {#snippet readers()}<CardPresence
+          id="{uid}-presence"
+          {board}
+          cardId={card.id}
+          class="mt-2"
+        />{/snippet}
     </CardFace>
     {#if selected}
-      <span class="sr-only">{m.kanban_selected()}</span>
+      <span id="{uid}-selected" class="sr-only">{m.kanban_selected()}</span>
     {/if}
   </div>
   <div data-slot="card-menu" class="absolute top-1 right-1 roomy:top-0 roomy:right-0">

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { PresenceSnapshot } from '$lib/state/presence.ts';
 import { LivePresence } from '$lib/api/live-presence.ts';
+import { parseCalendarDate } from '$lib/logic/dates.ts';
 import { createBoardView } from '$lib/logic/wire.ts';
 import { setup } from './support.ts';
 
@@ -61,6 +62,68 @@ describe('presence in memory', () => {
     backend.presence.setPresence(null);
     await vi.advanceTimersByTimeAsync(250);
     stop();
+  });
+
+  it('tracks visits on course units and diary entries', async () => {
+    vi.useFakeTimers();
+    const { backend, other, world } = setup();
+
+    // Course + unit presence across two members.
+    const course = await backend.course.createCourse(world.workspace.id, {
+      title: 'Algorithms',
+      visibility: 'private',
+    });
+    const chapter = await backend.course.createUnit(course.id, {
+      kind: 'chapter',
+      title: 'Part 1',
+    });
+    const unit = await backend.course.createUnit(course.id, {
+      kind: 'unit',
+      title: 'Sorting',
+      parentId: chapter.id,
+    });
+    await backend.addMember(course.id, other.userId, 'viewer');
+    const coursePlace = { workspaceId: course.workspaceId, containerId: course.id };
+    const courseHeard: PresenceSnapshot[] = [];
+    const stopCourse = backend.presence.watchPresence(course.id, (snapshot) =>
+      courseHeard.push(snapshot),
+    );
+    backend.presence.setPresence(coursePlace);
+    other.presence.setPresence({ ...coursePlace, cardId: unit.id });
+    await vi.advanceTimersByTimeAsync(250);
+    expect(courseHeard.at(-1)?.people.find((p) => p.userId === other.userId)?.cardIds).toEqual([
+      unit.id,
+    ]);
+    // Chapters are not visitable unit documents.
+    other.presence.setPresence({ ...coursePlace, cardId: chapter.id });
+    await vi.advanceTimersByTimeAsync(250);
+    expect(courseHeard.at(-1)?.people).toEqual([{ userId: backend.userId, cardIds: [] }]);
+    other.presence.setPresence(null);
+    backend.presence.setPresence(null);
+    stopCourse();
+
+    // Diary + entry presence across tabs in the user's personal space.
+    const workspaces = await backend.workspaces();
+    const personal = workspaces.find((ws) => ws.kind === 'personal');
+    if (!personal) throw new Error('expected personal workspace');
+    const diary = await backend.diary.createDiary(personal.id, { title: 'Journal' });
+    const day = parseCalendarDate('2026-01-15');
+    if (!day) throw new Error('expected valid date');
+    const entry = await backend.diary.createEntry(diary.id, day);
+    const diaryPlace = { workspaceId: diary.workspaceId, containerId: diary.id };
+    const diaryHeard: PresenceSnapshot[] = [];
+    const stopDiary = backend.presence.watchPresence(diary.id, (snapshot) =>
+      diaryHeard.push(snapshot),
+    );
+    const secondTab = backend.as(backend.userId);
+    backend.presence.setPresence(diaryPlace);
+    secondTab.presence.setPresence({ ...diaryPlace, cardId: entry.id });
+    await vi.advanceTimersByTimeAsync(250);
+    expect(diaryHeard.at(-1)?.people).toEqual([{ userId: backend.userId, cardIds: [entry.id] }]);
+    secondTab.presence.setPresence(null);
+    backend.presence.setPresence(null);
+    await vi.advanceTimersByTimeAsync(250);
+    stopDiary();
   });
 
   it('an uninvited user cannot enter and a removed member disappears', async () => {

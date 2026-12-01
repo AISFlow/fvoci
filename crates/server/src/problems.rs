@@ -18,7 +18,9 @@ use axum::routing::get;
 use crate::error::{AppError, ErrorKind, PROBLEMS_PATH, Reason, type_reference};
 use crate::error_response::problems_only;
 
+mod ai;
 mod sign_in;
+use ai::describe_ai;
 use sign_in::describe_sign_in;
 
 /// What a kind of problem is the kind of: every error either has a reason, and is the
@@ -248,6 +250,12 @@ fn describe_reason(reason: Reason) -> &'static str {
         | Reason::PasswordSignInRequired
         | Reason::PublicLinksOff
         | Reason::CopyOutDisabled => describe_organization(reason).unwrap_or_default(),
+        Reason::AiDisabled
+        | Reason::AiNotConfigured
+        | Reason::AiKeyUnreadable
+        | Reason::AiUnavailable
+        | Reason::AiRefused
+        | Reason::AiRateLimited => describe_ai(reason).unwrap_or_default(),
         // The rest are the reasons of uploads and archives, of the search of bodies, of
         // the limits of a wiki's tree and of a body edited together, which the functions
         // below name one by one: a reason that is none of theirs fails the tests.
@@ -291,6 +299,13 @@ fn describe_diary(reason: Reason) -> Option<&'static str> {
             "Status 400. The course would have more units than a course may, which `limit` \
              tells (2000; units in the trash and chapters are not counted): when a unit is \
              made, restored or imported. Nothing was changed. Deleting units makes room."
+        }
+        Reason::TooManyCards => {
+            "Status 400. The board would have more cards than a board may, which `limit` \
+             tells (10000; templates and cards in the trash are not counted, sub-cards are): \
+             when a card is made, copied, restored, imported, made from a template, or made \
+             as the next card of one that repeats. Nothing was changed. Deleting cards makes \
+             room; a template can still be made."
         }
         Reason::TooManyChapters => {
             "Status 400. The course would have more chapters than a course may, which `limit` \

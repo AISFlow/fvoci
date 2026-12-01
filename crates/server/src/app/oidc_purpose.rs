@@ -10,11 +10,11 @@
 
 use fvoci_store::{FlowPurpose, LoginFlow, StoreError, StoredProvider};
 
-use super::App;
 use super::oidc::{
     BackTo, Callback, Ending, FinishedLogin, LoginFailure, TrialEnd, logged, trying,
 };
 use super::oidc_carry::carry_over_refused;
+use super::{App, Device};
 use crate::auth::now_millis;
 use crate::auth::oidc::provider::IdClaims;
 use crate::auth::secret::{new_secret, token_digest};
@@ -208,8 +208,10 @@ impl App {
         ))
         .await?;
         if ended.joined {
-            self.welcome_newcomer(&session.user_id, callback.accept_language.as_deref())
-                .await;
+            // The browser comes back from its provider by an address it is sent to: no
+            // header of the page carries its time zone.
+            let device = Device::speaking(callback.accept_language.as_deref());
+            self.welcome_newcomer(&session.user_id, &device).await;
         }
         Ok(match ended.applied {
             Some(applied) => {

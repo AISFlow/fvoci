@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use crate::common::{self};
 use fvoci_model::{AuditAction, AuditRecordActor, new_id};
+use fvoci_store::testing::time_sql;
 use fvoci_store::{AuditPlace, Paging, StoredProvider};
 
 /// A provider that takes no password: its organization opens to its sessions only.
@@ -64,12 +65,13 @@ async fn operator_records_are_distinct_immutable_and_made_with_the_release() {
         }
     }
     for statement in [
-        "UPDATE audit_log SET actor_kind = 'person' WHERE actor_kind = 'server_operator'",
-        "UPDATE audit_log SET created_at = 0",
-        "DELETE FROM audit_log WHERE actor_kind = 'server_operator'",
+        "UPDATE audit_log SET actor_kind = 'person' WHERE actor_kind = 'server_operator'"
+            .to_owned(),
+        format!("UPDATE audit_log SET created_at = {}", time_sql(0)),
+        "DELETE FROM audit_log WHERE actor_kind = 'server_operator'".to_owned(),
     ] {
         assert!(
-            test.execute_unchecked(statement).await.is_err(),
+            test.execute_unchecked(&statement).await.is_err(),
             "{statement}"
         );
     }
@@ -79,8 +81,9 @@ async fn operator_records_are_distinct_immutable_and_made_with_the_release() {
     ] {
         let statement = format!(
             "INSERT INTO audit_log (id, org_id, actor_id, actor_kind, action, target_id, created_at) \
-             SELECT '{}', org_id, {actor_id}, '{kind}', 'sso_released', target_id, 0 FROM audit_log LIMIT 1",
-            new_id()
+             SELECT '{}', org_id, {actor_id}, '{kind}', 'sso_released', target_id, {} FROM audit_log LIMIT 1",
+            new_id(),
+            time_sql(0)
         );
         assert!(
             test.execute_unchecked(&statement).await.is_err(),
@@ -162,7 +165,8 @@ async fn an_operator_role_change_is_recorded_only_in_the_instances_organization(
         other
             .execute_unchecked(&format!(
                 "INSERT INTO organization_members (org_id, user_id, role, created_at) \
-             VALUES ('{org}', '{user}', 'member', 1)"
+             VALUES ('{org}', '{user}', 'member', {})",
+                time_sql(1)
             ))
             .await
             .expect("also a member elsewhere");
@@ -274,9 +278,11 @@ async fn a_workspaces_records_tell_no_identity_whatever_is_stored() {
         test.execute_unchecked(&format!(
             "INSERT INTO audit_log (id, org_id, workspace_id, actor_id, action, target_id, \
              created_at, actor_kind, detail, identity) VALUES ('{id}', '{}', {workspace}, \
-             '{actor}', 'oidc_identity_bound', '{}', 1, 'person', \
+             '{actor}', 'oidc_identity_bound', '{}', {}, 'person', \
              'https://issuer.example.test', 'someone@example.test')",
-            test.org_id, test.org_id
+            test.org_id,
+            test.org_id,
+            time_sql(1)
         ))
         .await
         .expect("written past the store");

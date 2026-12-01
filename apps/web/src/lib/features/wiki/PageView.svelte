@@ -186,6 +186,7 @@
       {@render actions?.(store)}
     </div>
     {#if editable}
+      <h1 class="sr-only">{(editing ? draft.trim() : page.title) || m.wiki_page_untitled()}</h1>
       <textarea
         bind:this={field}
         bind:value={draft}

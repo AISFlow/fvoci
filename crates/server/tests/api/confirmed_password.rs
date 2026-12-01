@@ -60,7 +60,7 @@ async fn asks_for_the_provider(client: &Client, path: &str) -> bool {
 async fn confirmed_sessions(ts: &TestServer, user_id: &str) -> usize {
     let query = format!(
         "SELECT CAST(id AS TEXT) FROM sessions WHERE user_id = '{user_id}' \
-         AND password_confirmed_at <> 0"
+         AND password_confirmed_at IS NOT NULL"
     );
     let store = ts.app.store().system();
     store.texts_unchecked(&query).await.expect("read").len()
@@ -166,7 +166,7 @@ async fn a_session_that_gave_the_password_opens_the_space_beside_its_organizatio
     let moved = system
         .execute_unchecked(&format!(
             "UPDATE sessions SET login_provider_id = '{another}' \
-             WHERE user_id = '{user_id}' AND password_confirmed_at <> 0 \
+             WHERE user_id = '{user_id}' AND password_confirmed_at IS NOT NULL \
              AND login_provider_id IS NOT NULL"
         ))
         .await;

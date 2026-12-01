@@ -14,6 +14,7 @@ use serde_json::Value;
 use thiserror::Error;
 
 use crate::JsonMap;
+use crate::block::{BlockFields, CARD_VALUES_FIELD};
 use crate::date_value::{DateValueError, check_date_value};
 use crate::refusal::{RefusalReason, Refusals};
 use crate::relation::{RelationLinkError, parse_relation_link};
@@ -718,7 +719,7 @@ pub fn clear_values_of_another_kind(
 /// Returns [`CardPropertyError::ValuesNotObject`] if `properties` is there and is not an
 /// object, or the error of [`validate_card_property_values`].
 pub fn validate_block_properties(fields: &JsonMap) -> Result<(), CardPropertyError> {
-    match fields.get("properties") {
+    match fields.get(CARD_VALUES_FIELD) {
         None => Ok(()),
         Some(Value::Object(values)) => validate_card_property_values(values),
         Some(_) => Err(CardPropertyError::ValuesNotObject),
@@ -876,7 +877,7 @@ impl PersonProperties {
     pub fn hide_view_fields(&self, fields: &mut JsonMap) {
         fields
             .retain(|member, _| crate::view_fields::SHARED_VIEW_MEMBERS.contains(&member.as_str()));
-        if let Some(filter) = fields.get_mut("filter") {
+        if let Some(filter) = fields.view_filter_mut() {
             self.hide_filter_values(filter);
         }
         let options = fields

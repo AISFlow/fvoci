@@ -54,12 +54,15 @@
     "status": 200,
     "content_type": "application/json",
     "body": {
+      "allowHwpViewer": true,
       "allowPublicLinks": true,
       "featureFlags": {},
       "maxFileBytes": 104857600,
       "maxImportBytes": 268435456,
       "nameDisplay": "username",
+      "privacyUrl": null,
       "searchEnabled": true,
+      "termsUrl": null,
       "trashRetentionDays": 30
     }
   },
@@ -69,12 +72,15 @@
     "status": 200,
     "content_type": "application/json",
     "body": {
+      "allowHwpViewer": true,
       "allowPublicLinks": true,
       "featureFlags": {},
       "maxFileBytes": 104857600,
       "maxImportBytes": 268435456,
       "nameDisplay": "username",
+      "privacyUrl": null,
       "searchEnabled": true,
+      "termsUrl": null,
       "trashRetentionDays": 30
     }
   },

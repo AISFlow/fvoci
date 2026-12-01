@@ -8,6 +8,7 @@ use fvoci_model::{ContainerVisibility, SearchHit};
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 
+use crate::blocks::shared_blocks_of;
 use crate::collab::{Editing, body_of, card, editing, editing_app, joined};
 use crate::common::{Setup, TEST_WORKSPACE_ID, TEST_WS};
 use crate::content_search::search_with;
@@ -119,13 +120,7 @@ async fn a_public_link_reader_reads_a_table_as_it_is_stored() {
 
     let reader = ts.anonymous();
     let board_token = ts.share(&board.id).await;
-    let blocks: Vec<Value> = reader
-        .get(&format!(
-            "/shared/{}/blocks?readToken={board_token}",
-            board.id
-        ))
-        .await
-        .ok_json();
+    let blocks = shared_blocks_of(&reader, &board.id, &board_token).await;
     let shown = blocks
         .iter()
         .find(|block| block["type"] == json!("card"))

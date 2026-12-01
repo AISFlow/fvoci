@@ -142,7 +142,7 @@ async fn a_link_gives_the_address_before_back_once_and_ends_what_was_the_account
     assert_eq!(now.email, ada.email, "the address before is the account's");
     assert_eq!(
         now.password_locked_at,
-        T0 + 2,
+        Some(T0 + 2),
         "the password is locked as it was used"
     );
     assert_eq!(now.password_hash, HASH, "and kept");

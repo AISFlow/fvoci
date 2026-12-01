@@ -4,6 +4,7 @@
  * which the server answers for. A refusal is kept to be told (`refusal`); the
  * lists stay as they were.
  */
+import type { OrgAiChange, OrgAiSettings, OrgAiTest } from './assistant.ts';
 import type { MemberApiToken } from './api-tokens.ts';
 import { isBackendError, isSignedOut, ssoOrgOf } from './backend.ts';
 import { noteCopyOut } from './copy-out.svelte.ts';
@@ -296,5 +297,24 @@ export class OrgAdmin {
    */
   revokeApiToken(tokenId: string): Promise<void> {
     return this.#api.apiTokens.revoke(this.orgId, tokenId);
+  }
+
+  /** The organization's AI assistant: whether it is on, and whose key it uses. */
+  aiSettings(): Promise<OrgAiSettings> {
+    return this.#api.ai.settings(this.orgId);
+  }
+
+  /** Changes the assistant; the records are read again, which name what changed. */
+  async saveAiSettings(change: OrgAiChange): Promise<OrgAiSettings> {
+    try {
+      return await this.#api.ai.save(this.orgId, change);
+    } finally {
+      await this.load();
+    }
+  }
+
+  /** Tries `apiKey` with the provider, or without it the key a request would use now. */
+  testAi(apiKey?: string, model?: string): Promise<OrgAiTest> {
+    return this.#api.ai.test(this.orgId, apiKey, model);
   }
 }

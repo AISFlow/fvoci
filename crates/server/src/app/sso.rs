@@ -395,13 +395,35 @@ impl App {
         asker: Asker<'_>,
     ) -> Result<(), AppError> {
         let org_id = self.org_of_handle()?;
-        let required = self
+        let required = self.required_provider().await?;
+        require_session_opens(asker, &org_id, &SessionTaken::of_organization(required))
+    }
+
+    /// The identifier of the provider the organization this handle stands in takes
+    /// sessions of alone, if it takes no other (`sso_required`).
+    async fn required_provider(&self) -> Result<Option<String>, AppError> {
+        Ok(self
             .store()
             .oidc_provider()
             .await?
             .filter(|provider| provider.sso_required)
-            .map(|provider| provider.id);
-        require_session_opens(asker, &org_id, &SessionTaken::of_organization(required))
+            .map(|provider| provider.id))
+    }
+
+    /// The identifier of the organization this handle stands in, if it takes only
+    /// sessions made through its provider: the one [`App::require_session_opens_organization`]
+    /// refuses the others of, and what a page that would lead somebody in is to say
+    /// before it asks for a password.
+    ///
+    /// # Errors
+    ///
+    /// Returns the store's error if the organization's provider cannot be read, and a
+    /// server error for a handle that stands in no organization.
+    pub(super) async fn sso_organization(&self) -> Result<Option<String>, AppError> {
+        if self.required_provider().await?.is_none() {
+            return Ok(None);
+        }
+        self.org_of_handle().map(Some)
     }
 
     /// Refuses a session that does not open the instance's own organization (the

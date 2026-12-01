@@ -16,7 +16,7 @@ use fvoci_model::{AuditAction, LoginOrigin, Session};
 
 use crate::Store;
 use crate::audit::{self, AuditEntry};
-use crate::db::{FromRow, Id, LockRank, Row, RowLock, Scope};
+use crate::db::{FromRow, Id, LockRank, Row, RowLock, Scope, Time};
 use crate::error::StoreError;
 use crate::oidc::{self, Identity, hold_provider_of_organization, read_provider};
 use crate::oidc_former::read_former;
@@ -137,8 +137,8 @@ impl Store {
                 .push_bind(", ", held.email_unverified)
                 .push_bind(", ", &held.name)
                 .push_bind(", ", &held.preferred_username)
-                .push_bind(", ", held.created_at)
-                .push_bind(", ", held.expires_at)
+                .push_bind(", ", Time(held.created_at))
+                .push_bind(", ", Time(held.expires_at))
                 .push_bind(
                     " FROM oidc_providers AS p WHERE p.id = ",
                     Id(&held.provider_id),
@@ -150,7 +150,7 @@ impl Store {
                     " AND EXISTS (SELECT 1 FROM oidc_former_providers AS former \
                      WHERE former.org_id = p.org_id",
                 )
-                .push_bind(" AND former.expires_at > ", held.created_at)
+                .push_bind(" AND former.expires_at > ", Time(held.created_at))
                 .push(")");
             Ok(scope.execute(sql).await? > 0)
         })
@@ -177,7 +177,7 @@ impl Store {
             ]);
             sql.bind(held_hash)
                 .push_bind(" AND org_id = ", scope.org()?)
-                .push_bind(" AND expires_at > ", now);
+                .push_bind(" AND expires_at > ", Time(now));
             scope.first(sql).await
         })
         .await
@@ -373,7 +373,7 @@ pub(crate) async fn tie_unless_taken(
         .push_bind(", ", identity.subject)
         .push_bind(", ", Id(tying.user_id))
         .push_bind(", ", tying.email)
-        .push_bind(", ", created)
+        .push_bind(", ", Time(created))
         .push(") ON CONFLICT (issuer, subject) DO NOTHING");
     if scope.execute(sql).await? > 0 {
         return Ok(Tied::Newly);
@@ -401,8 +401,8 @@ impl FromRow for HeldSignIn {
             email_unverified: row.bool(7)?,
             name: row.text(8)?,
             preferred_username: row.text(9)?,
-            created_at: row.int(10)?,
-            expires_at: row.int(11)?,
+            created_at: row.time(10)?,
+            expires_at: row.time(11)?,
         })
     }
 }

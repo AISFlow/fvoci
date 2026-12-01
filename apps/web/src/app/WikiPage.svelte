@@ -16,20 +16,29 @@
   page shown (the wiki's presence), as on a board and its card. Below the body
   are the page's comments, the card's (`CardComments`, `CommentComposer`),
   and the page's menu opens the versions of its body, the card's dialog
-  (`BodyVersions`).
+  (`BodyVersions`). Where the organization has the AI assistant, the head
+  offers it (`AiAssist`): a suggestion taken goes to the end of the body
+  through its editor.
 -->
 <script lang="ts">
+  import type { Editor as TiptapEditor } from '@tiptap/core';
   import { untrack } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
 
   import ConfirmDialog from '$lib/components/confirm/ConfirmDialog.svelte';
+  import AiAssist from '$lib/features/ai/AiAssist.svelte';
   import BodyVersions from '$lib/features/card/BodyVersions.svelte';
   import {
     keepVersion,
     pageVersions,
     VersionsReading,
   } from '$lib/features/card/body-versions.svelte.ts';
-  import ShareDialog from '$lib/features/shell/ShareDialog.svelte';
+  import LazyDialog from '$lib/components/lazy-dialog/LazyDialog.svelte';
+  import {
+    registerContainerBarTools,
+    wikiBarTools,
+  } from '$lib/features/shell/container-bar-tools.svelte.ts';
+  import { shareDialogChunk, trashDialogChunk } from '$lib/features/shell/dialog-chunks.ts';
   import { bodyReferences } from '$lib/features/card/body-references.ts';
   import CardBacklinks from '$lib/features/card/CardBacklinks.svelte';
   import CardBody from '$lib/features/card/CardBody.svelte';
@@ -39,7 +48,6 @@
   import FavoriteToggle from '$lib/components/favorite-toggle/FavoriteToggle.svelte';
   import WatchToggle from '$lib/features/card/WatchToggle.svelte';
   import PageMenu from '$lib/features/wiki/PageMenu.svelte';
-  import TrashDialog from '$lib/features/shell/TrashDialog.svelte';
   import WikiSettingsDialog from '$lib/features/wiki/WikiSettingsDialog.svelte';
   import WikiJoin from '$lib/features/wiki/WikiJoin.svelte';
   import WikiScreen from '$lib/features/wiki/WikiScreen.svelte';
@@ -61,6 +69,7 @@
     workspaceFavorites,
   } from '$lib/state/index.ts';
 
+  import { offersAssistant } from '$lib/state/assistant.ts';
   import { Button } from '$lib/ui/button/index.js';
 
   import ManagedContainer from './ManagedContainer.svelte';
@@ -81,6 +90,17 @@
 
   /** The wiki of the address, made anew for another one. */
   const wiki = $derived(wikiId ? new WikiStore(workspace, wikiId) : undefined);
+
+  /** The editor of the shown page's body, once its room's editor is made: not reactive on purpose. */
+  let pageEditor: { pageId: string; editor: TiptapEditor } | undefined;
+
+  /** Puts a suggestion of the assistant at the end of the page's body, as the reader's own change. */
+  async function insertInto(pageId: string, markdown: string): Promise<boolean> {
+    const held = pageEditor;
+    if (held?.pageId !== pageId) return false;
+    const { appendMarkdown } = await import('$lib/editor/append-markdown.ts');
+    return appendMarkdown(held.editor, markdown);
+  }
   nameWindow(() => {
     const shownPage = wiki?.openPage && wiki.page(wiki.openPage.pageId);
     return [
@@ -93,12 +113,35 @@
     const store = wiki;
     if (!store) return;
     let deactivate: (() => void) | undefined;
+    let unregisterTools: (() => void) | undefined;
     untrack(() => {
       deactivate = workspace.activateContainer(store);
+      unregisterTools = registerContainerBarTools(workspace, store.wikiId, () =>
+        store.status === 'ready' && !store.missing
+          ? wikiBarTools({
+              title: store.wiki?.title || m.wiki_untitled(),
+              canEdit: store.canEdit,
+              canManage: store.canManage,
+              onShare: () => {
+                sharing = true;
+              },
+              onTrash: () => {
+                trash = pageTrash(store);
+                trashOpen = true;
+                void trash.read();
+              },
+              onEdit: () => {
+                settingsOpen = true;
+              },
+              onDelete: () => {
+                deleteWikiOpen = true;
+              },
+            })
+          : undefined,
+      );
       notice = undefined;
       joined = false;
       [trash, trashOpen, sharing] = [undefined, false, false];
-      [versions, versionsOpen] = [undefined, false];
       const explicit = pageId;
       const remembered = explicit ?? workspace.rememberedWikiPage(store.wikiId);
       void store.load(
@@ -106,6 +149,7 @@
       );
     });
     return () => {
+      unregisterTools?.();
       store.close();
       deactivate?.();
     };
@@ -177,9 +221,14 @@
   let settingsOpen = $state(false);
   let sharing = $state(false);
   let deleteWikiOpen = $state(false);
-  /** The versions of a page, read anew each time their dialog opens; it goes with the page. */
-  let versions = $state.raw<{ pageId: string; reading: VersionsReading }>();
-  let versionsOpen = $state(false);
+  /** The versions of a page, read anew each time their dialog opens; resets when wiki or page changes. */
+  type PageVersionsState = {
+    wikiId: string | undefined;
+    pageId: string | undefined;
+    reading: VersionsReading | undefined;
+    open: boolean;
+  };
+  let versions = $derived<PageVersionsState>({ wikiId, pageId, reading: undefined, open: false });
   /** The wiki's deleted pages, read anew each time they are opened. */
   let trash = $state.raw<Trash | undefined>(undefined);
   let trashOpen = $state(false);
@@ -203,11 +252,13 @@
     const id = pageId;
     if (!shown) return;
     const status = shown.status;
-    if (id !== undefined) {
-      if (status === 'loading' || status === 'ready') untrack(() => shown.showPage(id));
-    } else if (status === 'ready' && !shown.speculativePageId) {
-      untrack(() => shown.showPage(undefined));
-    }
+    untrack(() => {
+      if (id !== undefined) {
+        if (status === 'loading' || status === 'ready') shown.showPage(id);
+      } else if (status === 'ready' && !shown.speculativePageId) {
+        shown.showPage(undefined);
+      }
+    });
   });
 </script>
 
@@ -270,20 +321,6 @@
           deleting = page;
           deleteOpen = true;
         }}
-        onEditWiki={() => {
-          settingsOpen = true;
-        }}
-        onDeleteWiki={() => {
-          deleteWikiOpen = true;
-        }}
-        onShare={() => {
-          sharing = true;
-        }}
-        onOpenTrash={() => {
-          trash = pageTrash(wiki);
-          trashOpen = true;
-          void trash.read();
-        }}
         onOpenPage={(id: string) => {
           router.openPage(id);
         }}
@@ -302,6 +339,9 @@
               references={bodyReferences(wiki, page.pageId)}
               boardViews={embeddedBoards(workspace).host}
               keep={() => keepVersion(pageVersions(page))}
+              onEditor={(editor: TiptapEditor) => {
+                pageEditor = { pageId: page.pageId, editor };
+              }}
             />
           </div>
           {#if page.status === 'ready'}
@@ -338,6 +378,19 @@
         {#snippet pageActions(page: PageStore)}
           {@const shown = wiki.page(page.pageId) ?? page.meta}
           {#if shown}
+            {@const assistant = workspace.backend.assistant}
+            {@const workspaceId = wiki.container?.workspaceId}
+            {#if assistant && workspaceId && offersAssistant(workspace.info) && workspace.me?.id}
+              {#key page.pageId}
+                <AiAssist
+                  {assistant}
+                  {workspaceId}
+                  target={{ kind: 'page', wikiId: wiki.wikiId, pageId: page.pageId }}
+                  canEdit={wiki.canEdit}
+                  insert={(markdown: string) => insertInto(page.pageId, markdown)}
+                />
+              {/key}
+            {/if}
             <WatchToggle {workspace} blockId={page.pageId} kind="page" />
             {#if !wiki.container?.isTemplate}
               <FavoriteToggle stars={workspaceFavorites(workspace)} targetId={page.pageId} />
@@ -348,10 +401,11 @@
               href={router.href({ ...router.route, pageId: page.pageId })}
               onVersions={() => {
                 versions = {
-                  pageId: page.pageId,
+                  wikiId: versions.wikiId,
+                  pageId: versions.pageId,
                   reading: new VersionsReading(pageVersions(page)),
+                  open: true,
                 };
-                versionsOpen = true;
               }}
             />
           {/if}
@@ -360,8 +414,18 @@
     </div>
   </div>
   <!-- Another page shown, the dialog of the one before goes with it. -->
-  {#if versions && versions.pageId === pageId}
-    <BodyVersions bind:open={versionsOpen} reading={versions.reading} container={wiki} of="page" />
+  {#if versions.reading}
+    <BodyVersions
+      bind:open={
+        () => versions.open,
+        (next: boolean) => {
+          versions = { ...versions, open: next };
+        }
+      }
+      reading={versions.reading}
+      container={wiki}
+      of="page"
+    />
   {/if}
   {@const title = deleting?.title || m.wiki_page_untitled()}
   <ConfirmDialog
@@ -382,27 +446,36 @@
       )}
   />
   {#if store.canEdit}
-    <TrashDialog
-      bind:open={trashOpen}
-      {trash}
-      {workspace}
-      title={m.wiki_trash()}
-      description={m.wiki_trash_retention({ days: workspace.trashRetentionDays })}
-      untitled={m.wiki_page_untitled()}
-      testId="page-trash"
-    />
+    <LazyDialog chunk={trashDialogChunk} bind:open={trashOpen}>
+      {#snippet children(TrashDialog)}
+        <TrashDialog
+          bind:open={trashOpen}
+          {trash}
+          {workspace}
+          title={m.wiki_trash()}
+          description={m.wiki_trash_retention({ days: workspace.trashRetentionDays })}
+          untitled={m.wiki_page_untitled()}
+          testId="page-trash"
+        />
+      {/snippet}
+    </LazyDialog>
   {/if}
   {#if store.wiki}
+    {@const openStore = store}
     <!-- Whoever reads the wiki sees its members; only its admins change them or share it. -->
-    <ShareDialog
-      bind:open={sharing}
-      {workspace}
-      shareable={store}
-      membersOnly={!store.canManage}
-      readOnly={!store.canManage}
-      linkOf={(readToken: string) =>
-        new URL(router.href({ boardId: store.wikiId, readToken }), location.href).href}
-    />
+    <LazyDialog chunk={shareDialogChunk} bind:open={sharing}>
+      {#snippet children(ShareDialog)}
+        <ShareDialog
+          bind:open={sharing}
+          {workspace}
+          shareable={openStore}
+          membersOnly={!openStore.canManage}
+          readOnly={!openStore.canManage}
+          linkOf={(readToken: string) =>
+            new URL(router.href({ boardId: openStore.wikiId, readToken }), location.href).href}
+        />
+      {/snippet}
+    </LazyDialog>
     <WikiSettingsDialog
       bind:open={settingsOpen}
       wiki={store.wiki}

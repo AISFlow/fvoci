@@ -15,6 +15,7 @@ use fvoci_store::{
 };
 
 use crate::common::{self, TestStore};
+use fvoci_store::testing::{millis_sql, time_sql};
 
 /// A time in milliseconds that the tests count from.
 pub(crate) const T0: i64 = 1_800_000_000_000;
@@ -107,7 +108,7 @@ async fn person(store: &Store) -> String {
         // A capital that is no ASCII letter: the databases fold such a letter each in
         // its own way, and the address is found as it is written all the same.
         email: "Ünder-leaver-mail@example.com".to_owned(),
-        email_verified_at: T0,
+        email_verified_at: Some(T0),
         name: PersonName {
             first_name: "Leaver-First".to_owned(),
             last_name: "Leaver-Last".to_owned(),
@@ -421,12 +422,14 @@ pub(crate) async fn work_on(store: &Store, board: &str, card: &str, user_id: &st
     for statement in [
         format!(
             "INSERT INTO comment_versions (block_id, version, files, written_by, written_at) \
-             VALUES ('{}', 1, '[]', '{user_id}', {T0})",
-            comment.id
+             VALUES ('{}', 1, '[]', '{user_id}', {})",
+            comment.id,
+            time_sql(T0)
         ),
         format!(
             "INSERT INTO body_versions (block_id, version, body_digest, files, kept_at) \
-             VALUES ('{card}', 1, {digest}, '[]', {T0})"
+             VALUES ('{card}', 1, {digest}, '[]', {})",
+            time_sql(T0)
         ),
         format!(
             "INSERT INTO body_version_editors (block_id, version, user_id) \
@@ -434,11 +437,13 @@ pub(crate) async fn work_on(store: &Store, board: &str, card: &str, user_id: &st
         ),
         format!(
             "INSERT INTO subscriptions (block_type, block_id, user_id, \
-             created_at) VALUES ('card', '{card}', '{user_id}', {T0})"
+             notified_at, created_at) VALUES ('card', '{card}', '{user_id}', {t0}, {t0})",
+            t0 = time_sql(T0)
         ),
         format!(
             "INSERT INTO reactions (block_id, user_id, emoji, created_at) \
-             VALUES ('{card}', '{user_id}', '👍', {T0})"
+             VALUES ('{card}', '{user_id}', '👍', {})",
+            time_sql(T0)
         ),
     ] {
         store
@@ -510,30 +515,34 @@ async fn leave_traces(test: &TestStore, founder: &str, leaver: &str, board: &str
         format!(
             "INSERT INTO oidc_providers (id, org_id, issuer, client_id, client_secret, \
              auto_join, enabled, created_at, updated_at) VALUES ('{provider_id}', '{org}', \
-             'https://provider.example', 'client', '', true, true, {T0}, {T0})",
-            org = test.org_id
+             'https://provider.example', 'client', '', true, true, {t0}, {t0})",
+            org = test.org_id,
+            t0 = time_sql(T0)
         ),
         format!(
             "INSERT INTO oidc_held_sign_ins (held_hash, org_id, provider_id, revision, issuer, \
              subject, email, email_unverified, name, preferred_username, created_at, expires_at) \
              VALUES ('held', '{org}', '{provider_id}', 1, 'https://provider.example', \
              'somebody at the provider', 'Ünder-LEAVER-MAIL@example.com', false, 'Leaver Shown', \
-             'leaver-name', {T0}, {later})",
+             'leaver-name', {t0}, {later})",
             org = test.org_id,
-            later = T0 + WAIT
+            t0 = time_sql(T0),
+            later = time_sql(T0 + WAIT)
         ),
         format!(
             "INSERT INTO audit_log (id, org_id, actor_id, actor_kind, action, target_id, \
              subject_id, created_at, detail, identity) VALUES ('{id}', '{org}', '{leaver}', \
-             'person', 'oidc_identity_bound', '{org}', '{leaver}', {T0}, \
+             'person', 'oidc_identity_bound', '{org}', '{leaver}', {t0}, \
              'https://provider.example', 'leaver-at-the-provider@example.com')",
             id = new_id(),
-            org = test.org_id
+            org = test.org_id,
+            t0 = time_sql(T0)
         ),
         // The link back to an address they had before.
         format!(
             "INSERT INTO email_reverts (token_hash, user_id, email, created_at, expires_at) \
-             VALUES ('back', '{leaver}', 'Earlier-Leaver-Mail@example.com', {T0}, {T0})"
+             VALUES ('back', '{leaver}', 'Earlier-Leaver-Mail@example.com', {t0}, {t0})",
+            t0 = time_sql(T0)
         ),
     ] {
         test.execute_unchecked(&statement)
@@ -571,9 +580,11 @@ async fn leave_traces(test: &TestStore, founder: &str, leaver: &str, board: &str
         .expect("to the trash");
     test.execute_unchecked(&format!(
         "INSERT INTO uploads (id, user_id, container_id, name, size, content_type, part_size, \
-         created_at, expires_at, closed_at, multipart_id) VALUES ('an upload', '{leaver}', \
-         '{board}', 'a file', 1, 'text/plain', 1, {T0}, {later}, 0, '')",
-        later = T0 + WAIT
+         created_at, expires_at, closed_at, multipart_id) VALUES ('{upload}', '{leaver}', \
+         '{board}', 'a file', 1, 'text/plain', 1, {t0}, {later}, NULL, '')",
+        upload = new_id(),
+        t0 = time_sql(T0),
+        later = time_sql(T0 + WAIT)
     ))
     .await
     .expect("an upload is begun");
@@ -853,7 +864,8 @@ async fn an_erased_account_leaves_its_identifier_and_nothing_of_the_person() {
     let left = test
         .texts_unchecked(&format!(
             "SELECT username || '|' || email || '|' || display_name || '|' || password_hash \
-             || '|' || CAST(erased_at AS TEXT) FROM users WHERE id = '{leaver}'"
+             || '|' || CAST({} AS TEXT) FROM users WHERE id = '{leaver}'",
+            millis_sql("erased_at")
         ))
         .await
         .expect("read");
@@ -943,9 +955,10 @@ async fn the_audit_log_gives_up_who_an_identity_is_and_nothing_else() {
         test.execute_unchecked(&format!(
             "INSERT INTO audit_log (id, org_id, actor_id, actor_kind, action, target_id, \
              subject_id, created_at, identity) VALUES ('{id}', '{org}', '{user_id}', 'person', \
-             'oidc_identity_bound', '{org}', '{user_id}', {T0}, 'who@example.com')",
+             'oidc_identity_bound', '{org}', '{user_id}', {t0}, 'who@example.com')",
             id = new_id(),
-            org = test.org_id
+            org = test.org_id,
+            t0 = time_sql(T0)
         ))
         .await
         .expect("recorded");
@@ -990,7 +1003,7 @@ async fn the_audit_log_gives_up_who_an_identity_is_and_nothing_else() {
         "actor_id = NULL, actor_kind = 'server'".to_owned(),
         "action = 'oidc_identity_carried_over'".to_owned(),
         format!("target_id = '{}'", new_id()),
-        "created_at = 1".to_owned(),
+        format!("created_at = {}", time_sql(1)),
         "detail = 'https://another.example'".to_owned(),
         format!("workspace_id = '{workspace}', action = 'org_admin_joined'"),
     ] {
@@ -1066,11 +1079,14 @@ async fn places_of_a_leaver(test: &TestStore, founder: &str) -> Places {
     for statement in [
         format!("UPDATE workspace_members SET via_org_admin = true WHERE user_id = '{founder}'"),
         format!(
-            "UPDATE workspace_members SET role = 'admin', created_at = 10 WHERE user_id = '{heir}'"
+            "UPDATE workspace_members SET role = 'admin', created_at = {} \
+             WHERE user_id = '{heir}'",
+            time_sql(10)
         ),
         format!(
-            "UPDATE workspace_members SET role = 'admin', created_at = 20 \
-             WHERE user_id = '{younger}'"
+            "UPDATE workspace_members SET role = 'admin', created_at = {} \
+             WHERE user_id = '{younger}'",
+            time_sql(20)
         ),
     ] {
         test.execute_unchecked(&statement).await.expect("set");
@@ -1099,7 +1115,8 @@ async fn places_of_a_leaver(test: &TestStore, founder: &str) -> Places {
         .await
         .expect("to the trash");
     test.execute_unchecked(&format!(
-        "UPDATE workspaces SET deleted_at = {T0} WHERE id = '{trashed}'"
+        "UPDATE workspaces SET deleted_at = {} WHERE id = '{trashed}'",
+        time_sql(T0)
     ))
     .await
     .expect("the workspace is in the trash");

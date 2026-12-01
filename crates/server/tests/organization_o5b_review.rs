@@ -50,7 +50,7 @@ async fn shared_views_hide_people_after_their_property_is_deleted() {
         .await
         .check_created();
     let token = ts.share(&board.id).await;
-    let path = format!("/shared/{}/blocks?all=true&readToken={token}", board.id);
+    let path = format!("/shared/{}/blocks?type=view&readToken={token}", board.id);
     let before = ts.anonymous().get(&path).await;
     before.check_ok();
     assert!(

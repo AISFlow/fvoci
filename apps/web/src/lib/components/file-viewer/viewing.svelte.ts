@@ -16,11 +16,21 @@
  * shown again, made anew, so that it reads the file as it is by then. The
  * editor comes with the file's lease (lease.svelte.ts), which goes when it is
  * closed; the viewer asks who edits the file once the lease went (`released`).
+ *
+ * Where the server does not let the app open Hangul documents
+ * (lib/file-viewer/hangul.ts), the editor is not fetched, and a file block
+ * draws the name of one as text, beside its download.
  */
 import { setFileSource, type FileSource, type FileViewerLink } from '$lib/editor/files.ts';
 import type { EditedFile } from '$lib/file-viewer/editing.svelte.ts';
 import type { EditLease } from '$lib/file-viewer/lease.svelte.ts';
 import { opensInViewer } from '$lib/file-viewer/extensions.ts';
+import {
+  hangulAllowed,
+  hangulRefused,
+  isHangulName,
+  setHangulSource,
+} from '$lib/file-viewer/hangul.ts';
 import type { ViewedFile } from '$lib/file-viewer/session.svelte.ts';
 import type { VersionsSource } from '$lib/file-viewer/versions.svelte.ts';
 
@@ -41,19 +51,72 @@ class Viewing {
   #back: (() => HTMLElement | null) | undefined;
   /** The same, for the viewer closed and not yet gone. */
   #returning: (() => HTMLElement | null) | undefined;
+  /** Active container or shared-link scope supplied by the mounted shell, if any. */
+  #scopeOf: (() => string | undefined) | undefined;
+  /** Scope under which the currently open file was opened. */
+  #openedScope: string | undefined;
+  /** Incremented whenever the open file is closed, forgotten, or leaves its scope. */
+  #turn = 0;
+
+  #isOpen(): boolean {
+    return this.file !== undefined;
+  }
+
+  #currentScope(): string | undefined {
+    return this.#scopeOf ? this.#scopeOf() : `${location.pathname}${location.search}`;
+  }
 
   /**
-   * Opens the viewer on a file once it has arrived; says whether it came
-   * (the connection may have dropped). A second press while one is open,
-   * or on its way, opens no other.
+   * Ties the viewer to the active container/share scope of the mounted shell:
+   * blocks in-flight opens and forgets open files whenever the scope locks or changes.
+   */
+  followScope(readScope: () => string | undefined): void {
+    this.#scopeOf = readScope;
+    let previousScope = readScope();
+    $effect(() => {
+      this.#scopeOf = readScope;
+      const file = this.file;
+      const scope = readScope();
+      if (scope !== previousScope) {
+        previousScope = scope;
+        this.#turn += 1;
+      }
+      if (!file) return;
+      if (!scope || (this.#openedScope !== undefined && this.#openedScope !== scope)) {
+        this.forget();
+      }
+    });
+    $effect(() => () => {
+      if (this.#scopeOf === readScope) this.#scopeOf = undefined;
+    });
+  }
+
+  /**
+   * Opens the viewer on a file once it has arrived; says whether the viewer
+   * chunk arrived (`false` only when `viewerChunk.load()` failed over the
+   * network). When no active scope is open (`!initialScope`) or another file
+   * is already open, opening is refused without reporting a network failure
+   * (`true`). Any scope transition while loading (`#turn`) cancels the open,
+   * including a round-trip lock and unlock (`A -> '' -> A`).
    */
   async open(
     file: ViewedFile,
     back: () => HTMLElement | null,
     versions?: VersionsSource,
   ): Promise<boolean> {
+    if (this.#isOpen()) return true;
+    const initialScope = this.#currentScope();
+    // Locked or unmounted scope: refuse quietly (`false` means chunk fetch failed).
+    if (!initialScope) return true;
+    const turn = ++this.#turn;
     const arrived = await viewerChunk.load();
-    if (arrived && !this.file) {
+    if (
+      arrived &&
+      turn === this.#turn &&
+      this.#currentScope() === initialScope &&
+      !this.#isOpen()
+    ) {
+      this.#openedScope = this.#scopeOf ? initialScope : undefined;
       this.#back = back;
       this.versions = versions;
       this.file = file;
@@ -64,10 +127,16 @@ class Viewing {
   /**
    * Opens the editor on a version of the file open, in the viewer's place,
    * once the editor has arrived, with the file's `lease`; says whether it
-   * came. The lease is let go of when the editor does not open.
+   * came. The lease is let go of when the editor does not open, as where the
+   * server does not let Hangul documents be opened: the editor is then not
+   * fetched.
    */
   async edit(edited: EditedFile, lease: EditLease): Promise<boolean> {
     const file = this.file;
+    if (!(await hangulAllowed())) {
+      this.released = lease.release();
+      return false;
+    }
     const arrived = await editorChunk.load();
     // Not over a viewer closed, or opened on another file, meanwhile.
     if (arrived && file && this.file === file && this.versions && !this.edited) {
@@ -106,7 +175,9 @@ class Viewing {
 
   /** Lets the file go, the focus where it is: the screen it was shown over is gone. */
   forget(): void {
+    this.#turn += 1;
     this.#letLeaseGo();
+    this.#openedScope = undefined;
     this.file = undefined;
     this.versions = undefined;
     this.edited = undefined;
@@ -122,7 +193,8 @@ export function viewerLinkOf(source: Pick<FileSource, 'bytes'>): FileViewerLink 
   const bytes = source.bytes;
   if (!bytes) return undefined;
   return {
-    opens: (details) => opensInViewer(details.name, details.size),
+    opens: (details) =>
+      opensInViewer(details.name, details.size) && !(isHangulName(details.name) && hangulRefused()),
     open: (fileId, details, back) =>
       viewing.open(
         {
@@ -136,7 +208,11 @@ export function viewerLinkOf(source: Pick<FileSource, 'bytes'>): FileViewerLink 
   };
 }
 
-/** Gives the bodies shown their files from `source`; their file blocks open the viewer on them. */
-export function setViewedFileSource(source: FileSource): void {
+/**
+ * Gives the bodies shown their files from `source`; their file blocks open the viewer on them.
+ * `hangul` says whether Hangul documents are opened (the server's `allowHwpViewer`).
+ */
+export function setViewedFileSource(source: FileSource, hangul: () => Promise<boolean>): void {
+  setHangulSource(hangul);
   setFileSource({ ...source, view: viewerLinkOf(source) });
 }

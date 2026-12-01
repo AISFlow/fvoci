@@ -180,8 +180,35 @@
   });
 
   const caret = keepCaret();
+  let currentEditor = $state.raw<TiptapEditor | undefined>(undefined);
   /** How many times the editor was made anew for the same document. */
   let made = $state(0);
+
+  // Read where the caret was while the editor's view is still in the page: Svelte
+  // removes the old block's nodes before running its component teardown.
+  $effect.pre(() => {
+    if (!Editor || !doc || holding || made < 0) return;
+    return () => {
+      const leaving = untrack(() => currentEditor);
+      if (leaving) caret.leave(leaving);
+    };
+  });
+
+  $effect(() => {
+    const editor = currentEditor;
+    if (!editor || !writable) return;
+    if (editor.isEditable) {
+      caret.ready(editor, true);
+      return;
+    }
+    let active = true;
+    void tick().then(() => {
+      if (active && editor.isEditable) caret.ready(editor, true);
+    });
+    return () => {
+      active = false;
+    };
+  });
 
   /** Joining and receiving are usually over at once: their line is put in only when they last. */
   let lateShown = $state(false);
@@ -347,6 +374,7 @@
           class="min-h-24 text-base outline-none"
           uploadFile={(file: File) => card.uploadFile(file)}
           onEditor={(editor: TiptapEditor) => {
+            currentEditor = editor;
             caret.take(editor, writable);
             onEditor?.(editor);
           }}

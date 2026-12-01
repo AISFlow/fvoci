@@ -79,7 +79,7 @@ export class MemoryMarkdowns implements Markdowns {
     const container = containerInWorld(world, containerId);
     if (!memberIdsOf(world, containerId).includes(userId)) fail(403, 'not a member of the board');
     flushContainers(world, [container]);
-    const root = nameOf(container.title, container.kind ?? 'board');
+    const root = nameOf(container.title, container.kind);
     const taken = new Set<string>();
     const encoder = new TextEncoder();
     const entries: ZipEntry[] = [];

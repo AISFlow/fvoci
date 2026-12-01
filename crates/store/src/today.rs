@@ -1,6 +1,7 @@
 //! Workspace and account-wide `'Today'` queries (`workspace_today`) plus background
 //! `due_soon` card notification candidates and idempotent delivery (`card_due_notices`).
 
+use fvoci_model::BlockFields;
 use fvoci_model::{
     BlockType, ContainerKind, ContainerVisibility, DiaryDate, NotificationKind,
     TODAY_SECTION_LIMIT, TodayCardItem, TodayMeetingItem, TodayReviewEntry, TodayUnitEntry,
@@ -10,7 +11,7 @@ use fvoci_model::{
 use crate::Store;
 use crate::card_numbers;
 use crate::containers::inherited_members_source;
-use crate::db::{Id, Row};
+use crate::db::{Id, Row, Time};
 use crate::error::StoreError;
 use crate::notification_outbox::keep_newest;
 
@@ -27,9 +28,9 @@ pub struct DueSoonCardCandidate {
     pub card_id: String,
     /// Assigned user identifier.
     pub user_id: String,
-    /// Indexed `YYYY-MM-DD` date (`blocks.due_at`).
-    pub due_at: String,
-    /// Exact due timestamp in milliseconds (`blocks.due_millis`), if the property holds
+    /// Indexed `YYYY-MM-DD` date (`blocks.due_date`).
+    pub due_date: String,
+    /// Exact due timestamp in milliseconds (`blocks.due_at`), if the property holds
     /// a timestamp rather than a calendar date.
     pub due_millis: Option<i64>,
     /// User's configured time-zone setting (`"auto"` or an IANA zone name).
@@ -42,7 +43,7 @@ impl DueSoonCardCandidate {
     pub fn due_key(&self) -> String {
         match self.due_millis {
             Some(ms) => format!("t:{ms}"),
-            None => format!("d:{}", self.due_at),
+            None => format!("d:{}", self.due_date),
         }
     }
 }
@@ -53,7 +54,7 @@ pub struct TodayWindow<'a, F> {
     pub today: DiaryDate,
     /// Upper bound calendar day (`YYYY-MM-DD`) for due-soon cards (e.g. `today + 1 day`).
     pub soon_date: &'a str,
-    /// Upper bound SQL `due_at` (`YYYY-MM-DD`) accounting for UTC+14/UTC-12 offset on
+    /// Upper bound SQL `due_date` (`YYYY-MM-DD`) accounting for UTC+14/UTC-12 offset on
     /// timestamp due dates (`soon_date + 1 day`).
     pub sql_max_due_at: &'a str,
     /// Current epoch milliseconds (lower bound for upcoming meetings).
@@ -170,7 +171,7 @@ impl Store {
             let inherited = inherited_members_source(scope);
             let mut sql = scope.sql(
                 "SELECT b.id, b.number, b.title, b.fields, c.id, c.title, c.icon, \
-                 b.due_at, b.due_millis \
+                 b.due_date, b.due_at \
                  FROM card_assignees AS ca \
                  JOIN blocks AS b ON b.id = ca.card_id AND b.container_id = ca.container_id \
                  JOIN containers AS c ON c.id = ca.container_id \
@@ -187,8 +188,8 @@ impl Store {
                 .push_bind(" AND c.is_template = ", false)
                 .push_bind(" AND b.type = ", BlockType::Card.as_str())
                 .push_bind(" AND b.is_done = ", false)
-                .push(" AND b.due_at IS NOT NULL")
-                .push_bind(" AND b.due_at <= ", window.sql_max_due_at)
+                .push(" AND b.due_date IS NOT NULL")
+                .push_bind(" AND b.due_date <= ", window.sql_max_due_at)
                 .push_bind(" AND w.org_id = ", org.clone())
                 .push(" AND w.deleted_at IS NULL")
                 .push(" AND o.deleted_at IS NULL")
@@ -208,7 +209,7 @@ impl Store {
                 .push(" AS im WHERE im.container_id = c.id AND im.user_id = ca.user_id")
                 .push_bind(" AND im.org_id = ", org)
                 .push(&scope.same_organization(&[("im", "c")]))
-                .push("))) ORDER BY b.due_at ASC, b.created_at ASC, b.id ASC LIMIT ")
+                .push("))) ORDER BY b.due_date ASC, b.created_at ASC, b.id ASC LIMIT ")
                 .bind(fetch_limit);
 
             let mut matched = Vec::new();
@@ -261,8 +262,8 @@ impl Store {
                 .push_bind(" AND c.workspace_id = ", Id(workspace_id))
                 .push_bind(" AND c.kind = ", ContainerKind::Course.as_str())
                 .push_bind(" AND c.is_template = ", false)
-                .push_bind(" AND m.starts_at >= ", now_millis)
-                .push_bind(" AND m.starts_at <= ", until_millis)
+                .push_bind(" AND m.starts_at >= ", Time(now_millis))
+                .push_bind(" AND m.starts_at <= ", Time(until_millis))
                 .push_bind(" AND w.org_id = ", org.clone())
                 .push(" AND w.deleted_at IS NULL")
                 .push(" AND o.deleted_at IS NULL")
@@ -289,7 +290,7 @@ impl Store {
                     container_id: row.id(1)?,
                     course_title: row.text(2)?,
                     title: row.text(3)?,
-                    starts_at: row.int(4)?,
+                    starts_at: row.time(4)?,
                     ends_at: None,
                     location: row.text(5)?,
                     workspace: workspace.clone(),
@@ -320,7 +321,7 @@ impl Store {
         self.with_conn(async |scope| {
             let inherited = inherited_members_source(scope);
             let mut sql = scope.sql(
-                "SELECT w.org_id, c.workspace_id, c.id, b.id, ca.user_id, b.due_at, b.due_millis, \
+                "SELECT w.org_id, c.workspace_id, c.id, b.id, ca.user_id, b.due_date, b.due_at, \
                  COALESCE(us.time_zone, 'auto') \
                  FROM card_assignees AS ca \
                  JOIN blocks AS b ON b.id = ca.card_id AND b.container_id = ca.container_id \
@@ -336,14 +337,14 @@ impl Store {
             );
             sql.bind(BlockType::Card.as_str())
                 .push_bind(" AND b.is_done = ", false)
-                .push(" AND b.due_at IS NOT NULL")
-                .push_bind(" AND b.due_at <= ", max_due_at)
+                .push(" AND b.due_date IS NOT NULL")
+                .push_bind(" AND b.due_date <= ", max_due_at)
                 .push_bind(" AND c.kind = ", ContainerKind::Board.as_str())
                 .push_bind(" AND c.is_template = ", false)
                 .push(" AND w.deleted_at IS NULL")
                 .push(" AND o.deleted_at IS NULL")
                 .push(" AND u.deleted_at IS NULL")
-                .push_bind(" AND u.erased_at = ", 0_i64)
+                .push(" AND u.erased_at IS NULL")
                 .push_bind(" AND COALESCE(us.notify_due, ", true)
                 .push_bind(") = ", true)
                 .push(&scope.same_organization(&[("ca", "b"), ("b", "c"), ("c", "w"), ("wm", "w")]))
@@ -370,21 +371,22 @@ impl Store {
                      WHERE dn.org_id = w.org_id AND dn.card_id = b.id \
                        AND dn.user_id = ca.user_id \
                        AND dn.due_key = CASE \
-                         WHEN b.due_millis IS NOT NULL THEN 't:' || CAST(b.due_millis AS TEXT) \
-                         ELSE 'd:' || b.due_at END",
+                         WHEN b.due_at IS NOT NULL THEN 't:' || CAST(",
                 )
+                .push(&scope.time_in_millis("b.due_at"))
+                .push(" AS TEXT) ELSE 'd:' || b.due_date END")
                 .push(&scope.same_organization(&[("dn", "b")]))
                 .push(")");
-            if let Some((due_at, card_id, user_id)) = after {
-                sql.push_bind(" AND (b.due_at > ", due_at)
-                    .push_bind(" OR (b.due_at = ", due_at)
+            if let Some((due_date, card_id, user_id)) = after {
+                sql.push_bind(" AND (b.due_date > ", due_date)
+                    .push_bind(" OR (b.due_date = ", due_date)
                     .push_bind(" AND (b.id > ", Id(card_id))
                     .push_bind(" OR (b.id = ", Id(card_id))
                     .push_bind(" AND ca.user_id > ", Id(user_id))
                     .push("))))");
             }
             sql.push_bind(
-                " ORDER BY b.due_at ASC, b.id ASC, ca.user_id ASC LIMIT ",
+                " ORDER BY b.due_date ASC, b.id ASC, ca.user_id ASC LIMIT ",
                 limit,
             );
 
@@ -399,8 +401,8 @@ impl Store {
                         board_id: row.id(2)?,
                         card_id: row.id(3)?,
                         user_id: row.id(4)?,
-                        due_at: row.text(5)?,
-                        due_millis: row.opt_int(6)?,
+                        due_date: row.text(5)?,
+                        due_millis: row.opt_time(6)?,
                         user_time_zone: row.text(7)?,
                     })
                 })
@@ -445,7 +447,7 @@ impl Store {
                 .push_bind(" AND ca.user_id = ", Id(&candidate.user_id))
                 .push_bind(" AND ca.org_id = ", Id(&candidate.org_id))
                 .push_bind(" AND b.is_done = ", false)
-                .push(" AND b.due_at IS NOT NULL")
+                .push(" AND b.due_date IS NOT NULL")
                 .push(&scope.same_organization(&[("ca", "b")]));
             if !scope.exists(still_due).await? {
                 return Ok(false);
@@ -461,7 +463,7 @@ impl Store {
                 .push_bind(", ", Id(&candidate.card_id))
                 .push_bind(", ", Id(&candidate.user_id))
                 .push_bind(", ", due_key)
-                .push_bind(", ", now)
+                .push_bind(", ", Time(now))
                 .push(") ON CONFLICT (org_id, card_id, user_id, due_key) DO NOTHING");
             if scope.execute(claim).await? == 0 {
                 return Ok(false);
@@ -482,9 +484,9 @@ impl Store {
                 .push_bind(", ", Id(&candidate.card_id))
                 .push_bind(", ", Id(&candidate.board_id))
                 .push(", NULL, NULL")
-                .push_bind(", ", now)
-                .push_bind(", ", now)
-                .push(", 1, '[]', '[]', 0)");
+                .push_bind(", ", Time(now))
+                .push_bind(", ", Time(now))
+                .push(", 1, '[]', '[]', NULL)");
             scope.execute(insert).await?;
             keep_newest(scope, &candidate.user_id, most_of_a_person).await?;
             Ok(true)
@@ -504,11 +506,11 @@ where
     F: Fn(i64) -> Option<String>,
 {
     let fields = row.json_map(3, "fields")?;
-    if fields.get("isTemplate") == Some(&serde_json::Value::Bool(true)) {
+    if fields.says_template() {
         return Ok(None);
     }
     let stored_due_at = row.text(7)?;
-    let due_at_millis = row.opt_int(8)?;
+    let due_at_millis = row.opt_time(8)?;
     let due_date = match due_at_millis {
         Some(ms) => day_of_millis(ms).unwrap_or(stored_due_at),
         None => stored_due_at,

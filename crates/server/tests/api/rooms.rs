@@ -937,19 +937,29 @@ async fn who_may_not_read_is_refused_as_for_no_card() {
     th.teardown().await;
 }
 
-/// Waits until there is no room, and sees that none comes after.
+/// Waits until there is no room, and sees that none comes after: no room for the whole
+/// of [`QUIET`], within [`PATIENCE`]. A `joinDoc` the server reads only after this
+/// began opens its room and closes it again; that is no leak, and waiting `QUIET` from
+/// the last room seen tells it apart from one that stays open.
 pub(crate) async fn no_rooms(th: &TestServer) {
     let deadline = tokio::time::Instant::now() + PATIENCE;
-    while th.app.collab().rooms() > 0 {
+    let mut quiet_since: Option<tokio::time::Instant> = None;
+    loop {
+        if th.app.collab().rooms() == 0 {
+            let since = *quiet_since.get_or_insert_with(tokio::time::Instant::now);
+            if since.elapsed() >= QUIET {
+                return;
+            }
+        } else {
+            quiet_since = None;
+        }
         assert!(
             tokio::time::Instant::now() < deadline,
-            "{} rooms are left",
+            "{} rooms are left, or still came after",
             th.app.collab().rooms()
         );
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    tokio::time::sleep(QUIET).await;
-    assert_eq!(th.app.collab().rooms(), 0, "a room came after");
 }
 
 /// A connection that ends without leaving is out of its rooms all the same: the room

@@ -56,3 +56,8 @@ export function noteCopyOut(place: string, allowed: boolean, learnt: Learnt = 'r
 export function forgetCopyRefusal(place: string): void {
   if (keptIn.get(place) === 'refused') keptIn.delete(place);
 }
+
+/** Clears all cached copy-out flags on sign-out or session expiry. */
+export function forgetCopyOut(): void {
+  keptIn.clear();
+}

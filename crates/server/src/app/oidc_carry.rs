@@ -17,8 +17,8 @@ use std::time::Instant;
 
 use fvoci_store::{CarryOver, FlowPurpose, HeldSignIn, Identity, StoreError, StoredProvider};
 
-use super::App;
 use super::oidc::{Callback, Ending, FinishedLogin, LoginFailure, StartedLogin, logged};
+use super::{App, Device};
 use crate::auth::limiter::RetryAfter;
 use crate::auth::now_millis;
 use crate::auth::oidc::provider::IdClaims;
@@ -235,14 +235,14 @@ impl App {
     /// `oidc_unavailable`); and 429 for too many sign-ins from `address`.
     ///
     /// The account that is made comes into the organization and is given its welcome
-    /// board (`App::welcome_member`, by `accept_language`).
+    /// board (`App::welcome_member`, by `device`).
     pub async fn finish_held_oidc_login(
         &self,
         org_id: &str,
         held_secret: &str,
         address: Option<IpAddr>,
         user_agent: &str,
-        accept_language: Option<&str>,
+        device: &Device,
     ) -> Result<String, AppError> {
         drop(
             self.login_limiter()
@@ -297,8 +297,7 @@ impl App {
             AppError::conflict("the sign-in did not end in an account").with_reason(reason)
         })?;
         if ended.joined {
-            org.welcome_newcomer(&session.user_id, accept_language)
-                .await;
+            org.welcome_newcomer(&session.user_id, device).await;
         }
         Ok(token)
     }

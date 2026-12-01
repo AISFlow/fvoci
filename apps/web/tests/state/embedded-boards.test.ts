@@ -144,6 +144,29 @@ describe('the boards of the board views shown', () => {
     expect(held.store.card(card.id)?.title).toBe('Changed by someone else');
     held.release();
   });
+
+  it('closes held and grace-period embedded boards immediately on container eviction or workspace close', async () => {
+    const { workspace } = await openFirstBoard(setup(await loadTemplates()));
+    const [first, second] = boardsToShow(workspace);
+    if (!first || !second) throw new Error('the seed has no two boards');
+    const boards = embeddedBoards(workspace);
+    const heldFirst = boards.hold(first.id);
+    const heldSecond = boards.hold(second.id);
+    await Promise.all([loaded(heldFirst.store), loaded(heldSecond.store)]);
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    // Release first into its 30s grace window while second remains actively held.
+    heldFirst.release();
+    expect(heldFirst.store.isClosed()).toBe(false);
+
+    workspace.evictContainer(first.id);
+    expect(heldFirst.store.isClosed()).toBe(true);
+    expect(boards.boardIds).toEqual([second.id]);
+
+    workspace.close();
+    expect(heldSecond.store.isClosed()).toBe(true);
+    expect(boards.boardIds).toEqual([]);
+  });
 });
 
 describe('what a view to show is chosen from', () => {
@@ -151,9 +174,7 @@ describe('what a view to show is chosen from', () => {
     const { workspace, board } = await openFirstBoard(setup(await loadTemplates()));
     const shown = boardsToShow(workspace);
     expect(shown.length).toBeGreaterThan(1);
-    expect(shown.every((each) => (each.kind ?? 'board') === 'board' && !each.isTemplate)).toBe(
-      true,
-    );
+    expect(shown.every((each) => each.kind === 'board' && !each.isTemplate)).toBe(true);
     const views = await viewsOfBoard(workspace, board.boardId);
     expect(views.map((view) => view.id)).toEqual(board.orderedViews.map((view) => view.id));
   });

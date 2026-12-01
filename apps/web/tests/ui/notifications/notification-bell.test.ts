@@ -13,6 +13,7 @@ import { NotificationInbox } from '$lib/state/notification-inbox.svelte.ts';
 import type { Notification, Notifications } from '$lib/state/notification-types.ts';
 
 afterEach(() => {
+  vi.restoreAllMocks();
   cleanup();
 });
 
@@ -83,6 +84,10 @@ function mount(initial: Notification[]) {
       sourceOf: () => 'Roadmap · Example org',
     },
   });
+  const rect = new DOMRect(0, 0, 32, 32);
+  vi.spyOn(screen.getByTestId('open-notifications'), 'getClientRects').mockReturnValue(
+    Object.assign([rect], { item: (index: number) => (index === 0 ? rect : null) }),
+  );
   const answerNext = (): void => {
     const next = pending.shift();
     if (!next) throw new Error('no pending notifications.list() call');
@@ -94,6 +99,30 @@ function mount(initial: Notification[]) {
 const readAll = (): HTMLElement => screen.getByTestId('read-all-notifications');
 
 describe('the bell', () => {
+  it('keeps the same Popover.Content DOM node and retains focus inside the popover as panelChunk resolves', async () => {
+    const { answerNext } = mount([told('a', 30)]);
+    const trigger = screen.getByTestId('open-notifications');
+    trigger.focus();
+    await fireEvent.click(trigger);
+
+    const popoverBefore = screen.getByTestId('notifications');
+    // `panelChunk` is still cold (`NotificationBellPanel` has not mounted yet).
+    expect(screen.queryByTestId('archive-read-notifications')).toBeNull();
+
+    answerNext();
+    await screen.findByTestId('archive-read-notifications');
+    const link = await screen.findByRole('link');
+    expect(link).toHaveAttribute('href', '/somewhere');
+
+    // `Popover.Content` was never unmounted/recreated and focus did not bounce back to the trigger.
+    expect(screen.getByTestId('notifications')).toBe(popoverBefore);
+    expect(popoverBefore.isConnected).toBe(true);
+    await waitFor(() => {
+      expect(popoverBefore.contains(document.activeElement)).toBe(true);
+    });
+    expect(document.activeElement).not.toBe(trigger);
+  });
+
   it('shows how many are unread, and nothing when none is', async () => {
     const { inbox } = mount([told('a', 2), told('b', 1, 5)]);
     expect(screen.queryByTestId('unread-notifications')).toBeNull();

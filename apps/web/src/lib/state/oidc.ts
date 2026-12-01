@@ -49,3 +49,29 @@ export interface OidcSettings {
   enabled: boolean;
   ssoRequired: boolean;
 }
+
+/**
+ * Ensures an OIDC redirect target uses `https:`, `http:`, or a same-origin path
+ * before passing it to `location.assign`, refusing `javascript:`, `data:`, or
+ * protocol-relative (`//`) targets.
+ */
+export function safeOidcAuthorizationUrl(raw: unknown): string {
+  if (typeof raw !== 'string') throw new Error('Invalid OIDC authorization URL');
+  const trimmed = raw.trim();
+  // eslint-disable-next-line no-control-regex -- control characters in URLs are rejected
+  if (trimmed.length === 0 || trimmed.length > 8192 || /[\u0000-\u001f\u007f]/.test(trimmed)) {
+    throw new Error('Invalid OIDC authorization URL');
+  }
+  if (/^\/(?![/\\])/.test(trimmed) && !trimmed.includes('\\')) return trimmed;
+  if (trimmed.startsWith('//')) throw new Error('Unsafe OIDC authorization URL');
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error('Invalid OIDC authorization URL');
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    throw new Error('Unsafe OIDC authorization URL');
+  }
+  return trimmed;
+}

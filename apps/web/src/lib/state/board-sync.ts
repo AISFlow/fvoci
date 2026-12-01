@@ -34,6 +34,7 @@ export interface BoardSyncInternals {
   evictionGen(): number;
   takeBoard(board: Container): void;
   receiveCard(card: CardSummary): void;
+  receiveCards(cards: readonly CardSummary[]): void;
   receiveView(view: BoardView): void;
   refreshPermissions(): Promise<void>;
   refresh(): Promise<void>;
@@ -75,9 +76,11 @@ export function applyBoardChange(internals: BoardSyncInternals, change: Change):
         void internals.refreshPermissions();
       }
       break;
-    case 'blocks':
+    case 'blocks': {
+      // The cards of one change at once: a board numbered anew tells of all of them.
+      const cards: CardSummary[] = [];
       for (const block of change.blocks) {
-        if (isCardBlock(block)) internals.receiveCard(block);
+        if (isCardBlock(block)) cards.push(block);
         else if (isViewBlock(block)) internals.receiveView(block);
         else {
           if (block.type === 'comment' && block.deletedAt === undefined) {
@@ -86,7 +89,9 @@ export function applyBoardChange(internals: BoardSyncInternals, change: Change):
           store.openCard?.receive(block);
         }
       }
+      internals.receiveCards(cards);
       break;
+    }
     case 'reactions':
       store.openCard?.receiveReactions(change.blockId, change.reactions);
       break;
@@ -163,6 +168,40 @@ export function receiveBoardCard(
   void store.workspace.learnUsers(authorIds([card]));
   store.cards = take(store.cards, card);
   store.openCard?.cardChanged(card);
+}
+
+/**
+ * Takes in the cards of one answer at once, as {@link receiveBoardCard} takes
+ * in each: the board's cards change once, however many came (a board numbered
+ * anew for a move answers with all of its cards).
+ */
+export function receiveBoardCards(
+  store: BoardStore,
+  lastComments: ReturnType<typeof lastCommentsOf>,
+  cardWrites: { receive(card: CardSummary): boolean },
+  incoming: readonly CardSummary[],
+): void {
+  const next = [...store.cards];
+  const at = new Map(next.map((card, index) => [card.id, index]));
+  const taken: CardSummary[] = [];
+  for (const one of incoming) {
+    const index = at.get(one.id);
+    const existing = index === undefined ? undefined : next[index];
+    const card = lastComments.merge(one, existing);
+    if (!cardWrites.receive(card)) continue;
+    if (existing && existing.updatedAt > card.updatedAt) continue;
+    if (index === undefined) {
+      at.set(card.id, next.length);
+      next.push(card);
+    } else {
+      next[index] = card;
+    }
+    taken.push(card);
+  }
+  if (taken.length === 0) return;
+  void store.workspace.learnUsers(authorIds(taken));
+  store.cards = next;
+  for (const card of taken) store.openCard?.cardChanged(card);
 }
 
 export async function performBoardAction<T>(

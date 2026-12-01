@@ -19,6 +19,7 @@ use crate::content_search::{INDEX, new_card, search, started};
 use crate::fake_search::{FakeSearch, digest};
 use crate::metrics::{sample, scrape};
 use crate::workspaces::another_organization;
+use fvoci_store::testing::time_sql;
 
 async fn board(th: &TestServer, board_type: ContainerVisibility, title: &str) -> Container {
     th.client
@@ -291,7 +292,10 @@ async fn a_document_the_search_server_refuses_is_tried_again_later() {
     th.app
         .housekeeping()
         .store()
-        .execute_unchecked("UPDATE search_outbox SET due_at = 0")
+        .execute_unchecked(&format!(
+            "UPDATE search_outbox SET due_at = {}",
+            time_sql(0)
+        ))
         .await
         .expect("the row is due");
     tend(&th.app).await;
@@ -387,7 +391,7 @@ async fn the_operator_has_the_index_made_again() {
     fake.remove_index(INDEX);
     fake.put_index(
         INDEX,
-        json!({"mappings": {"_meta": {"fvoci": {"version": 8}}}}),
+        json!({"mappings": {"_meta": {"fvoci": {"version": 9}}}}),
     );
 
     let reindexed = socket_request(&socket, "POST", "/api/v1/admin/search/reindex", "").await;
@@ -531,7 +535,11 @@ async fn an_index_that_went_is_not_made_by_a_write() {
     th.teardown().await;
 
     assert_eq!(lost, None, "nothing was written where no index was");
-    assert_eq!(definition["mappings"]["_meta"]["fvoci"]["version"], 8);
+    assert_eq!(definition["mappings"]["_meta"]["fvoci"]["version"], 9);
+    assert_eq!(
+        definition["settings"]["index"]["auto_expand_replicas"], "0-1",
+        "the replicas expand to the nodes there are: none on a search server alone"
+    );
     let mut both = vec![before.id, after.id];
     both.sort();
     assert_eq!(
@@ -568,7 +576,10 @@ async fn a_board_is_sent_whole_but_for_the_document_that_was_refused() {
     th.app
         .housekeeping()
         .store()
-        .execute_unchecked("UPDATE search_outbox SET due_at = 0")
+        .execute_unchecked(&format!(
+            "UPDATE search_outbox SET due_at = {}",
+            time_sql(0)
+        ))
         .await
         .expect("the row is due");
     tend(&th.app).await;

@@ -11,6 +11,7 @@ use crate::common::{
     TEST_WORKSPACE_ID, TestServer,
 };
 use crate::mcp::{called, listed, refused};
+use fvoci_store::testing::duration_sql;
 
 /// Makes a token as `client` that reaches `workspaces`, with `scope`.
 async fn make_token(client: &Client, scope: &str, workspaces: &[&str]) -> IssuedApiToken {
@@ -443,7 +444,7 @@ async fn a_token_made_before_an_organization_took_only_its_provider_lasts_its_90
         .store()
         .execute_unchecked(&format!(
             "UPDATE api_tokens SET created_at = created_at - {} WHERE id = '{}'",
-            91 * 86_400_000_i64,
+            duration_sql(91 * 86_400_000_i64),
             issued.api_token.id
         ))
         .await

@@ -7,7 +7,9 @@
 import { expect, test, type Page } from '@playwright/test';
 
 import { nextFrame, pointOn } from '../e2e/kanban.support.ts';
+import { pressInBar } from '../e2e/shell.support.ts';
 import {
+  hideTree,
   nameThePage,
   newWiki,
   pageAction,
@@ -132,7 +134,8 @@ test('a page deleted and brought back, from the trash and by undo, is there afte
 
   // From the trash of the wiki, which says one went with it.
   await remove();
-  await page.getByTestId('open-page-trash').click();
+  await hideTree(page);
+  await pressInBar(page, 'page-trash');
   const trash = page.getByTestId('page-trash');
   const item = trash.getByTestId('trash-items').locator('li', { hasText: 'Welcome' });
   await expect(item.getByTestId('trash-below')).toHaveText('Pages below: 1');
@@ -140,6 +143,7 @@ test('a page deleted and brought back, from the trash and by undo, is there afte
   await expect(trash.getByTestId('trash-empty')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(trash).toBeHidden();
+  await showTree(page);
   await expect.poll(() => treeShape(page)).toEqual(whole);
   await page.reload();
   await showTree(page);
@@ -147,7 +151,9 @@ test('a page deleted and brought back, from the trash and by undo, is there afte
 
   // By undo.
   await remove();
-  await page.getByTestId('undo').click();
+  await hideTree(page);
+  await pressInBar(page, 'undo');
+  await showTree(page);
   await expect.poll(() => treeShape(page)).toEqual(whole);
   await page.reload();
   await showTree(page);

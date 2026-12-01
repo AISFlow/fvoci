@@ -20,18 +20,14 @@ import type {
 } from '../logic/wire.ts';
 
 import {
-  permissionsOfRole,
   READ_ONLY_PERMISSIONS,
   type CardDraft,
   type CardSummary,
-  type Change,
   type ContainerPermissions,
   type ContainerRole,
   type ViewDraft,
 } from './backend.ts';
-import { handleBoardLoadFailure, joinOpenBoard, readBoard } from './board-load.ts';
-import { joinedPermissions, JoinOnWrite, joinsOnWrite } from './join-on-write.ts';
-import { noteMembership } from './memberships.svelte.ts';
+import { joinOpenBoard } from './board-load.ts';
 import {
   changeBoardCard,
   changeBoardContainer,
@@ -54,23 +50,19 @@ import {
   type CardDrop,
 } from './board-parts.ts';
 import {
-  applyBoardChange,
-  deleteBoardCards,
-  performBoardAction,
-  receiveBoardCard,
-  refreshBoard,
-  type BoardSyncInternals,
-} from './board-sync.ts';
-import { BoardWrites, cardWritesOf, viewWritesOf } from './board-writes.ts';
+  BoardRuntime,
+  canModifyBoardComment,
+  effectiveBoardPermissions,
+  isBoardJoinable,
+} from './board-runtime.ts';
+import { deleteBoardCards } from './board-sync.ts';
 import { dropCardsOn } from './card-drop.ts';
-import { CardPreviews } from './card-previews.svelte.ts';
-import { CardStore } from './card.svelte.ts';
-import { lastCommentsOf } from './last-comments.ts';
-import { MemberWrites } from './member-writes.ts';
+import type { CardPreviews } from './card-previews.svelte.ts';
+import type { CardStore } from './card.svelte.ts';
+import { joinsOnWrite } from './join-on-write.ts';
+import { noteMembership } from './memberships.svelte.ts';
 import { orderMembers, orderViews } from './order.ts';
-import { propertyMovesOf } from './property-moves.ts';
 import type { LoadStatus, Workspace } from './workspace.svelte.ts';
-import { receiveView } from './view-moves.ts';
 
 export type { CardDrop } from './board-parts.ts';
 
@@ -127,27 +119,15 @@ export class BoardStore {
   readonly role = $derived<MemberRole>(
     roleOf(this.members.find((member) => member.userId === this.workspace.me?.id)),
   );
-  readonly joinable = $derived(
-    this.status === 'ready' &&
-      this.board?.visibility === 'open' &&
-      !this.board.isTemplate &&
-      this.role === '',
-  );
+  readonly joinable = $derived(isBoardJoinable(this.status, this.board, this.role));
   /** Joined by the reader's first write (`join-on-write.ts`): what they may do is a member's. */
   readonly joinsOnWrite = $derived.by(() =>
     joinsOnWrite(this.joinable, this.workspace, this.board?.minimumRole),
   );
   /** What the reader may do: as joined where a write joins, else as the role last read. */
-  readonly effectivePermissions = $derived.by<ContainerPermissions>(() => {
-    const workspaceAdmin = this.workspace.info?.role === 'admin';
-    if (this.joinsOnWrite) return joinedPermissions(this.board?.minimumRole, workspaceAdmin);
-    if (this.permissionsRole === this.role) return this.permissions;
-    return permissionsOfRole(this.role, {
-      isGuest: this.workspace.info?.role === 'guest',
-      isWorkspaceAdmin: workspaceAdmin,
-      isTemplate: this.board?.isTemplate,
-    });
-  });
+  readonly effectivePermissions = $derived.by<ContainerPermissions>(() =>
+    effectiveBoardPermissions(this),
+  );
   readonly canEdit = $derived(this.effectivePermissions.canEdit);
   readonly canManageProperties = $derived(this.effectivePermissions.canManageProperties);
   readonly canManageVisibility = $derived(this.effectivePermissions.canManageVisibility);
@@ -159,168 +139,51 @@ export class BoardStore {
   readonly canReadCommentHistory = $derived(this.role !== '' || this.joinable);
 
   canDeleteComment(createdBy: string): boolean {
-    return (
-      this.effectivePermissions.canManageOthersComments ||
-      (this.effectivePermissions.canComment && createdBy === this.workspace.me?.id)
-    );
+    return canModifyBoardComment(this.effectivePermissions, createdBy, this.workspace.me?.id);
   }
   canEditComment(createdBy: string): boolean {
     return this.canDeleteComment(createdBy);
   }
 
-  readonly #lastComments = lastCommentsOf(this);
-  readonly #boardWrites = new BoardWrites(this);
-  readonly #cardWrites = cardWritesOf(this);
-  readonly #viewWrites = viewWritesOf(this);
-  readonly #people = new MemberWrites(this);
-  readonly #propertyMoves = propertyMovesOf(this);
-  #previews: CardPreviews | undefined;
-  #refreshing = 0;
-  #stopWatching: (() => void) | undefined;
   visit = 0;
   evicted = false;
-  #evictionGen = 0;
   joining = $state(false);
-  readonly #joinOnWrite = new JoinOnWrite(this, (role) => this.#refreshPermissions(role));
   revalidating = $state(false);
-  #closed = false;
-  #parked = false;
-  readonly #sync: BoardSyncInternals;
+  readonly #runtime: BoardRuntime;
 
   constructor(workspace: Workspace, boardId: string) {
     this.workspace = workspace;
     this.boardId = boardId;
-    this.#sync = {
-      store: this,
-      lastComments: this.#lastComments,
-      boardWrites: this.#boardWrites,
-      cardWrites: this.#cardWrites,
-      viewWrites: this.#viewWrites,
-      people: this.#people,
-      isInactive: () => this.#isInactive(),
-      nextRefresh: () => ++this.#refreshing,
-      currentRefresh: () => this.#refreshing,
-      evictionGen: () => this.#evictionGen,
-      takeBoard: (board) => {
-        if (!this.board || board.updatedAt >= this.board.updatedAt) this.board = board;
-      },
-      receiveCard: (card) => {
-        receiveBoardCard(this, this.#lastComments, this.#cardWrites, card);
-      },
-      receiveView: (view) => {
-        receiveView(this, this.#viewWrites, view);
-      },
-      refreshPermissions: () => this.#refreshPermissions(),
-      refresh: () => this.#refresh(),
-    };
-  }
-
-  /** Reads what the reader may do, as one of `role` (the role they have now, or the one a join gave). */
-  async #refreshPermissions(role: MemberRole = this.role): Promise<void> {
-    const visit = this.visit;
-    try {
-      const permissions = await this.#backend.myPermissions(this.boardId);
-      if (!this.#isInactive() && this.visit === visit) {
-        [this.permissions, this.permissionsRole] = [permissions, role];
-      }
-    } catch {
-      // Handled on next load/refresh if access ended.
-    }
-  }
-
-  get #backend(): Workspace['backend'] {
-    return this.workspace.backend;
+    this.#runtime = new BoardRuntime(this);
   }
 
   get previews(): CardPreviews {
-    return (this.#previews ??= new CardPreviews(this.#backend, this.boardId));
+    return this.#runtime.previews;
   }
-
-  async load(): Promise<void> {
-    this.visit += 1;
-    [this.#parked, this.revalidating, this.evicted] = [false, false, false];
-    [this.status, this.missing] = ['loading', false];
-    try {
-      this.#listen();
-      const [board, views, cards, members, permissions] = await readBoard(
-        this.workspace,
-        this.boardId,
-      );
-      if (this.#isInactive()) return;
-      [this.board, this.views, this.cards, this.members, this.permissions] = [
-        board,
-        views,
-        cards,
-        members,
-        permissions,
-      ];
-      this.permissionsRole = this.role;
-      this.status = 'ready';
-    } catch (error) {
-      if (this.isClosed()) return;
-      await handleBoardLoadFailure(this, error);
-    }
+  load(): Promise<void> {
+    return this.#runtime.load();
   }
-
   markEvicted(): void {
-    this.#evictionGen += 1;
-    this.evicted = true;
+    this.#runtime.markEvicted();
   }
-
-  #listen(): void {
-    this.#stopWatching?.();
-    this.#stopWatching = this.#backend.watchContainer(this.boardId, (change: Change) => {
-      applyBoardChange(this.#sync, change);
-    });
-  }
-
   isClosed(): boolean {
-    return this.#closed;
+    return this.#runtime.isClosed();
   }
-
-  #isInactive(): boolean {
-    return this.#closed || this.#parked;
-  }
-
-  #detach(): void {
-    this.#refreshing += 1;
-    this.#lastComments.cancel();
-    this.#previews?.dispose();
-    this.#stopWatching?.();
-    this.#stopWatching = undefined;
-    this.closeCard();
-  }
-
   join(): Promise<boolean> {
     return joinOpenBoard(this);
   }
-
   /** Sends `write`, once the reader has joined where it is their first write on an open board. */
   writeJoined<T>(write: () => Promise<T>): Promise<T> {
-    return this.#joinOnWrite.run(this.boardId, write);
+    return this.#runtime.writeJoined(write);
   }
-
   park(): void {
-    [this.#parked, this.revalidating] = [true, false];
-    this.#detach();
+    this.#runtime.park();
   }
-
-  async resume(): Promise<void> {
-    if (this.#closed) return;
-    [this.#parked, this.revalidating] = [false, true];
-    this.visit += 1;
-    const visit = this.visit;
-    this.#listen();
-    try {
-      await this.#refresh();
-    } finally {
-      if (this.visit === visit) this.revalidating = false;
-    }
+  resume(): Promise<void> {
+    return this.#runtime.resume();
   }
-
   close(): void {
-    [this.#closed, this.#parked, this.revalidating] = [true, false, false];
-    this.#detach();
+    this.#runtime.close();
   }
 
   view(viewId: string | undefined): BoardView | undefined {
@@ -345,14 +208,15 @@ export class BoardStore {
     return groupsOfView(this.board?.cardProperties ?? [], view, cards, noValueLabel);
   }
 
-  #refresh(): Promise<void> {
-    return refreshBoard(this.#sync);
-  }
   deleting(blockId: string, cardId?: string): void {
-    this.#lastComments.deleting(blockId, cardId);
+    this.#runtime.deleting(blockId, cardId);
   }
   receiveCard(card: CardSummary): void {
-    receiveBoardCard(this, this.#lastComments, this.#cardWrites, card);
+    this.#runtime.receiveCard(card);
+  }
+  /** Takes in the cards of one answer, the board's cards changed once for all of them. */
+  receiveCards(cards: readonly CardSummary[]): void {
+    this.#runtime.receiveCards(cards);
   }
   inOneStep<T>(gesture: (groupId: string) => Promise<T>, placedAtOnce = false): Promise<T> {
     return this.workspace.undo.group(gesture, placedAtOnce);
@@ -364,7 +228,7 @@ export class BoardStore {
     description = 'changeCard',
     groupId?: string,
   ): Promise<void> {
-    return changeBoardCard(this, this.#cardWrites, cardId, change, description, groupId);
+    return changeBoardCard(this, this.#runtime.cardWrites, cardId, change, description, groupId);
   }
 
   async setCardProperty(
@@ -412,7 +276,7 @@ export class BoardStore {
     description = 'changeView',
     groupId?: string,
   ): Promise<void> {
-    return changeBoardView(this, this.#viewWrites, viewId, change, description, groupId);
+    return changeBoardView(this, this.#runtime.viewWrites, viewId, change, description, groupId);
   }
 
   async setViewFields(
@@ -430,13 +294,13 @@ export class BoardStore {
   }
 
   writeView(viewId: string, forward: BlockPatch, backward: BlockPatch): Promise<void> {
-    return this.#viewWrites.write(viewId, forward, backward);
+    return this.#runtime.viewWrites.write(viewId, forward, backward);
   }
   keepViewInverse(viewId: string, backward: BlockPatch): () => Promise<void> | undefined {
-    return this.#viewWrites.keep(viewId, backward);
+    return this.#runtime.viewWrites.keep(viewId, backward);
   }
   rereadViews(waitForId?: string): Promise<void> {
-    return rereadBoardViews(this, this.#viewWrites, () => this.#isInactive(), waitForId);
+    return rereadBoardViews(this, this.#runtime.viewWrites, this.#runtime.isInactive, waitForId);
   }
   createView(draft: ViewDraft): Promise<BoardView | undefined> {
     return createBoardView(this, draft);
@@ -450,23 +314,12 @@ export class BoardStore {
     description = 'changeBoard',
     groupId?: string,
   ): Promise<void> {
-    return changeBoardContainer(this, this.#boardWrites, change, description, groupId);
+    return changeBoardContainer(this, this.#runtime.boardWrites, change, description, groupId);
   }
 
-  async moveProperty(propertyId: string, step: -1 | 1, among?: readonly string[]): Promise<void> {
-    let moved = false;
-    await performBoardAction(
-      this,
-      async () => {
-        moved = await this.#propertyMoves.move(propertyId, step, among);
-      },
-      async () => {
-        if (moved) await this.#propertyMoves.move(propertyId, step === 1 ? -1 : 1, among);
-      },
-      'moveProperty',
-    );
+  moveProperty(propertyId: string, step: -1 | 1, among?: readonly string[]): Promise<void> {
+    return this.#runtime.moveProperty(propertyId, step, among);
   }
-
   async setOpen(open: boolean): Promise<void> {
     await this.changeBoard((board) => withVisibility(board, open), 'changeVisibility');
   }
@@ -474,26 +327,19 @@ export class BoardStore {
     await this.changeBoard((board) => ({ ...board, minimumRole: role }), 'changeMinimumRole');
   }
   addMember(userId: string, role: ContainerRole): Promise<void> {
-    return this.#people.add(userId, role);
+    return this.#runtime.people.add(userId, role);
   }
   setMemberRole(userId: string, role: ContainerRole): Promise<void> {
-    return this.#people.setRole(userId, role);
+    return this.#runtime.people.setRole(userId, role);
   }
   removeMember(userId: string): Promise<void> {
-    return this.#people.remove(userId);
+    return this.#runtime.people.remove(userId);
   }
 
-  async showCard(cardId: string): Promise<CardStore> {
-    if (this.openCard?.cardId === cardId) return this.openCard;
-    this.openCard?.close();
-    const store = new CardStore(this, cardId, () => void this.#refresh());
-    this.openCard = store;
-    await store.load();
-    return store;
+  showCard(cardId: string): Promise<CardStore> {
+    return this.#runtime.showCard(cardId);
   }
-
   closeCard(): void {
-    this.openCard?.close();
-    this.openCard = undefined;
+    this.#runtime.closeCard();
   }
 }

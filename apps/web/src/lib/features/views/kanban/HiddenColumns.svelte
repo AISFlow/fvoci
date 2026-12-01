@@ -74,9 +74,9 @@
     </Button>
   {/if}
   {#if hidden.length > 0}
-    <h3 class="px-2.5 pt-2 pb-1 text-xs font-medium text-muted-foreground">
+    <h2 class="px-2.5 pt-2 pb-1 text-xs font-medium text-muted-foreground">
       {m['BoardComponent.hidden-columns']()}
-    </h3>
+    </h2>
     <ul class="flex flex-col gap-1" data-testid="hidden-columns">
       {#each hidden as group (group.option.id)}
         {@const name = nameOf(group)}

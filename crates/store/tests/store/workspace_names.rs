@@ -6,6 +6,7 @@
 use fvoci_model::new_id;
 
 use crate::common;
+use fvoci_store::testing::time_sql;
 
 /// The organization's name is its first workspace's too, and a name is one workspace's
 /// among those an organization has in use: where the organization there is was given
@@ -20,9 +21,10 @@ async fn the_first_user_names_the_organization_as_no_other_workspace_of_it_is_na
     test.system()
         .execute_unchecked(&format!(
             "INSERT INTO workspaces (id, settings, created_at, updated_at, org_id, name) \
-             SELECT '{}', '{{}}', 1, 1, org_id, 'Design' FROM workspaces WHERE id = '{}'",
+             SELECT '{}', '{{}}', {at}, {at}, org_id, 'Design' FROM workspaces WHERE id = '{}'",
             new_id(),
-            test.workspace_id
+            test.workspace_id,
+            at = time_sql(1)
         ))
         .await
         .expect("another workspace of the organization");

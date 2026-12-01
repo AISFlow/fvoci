@@ -19,10 +19,12 @@ import { describe, expect, it } from 'vitest';
 import { calendarDate } from '$lib/logic/dates.ts';
 import { cardComparator, manualComparator, sortCards, type SortContext } from '$lib/logic/sort.ts';
 import {
+  cardPlace,
   cardProperty,
   createCard,
   setCardProperty,
   TITLE_COLUMN_ID,
+  withCardPlace,
   type Card,
   type PropertyTemplate,
 } from '$lib/logic/wire.ts';
@@ -66,12 +68,15 @@ const cardFields = fc.record({
     ),
   ),
   s: optional(fc.constantFrom('o1', 'o2', 'deleted')),
+  /** A place in the manual order, some the same, some that compare otherwise by locale. */
+  order: optional(fc.constantFrom('V', 'W', 'a', 'B', 'V1', '0V')),
 });
 
 /** Cards with distinct identifiers. */
 const cards = fc.array(cardFields, { minLength: 0, maxLength: 12 }).map((fields) =>
   fields.map((field, index): Card => {
-    const card = createCard();
+    const made = createCard();
+    const card = field.order === undefined ? made : withCardPlace(made, field.order);
     card.id = `card-${index}`;
     card.title = field.title;
     card.createdAt = field.createdAt;
@@ -91,11 +96,6 @@ const sortArb = fc.array(
   { minLength: 1, maxLength: 3 },
 );
 
-/** A manual order that names some cards, some twice, and some that do not exist. */
-const cardOrder = fc
-  .array(fc.integer({ min: 0, max: 14 }), { maxLength: 16 })
-  .map((indexes) => indexes.map((index) => `card-${index}`));
-
 function expectOrdering(compare: (first: Card, second: Card) => number, list: Card[]): void {
   for (const a of list) {
     expect(compare(a, a)).toBe(0);
@@ -113,32 +113,25 @@ function expectOrdering(compare: (first: Card, second: Card) => number, list: Ca
 const ids = (list: readonly Card[]): string[] => list.map((card) => card.id);
 
 describe('the manual order is an ordering', () => {
-  it('for any cards and any stored order', () => {
+  const manual: SortContext = { templates, sort: [], locale: 'en', timeZone: 'UTC' };
+
+  it('for any cards and any places', () => {
     fc.assert(
-      fc.property(cards, cardOrder, (list, order) => {
-        expectOrdering(manualComparator(order), list);
+      fc.property(cards, (list) => {
+        expectOrdering(manualComparator, list);
       }),
       { numRuns: 300 },
     );
   });
 
-  it('puts every placed card before every card without a position', () => {
+  it('puts every placed card before every card without a place, by code unit', () => {
     fc.assert(
-      fc.property(cards, cardOrder, (list, order) => {
-        const sorted = ids(
-          sortCards(list, {
-            templates,
-            sort: [],
-            cardOrder: order,
-            locale: 'en',
-            timeZone: 'UTC',
-          }),
-        );
-        const placed = sorted.map((id) => order.includes(id));
+      fc.property(cards, (list) => {
+        const sorted = sortCards(list, manual);
+        const placed = sorted.map((card) => cardPlace(card) !== undefined);
         expect(placed).toEqual([...placed].sort((a, b) => Number(b) - Number(a)));
-        // The placed ones are in the stored order.
-        const positions = sorted.filter((id) => order.includes(id)).map((id) => order.indexOf(id));
-        expect(positions).toEqual([...positions].sort((a, b) => a - b));
+        const places = sorted.flatMap((card) => cardPlace(card) ?? []);
+        expect(places).toEqual([...places].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
       }),
       { numRuns: 300 },
     );
@@ -146,25 +139,13 @@ describe('the manual order is an ordering', () => {
 
   it('sorts to the same result whatever order the cards arrive in', () => {
     fc.assert(
-      fc.property(
-        cards,
-        cardOrder,
-        fc.array(fc.nat(), { minLength: 12, maxLength: 12 }),
-        (list, order, keys) => {
-          const context: SortContext = {
-            templates,
-            sort: [],
-            cardOrder: order,
-            locale: 'en',
-            timeZone: 'UTC',
-          };
-          const shuffled = list
-            .map((card, index) => ({ card, key: keys[index] ?? 0 }))
-            .sort((a, b) => a.key - b.key)
-            .map(({ card }) => card);
-          expect(ids(sortCards(shuffled, context))).toEqual(ids(sortCards(list, context)));
-        },
-      ),
+      fc.property(cards, fc.array(fc.nat(), { minLength: 12, maxLength: 12 }), (list, keys) => {
+        const shuffled = list
+          .map((card, index) => ({ card, key: keys[index] ?? 0 }))
+          .sort((a, b) => a.key - b.key)
+          .map(({ card }) => card);
+        expect(ids(sortCards(shuffled, manual))).toEqual(ids(sortCards(list, manual)));
+      }),
       { numRuns: 300 },
     );
   });
@@ -177,7 +158,6 @@ describe('the order by sort options is an ordering', () => {
         const context: SortContext = {
           templates,
           sort: options,
-          cardOrder: [],
           locale: 'en',
           timeZone: 'UTC',
         };
@@ -193,7 +173,6 @@ describe('the order by sort options is an ordering', () => {
         const context: SortContext = {
           templates,
           sort: options,
-          cardOrder: [],
           locale: 'en',
           timeZone: 'UTC',
         };
@@ -224,7 +203,6 @@ describe('the order by sort options is an ordering', () => {
           const sorted = sortCards(list, {
             templates,
             sort: [{ propertyId, reversed }],
-            cardOrder: [],
             locale: 'en',
             timeZone: 'UTC',
           });
@@ -239,22 +217,21 @@ describe('the order by sort options is an ordering', () => {
 });
 
 describe('the check itself', () => {
-  /** A manual order that breaks Q1: a card without a position is "after" whichever way round it is asked. */
-  const brokenManualOrder =
-    (order: readonly string[]) =>
-    (first: Card, second: Card): number => {
-      const a = order.indexOf(first.id);
-      const b = order.indexOf(second.id);
-      if (a < 0 && b < 0)
-        return first.title.localeCompare(second.title) || first.createdAt - second.createdAt;
-      if (a < 0 && b >= 0) return 1;
-      return a - b;
-    };
+  /** A manual order that breaks Q1: a card without a place is "after" whichever way round it is asked. */
+  const brokenManualOrder = (first: Card, second: Card): number => {
+    const a = cardPlace(first);
+    const b = cardPlace(second);
+    if (a === undefined && b === undefined)
+      return first.title.localeCompare(second.title) || first.createdAt - second.createdAt;
+    if (a === undefined) return 1;
+    if (b === undefined) return -1;
+    return a < b ? -1 : a > b ? 1 : first.id < second.id ? -1 : first.id > second.id ? 1 : 0;
+  };
 
   it('rejects a comparator that answers "after" both ways round', () => {
     const result = fc.check(
-      fc.property(cards, cardOrder, (list, order) => {
-        expectOrdering(brokenManualOrder(order), list);
+      fc.property(cards, (list) => {
+        expectOrdering(brokenManualOrder, list);
       }),
       { numRuns: 300, seed: 1 },
     );

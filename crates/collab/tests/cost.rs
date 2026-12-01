@@ -1009,3 +1009,153 @@ fn remake_past_steps() {
     println!("| 2047 sessions, 415+600 del | {take_remake} | {remake_body} | {take_and_remake} |");
     println!("| 49,998 paras + walkers | {walk_take} | {walk_remake} | {walk_total} |");
 }
+
+/// How many paragraphs the document of [`middle`] has: with the document and the text
+/// of each, about 20,000 nodes.
+const MIDDLE_PARAGRAPHS: usize = 9_999;
+
+/// How many times each take of [`middle`] is timed.
+const MIDDLE_RUNS: usize = 21;
+
+/// What a client sends after `edit` changed the paragraph in the middle of `doc`.
+fn in_the_middle(
+    doc: &Doc,
+    edit: impl FnOnce(&mut yrs::TransactionMut<'_>, &yrs::XmlElementRef),
+) -> Vec<u8> {
+    edited(doc, |root, txn| {
+        let middle = root.len(txn) / 2;
+        let Some(yrs::XmlOut::Element(paragraph)) = root.get(txn, middle) else {
+            panic!("a paragraph in the middle");
+        };
+        edit(txn, &paragraph);
+    })
+}
+
+/// The middle of `MIDDLE_RUNS` times of `run`, each on fresh input from `setup` made
+/// outside the timer, with the least and the most.
+fn median_of<S, T>(mut setup: impl FnMut() -> S, mut run: impl FnMut(S) -> T) -> Runs {
+    let times: Vec<Duration> = (0..MIDDLE_RUNS)
+        .map(|_| {
+            let input = setup();
+            let start = Instant::now();
+            let value = black_box(run(input));
+            let took = start.elapsed();
+            drop(value);
+            took
+        })
+        .collect();
+    Runs::of(&times)
+}
+
+/// What the worker reads of a document after it took an update (`collab_worker/serve`'s
+/// `doc_meta`), with the document given back to be dropped after the timer.
+fn after_the_take(doc: BodyDoc) -> (BodyDoc, (usize, Vec<String>, u64)) {
+    let read = (doc.clients(), doc.file_ids(), doc.board_views());
+    (doc, read)
+}
+
+/// What one letter typed in the paragraph in the middle of a document of
+/// [`MIDDLE_PARAGRAPHS`] paragraphs costs, and an unknown node put there (a repair of
+/// that paragraph alone): taken on a copy ([`BodyDoc::take`]) and in place on the held
+/// document ([`BodyDoc::take_in_place`], what the worker does), in milliseconds; what
+/// the worker reads of the document after each take (`collab_worker/serve`'s
+/// `doc_meta`: clients, files and board views); and the most the in-place take
+/// allocates above the held document. Measured once of paragraphs alone, and once with
+/// an image before and after them, so that the files are read from two blocks.
+#[test]
+#[ignore = "a measurement, run by name in a release build"]
+fn middle() {
+    use yrs::{Text as _, XmlElementPrelim, XmlOut};
+    println!(
+        "| document | update | nodes | state | take (copy) ms | take_in_place ms | reads after it ms | reads after the next letter ms | take_in_place allocates |"
+    );
+    println!("| --- | --- | --- | --- | --- | --- | --- | --- | --- |");
+    let line = json!({"type": "paragraph", "content": [{"type": "text", "text": "a paragraph"}]});
+    let image = |name: &str| json!({"type": "image", "attrs": {"fileId": name}});
+    let paragraphs = vec![line; MIDDLE_PARAGRAPHS];
+    let mut framed = paragraphs.clone();
+    framed.insert(0, image("first.png"));
+    framed.push(image("last.png"));
+    for (shape, blocks) in [
+        ("paragraphs", paragraphs),
+        ("an image first and last", framed),
+    ] {
+        let body = body_of(&document(&blocks));
+        let nodes = nodes_of(body.document());
+        let state = BodyDoc::from_body(Some(&body)).state();
+        let sample = from_state(&state, &LIMITS).expect("opened").doc;
+        let typed = in_the_middle(&sample, |txn, paragraph| {
+            let Some(XmlOut::Text(text)) = paragraph.first_child() else {
+                panic!("the paragraph has a text");
+            };
+            text.insert(txn, 1, "x");
+        });
+        let unknown = in_the_middle(&sample, |txn, paragraph| {
+            paragraph.push_back(txn, XmlElementPrelim::empty("nothing-a-body-has"));
+        });
+        drop(sample);
+        let changes = changes_of(&state);
+        for (name, update, deleted) in [("one letter", &typed, 0), ("unknown node", &unknown, 1)] {
+            let held = BodyDoc::from_state(&state, &LIMITS).expect("opened").doc;
+            let copied = median_of(
+                || (),
+                |()| {
+                    let taken = held.take(update, &LIMITS).expect("taken");
+                    assert_eq!(taken.repair.deleted, deleted, "{name}: repaired as it is");
+                    taken
+                },
+            );
+            drop(held);
+            let in_place = median_of(
+                || BodyDoc::from_state(&state, &LIMITS).expect("opened").doc,
+                |held| {
+                    let taken = held
+                        .take_in_place(None, changes, update, &LIMITS)
+                        .expect("taken");
+                    assert_eq!(taken.repair.deleted, deleted, "{name}: repaired as it is");
+                    taken
+                },
+            );
+            // What the worker reads after the take: once after the document is opened
+            // (whose cache keeps the order of its files from then on), and again after
+            // the next letter, which leaves the order as it was.
+            let opened_then_taken = || {
+                let held = BodyDoc::from_state(&state, &LIMITS).expect("opened").doc;
+                held.take_in_place(None, changes, update, &LIMITS)
+                    .expect("taken")
+            };
+            let next = {
+                let taken = opened_then_taken();
+                let after = taken.state.unwrap_or_else(|| taken.doc.state());
+                let sample = from_state(&after, &LIMITS).expect("opened").doc;
+                let next = in_the_middle(&sample, |txn, paragraph| {
+                    let Some(XmlOut::Text(text)) = paragraph.first_child() else {
+                        panic!("the paragraph has a text");
+                    };
+                    text.insert(txn, 2, "y");
+                });
+                (next, taken.changes)
+            };
+            let first_reads = median_of(|| opened_then_taken().doc, after_the_take);
+            let next_reads = median_of(
+                || {
+                    let (held, _) = after_the_take(opened_then_taken().doc);
+                    held.take_in_place(None, next.1, &next.0, &LIMITS)
+                        .expect("taken")
+                        .doc
+                },
+                after_the_take,
+            );
+            let held = BodyDoc::from_state(&state, &LIMITS).expect("opened").doc;
+            let spike = most_during(|| {
+                held.take_in_place(None, changes, update, &LIMITS)
+                    .expect("taken")
+            });
+            println!(
+                "| {shape} | {name} | {nodes} | {:.2} MB | {copied} | {in_place} | {first_reads} | {next_reads} | +{:.3} MB |",
+                mega(state.len()),
+                mega(spike),
+            );
+        }
+    }
+}

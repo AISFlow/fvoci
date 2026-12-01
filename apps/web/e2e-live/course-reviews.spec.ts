@@ -11,6 +11,8 @@
  */
 import { expect, test, type APIRequestContext, type Browser, type Page } from '@playwright/test';
 
+import { pressInBar, showSidebar, sidebar } from '../e2e/shell.support.ts';
+
 import {
   person,
   register,
@@ -132,7 +134,10 @@ test('full review & note lifecycle on live server with strict user and public-li
       intervalDays: 1,
     });
 
-    await adaPage.getByTestId('open-today-reviews').click();
+    await showSidebar(adaPage);
+    await sidebar(adaPage).getByTestId('open-today-hub').click();
+    await expect(adaPage.getByTestId('today-hub-page')).toBeVisible();
+    await adaPage.getByTestId('today-tab-reviews').click();
     await expect(adaPage.getByTestId('today-reviews-screen')).toBeVisible();
     await expect(adaPage.getByTestId('today-review-item')).toHaveCount(1);
     await expect(adaPage.getByTestId('today-review-open')).toHaveText('Unit Two');
@@ -195,11 +200,14 @@ test('full review & note lifecycle on live server with strict user and public-li
     await expect(boraPage.getByTestId('unit-reviews-panel')).toHaveCount(0);
     await expect(boraPage.getByTestId('course-screen')).not.toContainText('Ada private question');
 
-    await boraPage.getByTestId('open-today-reviews').click();
+    await showSidebar(boraPage);
+    await sidebar(boraPage).getByTestId('open-today-hub').click();
+    await expect(boraPage.getByTestId('today-hub-page')).toBeVisible();
+    await boraPage.getByTestId('today-tab-reviews').click();
     await expect(boraPage.getByTestId('today-reviews-empty')).toBeVisible();
 
     // 5. Public shared course link makes zero /reviews, /notes, or /learning/ requests.
-    await adaPage.getByTestId('share-course').click();
+    await pressInBar(adaPage, 'share-course');
     const adaDialog = adaPage.getByTestId('share-dialog');
     await adaDialog.getByTestId('share-public').click();
     const sharedUrl = await adaDialog.getByTestId('share-link').inputValue();

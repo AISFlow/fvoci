@@ -250,7 +250,8 @@ impl TimeEntryKindTotals {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct TimeEntrySummary {
-    /// Total completed duration in milliseconds (running timers contribute 0 until stopped).
+    /// Total completed duration in milliseconds, of each entry only the part in the window
+    /// asked for (running timers contribute 0 until stopped).
     pub total_ms: i64,
     /// Completed duration in milliseconds per activity kind.
     pub by_kind: TimeEntryKindTotals,

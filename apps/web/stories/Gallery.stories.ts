@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/svelte';
 import { expect, waitFor } from 'storybook/test';
+import { WINDOW_FROM } from '$lib/features/views/gallery/gallery-window.ts';
 import ViewSample from './ViewSample.svelte';
 import { clickStory, selectTwo, storyElement } from './interactions.ts';
 
@@ -10,11 +11,25 @@ const meta = {
   play: async ({ canvasElement, args }) => {
     const root = await storyElement(canvasElement, '[data-testid="gallery"]');
     const count = typeof args.count === 'number' ? args.count : 8;
-    await waitFor(() => expect(root.querySelectorAll('[data-card]')).toHaveLength(count));
+    if (count <= WINDOW_FROM) {
+      await waitFor(() => expect(root.querySelectorAll('[data-card]')).toHaveLength(count));
+    } else {
+      // A long gallery draws a window of its rows, and each card tells how many there are.
+      await waitFor(() =>
+        expect(root.querySelector('li[aria-setsize]')?.getAttribute('aria-setsize')).toBe(
+          String(count),
+        ),
+      );
+      const drawn = root.querySelectorAll('[data-card]').length;
+      await expect(drawn).toBeGreaterThan(0);
+      await expect(drawn).toBeLessThan(count);
+    }
     if (count > 0) await expect(root).toHaveTextContent('Example card 001');
+    // The tile that adds a card is last: drawn whole only, or once the window reaches it.
     if (args.readOnly)
       await expect(root.querySelectorAll('[data-testid="gallery-new"]')).toHaveLength(0);
-    else await expect(root.querySelector('[data-testid="gallery-new"]')).not.toBeNull();
+    else if (count <= WINDOW_FROM)
+      await expect(root.querySelector('[data-testid="gallery-new"]')).not.toBeNull();
   },
 } satisfies Meta<typeof ViewSample>;
 export default meta;

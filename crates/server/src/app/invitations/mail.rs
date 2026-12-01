@@ -3,8 +3,10 @@
 use fvoci_model::{Invitation, InvitationMail, WorkspaceRole};
 
 use super::super::language::Language;
-use super::super::mail::{Content, Delivered, InvitationRefusal, Letter, Organizations, Queued};
-use super::{App, Inviting};
+use super::super::mail::{
+    Content, Delivered, InvitationRefusal, Invited, Letter, Organizations, Place, Queued,
+};
+use super::{App, Inviting, name_shown};
 use crate::auth::{now_millis, secret::token_digest};
 use crate::error::{AppError, Reason};
 use fvoci_store::MailedTo;
@@ -207,6 +209,9 @@ impl App {
                         let invitation = self
                             .invitation_for_mail(workspace_id, sender, &request.token)
                             .await?;
+                        // Read before anything is made for this recipient: nothing that
+                        // is left behind by a failure here needs revoking.
+                        let names = self.names_of_invitation(&invitation, sender).await?;
                         let recipient_language =
                             match self.store().get_user_by_email(&recipient).await {
                                 Ok(user) => Language::written_in(
@@ -238,7 +243,12 @@ impl App {
                         };
                         let link = server.at(&format!("/invite/{token}"));
                         Ok(Letter {
-                            content: Content::invitation(&link, language, invitation.role),
+                            content: Content::invitation(
+                                &link,
+                                language,
+                                invitation.role,
+                                &names.invited(),
+                            ),
                             to: recipient,
                         })
                     },
@@ -263,6 +273,36 @@ impl App {
             }
         }
         Ok(())
+    }
+
+    /// The names a message of `invitation` says, as the page the recipient's link opens
+    /// does (`App::preview_invitation`): who made the link they get, the workspace it
+    /// leads into (the organization, to them) and, for a guest, the board or wiki. A
+    /// member link is the one link that was made, by whoever made it; a guest link is
+    /// made for the recipient by `sender` as the message leaves.
+    ///
+    /// # Errors
+    /// Returns 404 for a board or wiki that is gone, the 404 a link to it would answer;
+    /// otherwise the store's error.
+    async fn names_of_invitation(
+        &self,
+        invitation: &Invitation,
+        sender: &str,
+    ) -> Result<InvitationNames, AppError> {
+        let inviter = self.user(link_maker(invitation, sender)).await?;
+        let workspace = self.workspace(&invitation.workspace_id).await?;
+        let place = match invitation.container_id.as_deref() {
+            Some(container_id) => {
+                let container = self.store().get_container(container_id).await?;
+                Some((container.kind, container.title))
+            }
+            None => None,
+        };
+        Ok(InvitationNames {
+            inviter: name_shown(inviter),
+            organization: workspace.title,
+            place,
+        })
     }
 
     async fn revoke_undelivered_guest_link(&self, workspace_id: &str, sender: &str, id: &str) {
@@ -347,6 +387,36 @@ impl App {
             }),
         )
         .await
+    }
+}
+
+/// Who made the link a recipient of `invitation` gets, mailed by `sender`: a guest's
+/// link is made for them by the sender as the message leaves, a member's is the one
+/// link, as it was made.
+fn link_maker<'a>(invitation: &'a Invitation, sender: &'a str) -> &'a str {
+    match invitation.role {
+        WorkspaceRole::Guest => sender,
+        WorkspaceRole::Admin | WorkspaceRole::Member => &invitation.created_by,
+    }
+}
+
+/// What a message of an invitation names, read once for the message and owned.
+struct InvitationNames {
+    inviter: String,
+    organization: String,
+    place: Option<(fvoci_model::ContainerKind, String)>,
+}
+
+impl InvitationNames {
+    fn invited(&self) -> Invited<'_> {
+        Invited {
+            inviter: &self.inviter,
+            organization: &self.organization,
+            place: self
+                .place
+                .as_ref()
+                .map(|(kind, title)| Place { kind: *kind, title }),
+        }
     }
 }
 

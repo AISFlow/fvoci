@@ -1,31 +1,26 @@
 /**
  * Server-authority operations for `MemoryBackend` (`state/memory/backend.ts`):
  * fractional-indexed view writes (`writeMemoryView`, `moveMemoryView`,
- * `duplicateMemoryView`), atomic `duplicateMemoryCard`, `moveMemoryViewCards`,
+ * `duplicateMemoryView`), atomic `duplicateMemoryCard`,
  * `batchDeleteMemoryCards` / `batchRestoreMemoryCards`, formal card comment
  * delete/restore, and the trash of views and attachments.
  */
 import { valuesOfCopy } from '../../logic/dependencies.ts';
 import { isPlace, movedTo, placeAtEnd } from '../../logic/list-places.ts';
-import { manualComparator } from '../../logic/sort.ts';
 import type { BoardView, Container } from '../../logic/wire.ts';
 import type {
   BoardViewWriteResult,
-  CardMovesInput,
-  CardMovesOutput,
   CardSummary,
   Comment,
   CommentVersion,
   ViewDraft,
 } from '../backend.ts';
-import { droppedCardOrder } from '../card-order.ts';
 import { orderViews, placesOf, viewCopy } from '../order.ts';
-import { applyCardPatch } from '../patches.ts';
 
 import { blockInBoard, createMemoryCard, withLastComment } from './block-ops.ts';
 import { flushCard } from './bodies.ts';
-import { noteCardChanged, noteCardsRestored } from './card-activity.ts';
-import { makeNextCard, settleCardChange } from './card-recurrence.ts';
+import { placeAfter, placeCards } from './card-places.ts';
+import { noteCardsRestored } from './card-activity.ts';
 import { mayRemoveComments, roleOn, versionsOf } from './comments.ts';
 import { memberRole } from './container-access.ts';
 import {
@@ -42,7 +37,7 @@ import type { StoredBlock, StoredCard, StoredView } from './world.ts';
 
 export { memoryAccountToday, memoryWorkspaceToday } from './today-authority.ts';
 
-function requireBoardEditor(ctx: MemoryContainerContext, boardId: string): Container {
+export function requireBoardEditor(ctx: MemoryContainerContext, boardId: string): Container {
   const board = containerInWorld(ctx.world, boardId, 'board');
   mayManageCards(ctx.world, ctx.userId, boardId, 'access denied to make board changes');
   return board;
@@ -201,6 +196,14 @@ export function duplicateMemoryCard(
     ...(source.fields.recurrence ? { recurrence: copy(source.fields.recurrence) } : {}),
     quiet: true,
   });
+  // The copy comes right after its card, as the server places it; the copy of a card
+  // without a place (a template) stays last, and a template copy has none.
+  if (!(asTemplate ?? source.fields.isTemplate) && source.fields.order) {
+    const at = placeAfter(ctx.world, boardId, [created.id], source.id);
+    const companions = placeCards(ctx.world, boardId, [created.id], at, ctx.world.now());
+    const placed = ctx.world.blocks.get(created.id);
+    tellBlocks(ctx.world, boardId, placed ? [placed, ...companions] : companions);
+  }
   for (const attachment of ctx.world.childrenOf(cardId)) {
     if (attachment.type !== 'attachment' || !attachment.file) continue;
     const clonedFileId = ctx.world.newId().replaceAll('-', '');
@@ -214,100 +217,8 @@ export function duplicateMemoryCard(
     ctx.world.blocks.set(child.id, child);
     tellBlocks(ctx.world, boardId, [child]);
   }
-  return created;
-}
-
-export function moveMemoryViewCards(
-  ctx: MemoryContainerContext,
-  boardId: string,
-  viewId: string,
-  move: CardMovesInput,
-): CardMovesOutput {
-  const board = requireBoardEditor(ctx, boardId);
-  const view = blockInBoard(ctx.world, boardId, viewId, 'view') as StoredView;
-  if (move.cardIds.length === 0 || move.cardIds.length > 200) {
-    fail(400, 'cardIds must contain 1..=200 cards', { field: 'cardIds' });
-  }
-  if (new Set(move.cardIds).size !== move.cardIds.length) {
-    fail(400, 'duplicate cardIds', { field: 'cardIds' });
-  }
-  const movedCards = move.cardIds.map((id) => {
-    const block = ctx.world.blocks.get(id) as StoredCard | undefined;
-    if (block?.type !== 'card' || block.containerId !== boardId || block.fields.isTemplate) {
-      fail(400, 'card is not on this board', { field: 'cardIds' });
-    }
-    return block;
-  });
-  if (move.afterCardId !== undefined && move.afterCardId !== null && move.afterCardId !== '') {
-    const after = ctx.world.blocks.get(move.afterCardId) as StoredCard | undefined;
-    if (
-      after?.type !== 'card' ||
-      after.containerId !== boardId ||
-      move.cardIds.includes(after.id)
-    ) {
-      fail(400, 'invalid afterCardId', { field: 'afterCardId' });
-    }
-  }
-  const realCards = ctx.world
-    .blocksOf(boardId)
-    .filter((b): b is StoredCard => b.type === 'card' && !b.fields.isTemplate);
-  const sorted = [...realCards].sort(manualComparator(view.fields.cardOrder));
-  const remaining = sorted.filter((c) => !move.cardIds.includes(c.id)).map((c) => c.id);
-  let insertAt = remaining.length;
-  if (move.afterCardId === '') insertAt = 0;
-  else if (move.afterCardId) insertAt = remaining.indexOf(move.afterCardId) + 1;
-  const nextOrder = droppedCardOrder(
-    sorted.map((c) => c.id),
-    remaining,
-    [...move.cardIds],
-    insertAt,
-  );
-  view.fields = { ...view.fields, cardOrder: nextOrder };
-  view.updatedAt = ctx.world.now();
-  view.modifiedBy = ctx.userId;
-
-  const made: StoredCard[] = [];
-  const updatedCards = applyMovedGroupProperty(ctx, board, movedCards, move, made);
-  tellBlocks(ctx.world, boardId, [view]);
-  if (updatedCards.length > 0) tellBlocks(ctx.world, boardId, [...updatedCards, ...made]);
-  return {
-    view: viewOf(view),
-    cards: updatedCards.map((c) => withLastComment(ctx.world, summaryOf(c))),
-  };
-}
-
-/** Gives the moved cards the group's value; the next cards of those it makes done go to `made`. */
-function applyMovedGroupProperty(
-  ctx: MemoryContainerContext,
-  board: Container,
-  movedCards: readonly StoredCard[],
-  move: CardMovesInput,
-  made: StoredCard[],
-): StoredCard[] {
-  if (!move.groupPropertyId) return [];
-  const prop = board.cardProperties.find((p) => p.id === move.groupPropertyId);
-  if (!prop) fail(400, 'unknown groupPropertyId', { field: 'groupPropertyId' });
-  const groupVal = move.groupValue;
-  const cleared =
-    groupVal === undefined ||
-    groupVal === null ||
-    groupVal === '' ||
-    (Array.isArray(groupVal) && groupVal.length === 0);
-  const updatedCards: StoredCard[] = [];
-  for (const card of movedCards) {
-    const moved = applyCardPatch(
-      card,
-      cleared ? { deletedProperties: [prop.id] } : { updatedProperties: { [prop.id]: groupVal } },
-    );
-    const following = settleCardChange(ctx, board, card, moved);
-    moved.updatedAt = ctx.world.now();
-    moved.modifiedBy = ctx.userId;
-    ctx.world.blocks.set(card.id, moved);
-    noteCardChanged(ctx.world, card, moved, ctx.userId);
-    updatedCards.push(moved);
-    if (following) made.push(makeNextCard(ctx, board, moved, following));
-  }
-  return updatedCards;
+  const stored = ctx.world.blocks.get(created.id) as StoredCard | undefined;
+  return stored ? withLastComment(ctx.world, summaryOf(stored)) : created;
 }
 
 export function batchDeleteMemoryCards(

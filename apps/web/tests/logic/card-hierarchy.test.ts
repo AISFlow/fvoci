@@ -28,6 +28,7 @@ import {
   createCard,
   setCardProperty,
   type Card,
+  type DoneRule,
   type PropertyTemplate,
   type PropertyValue,
 } from '$lib/logic/wire.ts';
@@ -220,6 +221,45 @@ describe('sub-card completion progress', () => {
     expect(statusOptionOf(c1, STATUS_PROP)?.label).toBe('Completed 🙌');
     expect(subcardProgress('p', childrenMap, props)).toEqual({ done: 1, total: 3, percent: 33 });
     expect(subcardProgress('c1', childrenMap, props)).toEqual({ done: 0, total: 0, percent: 0 });
+  });
+
+  it("follows the board's rule of done where it has one, as the server tells a card done", () => {
+    const reviewedBox: PropertyTemplate = {
+      id: 'reviewed',
+      name: 'Reviewed',
+      type: 'checkbox',
+      options: [],
+    };
+    const tags: PropertyTemplate = {
+      id: 'tags',
+      name: 'Tags',
+      type: 'multiSelect',
+      options: [
+        { id: 'shipped', label: 'Shipped', color: 'default' },
+        { id: 'draft', label: 'Draft', color: 'default' },
+      ],
+    };
+    const props = [STATUS_PROP, reviewedBox, tags];
+    const parent = card('p');
+    // Done by its status, which the rule does not look at.
+    const byStatus = card('c1', { parentId: 'p', properties: { status: 'done' } });
+    const byRule = card('c2', { parentId: 'p', properties: { status: 'todo', reviewed: 'true' } });
+    const tagged = card('c3', { parentId: 'p', properties: { tags: ['draft', 'shipped'] } });
+    const { childrenMap } = buildHierarchyIndex([parent, byStatus, byRule, tagged]);
+    const checked: DoneRule = { kind: 'checkbox', propertyId: 'reviewed' };
+    expect(isCardCompleted(byStatus, props, undefined, checked)).toBe(false);
+    expect(isCardCompleted(byRule, props, undefined, checked)).toBe(true);
+    expect(subcardProgress('p', childrenMap, props, undefined, checked)).toEqual({
+      done: 1,
+      total: 3,
+      percent: 33,
+    });
+    const shipped: DoneRule = { kind: 'option', propertyId: 'tags', optionIds: ['shipped'] };
+    expect(isCardCompleted(tagged, props, undefined, shipped)).toBe(true);
+    // A rule whose property is gone tells no card done; none at all, the status does.
+    const gone: DoneRule = { kind: 'option', propertyId: 'gone', optionIds: ['done'] };
+    expect(isCardCompleted(byStatus, props, undefined, gone)).toBe(false);
+    expect(isCardCompleted(byStatus, props, undefined, null)).toBe(true);
   });
 
   it('falls back to green option on status select and to checkbox when no status select exists', () => {

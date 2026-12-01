@@ -13,6 +13,7 @@ use fvoci_store::{
 };
 
 use crate::common;
+use fvoci_store::testing::time_sql;
 
 const OLD: &str = "https://old.example.test";
 const NEW: &str = "https://new.example.test";
@@ -498,7 +499,10 @@ async fn bring_about(
             attempt.former = at_the_old("known to nobody");
         }
         Meanwhile::AccountDeleted => {
-            let delete = format!("UPDATE users SET deleted_at = 1 WHERE id = '{member}'");
+            let delete = format!(
+                "UPDATE users SET deleted_at = {} WHERE id = '{member}'",
+                time_sql(1)
+            );
             store.execute_unchecked(&delete).await.expect("deleted");
         }
         Meanwhile::NoPlace => {
@@ -511,8 +515,9 @@ async fn bring_about(
             let leave = format!("DELETE FROM organization_members WHERE user_id = '{member}'");
             store.execute_unchecked(&leave).await.expect("left");
             let gone = format!(
-                "UPDATE workspaces SET deleted_at = 1 WHERE id IN \
-                 (SELECT workspace_id FROM workspace_members WHERE user_id = '{member}')"
+                "UPDATE workspaces SET deleted_at = {} WHERE id IN \
+                 (SELECT workspace_id FROM workspace_members WHERE user_id = '{member}')",
+                time_sql(1)
             );
             store.execute_unchecked(&gone).await.expect("deleted");
         }

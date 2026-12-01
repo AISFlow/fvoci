@@ -16,10 +16,10 @@ use fvoci_store::{
     Started, StoreError,
 };
 
-use super::App;
 use super::auth::{PasswordHolder, account_error, incorrect_login};
 use super::language::Language;
 use super::mail::{Content, Letter, SecretLink, SecretPage};
+use super::{App, Device};
 use crate::auth::limiter::RetryAfter;
 use crate::auth::now_millis;
 use crate::auth::secret::{new_secret, token_digest};
@@ -246,7 +246,9 @@ impl App {
     /// other only with the password it was made with, which is counted against the
     /// registration's user name and the address as a login's is. A registrant who is
     /// refused leaves the link as it was. Returns the token of the new session and
-    /// where the account was let in.
+    /// where the account was let in. The welcome board is made as the registration's
+    /// language says, with the days of the time zone `device` says it is in (the
+    /// registration holds no time zone: the device that confirms it is the one asked).
     ///
     /// # Errors
     ///
@@ -262,6 +264,7 @@ impl App {
         registrant: Registrant<'_>,
         user_agent: &str,
         address: Option<IpAddr>,
+        device: &Device,
     ) -> Result<ConfirmedSignup, AppError> {
         let turn = self.admit_registration(address)?;
         let digest = token_digest(token);
@@ -309,7 +312,7 @@ impl App {
         // Read again: checking a password takes a while, and a link that ended
         // meanwhile confirms nothing.
         let confirmed = self
-            .confirm(&signup, proof, now_millis())
+            .confirm(&signup, proof, device, now_millis())
             .await?
             .ok_or_else(link_refused)?;
         let session_token = new_secret();
@@ -365,7 +368,10 @@ impl App {
         let now = now_millis();
         let gone = || AppError::not_found("registration");
         let signup = self.store().signup_of(proof, now).await?.ok_or_else(gone)?;
-        let confirmed = self.confirm(&signup, proof, now).await?.ok_or_else(gone)?;
+        let confirmed = self
+            .confirm(&signup, proof, &Device::default(), now)
+            .await?
+            .ok_or_else(gone)?;
         Ok(confirmed.user.id)
     }
 
@@ -375,6 +381,7 @@ impl App {
         &self,
         signup: &Signup,
         proof: Proof<'_>,
+        device: &Device,
         now: i64,
     ) -> Result<Option<Confirmed>, AppError> {
         let confirmed = match &signup.start {
@@ -393,7 +400,12 @@ impl App {
                 first = confirmed.user.is_admin,
                 "a registration was confirmed"
             );
-            let language = (!signup.language.is_empty()).then_some(signup.language.as_str());
+            // Written in the language the registration was made in, and nothing the
+            // device of the confirming request asks for.
+            let device = Device {
+                accept_language: (!signup.language.is_empty()).then(|| signup.language.clone()),
+                time_zone: device.time_zone.clone(),
+            };
             match confirmed.start {
                 Started::Organization => {
                     self.welcome_workspace_in(
@@ -401,7 +413,7 @@ impl App {
                         &confirmed.user.id,
                         &confirmed.workspace_id,
                         fvoci_model::OrgKind::Shared,
-                        language,
+                        &device,
                     )
                     .await;
                     if let Ok(workspaces) = self
@@ -419,7 +431,7 @@ impl App {
                                     &confirmed.user.id,
                                     &ws.id,
                                     fvoci_model::OrgKind::Personal,
-                                    language,
+                                    &device,
                                 )
                                 .await;
                             }
@@ -432,7 +444,7 @@ impl App {
                         &confirmed.user.id,
                         &confirmed.workspace_id,
                         fvoci_model::OrgKind::Personal,
-                        language,
+                        &device,
                     )
                     .await;
                 }
@@ -441,7 +453,7 @@ impl App {
                         &confirmed.org_id,
                         &confirmed.user.id,
                         &confirmed.workspace_id,
-                        language,
+                        &device,
                     )
                     .await;
                 }

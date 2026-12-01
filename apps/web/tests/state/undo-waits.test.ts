@@ -145,9 +145,9 @@ describe('a change made while a gesture waits for one of its writes (found by a 
     };
 
     try {
-      // A two-write gesture writes the view's order, then the card's status.
+      // A two-write gesture writes a field of the view, then the card's status.
       const dropping = board.inOneStep(async (groupId) => {
-        await board.setViewFields(view.id, { cardOrder: [card.id] }, 'moveCard', groupId);
+        await board.setViewFields(view.id, { hiddenGroups: ['done'] }, 'moveCard', groupId);
         await board.setCardProperty(card.id, STATUS, 'done', groupId);
       });
       await started;

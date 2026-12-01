@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use fvoci_model::{Emoji, REACTION_KINDS_PER_BLOCK, Reaction};
 
 use crate::Store;
-use crate::db::{Dialect, Id, LockRank, RowLock, Scope};
+use crate::db::{Dialect, Id, LockRank, RowLock, Scope, Time};
 use crate::error::StoreError;
 use crate::users;
 
@@ -78,7 +78,7 @@ impl Store {
             });
             sql.bind(Id(user_id))
                 .push_bind(", ", emoji.as_str())
-                .push_bind(", ", now)
+                .push_bind(", ", Time(now))
                 .push_bind(" FROM blocks AS b WHERE b.id = ", Id(block_id))
                 .push(" ON CONFLICT DO NOTHING");
             Ok(if scope.execute(sql).await? == 0 {

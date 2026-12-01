@@ -15,17 +15,17 @@ use fvoci_model::NotificationFilter;
 
 use crate::Store;
 use crate::blocks::Paging;
-use crate::db::{Id, Scope};
+use crate::db::{Id, Scope, Time};
 use crate::error::StoreError;
 use crate::notifications::{NOTIFICATION_COLUMNS, NotificationReader, StoredNotification};
 
 /// What a change of one notification sets: the text after `SET`, with `now` bound where
 /// it is written `{now}`.
-const UNREAD: &str = "read_at = 0, archived_at = 0";
-const ARCHIVE: &str = "archived_at = CASE WHEN archived_at = 0 THEN {now} ELSE archived_at END, \
-     read_at = CASE WHEN read_at > 0 THEN read_at WHEN updated_at > {now} THEN updated_at \
-     ELSE {now} END";
-const UNARCHIVE: &str = "archived_at = 0";
+const UNREAD: &str = "read_at = NULL, archived_at = NULL";
+const ARCHIVE: &str = "archived_at = COALESCE(archived_at, {now}), \
+     read_at = CASE WHEN read_at IS NOT NULL THEN read_at WHEN updated_at > {now} \
+     THEN updated_at ELSE {now} END";
+const UNARCHIVE: &str = "archived_at = NULL";
 
 impl Store {
     /// A page of the notifications of a reader that `filter` takes, of every organization
@@ -50,12 +50,12 @@ impl Store {
                 ]);
                 reader.push_theirs(&closed, &mut sql);
                 sql.push(if filter.archived {
-                    " AND archived_at > 0"
+                    " AND archived_at IS NOT NULL"
                 } else {
-                    " AND archived_at = 0"
+                    " AND archived_at IS NULL"
                 });
                 if filter.unread {
-                    sql.push(" AND read_at = 0");
+                    sql.push(" AND read_at IS NULL");
                 }
                 if let Some(kind) = filter.kind {
                     sql.push_bind(" AND kind = ", kind.as_str());
@@ -96,7 +96,7 @@ impl Store {
         notification_id: &str,
         now: i64,
     ) -> Result<Option<String>, StoreError> {
-        self.change_notification(reader, notification_id, ARCHIVE, now.max(1))
+        self.change_notification(reader, notification_id, ARCHIVE, now)
             .await
     }
 
@@ -132,8 +132,8 @@ impl Store {
             .transaction(async |scope| {
                 let closed = reader.closed_organizations(scope).await?;
                 let mut sql = scope.sql("UPDATE notifications SET archived_at = ");
-                sql.bind(now.max(1))
-                    .push(" WHERE archived_at = 0 AND read_at > 0 AND recipient_id = ");
+                sql.bind(Time(now))
+                    .push(" WHERE archived_at IS NULL AND read_at IS NOT NULL AND recipient_id = ");
                 reader.push_theirs(&closed, &mut sql);
                 sql.push(" RETURNING org_id");
                 let mut archived = BTreeMap::new();
@@ -172,7 +172,7 @@ async fn change_one(
     let mut sql = scope.sql("UPDATE notifications SET ");
     for (at, part) in set.split("{now}").enumerate() {
         if at > 0 {
-            sql.bind(now);
+            sql.bind(Time(now));
         }
         sql.push(part);
     }

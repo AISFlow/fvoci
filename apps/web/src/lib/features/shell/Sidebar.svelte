@@ -6,7 +6,6 @@
   import { onDestroy } from 'svelte';
 
   import BuildingIcon from '@lucide/svelte/icons/building-2';
-  import CalendarCheckIcon from '@lucide/svelte/icons/calendar-check';
   import ClockIcon from '@lucide/svelte/icons/clock';
   import NotebookPenIcon from '@lucide/svelte/icons/notebook-pen';
   import PanelLeftCloseIcon from '@lucide/svelte/icons/panel-left-close';
@@ -52,8 +51,6 @@
     timeHref?: string | undefined;
     onOpenTime?: (() => void) | undefined;
     todayHub?: { active: boolean; onOpen: () => void } | undefined;
-    reviewsToday?: { active: boolean; onOpen: () => void } | undefined;
-    learningToday?: { active: boolean; onOpen: () => void } | undefined;
     containerHref: (container: ContainerPlace) => string;
     /** Where the reader's stars lead; none, no stars. */
     favoritePlaces?: FavoritePlaces | undefined;
@@ -74,8 +71,6 @@
     timeHref,
     onOpenTime,
     todayHub,
-    reviewsToday,
-    learningToday,
     containerHref,
     favoritePlaces,
     beside,
@@ -361,24 +356,6 @@
       <UsersIcon class="size-5 shrink-0 p-0.5" aria-hidden="true" />
       <span class="min-w-0 flex-1 truncate">{m.people_title()}</span>
     </button>
-  {/if}
-  {#if reviewsToday && workspace.backend.course && workspace.info && workspace.me?.id}
-    <SidebarNavButton
-      testId="open-today-reviews"
-      active={reviewsToday.active}
-      label={m.today_reviews_title()}
-      onclick={reviewsToday.onOpen}
-      icon={CalendarCheckIcon}
-    />
-  {/if}
-  {#if learningToday && workspace.backend.course && workspace.info && workspace.me?.id}
-    <SidebarNavButton
-      testId="open-learning-today"
-      active={learningToday.active}
-      label={m.learning_today_title()}
-      onclick={learningToday.onOpen}
-      icon={CalendarCheckIcon}
-    />
   {/if}
   {#if timeHref && workspace.me?.id}
     <SidebarNavButton

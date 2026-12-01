@@ -12,6 +12,7 @@
   let { onAnswer }: { onAnswer: (stop: boolean) => void } = $props();
 
   const focused: Attachment<HTMLElement> = (element) => {
+    element.getBoundingClientRect();
     element.focus();
   };
 

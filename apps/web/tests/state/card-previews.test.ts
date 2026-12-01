@@ -72,16 +72,15 @@ describe('the previews of a gallery', () => {
 });
 
 describe('the server backend', () => {
-  it('asks the card list with previews, and takes a change message’s from its summary', async () => {
+  it('reads the previews alone, and takes a change message’s from its summary', async () => {
     const sent: string[] = [];
     vi.stubGlobal('fetch', (url: string) => {
       sent.push(url);
       return Promise.resolve(
         new Response(
           JSON.stringify([
-            { id: 'c1', preview: { imageFileId: 'f1', text: 'Hello' } },
-            { id: 'c2', preview: { imageFileId: '', text: '' } },
-            { id: 'c3' },
+            { id: 'c1', imageFileId: 'f1', text: 'Hello' },
+            { id: 'c2', imageFileId: '', text: '' },
           ]),
           { status: 200, headers: { 'Content-Type': 'application/json' } },
         ),
@@ -89,7 +88,7 @@ describe('the server backend', () => {
     });
     const previews = await serverBackend('').cardPreviews('b');
     vi.unstubAllGlobals();
-    expect(sent).toEqual(['/api/v1/w/w1/boards/b/cards?page=0&perPage=1000&preview=true']);
+    expect(sent).toEqual(['/api/v1/w/w1/boards/b/card-previews']);
     expect([...previews]).toEqual([
       ['c1', { imageFileId: 'f1', text: 'Hello' }],
       ['c2', { imageFileId: '', text: '' }],

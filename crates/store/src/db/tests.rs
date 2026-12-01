@@ -9,7 +9,7 @@ fn only_a_statement_that_begins_with_select_is_taken_for_a_read() {
     assert!(is_plain_select("  SELECT 1"), "leading white space");
     for statement in [
         "WITH gone AS (DELETE FROM blocks RETURNING id) SELECT id FROM gone",
-        "DELETE FROM data_steps WHERE name = $1 RETURNING name",
+        "DELETE FROM sessions WHERE id = $1 RETURNING id",
         "UPDATE users SET updated_at = $1 RETURNING id",
         "INSERT INTO containers (id) VALUES ($1) RETURNING id",
         "select 1",

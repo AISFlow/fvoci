@@ -10,22 +10,44 @@ use fvoci_model::{
     UnitNote, UnitNoteChange, UnitNoteKind, UnitReview, day_at,
 };
 
-use super::App;
+use super::accept_language::time_zone_of;
+use super::{App, Device};
 use crate::error::AppError;
 
 impl App {
-    /// Returns the calendar day (`YYYY-MM-DD`) at `now` in `user_id`'s configured time
-    /// zone, falling back to UTC when the user leaves time zone on `auto`.
+    /// Returns the calendar day (`YYYY-MM-DD`) at `now` for `user_id`, in the time zone
+    /// of their settings; where those leave it to the device (`auto`), in the one
+    /// `device` says it is in ([`Device::in_time_zone`]); else in UTC, as
+    /// [`App::caller_today`] counts. Work of the server's own, which has no device,
+    /// passes [`Device::default`] and counts in the settings' zone alone.
     ///
     /// # Errors
     ///
     /// Returns the store's error if settings cannot be read, or an internal error if
     /// `now` falls outside calendar years 1 to 9999.
-    pub async fn user_today(&self, user_id: &str, now: i64) -> Result<String, AppError> {
+    pub async fn user_today(
+        &self,
+        user_id: &str,
+        now: i64,
+        device: &Device,
+    ) -> Result<String, AppError> {
+        day_in(now, &self.user_time_zone(user_id, device).await?)
+    }
+
+    /// The time zone `user_id`'s days are counted in: that of their settings; where those
+    /// leave it to the device (`auto`), the one `device` says it is in
+    /// ([`Device::in_time_zone`]); else UTC. [`App::caller_today`] counts in it too.
+    ///
+    /// # Errors
+    ///
+    /// Returns the store's error if settings cannot be read.
+    pub(super) async fn user_time_zone(
+        &self,
+        user_id: &str,
+        device: &Device,
+    ) -> Result<TimeZone, AppError> {
         let settings = self.store().get_user_settings(user_id).await?;
-        day_at(now, &settings.time_zone)
-            .or_else(|| day_at(now, &TimeZone::default()))
-            .ok_or_else(|| AppError::internal("current timestamp is outside supported years"))
+        Ok(time_zone_of(&settings, device))
     }
 
     /// Lists the caller's personal reviews on live units of `course_id`.
@@ -197,4 +219,16 @@ impl App {
             .delete_unit_note(course_id, note_id, user_id)
             .await?)
     }
+}
+
+/// The calendar day (`YYYY-MM-DD`) at `now` in `zone`, or in UTC where `zone` has no day
+/// for it.
+///
+/// # Errors
+///
+/// Returns an internal error if `now` falls outside calendar years 1 to 9999.
+pub(super) fn day_in(now: i64, zone: &TimeZone) -> Result<String, AppError> {
+    day_at(now, zone)
+        .or_else(|| day_at(now, &TimeZone::default()))
+        .ok_or_else(|| AppError::internal("current timestamp is outside supported years"))
 }

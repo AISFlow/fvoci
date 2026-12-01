@@ -7,6 +7,8 @@
 
 #[path = "api/fake_oidc.rs"]
 mod fake_oidc;
+#[path = "api/socket_path.rs"]
+mod socket_path;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -120,10 +122,7 @@ impl Running {
         let key = base64::engine::general_purpose::STANDARD.encode([9_u8; 32]);
         let config = Configuration {
             serve_admin_socket: cfg!(unix),
-            admin_socket_path: std::env::temp_dir()
-                .join(format!("fvoci-operator-{}.sock", new_id()))
-                .display()
-                .to_string(),
+            admin_socket_path: socket_path::socket_path("operator").display().to_string(),
             database_kind: database.db_type().as_str().to_owned(),
             database_connection: database.database_connection().to_owned(),
             file_storage: "local".to_owned(),

@@ -16,7 +16,7 @@ use serde_json::Value;
 use crate::Store;
 // Re-exported through `containers` so newer modules avoid naming the legacy table module.
 pub(crate) use crate::container_team_access::inherited_members_source;
-use crate::db::{FromRow, Id, LockRank, OptId, Param, Row, RowLock, Scope, Sql};
+use crate::db::{FromRow, Id, LockRank, OptId, Param, Row, RowLock, Scope, Sql, Time};
 use crate::error::StoreError;
 use crate::{block_derived, container_kinds, members, subscriptions};
 
@@ -278,7 +278,9 @@ impl Store {
     }
 
     /// Removes a user from a board and ends the user's subscriptions to the blocks of
-    /// the board, unless that would leave the board without an administrator.
+    /// the board, unless that would leave the board without an administrator. A guest of
+    /// the workspace loses at once their stars on an open board they are let off, and on
+    /// its cards: a guest reads such a board only as its member.
     ///
     /// The check and the removal are one step: of two administrators who leave at once,
     /// one is refused.
@@ -304,6 +306,8 @@ impl Store {
                 return Ok(MemberChange::LastAdmin);
             }
             delete_member(scope, container_id, user_id).await?;
+            let workspace_id = get_container(scope, container_id).await?.workspace_id;
+            crate::favorites::forget_guest_uninvited(scope, &workspace_id, user_id).await?;
             Ok(MemberChange::Done)
         })
         .await
@@ -432,8 +436,8 @@ pub(crate) fn container_from_row_at(row: &Row, base: usize) -> Result<Container,
         card_properties: card_properties_from_json(row.json(base + 14, "card_properties")?)?,
         due_date_property_id: row.opt_text(base + 18)?.filter(|id| !id.is_empty()),
         done_when: done_when_from_json(row.json(base + 19, "done_when")?)?,
-        created_at: row.int(base + 15)?,
-        updated_at: row.int(base + 16)?,
+        created_at: row.time(base + 15)?,
+        updated_at: row.time(base + 16)?,
         // A board that exists is not deleted.
         deleted_at: None,
     })
@@ -628,7 +632,7 @@ pub(crate) async fn insert_container(
                 ", done_when = ",
                 Param::opt_jsonb(container.done_when.as_ref())?,
             )
-            .push_bind(", updated_at = ", container.updated_at)
+            .push_bind(", updated_at = ", Time(container.updated_at))
             .push_bind(" WHERE id = ", Id(&container.id));
         if scope.execute(sql).await? == 0 {
             return Err(StoreError::not_found(format_args!(
@@ -671,8 +675,8 @@ pub(crate) async fn insert_container_row(
         .push_bind(", ", container.template_version)
         .push_bind(", ", Param::jsonb(&container.properties)?)
         .push_bind(", ", Param::jsonb(&container.card_properties)?)
-        .push_bind(", ", container.created_at)
-        .push_bind(", ", container.updated_at)
+        .push_bind(", ", Time(container.created_at))
+        .push_bind(", ", Time(container.updated_at))
         .push_bind(", ", container.kind.as_str())
         .push_bind(", ", Param::OptText(container.due_date_property_id.clone()))
         .push_bind(", ", Param::opt_jsonb(container.done_when.as_ref())?)

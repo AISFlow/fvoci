@@ -13,6 +13,10 @@
   Where the server takes nobody without an invitation (it has its organization), the
   page offers no form to make an account, and says what to ask for instead.
 
+  Where the server names the pages of its terms, they are linked under the form,
+  and an account is made only with the box checked that says its person is 14 or
+  older and agrees to them (`TermsConsent.svelte`).
+
   Where the server confirms addresses, making an account makes nothing yet: the
   page says to check the mail, whose link makes the account and signs in. A
   sign-in to a registration that is not confirmed (its right password) is told
@@ -32,6 +36,7 @@
   import { tick } from 'svelte';
 
   import { m } from '$lib/i18n/paraglide/messages.js';
+  import { nameWindow } from '$lib/layout/window-title.svelte.ts';
   import {
     isBackendError,
     type LoginOptions,
@@ -39,6 +44,7 @@
     type Registration,
   } from '$lib/state/index.ts';
   import type { WaitingAccount } from '$lib/state/email-verification.ts';
+  import type { LegalLinks as Links } from '$lib/logic/legal-links.ts';
   import { Button } from '$lib/ui/button/index.js';
   import { Input } from '$lib/ui/input/index.js';
   import { Label } from '$lib/ui/label/index.js';
@@ -46,9 +52,12 @@
   import { oidcProblemOf } from './oidc-problems.ts';
   import AccountFields from './AccountFields.svelte';
   import CheckMailPage from './CheckMailPage.svelte';
+  import LegalLinks from './LegalLinks.svelte';
   import RegisterUse from './RegisterUse.svelte';
   import ResendLink from './ResendLink.svelte';
   import SignInChoice from './SignInChoice.svelte';
+  import TermsConsent from './TermsConsent.svelte';
+  import { TermsAgreement } from './terms-agreement.svelte.ts';
   import {
     accountFieldsUnder,
     formProblemsOf,
@@ -65,6 +74,8 @@
     onResend?: (waiting: WaitingAccount) => Promise<void>;
     /** What the page shows of the server (`Account.loginOptions`). */
     optionsOf?: (orgId: string | undefined) => Promise<LoginOptions>;
+    /** The pages of the server's terms (`Account.legalLinks`); none without it. */
+    legalOf?: () => Promise<Links>;
     /**
      * Starts a sign-in through the provider and sends the browser to it
      * (`Account.startOidc`); a refusal of the start rejects.
@@ -91,6 +102,7 @@
     onRegister,
     onResend,
     optionsOf,
+    legalOf,
     onOidcStart,
     onCarryOver,
     onStartAnew,
@@ -128,7 +140,11 @@
     heldFor = undefined;
   }
 
+  /** What a registration agrees to, where the server names its terms. */
+  const terms = new TermsAgreement(() => legalOf?.());
+
   let mode = $state<'signIn' | 'register'>('signIn');
+  nameWindow(() => [mode === 'signIn' ? m.account_sign_in_title() : m.account_register_title()]);
   let login = $state('');
   let organizationName = $state('');
   /** The new account starts an organization, named `organizationName`; on its own otherwise. */
@@ -201,6 +217,7 @@
           document.getElementById('account-organizationName')?.focus();
           return;
         }
+        if (!(await terms.check())) return;
         const registered = await onRegister({
           ...(named ? { organizationName: started } : {}),
           username: username.trim(),
@@ -243,6 +260,7 @@
 
   function switchTo(next: 'signIn' | 'register'): void {
     mode = next;
+    terms.problem = undefined;
     problem = undefined;
     unconfirmed = undefined;
     fieldProblems = {};
@@ -377,6 +395,7 @@
             </p>
           {/if}
         {/await}
+        <TermsConsent {terms} />
       {/if}
 
       {#if problem}
@@ -429,6 +448,7 @@
           </p>
         {/if}
       {/await}
+      <LegalLinks links={terms.links} class="mt-2" />
     </form>
   </main>
 {/if}

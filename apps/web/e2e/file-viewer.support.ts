@@ -30,9 +30,12 @@ interface Dev {
   };
 }
 
-/** Opens the card everything is tried on, by its address. */
-export async function openCard(page: Page): Promise<void> {
-  await page.goto('/');
+/**
+ * Opens the card everything is tried on, by its address; `search` goes after
+ * each address the app is started from (`?hwp=0`: Hangul documents not opened).
+ */
+export async function openCard(page: Page, search = ''): Promise<void> {
+  await page.goto(`/${search}`);
   await expect(page.getByTestId('board-page')).toBeVisible();
   const place = await page.evaluate(async () => {
     const { backend } = (window as unknown as { fvociDev: Dev }).fvociDev;
@@ -48,7 +51,7 @@ export async function openCard(page: Page): Promise<void> {
     const first = [...views].sort((a, b) => a.title.localeCompare(b.title))[0];
     return { boardId: board.id, viewId: first?.id ?? '', cardId: card.id };
   });
-  await page.goto(boardPath(place.boardId, place.viewId, place.cardId));
+  await page.goto(`${boardPath(place.boardId, place.viewId, place.cardId)}${search}`);
   await expect(page.getByTestId('card-attachments')).toBeVisible();
 }
 

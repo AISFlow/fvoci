@@ -319,7 +319,6 @@ export async function makeBoard(api: APIRequestContext, plan: BoardPlan): Promis
             collapsedGroups: [],
             sort: [],
             shownProperties: [],
-            cardOrder: [],
             filter: { operation: 'and', filters: [] },
           },
         },
@@ -379,11 +378,15 @@ function newId(): string {
   ].join('-');
 }
 
-/** Where the live server on the port of `baseURL` keeps its data and its socket. */
-function serverPlaces(baseURL: string): { data: string; socket: string } {
+/** Where the live server on the port of `baseURL` keeps its data, its socket, its fake Anthropic API. */
+export function serverPlaces(baseURL: string): {
+  data: string;
+  socket: string;
+  anthropic?: string;
+} {
   const port = new URL(baseURL).port;
   const pointer = path.resolve(import.meta.dirname, `../../../target/web-live/server-${port}.json`);
-  return JSON.parse(readFileSync(pointer, 'utf8')) as { data: string; socket: string };
+  return JSON.parse(readFileSync(pointer, 'utf8')) as ReturnType<typeof serverPlaces>;
 }
 
 /** The database of the live server on the port of `baseURL` (`tools/live-server.ts`). */

@@ -201,7 +201,7 @@
 {#if unit.kind === 'unit' && (setting || anySet)}
   <div
     bind:this={controls}
-    class="flex w-full flex-wrap items-center gap-2 text-xs"
+    class={['flex flex-wrap items-center gap-2 text-xs', (setting || dateError !== '') && 'w-full']}
     data-testid="unit-schedule-controls"
   >
     {#if setting}

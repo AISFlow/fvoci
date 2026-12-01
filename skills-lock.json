@@ -1,6 +1,13 @@
 {
   "version": 2,
   "skills": {
+    "postgres-database-migration": {
+      "source": "timescale/pg-aiguide",
+      "commit": "1aef6e452b97fae580d57677a807fd0d601ddc7b",
+      "sourceType": "github",
+      "skillPath": "skills/postgres-database-migration/SKILL.md",
+      "computedHash": "4f5a408b5129a19191888c1badc5b830dce755eb5dc3866cd66c59800baac111"
+    },
     "rust-best-practices": {
       "source": "morganlinton/BeautifulRust",
       "sourceType": "github",
@@ -12,6 +19,13 @@
       "sourceType": "github",
       "skillPath": "skills/rust-review/SKILL.md",
       "computedHash": "a12087e797445bac38dc7c0b3e7441cb515fe7decb31ed983fcf24008c0523c1"
+    },
+    "supabase-postgres-best-practices": {
+      "source": "supabase/agent-skills",
+      "commit": "c9be0e931b7930f7d02126d04774d904c381e7d7",
+      "sourceType": "github",
+      "skillPath": "skills/supabase-postgres-best-practices/SKILL.md",
+      "computedHash": "3eb972c2d7c818e544e35cc33ea8d7147d4d78ae08142ef40037b0fbac7a2505"
     },
     "svelte-code-writer": {
       "source": "sveltejs/ai-tools",

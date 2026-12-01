@@ -1,13 +1,10 @@
 <!--
   Personal study notes panel for one course unit: question, mistake, and review
-  notes visible strictly to the caller. Supports kind filtering, creation,
-  inline editing (content and kind), and deletion. A unit without notes shows
-  only the button that starts one. Never mounted on public share links or
-  chapters; nothing for a reader of an open course who has not joined it (the
-  course's banner joins).
+  notes visible strictly to the caller. A unit without notes shows only the
+  button that starts one. Never mounted on public share links or chapters.
 -->
 <script lang="ts">
-  import { tick, untrack } from 'svelte';
+  import { untrack } from 'svelte';
 
   import LockIcon from '@lucide/svelte/icons/lock';
   import PlusIcon from '@lucide/svelte/icons/plus';
@@ -21,53 +18,28 @@
   import { relativeTime } from '$lib/logic/format.ts';
   import {
     courseReviews,
-    UNIT_NOTE_CONTENT_MAX_CHARS,
     UNIT_NOTE_KINDS,
-    validateUnitNoteContent,
     type CourseStore,
     type UnitNote,
     type UnitNoteKind,
   } from '$lib/state/index.ts';
   import { Button } from '$lib/ui/button/index.js';
 
+  import { contentErrorText, KIND_BADGE_CLASS, kindLabel } from './unit-note-labels.ts';
+
   interface Props {
     course: CourseStore;
     unitId: string;
+    startedFor?: string | undefined;
+    hideCollapsedTrigger?: boolean;
   }
 
-  let { course, unitId }: Props = $props();
+  let { course, unitId, startedFor = $bindable(), hideCollapsedTrigger = false }: Props = $props();
 
   const uid = $props.id();
   const store = $derived(courseReviews(course));
   const canTrack = $derived(course.canTrackProgress);
   const locale = $derived(course.workspace.locale);
-
-  const KIND_BADGE_CLASS: Record<UnitNoteKind, string> = {
-    question: 'bg-option-blue text-foreground border-border',
-    mistake: 'bg-option-red text-foreground border-border',
-    review: 'bg-option-green text-foreground border-border',
-  };
-
-  function kindLabel(kind: UnitNoteKind): string {
-    switch (kind) {
-      case 'question':
-        return m.unit_notes_kind_question();
-      case 'mistake':
-        return m.unit_notes_kind_mistake();
-      case 'review':
-        return m.unit_notes_kind_review();
-    }
-  }
-
-  function contentErrorText(raw: string): string {
-    const problem = validateUnitNoteContent(raw);
-    if (problem === 'empty') return m.unit_notes_error_empty();
-    if (problem === 'too_long') {
-      return m.unit_notes_error_too_long({ max: UNIT_NOTE_CONTENT_MAX_CHARS });
-    }
-    if (problem === 'invalid_characters') return m.unit_notes_error_invalid_chars();
-    return '';
-  }
 
   let filterKind = $state<UnitNoteKind | 'all'>('all');
   let composerKind = $state<UnitNoteKind>('question');
@@ -85,8 +57,6 @@
   const editingId = $derived(editing?.unitId === unitId ? editing.noteId : undefined);
 
   const unitNotes = $derived(store.notesUnitId === unitId ? store.notes : []);
-  /** The unit whose first note is being written. */
-  let startedFor = $state<string | undefined>(undefined);
   const shown = $derived(
     unitNotes.length > 0 || startedFor === unitId || store.notesStatus === 'failed',
   );
@@ -104,10 +74,8 @@
     });
   });
 
-  async function startNote(): Promise<void> {
+  function startNote(): void {
     startedFor = unitId;
-    await tick();
-    document.getElementById(`${uid}-composer`)?.focus();
   }
 
   function setFilter(next: UnitNoteKind | 'all'): void {
@@ -191,20 +159,18 @@
   }
 </script>
 
-{#if canTrack && !shown}
-  <div class="border-t pt-4">
-    <Button
-      variant="ghost"
-      size="sm"
-      class="text-muted-foreground roomy:min-h-touch"
-      data-testid="unit-notes-add"
-      onclick={() => void startNote()}
-    >
-      <PlusIcon class="size-3.5" aria-hidden="true" />
-      {m.unit_notes_submit()}
-    </Button>
-  </div>
-{:else if canTrack}
+{#if canTrack && !shown && !hideCollapsedTrigger}
+  <Button
+    variant="ghost"
+    size="sm"
+    class="text-muted-foreground roomy:min-h-touch"
+    data-testid="unit-notes-add"
+    onclick={startNote}
+  >
+    <PlusIcon class="size-3.5" aria-hidden="true" />
+    {m.unit_notes_submit()}
+  </Button>
+{:else if canTrack && shown}
   <section
     class="flex flex-col gap-3 border-t pt-5"
     aria-label={m.unit_notes_title()}
@@ -312,7 +278,10 @@
         oninput={(event) => {
           setDraft(event.currentTarget.value);
         }}
-        onkeydown={onComposerKeydown}></textarea>
+        onkeydown={onComposerKeydown}
+        {@attach (node: HTMLTextAreaElement) => {
+          if (untrack(() => startedFor === unitId && unitNotes.length === 0)) node.focus();
+        }}></textarea>
 
       {#if composerError}
         <p

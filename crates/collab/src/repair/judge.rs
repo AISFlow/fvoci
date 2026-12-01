@@ -1,17 +1,20 @@
 //! Single-pass, zero-clone node-level allowlist judgment for [`super::Survey`].
 //!
 //! Instead of cloning every surviving subtree and re-running `Body::parse` (and JSON
-//! serialization) at every ancestor level, each non-table node validates only its own
-//! shell (type, place, and attributes via [`Body::parse`]) plus its direct surviving
-//! children's summaries in exact [`fvoci_model::Body::parse`] precedence order. Tables
-//! continue to be surveyed and mended whole via [`fvoci_model::TableGrid`].
+//! serialization) at every ancestor level, each non-table node is judged one level at a
+//! time by the rules of `fvoci_model`'s allowlist: its own shell (its kind and place by
+//! [`node_rule`], its attributes by [`check_node_attributes`], a text by
+//! [`check_text_node`]) and then the summaries of its surviving children, in the order
+//! [`fvoci_model::Body::parse`] checks them. Tables continue to be surveyed and mended
+//! whole via [`fvoci_model::TableGrid`].
 
 use std::collections::HashSet;
 
 use fvoci_model::{
-    BODY_MAX_BYTES, BODY_MAX_DEPTH, BODY_MAX_NODES, Body, BodyError, TABLE_MAX_COLUMNS,
+    BODY_MAX_BYTES, BODY_MAX_DEPTH, BODY_MAX_NODES, BodyError, NodeRule, TABLE_MAX_COLUMNS,
+    check_node_attributes, check_text_node, node_rule,
 };
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::project::json_size_of;
 use crate::schema::Place;
@@ -41,117 +44,27 @@ pub(super) const TABLE_HEADER_SHELL_BYTES: usize = r#"{"type":"tableHeader"}"#.l
 const EMPTY_TABLE_CELL_BYTES: usize =
     r#"{"content":[{"type":"paragraph"}],"type":"tableCell"}"#.len();
 
-const BLOCKS: &[&str] = &[
-    "paragraph",
-    "heading",
-    "bulletList",
-    "orderedList",
-    "taskList",
-    "blockquote",
-    "codeBlock",
-    "horizontalRule",
-    "image",
-    "file",
-    "blockMath",
-];
-
-const DOCUMENT_BLOCKS: &[&str] = &[
-    "paragraph",
-    "heading",
-    "bulletList",
-    "orderedList",
-    "taskList",
-    "blockquote",
-    "codeBlock",
-    "horizontalRule",
-    "image",
-    "file",
-    "blockMath",
-    "table",
-    "details",
-    "callout",
-    "boardView",
-];
-
-const INLINE: &[&str] = &["text", "hardBreak", "mention", "reference", "inlineMath"];
-const LEAF: &[&str] = &[];
-const LIST_ITEM_ONLY: &[&str] = &["listItem"];
-const TASK_ITEM_ONLY: &[&str] = &["taskItem"];
-const TEXT_ONLY: &[&str] = &["text"];
-const TABLE_ROW_ONLY: &[&str] = &["tableRow"];
-const TABLE_CELLS: &[&str] = &["tableHeader", "tableCell"];
-/// The parts of a toggle, in the order it holds them.
-const DETAILS_PARTS: &[&str] = &["detailsSummary", "detailsContent"];
-
-/// Structural rule for one allowed non-text node type (matching `fvoci_model::allowlist`).
+/// The rule of an allowed kind of node other than a text, with its name as the schema of
+/// the editor spells it.
 #[derive(Clone, Copy)]
 struct KindSpec {
     name: &'static str,
-    children: &'static [&'static str],
-    min_children: usize,
-    has_attrs: bool,
+    rule: NodeRule,
 }
 
-impl KindSpec {
-    const fn plain(
-        name: &'static str,
-        children: &'static [&'static str],
-        min_children: usize,
-    ) -> Self {
-        Self {
-            name,
-            children,
-            min_children,
-            has_attrs: false,
-        }
-    }
-
-    const fn with_attrs(
-        name: &'static str,
-        children: &'static [&'static str],
-        min_children: usize,
-    ) -> Self {
-        Self {
-            name,
-            children,
-            min_children,
-            has_attrs: true,
-        }
-    }
-}
-
+/// The rule of the kind `kind`: `None` for a text, which is judged by its runs, and for a
+/// kind that is not on the allowlist.
 fn kind_spec(kind: &str) -> Option<KindSpec> {
-    let spec = match kind {
-        "doc" => KindSpec::plain("doc", DOCUMENT_BLOCKS, 1),
-        "paragraph" => KindSpec::plain("paragraph", INLINE, 0),
-        "heading" => KindSpec::with_attrs("heading", INLINE, 0),
-        "bulletList" => KindSpec::plain("bulletList", LIST_ITEM_ONLY, 1),
-        "orderedList" => KindSpec::with_attrs("orderedList", LIST_ITEM_ONLY, 1),
-        "listItem" => KindSpec::plain("listItem", BLOCKS, 1),
-        "blockquote" => KindSpec::plain("blockquote", BLOCKS, 1),
-        "taskList" => KindSpec::plain("taskList", TASK_ITEM_ONLY, 1),
-        "taskItem" => KindSpec::with_attrs("taskItem", BLOCKS, 1),
-        "codeBlock" => KindSpec::with_attrs("codeBlock", TEXT_ONLY, 0),
-        "table" => KindSpec::plain("table", TABLE_ROW_ONLY, 1),
-        "tableRow" => KindSpec::plain("tableRow", TABLE_CELLS, 0),
-        "tableHeader" => KindSpec::with_attrs("tableHeader", BLOCKS, 1),
-        "tableCell" => KindSpec::with_attrs("tableCell", BLOCKS, 1),
-        "horizontalRule" => KindSpec::plain("horizontalRule", LEAF, 0),
-        "hardBreak" => KindSpec::plain("hardBreak", LEAF, 0),
-        "image" => KindSpec::with_attrs("image", LEAF, 0),
-        "file" => KindSpec::with_attrs("file", LEAF, 0),
-        "mention" => KindSpec::with_attrs("mention", LEAF, 0),
-        "reference" => KindSpec::with_attrs("reference", LEAF, 0),
-        "inlineMath" => KindSpec::with_attrs("inlineMath", LEAF, 0),
-        "blockMath" => KindSpec::with_attrs("blockMath", LEAF, 0),
-        "details" => KindSpec::plain("details", DETAILS_PARTS, DETAILS_PARTS.len()),
-        "detailsSummary" => KindSpec::plain("detailsSummary", INLINE, 0),
-        "detailsContent" => KindSpec::plain("detailsContent", DOCUMENT_BLOCKS, 1),
-        "callout" => KindSpec::with_attrs("callout", BLOCKS, 1),
-        "boardView" => KindSpec::with_attrs("boardView", LEAF, 0),
-        _ => return None,
-    };
-    Some(spec)
+    if kind == "text" {
+        return None;
+    }
+    let (name, _) = crate::schema::NODES
+        .iter()
+        .find(|(name, _)| *name == kind)?;
+    Some(KindSpec {
+        name,
+        rule: node_rule(kind)?,
+    })
 }
 
 /// Summary of one surviving JSON child inside a parent element.
@@ -263,69 +176,31 @@ pub(super) fn dedup_strings(mut ids: Vec<String>) -> Vec<String> {
     ids
 }
 
-/// Validates `nodes` from one `XmlText`, using one batched `Body::parse` call whenever
-/// the combined runs fit within `BODY_MAX_NODES` and `BODY_MAX_BYTES`, or per-run
-/// validation at the limit boundary so an invalid run in an oversized `XmlText` still
-/// deletes the `XmlText` rather than raising a limit error.
+/// Judges the runs of one `XmlText` in order, each by the allowlist's rule for a text
+/// ([`check_text_node`]): the `XmlText` goes at the first run that fails, and a run that
+/// passes but could not stand in a paragraph of a document by itself refuses the update,
+/// as `Body::parse` of the runs one by one would.
 pub(super) fn judge_text_nodes(nodes: Vec<Value>) -> Result<Option<Vec<TextRun>>, BodyError> {
-    if nodes.is_empty() {
-        return Ok(Some(Vec::new()));
-    }
-    let pre_sizes: Vec<(usize, usize)> = nodes
-        .iter()
-        .map(|node| {
-            let full = json_size_of(node);
-            let content = node
-                .get("text")
-                .map_or(0, |text| json_size_of(text).saturating_sub(2));
-            (full, content)
-        })
-        .collect();
-    let total_json: usize = pre_sizes
-        .iter()
-        .map(|(full, _)| *full)
-        .fold(0, usize::saturating_add);
-    let combined_bytes = LINE_WRAPPER_BYTES
-        .saturating_add(total_json)
-        .saturating_add(nodes.len().saturating_sub(1));
-
-    if nodes.len().saturating_add(2) <= BODY_MAX_NODES && combined_bytes <= BODY_MAX_BYTES {
-        let wrapped = json!({"type": "doc", "content": [{"type": "paragraph", "content": nodes}]});
-        return match Body::parse(wrapped) {
-            Ok(Some(body)) => {
-                let arr = body.document()["content"][0]["content"]
-                    .as_array()
-                    .map_or(&[][..], Vec::as_slice);
-                let runs = arr
-                    .iter()
-                    .zip(pre_sizes)
-                    .map(|(node, (full_json_bytes, text_content_bytes))| TextRun {
-                        full_json_bytes,
-                        text_content_bytes,
-                        marks: node.get("marks").cloned(),
-                    })
-                    .collect();
-                Ok(Some(runs))
-            }
-            Ok(None) => Ok(Some(Vec::new())),
-            Err(BodyError::InvalidNode { .. } | BodyError::NotADocument) => Ok(None),
-            Err(limit) => Err(limit),
-        };
-    }
-
     let mut runs = Vec::with_capacity(nodes.len());
-    for (node, (full_json_bytes, text_content_bytes)) in nodes.into_iter().zip(pre_sizes) {
-        let marks = node.get("marks").cloned();
-        let wrapped = json!({"type": "doc", "content": [{"type": "paragraph", "content": [node]}]});
-        match Body::parse(wrapped) {
-            Ok(_) => runs.push(TextRun {
-                full_json_bytes,
-                text_content_bytes,
-                marks,
-            }),
-            Err(BodyError::InvalidNode { .. } | BodyError::NotADocument) => return Ok(None),
-            Err(limit) => return Err(limit),
+    for mut node in nodes {
+        if check_text_node(&node).is_err() {
+            return Ok(None);
         }
+        let full_json_bytes = json_size_of(&node);
+        if LINE_WRAPPER_BYTES.saturating_add(full_json_bytes) > BODY_MAX_BYTES {
+            return Err(BodyError::TooLarge);
+        }
+        let text_content_bytes = node
+            .get("text")
+            .map_or(0, |text| json_size_of(text).saturating_sub(2));
+        let marks = node
+            .as_object_mut()
+            .and_then(|members| members.remove("marks"));
+        runs.push(TextRun {
+            full_json_bytes,
+            text_content_bytes,
+            marks,
+        });
     }
     Ok(Some(runs))
 }
@@ -338,7 +213,7 @@ pub(super) fn judge_text_nodes(nodes: Vec<Value>) -> Result<Option<Vec<TextRun>>
 pub(super) fn judge_element(
     tag: &str,
     place: Place,
-    shell: Value,
+    shell: &Value,
     below: ContentAccum,
 ) -> Result<Option<NodeSummary>, BodyError> {
     let Some(spec) = kind_spec(tag) else {
@@ -354,11 +229,11 @@ pub(super) fn judge_element(
             TABLE_CELL_SHELL_BYTES
         }
     } else {
-        json_size_of(&shell)
+        json_size_of(shell)
     };
-    let own_file_id = extract_file_id(spec.name, &shell);
+    let own_file_id = extract_file_id(spec.name, shell);
 
-    if spec.has_attrs && !validate_shell_attrs(spec, place, shell)? {
+    if spec.rule.has_attributes && !shell_attributes_pass(spec.name, place, shell) {
         return Ok(None);
     }
     if !check_structural_rules(spec, &below.children) {
@@ -413,10 +288,10 @@ pub(super) fn judge_element(
 }
 
 fn check_structural_rules(spec: KindSpec, children: &[ChildSlot]) -> bool {
-    if children.len() < spec.min_children {
+    if children.len() < spec.rule.min_children {
         return false;
     }
-    if !children.is_empty() && spec.children.is_empty() {
+    if !children.is_empty() && spec.rule.children.is_empty() {
         return false;
     }
     if matches!(spec.name, "listItem" | "taskItem")
@@ -424,11 +299,12 @@ fn check_structural_rules(spec: KindSpec, children: &[ChildSlot]) -> bool {
     {
         return false;
     }
+    // A toggle holds its two parts, in the order its rule names them, and nothing else.
     if spec.name == "details"
         && !children
             .iter()
             .map(|child| child.kind)
-            .eq(DETAILS_PARTS.iter().copied())
+            .eq(spec.rule.children.iter().copied())
     {
         return false;
     }
@@ -462,7 +338,7 @@ fn check_children_and_limits(
         if node_depth + 1 > BODY_MAX_DEPTH {
             return Err(BodyError::TooDeep);
         }
-        if !spec.children.contains(&child.kind) {
+        if !spec.rule.children.contains(&child.kind) {
             return Ok(None);
         }
         // Subtree-summary check: checks total nodes of this child before its max height.
@@ -495,68 +371,32 @@ fn check_children_and_limits(
 /// Checks whether a validated [`NodeSummary`] is allowed as a top-level document block
 /// (`Place::Block`), without cloning or re-walking its subtree.
 pub(super) fn is_valid_root_block(summary: &NodeSummary) -> bool {
-    DOCUMENT_BLOCKS.contains(&summary.kind)
+    allowed_in_place(summary.kind, Place::Block)
 }
 
-/// Validates a node's attributes via `Body::parse` using only its own shell (with one
-/// minimal dummy child when required by `min_children`).
-fn validate_shell_attrs(spec: KindSpec, place: Place, mut shell: Value) -> Result<bool, BodyError> {
-    enum Wrapper {
-        Document,
-        Block,
-        Line,
-        ListEntry,
-        TaskEntry,
-        TableRow,
-    }
-    let wrapper = match place {
-        Place::Document => Wrapper::Document,
-        Place::Block => Wrapper::Block,
-        Place::Line => Wrapper::Line,
-        Place::ListEntry => Wrapper::ListEntry,
-        Place::TaskEntry => Wrapper::TaskEntry,
-        Place::TableRow => Wrapper::TableRow,
-        // The parts of a toggle have no attributes; `passes` strips `colspan`/`rowspan`
-        // for standalone cell validation, and table cells have no other allowlisted
-        // attributes.
-        Place::DetailsPart | Place::TableCell => return Ok(true),
-    };
-    if spec.min_children > 0 {
-        let dummy = match spec.name {
-            "orderedList" => json!({"type": "listItem", "content": [{"type": "paragraph"}]}),
-            _ => json!({"type": "paragraph"}),
-        };
-        if let Some(obj) = shell.as_object_mut() {
-            obj.insert("content".to_owned(), Value::Array(vec![dummy]));
-        }
-    }
-    let around = |kind: &str, inner: Value| json!({"type": kind, "content": [inner]});
-    let document = match wrapper {
-        Wrapper::Document => shell,
-        Wrapper::Block => around("doc", shell),
-        Wrapper::Line => around("doc", around("paragraph", shell)),
-        Wrapper::ListEntry => around("doc", around("bulletList", shell)),
-        Wrapper::TaskEntry => around("doc", around("taskList", shell)),
-        Wrapper::TableRow => around("doc", around("table", shell)),
-    };
-    match Body::parse(document) {
-        Ok(_) => Ok(true),
-        Err(BodyError::InvalidNode { .. } | BodyError::NotADocument) => Ok(false),
-        Err(limit) => Err(limit),
-    }
+/// Whether the attributes of a shell of the kind `name` pass the allowlist where it
+/// stands. The parts of a toggle have no attributes, and a cell's span is judged with its
+/// table ([`fvoci_model::TableGrid`]).
+fn shell_attributes_pass(name: &str, place: Place, shell: &Value) -> bool {
+    matches!(place, Place::DetailsPart | Place::TableCell)
+        || check_node_attributes(name, shell.get("attrs")).is_ok()
 }
 
+/// Whether a node of the kind `kind` may stand in `place`: among the children the rule of
+/// the node that holds that place allows (the document's for a block, which the rule of
+/// the block that holds it narrows).
 fn allowed_in_place(kind: &str, place: Place) -> bool {
-    match place {
-        Place::Document => kind == "doc",
-        Place::Block => DOCUMENT_BLOCKS.contains(&kind),
-        Place::Line => INLINE.contains(&kind),
-        Place::ListEntry => kind == "listItem",
-        Place::TaskEntry => kind == "taskItem",
-        Place::TableRow => kind == "tableRow",
-        Place::TableCell => TABLE_CELLS.contains(&kind),
-        Place::DetailsPart => DETAILS_PARTS.contains(&kind),
-    }
+    let holder = match place {
+        Place::Document => return kind == "doc",
+        Place::Block => "doc",
+        Place::Line => "paragraph",
+        Place::ListEntry => "bulletList",
+        Place::TaskEntry => "taskList",
+        Place::TableRow => "table",
+        Place::TableCell => "tableRow",
+        Place::DetailsPart => "details",
+    };
+    node_rule(holder).is_some_and(|rule| rule.children.contains(&kind))
 }
 
 fn wrapper_metrics(place: Place) -> (usize, usize, usize) {
@@ -585,6 +425,8 @@ fn extract_file_id(kind: &str, shell: &Value) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     #[test]
@@ -659,12 +501,95 @@ mod tests {
             let spec = kind_spec(name).unwrap_or_else(|| panic!("missing kind_spec for {name}"));
             assert_eq!(spec.name, name);
             assert_eq!(
-                spec.has_attrs,
+                spec.rule.has_attributes,
                 !attrs.is_empty(),
-                "has_attrs drift for schema node {name}"
+                "has_attributes drift for schema node {name}"
             );
         }
         assert!(kind_spec("text").is_none());
         assert!(kind_spec("unknown-node").is_none());
+    }
+
+    /// What a shell judged by itself with no children below it gives.
+    fn judged_alone(shell: &Value) -> Result<Option<NodeSummary>, BodyError> {
+        let tag = shell["type"].as_str().expect("a type").to_owned();
+        judge_element(
+            &tag,
+            crate::schema::place(&tag),
+            shell,
+            ContentAccum::default(),
+        )
+    }
+
+    #[test]
+    fn a_shell_with_a_value_past_its_rule_or_holding_nul_goes_and_refuses_nothing() {
+        let long_alt = "a".repeat(BODY_MAX_BYTES / 4);
+        for shell in [
+            json!({"type": "image", "attrs": {"fileId": "a.png", "alt": long_alt}}),
+            json!({"type": "image", "attrs": {"fileId": "a\u{0}.png"}}),
+            json!({"type": "mention", "attrs": {"userId": "01930000-0000-7000-8000-00000000c001\u{0}"}}),
+            json!({"type": "heading", "attrs": {"level": 9}}),
+            json!({"type": "callout", "attrs": {"tone": "loud"}}),
+            json!({"type": "boardView", "attrs": {"viewId": "not an id"}}),
+            json!({"type": "codeBlock", "attrs": {"language": "two words"}}),
+            json!({"type": "blockMath", "attrs": {"latex": ""}}),
+            json!({"type": "file", "attrs": {}}),
+        ] {
+            assert!(
+                matches!(judged_alone(&shell), Ok(None)),
+                "{shell}: goes, and refuses nothing"
+            );
+        }
+        let kept =
+            judged_alone(&json!({"type": "image", "attrs": {"fileId": "a.png", "alt": "fine"}}))
+                .expect("judged")
+                .expect("kept");
+        assert_eq!(kept.file_ids, ["a.png"]);
+    }
+
+    #[test]
+    fn a_text_goes_where_a_run_fails_and_a_run_past_the_limit_refuses_in_order() {
+        let run = |text: &str| json!({"type": "text", "text": text});
+        let bad = json!({"type": "text", "text": "x", "marks": [{"type": "sparkle"}]});
+        let huge = run(&"a".repeat(BODY_MAX_BYTES));
+        assert!(matches!(
+            judge_text_nodes(vec![run("a"), bad.clone()]),
+            Ok(None)
+        ));
+        assert!(matches!(judge_text_nodes(vec![run("a\u{0}")]), Ok(None)));
+        assert!(matches!(judge_text_nodes(vec![run("")]), Ok(None)));
+        assert!(matches!(
+            judge_text_nodes(vec![
+                json!({"type": "text", "text": "x", "marks": [{"type": "bold"}, {"type": "bold"}]})
+            ]),
+            Ok(None)
+        ));
+        assert!(matches!(
+            judge_text_nodes(vec![
+                json!({"type": "text", "text": "x", "marks": [{"type": "link", "attrs": {"href": "javascript:x"}}]})
+            ]),
+            Ok(None)
+        ));
+        assert!(matches!(
+            judge_text_nodes(vec![huge.clone()]),
+            Err(BodyError::TooLarge)
+        ));
+        assert!(matches!(
+            judge_text_nodes(vec![bad.clone(), huge.clone()]),
+            Ok(None)
+        ));
+        assert!(matches!(
+            judge_text_nodes(vec![huge, bad]),
+            Err(BodyError::TooLarge)
+        ));
+        let marked = json!({"type": "text", "text": "b", "marks": [{"type": "link", "attrs": {"href": "/x"}}]});
+        let runs = judge_text_nodes(vec![run("a"), marked.clone()])
+            .expect("judged")
+            .expect("kept");
+        assert_eq!(runs.len(), 2);
+        assert_eq!(runs[0].marks, None);
+        assert_eq!(runs[1].marks, marked.get("marks").cloned());
+        assert_eq!(runs[1].full_json_bytes, json_size_of(&marked));
+        assert_eq!(runs[1].text_content_bytes, 1);
     }
 }

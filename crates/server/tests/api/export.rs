@@ -224,6 +224,57 @@ async fn export_of_a_board_without_blocks_round_trips() {
 }
 
 /// An archive export carries the expected binary download and attachment headers.
+/// A view stored with a member no view has any more (`cardOrder`, as a board stored
+/// before may hold) leaves the server without it: `getBoardViews`, `getBoardView` and
+/// the archive, which the server then imports, as it refuses an archive with it.
+#[tokio::test]
+async fn a_view_stored_with_a_retired_member_leaves_without_it_and_round_trips() {
+    use fvoci_store::DbType;
+    use fvoci_store::testing::db_type_of_the_tests;
+
+    let ts = Setup::native().start().await.init_basic().await;
+    let board = board_with_card(&ts, TEST_WORKSPACE_ID).await;
+    let views = format!("{TEST_WS}/boards/{}/views", board.id);
+    let made: serde_json::Value = ts
+        .client
+        .post(
+            &views,
+            &serde_json::json!({"title": "Old", "viewType": "board"}),
+        )
+        .await
+        .created_json();
+    let view_id = made["view"]["id"].as_str().expect("a view").to_owned();
+    let set = match db_type_of_the_tests() {
+        DbType::Sqlite => "json_set(fields, '$.cardOrder', json('[\"a\"]'))".to_owned(),
+        DbType::Postgres => "jsonb_set(fields, '{cardOrder}', '[\"a\"]')".to_owned(),
+    };
+    ts.app
+        .store()
+        .system()
+        .execute_unchecked(&format!(
+            "UPDATE blocks SET fields = {set} WHERE id = '{view_id}'"
+        ))
+        .await
+        .expect("the old member stored");
+
+    let listed: Vec<serde_json::Value> = ts.client.get(&views).await.ok_json();
+    let old = listed
+        .iter()
+        .find(|view| view["id"] == serde_json::json!(view_id))
+        .expect("the view is listed");
+    assert_eq!(old["fields"].get("cardOrder"), None, "getBoardViews");
+    let one: serde_json::Value = ts.client.get(&format!("{views}/{view_id}")).await.ok_json();
+    assert_eq!(one["fields"].get("cardOrder"), None, "getBoardView");
+    assert_eq!(one["title"], serde_json::json!("Old"));
+
+    let exported = export_board(&ts.client, &board).await;
+    exported.check_ok();
+    import(&ts.client, ROOT_WORKSPACE_ID, &exported.body)
+        .await
+        .check_ok();
+    ts.teardown().await;
+}
+
 #[tokio::test]
 async fn export_has_the_download_headers() {
     let ts = Setup::native().start().await.init_basic().await;

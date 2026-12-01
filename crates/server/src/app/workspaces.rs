@@ -14,7 +14,7 @@ use fvoci_model::PublicContainers;
 use fvoci_store::{Making, SessionTaken, Tenant, WorkspaceAccess};
 
 use super::api_tokens::SSO_TOKEN_MAX_DAYS;
-use super::{App, Asker, as_managed, sso};
+use super::{App, Asker, Device, as_managed, sso};
 use crate::auth::api_token::{self, Delegation};
 use crate::auth::now_millis;
 use crate::collab::AccessScope;
@@ -446,13 +446,11 @@ impl App {
         org_id: &str,
         user_id: &str,
         workspace_id: &str,
-        accept_language: Option<&str>,
+        device: &Device,
     ) {
         match self.in_organization(org_id) {
             Ok(within) => {
-                within
-                    .welcome_member(user_id, workspace_id, accept_language)
-                    .await;
+                within.welcome_member(user_id, workspace_id, device).await;
             }
             Err(error) => {
                 tracing::warn!(user_id, %error, "a new member was not given their welcome board");
@@ -468,12 +466,12 @@ impl App {
         user_id: &str,
         workspace_id: &str,
         org_kind: OrgKind,
-        accept_language: Option<&str>,
+        device: &Device,
     ) {
         match self.in_organization(org_id) {
             Ok(within) => {
                 within
-                    .welcome_workspace(org_id, user_id, workspace_id, org_kind, accept_language)
+                    .welcome_workspace(org_id, user_id, workspace_id, org_kind, device)
                     .await;
             }
             Err(error) => {

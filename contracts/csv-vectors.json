@@ -1,0 +1,445 @@
+{
+  "description": "Shared test vectors of a cell of a CSV file that a spreadsheet would run as a formula: for each text, the text the cell holds before the file's quoting, which the server's board.csv (fvoci_model::guarded_csv_text) and the web's CSV of a view (logic/csv.ts guardedText) must both give. The rule: a text that starts with a tab or a carriage return is guarded; any other is decomposed to its compatibility forms (NFKD), past what a spreadsheet passes by (White_Space, Cc and Cf), and guarded if it then starts with =, +, - or @ and is no plain number (/^[-+]?(\\d+\\.?\\d*|\\.\\d+)(e[-+]?\\d+)?$/i, ASCII digits). A guarded text is written after an apostrophe.",
+  "cases": [
+    {
+      "note": "a sign that starts a formula",
+      "text": "=1+1",
+      "cell": "'=1+1"
+    },
+    {
+      "note": "a sign that starts a formula",
+      "text": "+82 10-1234-5678",
+      "cell": "'+82 10-1234-5678"
+    },
+    {
+      "note": "a sign that starts a formula",
+      "text": "-a",
+      "cell": "'-a"
+    },
+    {
+      "note": "a sign that starts a formula",
+      "text": "@SUM(A1)",
+      "cell": "'@SUM(A1)"
+    },
+    {
+      "note": "a sign that starts a formula",
+      "text": "=",
+      "cell": "'="
+    },
+    {
+      "note": "a sign that starts a formula",
+      "text": "+",
+      "cell": "'+"
+    },
+    {
+      "note": "a sign that starts a formula",
+      "text": "-",
+      "cell": "'-"
+    },
+    {
+      "note": "a sign that starts a formula",
+      "text": "@",
+      "cell": "'@"
+    },
+    {
+      "note": "a tab or a carriage return first, whatever follows",
+      "text": "\u00091",
+      "cell": "'\u00091"
+    },
+    {
+      "note": "a tab or a carriage return first, whatever follows",
+      "text": "\u0009plain",
+      "cell": "'\u0009plain"
+    },
+    {
+      "note": "a tab or a carriage return first, whatever follows",
+      "text": "\u000d1",
+      "cell": "'\u000d1"
+    },
+    {
+      "note": "a tab or a carriage return first, whatever follows",
+      "text": "\u000dplain",
+      "cell": "'\u000dplain"
+    },
+    {
+      "note": "a line feed is passed by",
+      "text": "\u000a=1",
+      "cell": "'\u000a=1"
+    },
+    {
+      "note": "a line feed is passed by",
+      "text": "\u000aplain",
+      "cell": "\u000aplain"
+    },
+    {
+      "note": "a line feed is passed by",
+      "text": "\u000a-5",
+      "cell": "\u000a-5"
+    },
+    {
+      "note": "white space before the sign",
+      "text": " =1",
+      "cell": "' =1"
+    },
+    {
+      "note": "white space before the sign",
+      "text": "   +1+1",
+      "cell": "'   +1+1"
+    },
+    {
+      "note": "white space before the sign",
+      "text": "\u00a0=1",
+      "cell": "'\u00a0=1"
+    },
+    {
+      "note": "white space before the sign",
+      "text": "\u3000=1",
+      "cell": "'\u3000=1"
+    },
+    {
+      "note": "white space before the sign",
+      "text": "\u2028=1",
+      "cell": "'\u2028=1"
+    },
+    {
+      "note": "white space before the sign",
+      "text": "\u2029@x",
+      "cell": "'\u2029@x"
+    },
+    {
+      "note": "white space before the sign",
+      "text": "\u0085=1",
+      "cell": "'\u0085=1"
+    },
+    {
+      "note": "white space before the sign",
+      "text": "\u000b=1",
+      "cell": "'\u000b=1"
+    },
+    {
+      "note": "white space before the sign",
+      "text": "\u000c-x",
+      "cell": "'\u000c-x"
+    },
+    {
+      "note": "controls before the sign",
+      "text": "\u0000=1",
+      "cell": "'\u0000=1"
+    },
+    {
+      "note": "controls before the sign",
+      "text": "\u0001=1",
+      "cell": "'\u0001=1"
+    },
+    {
+      "note": "controls before the sign",
+      "text": "\u007f=1",
+      "cell": "'\u007f=1"
+    },
+    {
+      "note": "invisible marks (Cf) before the sign",
+      "text": "\u200b=x",
+      "cell": "'\u200b=x"
+    },
+    {
+      "note": "invisible marks (Cf) before the sign",
+      "text": "\u200e=x",
+      "cell": "'\u200e=x"
+    },
+    {
+      "note": "invisible marks (Cf) before the sign",
+      "text": "\u2060=x",
+      "cell": "'\u2060=x"
+    },
+    {
+      "note": "invisible marks (Cf) before the sign",
+      "text": "\ufeff=x",
+      "cell": "'\ufeff=x"
+    },
+    {
+      "note": "invisible marks (Cf) before the sign",
+      "text": "\u00ad=x",
+      "cell": "'\u00ad=x"
+    },
+    {
+      "note": "invisible marks (Cf) before the sign",
+      "text": "\u0600=1",
+      "cell": "'\u0600=1"
+    },
+    {
+      "note": "invisible marks (Cf) before the sign",
+      "text": "\u061c=1",
+      "cell": "'\u061c=1"
+    },
+    {
+      "note": "invisible marks (Cf) before the sign",
+      "text": "\u180e=1",
+      "cell": "'\u180e=1"
+    },
+    {
+      "note": "invisible marks (Cf) before the sign",
+      "text": "\ud804\udcbd=1",
+      "cell": "'\ud804\udcbd=1"
+    },
+    {
+      "note": "invisible marks (Cf) before the sign",
+      "text": "\udb40\udc01=1",
+      "cell": "'\udb40\udc01=1"
+    },
+    {
+      "note": "invisible marks (Cf) before the sign",
+      "text": "\udb40\udc20=1",
+      "cell": "'\udb40\udc20=1"
+    },
+    {
+      "note": "invisible marks (Cf) before the sign",
+      "text": "\ud834\udd73=1",
+      "cell": "'\ud834\udd73=1"
+    },
+    {
+      "note": "full width forms",
+      "text": "＝SUM(A1)",
+      "cell": "'＝SUM(A1)"
+    },
+    {
+      "note": "full width forms",
+      "text": "＋1+1",
+      "cell": "'＋1+1"
+    },
+    {
+      "note": "full width forms",
+      "text": "－a",
+      "cell": "'－a"
+    },
+    {
+      "note": "full width forms",
+      "text": "＠me",
+      "cell": "'＠me"
+    },
+    {
+      "note": "full width forms",
+      "text": "＋１",
+      "cell": "＋１"
+    },
+    {
+      "note": "full width forms",
+      "text": "－５",
+      "cell": "－５"
+    },
+    {
+      "note": "small forms",
+      "text": "﹢x",
+      "cell": "'﹢x"
+    },
+    {
+      "note": "small forms",
+      "text": "﹣a",
+      "cell": "'﹣a"
+    },
+    {
+      "note": "small forms",
+      "text": "﹦SUM(A1)",
+      "cell": "'﹦SUM(A1)"
+    },
+    {
+      "note": "small forms",
+      "text": "﹫me",
+      "cell": "'﹫me"
+    },
+    {
+      "note": "small forms",
+      "text": "﹢1",
+      "cell": "﹢1"
+    },
+    {
+      "note": "superscripts and subscripts",
+      "text": "⁺1+1",
+      "cell": "'⁺1+1"
+    },
+    {
+      "note": "superscripts and subscripts",
+      "text": "⁼2",
+      "cell": "'⁼2"
+    },
+    {
+      "note": "superscripts and subscripts",
+      "text": "₌2",
+      "cell": "'₌2"
+    },
+    {
+      "note": "superscripts and subscripts",
+      "text": "₊1",
+      "cell": "₊1"
+    },
+    {
+      "note": "superscripts and subscripts",
+      "text": "⁺⁵",
+      "cell": "⁺⁵"
+    },
+    {
+      "note": "superscripts and subscripts",
+      "text": "⁻a",
+      "cell": "⁻a"
+    },
+    {
+      "note": "superscripts and subscripts",
+      "text": "₋a",
+      "cell": "₋a"
+    },
+    {
+      "note": "a sign with a combining mark, as NFKD decomposes it",
+      "text": "≠1",
+      "cell": "'≠1"
+    },
+    {
+      "note": "a sign with a combining mark, as NFKD decomposes it",
+      "text": "=\u0338A1",
+      "cell": "'=\u0338A1"
+    },
+    {
+      "note": "a plain number stays a number",
+      "text": "-5",
+      "cell": "-5"
+    },
+    {
+      "note": "a plain number stays a number",
+      "text": "+3.5",
+      "cell": "+3.5"
+    },
+    {
+      "note": "a plain number stays a number",
+      "text": "1e3",
+      "cell": "1e3"
+    },
+    {
+      "note": "a plain number stays a number",
+      "text": "-1E-3",
+      "cell": "-1E-3"
+    },
+    {
+      "note": "a plain number stays a number",
+      "text": ".5",
+      "cell": ".5"
+    },
+    {
+      "note": "a plain number stays a number",
+      "text": "-.5",
+      "cell": "-.5"
+    },
+    {
+      "note": "a plain number stays a number",
+      "text": "1.",
+      "cell": "1."
+    },
+    {
+      "note": "a plain number stays a number",
+      "text": "+1e400",
+      "cell": "+1e400"
+    },
+    {
+      "note": "a plain number stays a number",
+      "text": "-0",
+      "cell": "-0"
+    },
+    {
+      "note": "a plain number stays a number",
+      "text": "-𝟏",
+      "cell": "-𝟏"
+    },
+    {
+      "note": "a plain number stays a number",
+      "text": " -5",
+      "cell": " -5"
+    },
+    {
+      "note": "no plain number",
+      "text": "--5",
+      "cell": "'--5"
+    },
+    {
+      "note": "no plain number",
+      "text": "+-5",
+      "cell": "'+-5"
+    },
+    {
+      "note": "no plain number",
+      "text": "-5-5",
+      "cell": "'-5-5"
+    },
+    {
+      "note": "no plain number",
+      "text": "-1e",
+      "cell": "'-1e"
+    },
+    {
+      "note": "no plain number",
+      "text": "+1.2.3",
+      "cell": "'+1.2.3"
+    },
+    {
+      "note": "no plain number",
+      "text": "-5 ",
+      "cell": "'-5 "
+    },
+    {
+      "note": "no plain number",
+      "text": "-1,000",
+      "cell": "'-1,000"
+    },
+    {
+      "note": "no plain number",
+      "text": "+∞",
+      "cell": "'+∞"
+    },
+    {
+      "note": "no formula",
+      "text": "plain",
+      "cell": "plain"
+    },
+    {
+      "note": "no formula",
+      "text": "",
+      "cell": ""
+    },
+    {
+      "note": "no formula",
+      "text": "a=b",
+      "cell": "a=b"
+    },
+    {
+      "note": "no formula",
+      "text": "1+1",
+      "cell": "1+1"
+    },
+    {
+      "note": "no formula",
+      "text": "합계=1",
+      "cell": "합계=1"
+    },
+    {
+      "note": "no formula",
+      "text": "'=already",
+      "cell": "'=already"
+    },
+    {
+      "note": "no formula",
+      "text": "ﬀ",
+      "cell": "ﬀ"
+    },
+    {
+      "note": "no formula",
+      "text": "−5",
+      "cell": "−5"
+    },
+    {
+      "note": "no formula",
+      "text": "😀=1",
+      "cell": "😀=1"
+    },
+    {
+      "note": "no formula",
+      "text": "𝟏",
+      "cell": "𝟏"
+    }
+  ]
+}

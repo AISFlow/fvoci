@@ -7,6 +7,7 @@ use fvoci_model::{BlockError, ContainerVisibility, ContainersAndBlocks};
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 
+use crate::blocks::shared_blocks_of;
 use crate::common::{ApiResponse, Client, Setup, TEST_WORKSPACE_ID, TEST_WS, TestServer};
 use crate::export::{boards_of, import, two_board_archive};
 use crate::files::{upload, uploaded_id};
@@ -250,13 +251,7 @@ async fn a_public_link_reader_downloads_the_file_of_a_file_block() {
 
     let reader = ts.anonymous();
     let board_token = ts.share(&board.id).await;
-    let blocks: Vec<Value> = reader
-        .get(&format!(
-            "/shared/{}/blocks?readToken={board_token}",
-            board.id
-        ))
-        .await
-        .ok_json();
+    let blocks = shared_blocks_of(&reader, &board.id, &board_token).await;
     let card = blocks
         .iter()
         .find(|block| block["type"] == json!("card"))
@@ -377,7 +372,7 @@ async fn a_file_block_in_the_trash_keeps_its_file_until_it_is_gone_for_good() {
     );
     ts.app
         .store()
-        .purge_trash(i64::MAX / 2)
+        .purge_trash(i64::MAX)
         .await
         .expect("the trash is emptied");
     let collected = collected_names(&ts).await;

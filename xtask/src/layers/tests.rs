@@ -1082,6 +1082,7 @@ fn the_step_fails_a_workspace_for_any_use_that_breaks_the_rule() {
         );
     }
     for module in [
+        "ai",
         "auth",
         "collab",
         "collab_worker",
@@ -1100,9 +1101,9 @@ fn the_step_fails_a_workspace_for_any_use_that_breaks_the_rule() {
     write(
         &root,
         "crates/server/src/lib.rs",
-        "pub mod api; pub mod app; mod auth; mod collab; mod collab_worker; mod config; mod error; \
-         mod metrics; mod permissions; mod realtime; mod scheduler; mod search; mod storage; \
-         mod webhook;",
+        "mod ai; pub mod api; pub mod app; mod auth; mod collab; mod collab_worker; mod config; \
+         mod error; mod metrics; mod permissions; mod realtime; mod scheduler; mod search; \
+         mod storage; mod webhook;",
     );
     run(&root).expect_err("the planted uses fail the step");
     write(
@@ -1130,9 +1131,9 @@ fn the_step_fails_a_workspace_for_any_use_that_breaks_the_rule() {
     write(
         &root,
         "crates/server/src/lib.rs",
-        "pub mod api; pub mod app; mod auth; mod collab; mod collab_worker; mod config; mod error; \
-         mod metrics; mod permissions; mod realtime; mod scheduler; mod search; mod storage; \
-         mod webhook;",
+        "mod ai; pub mod api; pub mod app; mod auth; mod collab; mod collab_worker; mod config; \
+         mod error; mod metrics; mod permissions; mod realtime; mod scheduler; mod search; \
+         mod storage; mod webhook;",
     );
     run(&root).expect("the module is back");
     write(

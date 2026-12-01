@@ -110,21 +110,27 @@ export class Selection {
   #set(next: readonly string[], cut = next.length > CARD_BATCH_LIMIT): void {
     this.full = cut;
     this.#selected = next.length > CARD_BATCH_LIMIT ? next.slice(0, CARD_BATCH_LIMIT) : next;
-    if (next.length === 0) this.#selecting = false;
+    if (next.length === 0) {
+      this.#selecting = false;
+      this.#anchor = undefined;
+    }
   }
 
   /** Takes a card in, or out when it was in. */
   toggle(cardId: string): void {
-    this.#set(toggled(this.ids, cardId));
-    this.#anchor = cardId;
+    const next = toggled(this.ids, cardId);
+    this.#set(next);
+    this.#anchor = next.length === 0 ? undefined : cardId;
   }
 
   /** Takes in every card from the one pressed last to this one. */
   extendTo(cardId: string): void {
+    const current = this.ids;
+    const anchor = current.length === 0 ? undefined : this.#anchor;
     const order = this.#shown();
-    const grown = withRange(order, this.ids, this.#anchor, cardId);
+    const grown = withRange(order, current, anchor, cardId);
     if (grown.length > CARD_BATCH_LIMIT) {
-      this.#set(nearAnchor(order, this.ids, grown, this.#anchor), true);
+      this.#set(nearAnchor(order, current, grown, anchor), true);
     } else {
       this.#set(grown);
     }

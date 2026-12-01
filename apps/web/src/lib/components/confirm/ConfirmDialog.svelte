@@ -6,6 +6,7 @@
 -->
 <script lang="ts">
   import { m } from '$lib/i18n/paraglide/messages.js';
+  import { provideDialogFocus } from '$lib/layout/dialog-focus.svelte.ts';
   import * as AlertDialog from '$lib/ui/alert-dialog/index.js';
 
   interface Props {
@@ -34,16 +35,26 @@
     onConfirm,
     focusAfter,
   }: Props = $props();
+
+  let content = $state<HTMLElement | null>(null);
+  const dialogFocus = provideDialogFocus(() => open);
+  $effect(() => {
+    dialogFocus.bindSurface(content);
+  });
 </script>
 
 <AlertDialog.Root bind:open>
   <AlertDialog.Content
+    bind:ref={content}
     data-testid="confirm-dialog"
     onCloseAutoFocus={(event: Event) => {
       const target = focusAfter?.();
-      if (!target) return;
-      event.preventDefault();
-      target.focus();
+      if (target?.isConnected) {
+        event.preventDefault();
+        target.focus();
+        return;
+      }
+      dialogFocus.restore(event, content);
     }}
   >
     <AlertDialog.Header>

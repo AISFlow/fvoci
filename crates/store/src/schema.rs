@@ -13,12 +13,12 @@
 //! of an organization gets its policy there, and SQLite holds one organization by its
 //! triggers instead.
 //!
-//! The first migration is the baseline: the schema the chain of migrations of the
-//! servers before it built. A database such a server brought to the end of its chain
-//! has that schema already, and only its record is replaced ([`re_anchor`]).
+//! The first migration is the baseline, the whole schema of a new database. A database
+//! whose record holds another first migration, as one made before the baseline was
+//! written again does, is refused for what it is ([`SchemaState::Foreign`]): it is
+//! made again, empty.
 
 mod inspect;
-mod pre_baseline;
 mod steps;
 
 use sqlx::SqlSafeStr as _;
@@ -27,10 +27,8 @@ use sqlx::migrate::{MigrateError, Migration, MigrationType, Migrator};
 pub(crate) use self::inspect::{
     SchemaState, may_change, refuse_unrecorded_schemas, state, ungranted_tables, whereabouts,
 };
-#[cfg(any(test, feature = "test-util"))]
-pub(crate) use self::steps::UNDONE_FOR_TESTS;
 pub(crate) use self::steps::{STEPS, Step};
-use crate::db::{Dialect, Param};
+use crate::db::Dialect;
 use crate::error::StoreError;
 use crate::{Pool, Store};
 
@@ -43,18 +41,14 @@ pub enum SchemaCheck {
     /// Apply the migrations of this server that the database does not have yet: all of
     /// them, on an empty database.
     Behind,
-    /// Replace the record of the migrations, the one the last server before the baseline
-    /// wrote, with the baseline's; the schema is not changed.
-    BeforeBaseline,
 }
 
 /// The tables that are no organization's: the accounts and what is true of the
 /// installation. Every other table of the schema is one of [`ORG_TABLES`].
 #[cfg(any(test, feature = "test-util"))]
-pub(crate) const GLOBAL_TABLES: [&str; 14] = [
+pub(crate) const GLOBAL_TABLES: [&str; 13] = [
     "_sqlx_migrations",
     "api_tokens",
-    "data_steps",
     "email_changes",
     "email_reverts",
     "instance",
@@ -73,7 +67,7 @@ pub(crate) const GLOBAL_TABLES: [&str; 14] = [
 /// policy `org_wall`. A test of the store reads the catalog to see that every table of
 /// the schema is in this list or in [`GLOBAL_TABLES`], and that it is so.
 #[cfg(any(test, feature = "test-util"))]
-pub(crate) const ORG_TABLES: [&str; 54] = [
+pub(crate) const ORG_TABLES: [&str; 55] = [
     "api_token_workspaces",
     "audit_log",
     "blocks",
@@ -112,6 +106,7 @@ pub(crate) const ORG_TABLES: [&str; 54] = [
     "oidc_login_flows",
     "oidc_pending_providers",
     "oidc_providers",
+    "org_ai_settings",
     "organization_members",
     "organizations",
     "public_links",
@@ -191,93 +186,6 @@ fn migrate_error(error: MigrateError) -> StoreError {
         )),
         other => StoreError::Schema(other.to_string()),
     }
-}
-
-/// Replaces the record of a database that the last server before the baseline brought
-/// up to date ([`SchemaState::BeforeBaseline`]) with the record of the baseline. Its
-/// schema is the baseline's already: no statement changes it, and a server that serves
-/// the database meanwhile goes on serving it. Of two that do it at once, the second
-/// finds it done, the baseline's record first in the record, and the first maybe gone
-/// on to the migrations after it: the record is locked (PostgreSQL) or the database is
-/// (SQLite's `BEGIN IMMEDIATE`), and read again under the lock.
-///
-/// # Errors
-///
-/// Returns [`StoreError::Schema`] with the reason if the record, read again, is not the
-/// one before the baseline, and [`StoreError::Database`] if a statement fails; the
-/// record is left as it was then.
-pub(crate) async fn re_anchor(store: &Store, steps: &[Step]) -> Result<(), StoreError> {
-    let migrator = migrator(store.dialect(), steps);
-    let Some(baseline) = migrator.iter().next() else {
-        return Err(StoreError::Schema(
-            "this server has no migration".to_owned(),
-        ));
-    };
-    let anchored = [inspect::Recorded {
-        version: baseline.version,
-        checksum: baseline.checksum.to_vec(),
-        applied: true,
-    }];
-    store
-        .system()
-        .transaction(async |scope| {
-            if scope.dialect() == Dialect::Postgres {
-                // A long transaction that reads the record (a dump) holds the lock off:
-                // the opening fails after a while instead of waiting for it.
-                let wait = scope.sql(RE_ANCHOR_LOCK_TIMEOUT);
-                scope.execute(wait).await?;
-                let lock = scope.sql("LOCK TABLE _sqlx_migrations IN ACCESS EXCLUSIVE MODE");
-                scope.execute(lock).await?;
-            }
-            let recorded = inspect::record(scope).await?;
-            if recorded.first() == anchored.first() {
-                return Ok(());
-            }
-            match inspect::before_baseline(scope, &recorded).await? {
-                Some(SchemaState::BeforeBaseline) => {}
-                Some(SchemaState::Foreign(reason)) => return Err(StoreError::Schema(reason)),
-                Some(SchemaState::Current | SchemaState::Behind) | None => {
-                    return Err(StoreError::Schema(
-                        "the record of the schema migrations changed while it was to be \
-                         replaced by the baseline's: open the database again"
-                            .to_owned(),
-                    ));
-                }
-            }
-            scope
-                .execute(scope.sql("DELETE FROM _sqlx_migrations"))
-                .await?;
-            let mut sql = scope.sql(
-                "INSERT INTO _sqlx_migrations \
-                 (version, description, success, checksum, execution_time) VALUES (",
-            );
-            sql.bind(baseline.version)
-                .push(", ")
-                .bind(baseline.description.as_ref())
-                .push(", TRUE, ")
-                .bind(Param::Bytes(baseline.checksum.to_vec()))
-                .push(", 0)");
-            scope.execute(sql).await?;
-            tracing::info!(
-                replaced = recorded.len(),
-                "the record of the schema migrations before the baseline was replaced by \
-                 the baseline's"
-            );
-            Ok(())
-        })
-        .await
-}
-
-/// How long the replacement of the record waits for the lock of the record on
-/// PostgreSQL, in its transaction alone.
-const RE_ANCHOR_LOCK_TIMEOUT: &str = "SET LOCAL lock_timeout = '10s'";
-
-/// The record a database holds when the last server before the baseline brought it up
-/// to date, oldest first: each version with the SHA-384 of its file, in lowercase
-/// hexadecimal.
-#[cfg(any(test, feature = "test-util"))]
-pub(crate) fn record_before_the_baseline(dialect: Dialect) -> &'static [(i64, &'static str)] {
-    pre_baseline::record(dialect)
 }
 
 /// The migrator of the migrations `steps`.
@@ -379,7 +287,7 @@ mod tests {
     fn the_check_of_later_migrations_sees_what_it_is_there_to_see() {
         for touching in [
             "UPDATE organizations SET name = 'ours'",
-            "INSERT INTO data_steps (name) SELECT b.title FROM users AS u, containers AS b;",
+            "INSERT INTO email_changes (user_id) SELECT b.created_by FROM users AS u, containers AS b;",
             "DELETE FROM sessions USING containers WHERE sessions.user_id = containers.created_by",
             "ALTER TABLE containers ADD COLUMN color TEXT; UPDATE users SET email = ''",
             // More than it must be, and meant: `DELETE` is a word here, not a statement.
@@ -387,7 +295,7 @@ mod tests {
             "UPDATE containers SET title = ''",
             "DELETE FROM deleted_blocks WHERE deleted_at < 5;",
             "INSERT INTO file_refs (block_id) VALUES ('x')",
-            "INSERT INTO data_steps (name) SELECT title FROM containers;",
+            "INSERT INTO email_changes (user_id) SELECT created_by FROM containers;",
             "update users set display_name = (select title from containers limit 1)",
             "CREATE TABLE copies AS SELECT b.id FROM blocks AS b JOIN workspaces t ON true",
             "-- a comment\nUPDATE users SET email = '' WHERE id IN (SELECT user_id FROM container_members)",
@@ -399,9 +307,10 @@ mod tests {
             "ALTER TABLE containers ADD COLUMN color TEXT NOT NULL DEFAULT '';",
             "CREATE INDEX blocks_title_idx ON blocks (title);",
             "CREATE TABLE notes (id UUID PRIMARY KEY, container_id UUID REFERENCES containers (id));",
-            "INSERT INTO data_steps (name) VALUES ('later');",
+            "INSERT INTO instance (id) VALUES (2);",
             "UPDATE users SET display_name = '' -- not from containers",
             "UPDATE users SET updated_at = (EXTRACT(EPOCH FROM now()) * 1000)::BIGINT;",
+            "UPDATE users SET updated_at = now(), delete_after = NULL;",
             "DELETE FROM sessions WHERE user_id IN (SELECT id FROM (SELECT id FROM users) AS u)",
         ] {
             assert_eq!(
@@ -420,179 +329,11 @@ mod tests {
         );
     }
 
-    /// The record before the baseline is never taken for the baseline's: its first
-    /// migration is another file. Its versions go up, as the migrator wrote them.
-    #[test]
-    fn the_record_before_the_baseline_is_not_the_baselines() {
-        for dialect in [Dialect::Sqlite, Dialect::Postgres] {
-            let record = pre_baseline::record(dialect);
-            let baseline = migrator(dialect, &STEPS);
-            let Some(first) = baseline.iter().next() else {
-                panic!("{dialect:?}: no baseline");
-            };
-            assert_eq!(record.first().map(|row| row.0), Some(first.version));
-            assert_ne!(
-                record.first().map(|row| row.1.to_owned()),
-                Some(inspect::hexadecimal(&first.checksum)),
-                "{dialect:?}"
-            );
-            assert!(
-                record.windows(2).all(|pair| pair[0].0 < pair[1].0),
-                "{dialect:?}: the versions go up"
-            );
-        }
-    }
-
     /// No table is both an organization's and nobody's.
     #[test]
     fn the_two_lists_of_tables_share_no_table() {
         for table in ORG_TABLES {
             assert!(!GLOBAL_TABLES.contains(&table), "{table} is in both lists");
         }
-    }
-
-    /// Every migration after the baseline can be taken away again for the tests that
-    /// make a database the one the last server before the baseline left: each has its
-    /// statement, newest first, and nothing else has one.
-    #[test]
-    fn every_migration_after_the_baseline_is_undone_for_the_tests() {
-        let mut after: Vec<i64> = STEPS.iter().skip(1).map(|step| step.version).collect();
-        after.reverse();
-        let undone: Vec<i64> = UNDONE_FOR_TESTS
-            .iter()
-            .map(|(version, _)| *version)
-            .collect();
-        assert_eq!(undone, after, "UNDONE_FOR_TESTS, newest first");
-    }
-
-    /// The baseline alone: the migrations of a server that has none after it.
-    fn the_baseline() -> [Step; 1] {
-        let [baseline, ..] = &STEPS;
-        [Step {
-            version: baseline.version,
-            description: baseline.description,
-            sqlite: baseline.sqlite,
-            postgres: baseline.postgres,
-        }]
-    }
-
-    /// The baseline, and a migration after it as a later server has one.
-    fn baseline_and_one_more() -> [Step; 2] {
-        let [baseline] = the_baseline();
-        [
-            baseline,
-            Step {
-                version: 2,
-                description: "after the baseline",
-                sqlite: "CREATE TABLE after_the_baseline (id INTEGER PRIMARY KEY);",
-                postgres: "CREATE TABLE after_the_baseline (id BIGINT PRIMARY KEY);",
-            },
-        ]
-    }
-
-    /// The bytes of lowercase hexadecimal, as the record before the baseline has them.
-    fn bytes_of(hexadecimal: &str) -> Vec<u8> {
-        (0..hexadecimal.len())
-            .step_by(2)
-            .map(|at| u8::from_str_radix(&hexadecimal[at..at + 2], 16).expect("hexadecimal"))
-            .collect()
-    }
-
-    /// A database of the baseline whose record is the one the last server before the
-    /// baseline left, as a database that server brought up to date is.
-    async fn before_the_baseline() -> Store {
-        let store = Store::open(crate::DbType::Sqlite, ":memory:")
-            .await
-            .expect("the database opens");
-        store
-            .migrate_with(&the_baseline())
-            .await
-            .expect("the baseline is applied");
-        store
-            .system()
-            .transaction(async |scope| {
-                scope
-                    .execute(scope.sql("DELETE FROM _sqlx_migrations"))
-                    .await?;
-                for (version, checksum) in pre_baseline::record(Dialect::Sqlite) {
-                    let mut sql = scope.sql(
-                        "INSERT INTO _sqlx_migrations \
-                         (version, description, success, checksum, execution_time) VALUES (",
-                    );
-                    sql.bind(*version)
-                        .push(", 'before the baseline', TRUE, ")
-                        .bind(Param::Bytes(bytes_of(checksum)))
-                        .push(", 0)");
-                    scope.execute(sql).await?;
-                }
-                Ok(())
-            })
-            .await
-            .expect("the record before the baseline is written");
-        store
-    }
-
-    /// The versions the record of the database holds, oldest first.
-    async fn recorded_versions(store: &Store) -> Vec<i64> {
-        store
-            .system()
-            .transaction(async |scope| inspect::record(scope).await)
-            .await
-            .expect("the record is read")
-            .iter()
-            .map(|recorded| recorded.version)
-            .collect()
-    }
-
-    /// Once a server has migrations after the baseline, one migration of a database
-    /// before the baseline replaces its record and then applies them: neither a
-    /// server's start nor `--migrate` leaves it behind until the next.
-    #[tokio::test]
-    async fn a_database_before_the_baseline_takes_the_migrations_after_it_at_once() {
-        let steps = baseline_and_one_more();
-        let store = before_the_baseline().await;
-        assert_eq!(
-            store.check_schema().await.expect("the record is read"),
-            SchemaCheck::BeforeBaseline
-        );
-        store.migrate_with(&steps).await.expect("migrated");
-        assert_eq!(recorded_versions(&store).await, [1, 2]);
-        assert_eq!(
-            state(&store, &steps).await.expect("the record is read"),
-            SchemaState::Current
-        );
-        store
-            .system()
-            .transaction(async |scope| {
-                scope
-                    .execute(scope.sql("INSERT INTO after_the_baseline (id) VALUES (1)"))
-                    .await
-            })
-            .await
-            .expect("the table of the migration after the baseline is there");
-        store.close().await;
-    }
-
-    /// The replacement of the record alone, which `--migrate` makes while a server
-    /// serves the database, leaves the migrations after the baseline to be applied, as
-    /// it says: those change tables, and are applied under the server's lock.
-    #[tokio::test]
-    async fn the_record_replaced_alone_leaves_the_migrations_after_the_baseline() {
-        let steps = baseline_and_one_more();
-        let store = before_the_baseline().await;
-        assert_eq!(
-            store.re_anchor_with(&steps).await.expect("replaced"),
-            SchemaCheck::Behind
-        );
-        assert_eq!(recorded_versions(&store).await, [1]);
-        assert_eq!(
-            store
-                .re_anchor_with(&the_baseline())
-                .await
-                .expect("read again"),
-            SchemaCheck::Current,
-            "a server without the migration after it: nothing is left"
-        );
-        store.close().await;
     }
 }

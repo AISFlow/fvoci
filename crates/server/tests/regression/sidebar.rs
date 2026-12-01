@@ -278,13 +278,13 @@ pub(crate) async fn public_links(s: &mut Session) {
     )
     .await;
     s.get(
-        "blocks with the read token",
-        &format!("{shared_path}/blocks?readToken={token}"),
+        "a card with the read token",
+        &format!("{shared_path}/blocks?blockId={card}&readToken={token}"),
     )
     .await;
     s.get(
-        "blocks with a wrong read token",
-        &format!("{shared_path}/blocks?readToken=wrong"),
+        "a card with a wrong read token",
+        &format!("{shared_path}/blocks?blockId={card}&readToken=wrong"),
     )
     .await;
     s.get(

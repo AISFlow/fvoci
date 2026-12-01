@@ -15,12 +15,11 @@ use std::collections::BTreeSet;
 use fvoci_model::{
     Block, BlockType, CardPropertyDefinition, NotificationKind, OrgKind, assigned_users,
 };
-use serde_json::Value;
 
 use crate::body_docs::{self, TypedUpdate, TypingAgent};
 use crate::body_versions::AgentOfHandle;
 use crate::containers;
-use crate::db::{Dialect, Id, Noting, OptId, Param, Scope, Sql};
+use crate::db::{Dialect, Id, Noting, OptId, Param, Scope, Sql, Time};
 use crate::error::StoreError;
 use crate::{ByAgent, Store};
 
@@ -83,8 +82,7 @@ fn assigned_before<'b>(
     definitions: &[CardPropertyDefinition],
 ) -> BTreeSet<&'b str> {
     before
-        .and_then(|before| before.fields.get("properties"))
-        .and_then(Value::as_object)
+        .and_then(Block::card_values)
         .map_or_default(|values| assigned_users(values, definitions).into_iter().collect())
 }
 
@@ -115,7 +113,7 @@ pub(crate) async fn note_named(
         BlockType::Comment => block.parent_id.as_str(),
         _ => return Ok(()),
     };
-    if block.fields.get("isTemplate") == Some(&Value::Bool(true)) {
+    if block.is_template() {
         return Ok(());
     }
     // Owned: the scope is written to while the agent is asked of.
@@ -169,12 +167,12 @@ pub(crate) async fn note_named(
 
     // The definitions are read only for a card whose values changed: most writes
     // change none.
-    let values = block.fields.get("properties").and_then(Value::as_object);
-    let values_before = before.and_then(|before| before.fields.get("properties"));
+    let values = block.card_values();
+    let values_before = before.and_then(Block::card_values);
     let (BlockType::Card, Some(values)) = (&block.block_type, values) else {
         return Ok(());
     };
-    if values.is_empty() || values_before.and_then(Value::as_object) == Some(values) {
+    if values.is_empty() || values_before == Some(values) {
         return Ok(());
     }
     let Some(board) = containers::find_container(scope, &block.container_id).await? else {
@@ -267,7 +265,7 @@ impl Noted<'_> {
             .push_bind(", bo.id, ", OptId(doer))
             .push_bind(", ", Param::OptText(token.map(str::to_owned)))
             .push_bind(", ", now)
-            .push_bind(", ", now)
+            .push_bind(", ", Time(now))
             .push(" FROM containers AS bo JOIN workspaces AS w ON w.id = bo.workspace_id")
             .push(&scope.same_organization(&[("w", "bo")]))
             .push(" JOIN organizations AS o ON o.id = w.org_id");
@@ -280,7 +278,7 @@ impl Noted<'_> {
     /// that are accounts (one that was erased is none).
     fn push_noted(&self, sql: &mut Sql, kind: NotificationKind) {
         sql.push_bind(
-            " WHERE u.erased_at = 0 AND bo.id = ",
+            " WHERE u.erased_at IS NULL AND bo.id = ",
             Id(&self.block.container_id),
         )
         .push_bind(" AND bo.is_template = ", false)
@@ -384,8 +382,8 @@ async fn watch(scope: &mut Scope<'_>, block_id: &str, users: &[&str]) -> Result<
             "INSERT INTO subscriptions (block_type, block_id, \
              user_id, notified_at, created_at) SELECT b.type, b.id, u.id, "
         });
-        sql.bind(now)
-            .push_bind(", ", now)
+        sql.bind(Time(now))
+            .push_bind(", ", Time(now))
             .push(" FROM blocks AS b JOIN containers AS bo ON bo.id = b.container_id")
             .push(&scope.same_organization(&[("bo", "b")]))
             .push(" JOIN workspaces AS w ON w.id = bo.workspace_id")
@@ -394,7 +392,7 @@ async fn watch(scope: &mut Scope<'_>, block_id: &str, users: &[&str]) -> Result<
             .push(" JOIN users AS u ON u.id IN (")
             .bind_list(batch.iter().map(|user| Id(user)))
             .push(")")
-            .push_bind(" WHERE u.erased_at = 0 AND b.id = ", Id(block_id))
+            .push_bind(" WHERE u.erased_at IS NULL AND b.id = ", Id(block_id))
             .push_bind(" AND bo.is_template = ", false)
             .push_bind(" AND o.kind = ", OrgKind::Shared.as_str())
             .push(" ORDER BY u.id ON CONFLICT (block_id, user_id) DO NOTHING");
@@ -477,12 +475,12 @@ pub(crate) async fn note_added_to_container_in_tx(
         .push_bind(", ", Id(container_id))
         .push_bind(", bo.id, ", OptId(actor_id))
         .push_bind(", ", now)
-        .push_bind(", ", now)
+        .push_bind(", ", Time(now))
         .push(" FROM containers AS bo JOIN workspaces AS w ON w.id = bo.workspace_id")
         .push(&scope.same_organization(&[("w", "bo")]))
         .push(" JOIN organizations AS o ON o.id = w.org_id")
         .push_bind(" JOIN users AS u ON u.id = ", Id(recipient_id))
-        .push_bind(" WHERE u.erased_at = 0 AND bo.id = ", Id(container_id))
+        .push_bind(" WHERE u.erased_at IS NULL AND bo.id = ", Id(container_id))
         .push_bind(" AND bo.is_template = ", false)
         .push_bind(" AND o.kind = ", OrgKind::Shared.as_str())
         .push(NOTED_AGAIN);

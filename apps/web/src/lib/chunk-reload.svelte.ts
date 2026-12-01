@@ -20,6 +20,60 @@ export function readBasePath(document: Document): string {
 // eslint-disable-next-line svelte/prefer-svelte-reactivity -- internal callback registry, not read in templates
 const bodySettlers = new Set<() => Promise<void>>();
 
+const BEFORE_UNLOAD_GRACE_MS = 1_500;
+
+let pageHidden = false;
+let pendingBeforeUnload: Event | undefined;
+let beforeUnloadUntil = 0;
+
+function clearTransientUnload(): void {
+  pendingBeforeUnload = undefined;
+  beforeUnloadUntil = 0;
+}
+
+function isCanceledBeforeUnload(event: Event): boolean {
+  return event.defaultPrevented;
+}
+
+function isPageUnloading(): boolean {
+  if (pageHidden) return true;
+  if (pendingBeforeUnload && isCanceledBeforeUnload(pendingBeforeUnload)) {
+    clearTransientUnload();
+    return false;
+  }
+  if (beforeUnloadUntil > 0 && performance.now() < beforeUnloadUntil) return true;
+  clearTransientUnload();
+  return false;
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('beforeunload', (event) => {
+    if (isCanceledBeforeUnload(event)) return;
+    pendingBeforeUnload = event;
+    beforeUnloadUntil = performance.now() + BEFORE_UNLOAD_GRACE_MS;
+    queueMicrotask(() => {
+      if (pendingBeforeUnload && isCanceledBeforeUnload(pendingBeforeUnload)) {
+        clearTransientUnload();
+      }
+    });
+  });
+  window.addEventListener('pagehide', () => {
+    pageHidden = true;
+  });
+  window.addEventListener('pageshow', () => {
+    pageHidden = false;
+    clearTransientUnload();
+  });
+  window.addEventListener('focus', clearTransientUnload);
+  window.addEventListener('pointerdown', clearTransientUnload, true);
+  window.addEventListener('keydown', clearTransientUnload, true);
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') clearTransientUnload();
+    });
+  }
+}
+
 /** Registers an active collaborative body room so its buffered edits settle before reload. */
 export function registerActiveBodySettler(settle: () => Promise<void>): () => void {
   bodySettlers.add(settle);
@@ -40,11 +94,13 @@ class StaleBuildState {
   resetForTests(): void {
     this.detected = false;
     this.#checking = undefined;
+    pageHidden = false;
+    clearTransientUnload();
   }
 
   check(): Promise<boolean> {
     if (this.detected) return Promise.resolve(true);
-    if (typeof document === 'undefined' || typeof fetch === 'undefined') {
+    if (isPageUnloading() || typeof document === 'undefined' || typeof fetch === 'undefined') {
       return Promise.resolve(false);
     }
     this.#checking ??= this.#probe().finally(() => {
@@ -101,10 +157,25 @@ export async function reloadForNewVersion(): Promise<void> {
   location.reload();
 }
 
-/** Reactive wrapper for dynamically imported screen or view components. */
+/** Loads an on-demand helper module, probing for a stale deployment and reporting failures. */
+export async function loadModule<M>(
+  load: () => Promise<M>,
+  onError?: (error: unknown) => void,
+): Promise<M | undefined> {
+  try {
+    return await load();
+  } catch (error) {
+    if (!isPageUnloading()) void noteChunkFailure();
+    onError?.(error);
+    return undefined;
+  }
+}
+
+/** Reactive wrapper for dynamically imported screen, view, or dialog components. */
 export class LazyChunk<T> {
   value = $state.raw<T | undefined>(undefined);
   failed = $state(false);
+  loading = $state(false);
   readonly #load: () => Promise<{ default: T }>;
   #inflight: Promise<void> | undefined;
 
@@ -115,15 +186,28 @@ export class LazyChunk<T> {
   ensure(): void {
     if (this.value || this.#inflight) return;
     this.failed = false;
+    this.#fetch();
+  }
+
+  /** Retries after a failure while keeping `failed` true until resolved so fallback UI does not flicker. */
+  retry(): void {
+    if (this.value || this.#inflight) return;
+    this.#fetch();
+  }
+
+  #fetch(): void {
+    this.loading = true;
     this.#inflight = this.#load()
       .then((mod) => {
+        this.failed = false;
         this.value = mod.default;
       })
       .catch(() => {
         this.failed = true;
-        void noteChunkFailure();
+        if (!isPageUnloading()) void noteChunkFailure();
       })
       .finally(() => {
+        this.loading = false;
         this.#inflight = undefined;
       });
   }

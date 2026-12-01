@@ -1,6 +1,6 @@
 //! Existing invitation links sent as individual messages under their original permissions.
 
-use crate::common::{ROOT_WORKSPACE_ID, Setup, TEST_WORKSPACE_ID};
+use crate::common::{ORG_NAME, ROOT_WORKSPACE_ID, Setup, TEST_WORKSPACE_ID};
 use crate::fake_smtp::FakeSmtp;
 use fvoci_model::Invitation;
 use reqwest::StatusCode;
@@ -643,6 +643,135 @@ async fn invitation_mail_dedups_full_address_case_insensitively_and_enforces_per
         "only delivered peer got a one-time guest invitation row, none created for skipped target"
     );
 
+    th.teardown().await;
+    smtp.stop().await;
+}
+
+/// The subject of a message as a mail reader sees it, from the message as it was sent.
+fn subject_of(message: &crate::fake_smtp::Received) -> String {
+    mail_parser::MessageParser::default()
+        .parse(message.message.as_bytes())
+        .expect("valid MIME")
+        .subject()
+        .expect("a subject")
+        .to_owned()
+}
+
+/// A message of an invitation says who invites and to what, in its subject and its
+/// text, in the language it is written in, as the page of the link does: a person
+/// who is sent it is told whose it is, and the organization's name, not "an invitation".
+#[tokio::test]
+async fn invitation_mail_names_who_invites_and_to_what_in_the_subject_and_the_text() {
+    let smtp = FakeSmtp::start_on(0).await;
+    let th = Setup::native()
+        .smtp(smtp.settings())
+        .start()
+        .await
+        .init_basic()
+        .await;
+    th.client
+        .patch("/users/me", &json!({"customName": "Ada Lovelace"}))
+        .await
+        .check_ok();
+    let path = format!("/w/{ROOT_WORKSPACE_ID}/invitations");
+    let link: Invitation = th
+        .client
+        .post(&path, &json!({"role":"member"}))
+        .await
+        .created_json();
+    // One address for each language, to tell the two messages by whom they are for: they
+    // are delivered at once and none of them waits for the other, so which arrives first
+    // is not the order they were asked in.
+    let mail = |recipient: &str, language: &str| json!({"token": link.token, "recipients": [recipient], "language": language});
+    th.client
+        .post(&format!("{path}/mail"), &mail("english@example.test", "en"))
+        .await
+        .check_no_content();
+    th.client
+        .post(&format!("{path}/mail"), &mail("korean@example.test", "ko"))
+        .await
+        .check_no_content();
+    let messages = smtp.received(2).await;
+    let said = [
+        (
+            "english@example.test",
+            format!("Ada Lovelace invited you to {ORG_NAME}"),
+        ),
+        (
+            "korean@example.test",
+            format!("Ada Lovelace 님이 {ORG_NAME}에 초대했습니다"),
+        ),
+    ];
+    for (recipient, said) in &said {
+        let message = messages
+            .iter()
+            .find(|message| message.recipient.eq_ignore_ascii_case(recipient))
+            .unwrap_or_else(|| panic!("a message to {recipient}: {messages:?}"));
+        assert_eq!(&subject_of(message), said, "the subject to {recipient}");
+        assert!(
+            message.decoded.contains(said.as_str()),
+            "the text to {recipient} leads with it: {}",
+            message.decoded
+        );
+        assert!(
+            !message.decoded.to_lowercase().contains("workspace")
+                && !message.decoded.contains("워크스페이스"),
+            "{}",
+            message.decoded
+        );
+    }
+    th.teardown().await;
+    smtp.stop().await;
+}
+
+/// A guest's message names the board it leads to, and who made the link the guest gets:
+/// whoever mailed it, as the page of that link says.
+#[tokio::test]
+async fn guest_invitation_mail_names_the_board_and_who_sent_it() {
+    let smtp = FakeSmtp::start_on(0).await;
+    let th = Setup::native()
+        .smtp(smtp.settings())
+        .start()
+        .await
+        .init_basic()
+        .await;
+    th.client
+        .patch("/users/me", &json!({"customName": "Ada Lovelace"}))
+        .await
+        .check_ok();
+    let board = th
+        .create_board(ROOT_WORKSPACE_ID, fvoci_model::ContainerVisibility::Open)
+        .await;
+    th.client
+        .patch(
+            &format!("/w/{ROOT_WORKSPACE_ID}/containers/{}", board.id),
+            &json!({"title": "Road\r\nmap <b>"}),
+        )
+        .await
+        .check_ok();
+    let path = format!("/w/{ROOT_WORKSPACE_ID}/invitations");
+    let link: Invitation = th
+        .client
+        .post(&path, &json!({"role":"guest","containerId":board.id}))
+        .await
+        .created_json();
+    th.client
+        .post(
+            &format!("{path}/mail"),
+            &json!({"token":link.token,"recipients":["guest@example.test"],"language":"en"}),
+        )
+        .await
+        .check_no_content();
+    let mail = smtp.received(1).await;
+    assert_eq!(
+        subject_of(&mail[0]),
+        format!("Ada Lovelace invited you to the board “Road map <b>” of {ORG_NAME}")
+    );
+    assert!(
+        mail[0].decoded.contains("Road map &lt;b&gt;"),
+        "escaped in the HTML: {}",
+        mail[0].decoded
+    );
     th.teardown().await;
     smtp.stop().await;
 }

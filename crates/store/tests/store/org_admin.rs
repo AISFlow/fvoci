@@ -13,6 +13,7 @@ use fvoci_store::{
 };
 
 use crate::common::{self, TestStore};
+use fvoci_store::testing::time_sql;
 
 /// A user who is a member of the test's organization with the role: a user made through
 /// its handle joins it. An administrator of it administers the instance, as the two
@@ -82,7 +83,7 @@ fn file_of(board_id: &str, stored_name: &str) -> FileRecord {
 
 /// Puts the test's organization out of use (`deleted_at` set), or back in use (`None`).
 async fn set_org_deleted(test: &TestStore, deleted_at: Option<i64>) {
-    let value = deleted_at.map_or_else(|| "NULL".to_owned(), |at| at.to_string());
+    let value = deleted_at.map_or_else(|| "NULL".to_owned(), time_sql);
     let statement = format!(
         "UPDATE organizations SET deleted_at = {value} WHERE id = '{}'",
         test.org_id
@@ -256,12 +257,12 @@ async fn a_record_of_the_audit_log_is_never_changed_or_removed() {
         .expect("joined");
 
     for statement in [
-        "UPDATE audit_log SET action = 'org_admin_left'",
-        "UPDATE audit_log SET created_at = 0",
-        "DELETE FROM audit_log",
-        "DELETE FROM audit_log WHERE workspace_id IS NULL",
+        "UPDATE audit_log SET action = 'org_admin_left'".to_owned(),
+        format!("UPDATE audit_log SET created_at = {}", time_sql(0)),
+        "DELETE FROM audit_log".to_owned(),
+        "DELETE FROM audit_log WHERE workspace_id IS NULL".to_owned(),
     ] {
-        let refused = test.execute_unchecked(statement).await;
+        let refused = test.execute_unchecked(&statement).await;
         assert!(refused.is_err(), "{statement}: {refused:?}");
     }
     assert_eq!(
@@ -777,7 +778,8 @@ async fn the_instance_is_administered_through_its_own_organization_only() {
         ),
         format!(
             "INSERT INTO organization_members (org_id, user_id, role, created_at) \
-             VALUES ('{other_org}', '{instance_admin}', 'member', 1)"
+             VALUES ('{other_org}', '{instance_admin}', 'member', {})",
+            time_sql(1)
         ),
     ] {
         // Through the other organization's handle: its wall takes its rows only.

@@ -197,7 +197,6 @@ test('read-only Gantt shows non-default relation badges without edit or delete c
         hiddenGroups: [],
         collapsedGroups: [],
         filter: { operation: 'and', filters: [] },
-        cardOrder: [],
         columnWidths: {},
         columnCalculations: {},
         groupCalculations: {},

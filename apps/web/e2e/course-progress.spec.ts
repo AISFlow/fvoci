@@ -10,7 +10,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { WORKSPACE } from './address.ts';
-import { openApp, showSidebar, sidebar } from './shell.support.ts';
+import { openApp, pressInBar, showSidebar, sidebar } from './shell.support.ts';
 import { goInside } from './wiki.support.ts';
 
 test.describe.configure({ mode: 'parallel', timeout: 90_000 });
@@ -181,8 +181,8 @@ test('tracks completion, retake, lastPosition, tree checkmarks (no chapter mark)
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
 
   // Share / Members dialog displays aggregate progress rates only.
-  await showTree(page);
-  await page.getByTestId('share-course').click();
+  await hideTree(page);
+  await pressInBar(page, 'share-course');
   const dialog = page.getByTestId('share-dialog');
   await expect(dialog).toBeVisible();
   const badges = dialog.getByTestId('member-course-progress');
@@ -230,13 +230,13 @@ test('keeps unjoined open-course reader read-only until joining, and isolates pu
   await expect(unitTree(page).getByTestId('unit-tree-progress')).toHaveCount(0);
 
   // Unjoined reader can still inspect the Members dialog and see the creator's aggregate rate only.
-  await page.getByTestId('share-course').click();
+  await hideTree(page);
+  await pressInBar(page, 'share-course');
   const membersDialog = page.getByTestId('share-dialog');
   await expect(membersDialog.getByTestId('member-course-progress')).toHaveText(['50% (1/2 units)']);
   await expect(membersDialog).not.toContainText('private-note-99');
   await page.keyboard.press('Escape');
   await expect(membersDialog).toBeHidden();
-  await hideTree(page);
 
   // Joining unlocks personal progress tracking.
   await page.getByTestId('course-join').getByRole('button').click();

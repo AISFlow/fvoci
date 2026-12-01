@@ -12,6 +12,7 @@ import {
   boardLink,
   FIRST_BOARD,
   openApp,
+  pressInBar,
   showSidebar,
   sidebar,
   stageOf,
@@ -237,8 +238,8 @@ test.describe('a course in a shared workspace', () => {
       : ['Part 1', '  Unit B', '  Unit A'];
     await expect.poll(() => treeShape(page)).toEqual(expectedAfterDelete);
 
-    await showTree(page);
-    await page.getByTestId('open-unit-trash').click();
+    await hideTree(page);
+    await pressInBar(page, 'unit-trash');
     const trash = page.getByTestId('unit-trash');
     await expect(trash.getByRole('heading')).toHaveText('Deleted units');
     await trash.getByRole('button', { name: 'Restore Unit C' }).click();
@@ -383,8 +384,8 @@ test.describe('a course in the reader’s own space', () => {
     await showTree(page);
     await expect.poll(() => treeShape(page)).toEqual(['Week 1', '  Lesson 1', 'Lesson 3']);
 
-    await showTree(page);
-    await page.getByTestId('open-unit-trash').click();
+    await hideTree(page);
+    await pressInBar(page, 'unit-trash');
     const trash = page.getByTestId('unit-trash');
     await trash.getByRole('button', { name: 'Restore Lesson 2' }).click();
     await trash.getByRole('button', { name: 'Close' }).last().click();

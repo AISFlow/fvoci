@@ -236,6 +236,8 @@ async fn change_role(
             .await?;
         crate::unit_reviews::forget_user_in_workspace_unjoined(scope, workspace_id, user_id)
             .await?;
+        // And their stars on what a guest is not invited to, as those rows go.
+        crate::favorites::forget_user_in_workspace_unjoined(scope, workspace_id, user_id).await?;
     }
     Ok(Some(MembershipChange::Done { taken_over }))
 }
@@ -346,13 +348,14 @@ impl FromRow for WorkspaceMember {
             display_name: row.text(2)?,
             name: person_names::name_from_row(row, 6)?,
             role: role_from(&row.text(3)?)?,
-            created_at: row.int(4)?,
+            created_at: row.time(4)?,
             joined_as_org_admin: row.bool(5)?,
         })
     }
 }
 
-fn role_from(text: &str) -> Result<WorkspaceRole, StoreError> {
+/// The role a `workspace_members` row stores, as text; a text of no role is corrupt.
+pub(crate) fn role_from(text: &str) -> Result<WorkspaceRole, StoreError> {
     text.parse()
         .map_err(|error: fvoci_model::UnknownRole| StoreError::Corrupt {
             column: "role",

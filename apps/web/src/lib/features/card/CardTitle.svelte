@@ -24,6 +24,7 @@
   import { m } from '$lib/i18n/paraglide/messages.js';
   import type { BoardStore, CardSummary } from '$lib/state/index.ts';
   import { Button } from '$lib/ui/button/index.js';
+  import * as Dialog from '$lib/ui/dialog/index.js';
 
   import { autosize } from '$lib/components/autosize.ts';
   import { randomEmoji } from './icons.ts';
@@ -33,11 +34,13 @@
     card: CardSummary;
     /** Start with the caret in the title: for a card that was just made. */
     autofocus?: boolean;
+    /** Renders the read-only heading as `Dialog.Title` so `CardDialog` has a single heading. */
+    dialogTitle?: boolean;
     /** Optional inline controls beside the icon / "Add icon" row. */
     meta?: Snippet;
   }
 
-  let { board, card, autofocus = false, meta }: Props = $props();
+  let { board, card, autofocus = false, dialogTitle = false, meta }: Props = $props();
 
   /** How long the typing has to pause before the title is stored, in milliseconds. */
   const PAUSE = 800;
@@ -192,6 +195,18 @@
       {onkeydown}
       {onblur}
       {@attach autosize(() => draft)}></textarea>
+  {:else if dialogTitle}
+    <Dialog.Title>
+      {#snippet child({ props })}
+        <h2
+          {...props}
+          class={[TITLE, card.title === '' && 'text-muted-foreground']}
+          data-testid="card-title"
+        >
+          {card.title || m['KanbanCard.untitled']()}
+        </h2>
+      {/snippet}
+    </Dialog.Title>
   {:else}
     <h2 class={[TITLE, card.title === '' && 'text-muted-foreground']} data-testid="card-title">
       {card.title || m['KanbanCard.untitled']()}

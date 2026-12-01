@@ -6,8 +6,8 @@
 
 use std::collections::{HashMap, HashSet};
 
+use fvoci_model::BlockFields;
 use fvoci_model::{Block, BlockError, BlockType, ContainerKind, MAX_CARD_DEPTH};
-use serde_json::Value;
 
 use crate::blocks;
 use crate::comment_places;
@@ -37,7 +37,7 @@ pub(crate) async fn parent_on_container(
         Some(row) => {
             let block_type = crate::blocks::block_type_column(&row, 0, "type")?;
             let fields = row.json_map(1, "fields")?;
-            let is_template = fields.get("isTemplate") == Some(&Value::Bool(true));
+            let is_template = fields.says_template();
             Ok(Some(ParentInfo {
                 block_type,
                 is_template,

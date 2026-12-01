@@ -391,61 +391,12 @@ impl Walk {
         if depth > BODY_MAX_DEPTH {
             return Err(BodyError::TooDeep);
         }
-        let Some(members) = value.as_object() else {
-            return Err(self.invalid("node is not an object"));
-        };
-        for (name, member) in members {
-            if !NODE_MEMBERS.contains(&name.as_str()) {
-                return Err(self
-                    .invalid("node has a member other than type, attrs, content, marks and text"));
-            }
-            if member.is_null() {
-                return Err(self.invalid("node has a member that is null"));
-            }
-            if name != "content" && holds_nul(member) {
-                return Err(self.invalid("node holds the character U+0000"));
-            }
-        }
-        let name = members.get("type").and_then(Value::as_str).unwrap_or("");
-        let Some(spec) = node_spec(name) else {
-            return Err(self.invalid("node type is not on the allowlist"));
-        };
-        if !allowed.contains(&name) {
-            return Err(self.invalid("node may not stand here"));
-        }
+        let (name, spec, children) =
+            check_alone(value, allowed).map_err(|problem| self.invalid(problem))?;
         if name == "boardView" {
             self.board_views += 1;
         }
-        check_attributes(members.get("attrs"), spec.attrs)
-            .map_err(|problem| self.invalid(problem))?;
-        if name == "text" {
-            check_text(members).map_err(|problem| self.invalid(problem))?;
-        } else if members.contains_key("text") || members.contains_key("marks") {
-            return Err(self.invalid("node other than text has text or marks"));
-        }
-        let children = match members.get("content") {
-            None => &[][..],
-            Some(Value::Array(children)) => children.as_slice(),
-            Some(_) => return Err(self.invalid("content is not a list")),
-        };
-        if children.len() < spec.min_children {
-            return Err(self.invalid("node has too few children"));
-        }
-        if !children.is_empty() && spec.children.is_empty() {
-            return Err(self.invalid("node may have no content"));
-        }
-        if matches!(name, "listItem" | "taskItem")
-            && children.first().and_then(|child| child.get("type"))
-                != Some(&Value::from("paragraph"))
-        {
-            return Err(self.invalid("list item does not start with a paragraph"));
-        }
-        if name == "codeBlock" && children.iter().any(|child| child.get("marks").is_some()) {
-            return Err(self.invalid("text of a code block has marks"));
-        }
-        if name == "details" && !is_details_pair(children) {
-            return Err(self.invalid("toggle does not hold a summary and then a content"));
-        }
+        check_children(name, spec, children).map_err(|problem| self.invalid(problem))?;
         for (index, child) in children.iter().enumerate() {
             self.path.push(index);
             self.node(child, depth + 1, spec.children)?;
@@ -472,6 +423,124 @@ impl Walk {
         }
         Ok(())
     }
+}
+
+/// Checks one node by itself, what is inside it aside: its members, its kind and where
+/// it stands (`allowed`), its attributes, and the text and the marks of a text. Gives
+/// its kind, the rule of its kind and its children, for [`check_children`].
+fn check_alone<'v>(
+    value: &'v Value,
+    allowed: &[&str],
+) -> Result<(&'v str, NodeSpec, &'v [Value]), &'static str> {
+    let Some(members) = value.as_object() else {
+        return Err("node is not an object");
+    };
+    for (name, member) in members {
+        if !NODE_MEMBERS.contains(&name.as_str()) {
+            return Err("node has a member other than type, attrs, content, marks and text");
+        }
+        if member.is_null() {
+            return Err("node has a member that is null");
+        }
+        if name != "content" && holds_nul(member) {
+            return Err("node holds the character U+0000");
+        }
+    }
+    let name = members.get("type").and_then(Value::as_str).unwrap_or("");
+    let Some(spec) = node_spec(name) else {
+        return Err("node type is not on the allowlist");
+    };
+    if !allowed.contains(&name) {
+        return Err("node may not stand here");
+    }
+    check_attributes(members.get("attrs"), spec.attrs)?;
+    if name == "text" {
+        check_text(members)?;
+    } else if members.contains_key("text") || members.contains_key("marks") {
+        return Err("node other than text has text or marks");
+    }
+    let children = match members.get("content") {
+        None => &[][..],
+        Some(Value::Array(children)) => children.as_slice(),
+        Some(_) => return Err("content is not a list"),
+    };
+    Ok((name, spec, children))
+}
+
+/// Checks the children of a node of the kind `name` against its rule, each by its kind
+/// alone: how many it has, and which comes first or may stand in it.
+fn check_children(name: &str, spec: NodeSpec, children: &[Value]) -> Result<(), &'static str> {
+    if children.len() < spec.min_children {
+        return Err("node has too few children");
+    }
+    if !children.is_empty() && spec.children.is_empty() {
+        return Err("node may have no content");
+    }
+    if matches!(name, "listItem" | "taskItem")
+        && children.first().and_then(|child| child.get("type")) != Some(&Value::from("paragraph"))
+    {
+        return Err("list item does not start with a paragraph");
+    }
+    if name == "codeBlock" && children.iter().any(|child| child.get("marks").is_some()) {
+        return Err("text of a code block has marks");
+    }
+    if name == "details" && !is_details_pair(children) {
+        return Err("toggle does not hold a summary and then a content");
+    }
+    Ok(())
+}
+
+/// The rule of a kind of node, for what judges a node once what is inside it is judged
+/// (the repair of a Y document): which kinds may stand directly in it, and how few.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct NodeRule {
+    /// The kinds of node allowed directly inside; empty for a leaf.
+    pub children: &'static [&'static str],
+    /// The fewest children the node has.
+    pub min_children: usize,
+    /// Whether the kind has attributes on the allowlist.
+    pub has_attributes: bool,
+}
+
+/// The rule of the kind of node `name`, `None` for a kind that is not on the allowlist.
+#[must_use]
+pub fn node_rule(name: &str) -> Option<NodeRule> {
+    node_spec(name).map(|spec| NodeRule {
+        children: spec.children,
+        min_children: spec.min_children,
+        has_attributes: !spec.attrs.is_empty(),
+    })
+}
+
+/// Checks the attributes of a node of the kind `name` by themselves, as the check of a
+/// document checks them: each on the list for the kind and allowed there, every one it
+/// requires given, and no U+0000 in a name or a value.
+///
+/// # Errors
+///
+/// Returns what is wrong, as a refused document says it
+/// ([`BodyError::InvalidNode`]'s problem).
+pub fn check_node_attributes(name: &str, attrs: Option<&Value>) -> Result<(), &'static str> {
+    let Some(spec) = node_spec(name) else {
+        return Err("node type is not on the allowlist");
+    };
+    if attrs.is_some_and(holds_nul) {
+        return Err("node holds the character U+0000");
+    }
+    check_attributes(attrs, spec.attrs)
+}
+
+/// Checks a text node by itself, as the check of a document checks one in a line: its
+/// members, its text and its marks.
+///
+/// # Errors
+///
+/// Returns what is wrong, as a refused document says it
+/// ([`BodyError::InvalidNode`]'s problem).
+pub fn check_text_node(node: &Value) -> Result<(), &'static str> {
+    let (name, spec, children) = check_alone(node, &["text"])?;
+    check_children(name, spec, children)
 }
 
 /// Whether the children of a toggle are its two parts, in their order, and nothing else.
@@ -695,5 +764,67 @@ mod tests {
         ] {
             assert!(!is_file_id(refused), "{refused:?}");
         }
+    }
+
+    /// What `Body::parse` says of a document holding `node` alone where a node of its
+    /// kind stands.
+    fn parses(node: &Value) -> bool {
+        let line = node["type"] == "text" || INLINE.contains(&node["type"].as_str().unwrap_or(""));
+        let block = if line {
+            serde_json::json!({"type": "paragraph", "content": [node]})
+        } else {
+            node.clone()
+        };
+        crate::Body::parse(serde_json::json!({"type": "doc", "content": [block]})).is_ok()
+    }
+
+    #[test]
+    fn a_node_alone_passes_as_it_passes_in_a_document() {
+        let nodes = [
+            serde_json::json!({"type": "text", "text": "a"}),
+            serde_json::json!({"type": "text", "text": ""}),
+            serde_json::json!({"type": "text", "text": "a\u{0}"}),
+            serde_json::json!({"type": "text", "text": "a", "marks": [{"type": "bold"}, {"type": "bold"}]}),
+            serde_json::json!({"type": "text", "text": "a", "marks": [{"type": "link", "attrs": {"href": "/x"}}]}),
+            serde_json::json!({"type": "text", "text": "a", "marks": [{"type": "link", "attrs": {"href": "javascript:x"}}]}),
+            serde_json::json!({"type": "text", "text": "a", "attrs": {}}),
+            serde_json::json!({"type": "text", "text": "a", "content": []}),
+            serde_json::json!({"type": "text", "text": "a", "extra": 1}),
+            serde_json::json!({"type": "image", "attrs": {"fileId": "a.png", "alt": "fine"}}),
+            serde_json::json!({"type": "image", "attrs": {"fileId": "a.png", "alt": "a".repeat(1001)}}),
+            serde_json::json!({"type": "image", "attrs": {"fileId": "a\u{0}.png"}}),
+            serde_json::json!({"type": "image", "attrs": {"fileId": "a.png", "width": 3}}),
+            serde_json::json!({"type": "image", "attrs": []}),
+            serde_json::json!({"type": "image"}),
+            serde_json::json!({"type": "mention", "attrs": {"userId": "01930000-0000-7000-8000-00000000c001"}}),
+            serde_json::json!({"type": "inlineMath", "attrs": {"latex": ""}}),
+            serde_json::json!({"type": "blockMath", "attrs": {"latex": "x"}}),
+            serde_json::json!({"type": "callout", "attrs": {"tone": "loud"}, "content": [{"type": "paragraph"}]}),
+            serde_json::json!({"type": "heading", "attrs": {"level": 2}}),
+            serde_json::json!({"type": "heading", "attrs": {"level": 2.5}}),
+        ];
+        for node in nodes {
+            let name = node["type"].as_str().expect("a type");
+            let alone = if name == "text" {
+                check_text_node(&node).is_ok()
+            } else {
+                check_node_attributes(name, node.get("attrs")).is_ok()
+            };
+            assert_eq!(alone, parses(&node), "{node}");
+        }
+        assert!(check_text_node(&serde_json::json!({"type": "hardBreak"})).is_err());
+        assert!(check_node_attributes("sparkle", None).is_err());
+    }
+
+    #[test]
+    fn the_rule_of_a_kind_is_what_the_check_of_a_document_holds_it_to() {
+        for name in body_node_types().chain(["doc", "listItem", "taskItem"]) {
+            let spec = node_spec(name).unwrap_or_else(|| panic!("{name} has a rule"));
+            let rule = node_rule(name).unwrap_or_else(|| panic!("{name} has a rule"));
+            assert_eq!(rule.children, spec.children, "{name}");
+            assert_eq!(rule.min_children, spec.min_children, "{name}");
+            assert_eq!(rule.has_attributes, !spec.attrs.is_empty(), "{name}");
+        }
+        assert_eq!(node_rule("sparkle"), None);
     }
 }

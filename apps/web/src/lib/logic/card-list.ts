@@ -12,7 +12,7 @@ export type ViewCardContext = Pick<
 
 /**
  * Stage 1: cards of a view filtered by `view.filter` and sorted by `view.sort`
- * / `view.cardOrder`, independent of transient `searchText` (§1.2.4).
+ * or else in the board's manual order, independent of transient `searchText` (§1.2.4).
  */
 export function filteredCardsOfView(
   cards: readonly Card[],
@@ -26,7 +26,6 @@ export function filteredCardsOfView(
     ...context,
     templates,
     sort: view.sort,
-    cardOrder: view.cardOrder,
   });
 }
 

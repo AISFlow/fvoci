@@ -2,6 +2,7 @@
 //! removes.
 
 use super::*;
+use fvoci_store::testing::time_sql;
 
 /// Deleting and restoring a board moves its blocks to the trash and back with it.
 #[tokio::test]
@@ -407,7 +408,10 @@ async fn undelete_container_brings_back_the_membership_of_a_user_who_was_deactiv
         .expect("the board is deleted");
     common::execute_raw(
         &test.database_connection(),
-        &format!("UPDATE users SET deleted_at = 1700000000000 WHERE id = '{deactivated_id}'"),
+        &format!(
+            "UPDATE users SET deleted_at = {} WHERE id = '{deactivated_id}'",
+            time_sql(1_700_000_000_000)
+        ),
     )
     .await;
     test.get_user_by_id(&deactivated_id)

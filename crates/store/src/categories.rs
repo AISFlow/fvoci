@@ -8,7 +8,7 @@ use std::collections::HashSet;
 use fvoci_model::{Category, CategoryPatch, CategoryType};
 
 use crate::Store;
-use crate::db::{FromRow, Id, Row, Scope};
+use crate::db::{FromRow, Id, Row, Scope, Time};
 use crate::error::StoreError;
 
 /// The distance between the sort orders of consecutive categories. Categories are listed
@@ -75,7 +75,7 @@ impl Store {
         self.with_write_conn(async |scope| {
             let mut sql = scope.sql("UPDATE categories SET ");
             sql.push_bind("name = ", &category.name)
-                .push_bind(", updated_at = ", category.updated_at)
+                .push_bind(", updated_at = ", Time(category.updated_at))
                 .push_bind(", collapsed = ", category.collapsed)
                 .push_bind(" WHERE id = ", Id(&category.id));
             scope.execute(sql).await?;
@@ -144,7 +144,7 @@ impl Store {
             category.validate()?;
             let mut sql = scope.sql("UPDATE categories SET name = ");
             sql.bind(&category.name)
-                .push_bind(", updated_at = ", category.updated_at)
+                .push_bind(", updated_at = ", Time(category.updated_at))
                 .push_bind(", collapsed = ", category.collapsed)
                 .push_bind(" WHERE id = ", Id(&category.id))
                 .push_bind(" AND user_id = ", Id(user_id))
@@ -221,8 +221,8 @@ impl FromRow for Category {
             name: row.text(1)?,
             user_id: row.id(2)?,
             workspace_id: row.id(3)?,
-            created_at: row.int(4)?,
-            updated_at: row.int(5)?,
+            created_at: row.time(4)?,
+            updated_at: row.time(5)?,
             // A category that exists is not deleted.
             deleted_at: None,
             collapsed: row.bool(6)?,
@@ -266,8 +266,8 @@ pub(crate) async fn create_category(
         .push_bind(", ", &category.name)
         .push_bind(", ", Id(&category.user_id))
         .push_bind(", ", Id(&category.workspace_id))
-        .push_bind(", ", category.created_at)
-        .push_bind(", ", category.updated_at)
+        .push_bind(", ", Time(category.created_at))
+        .push_bind(", ", Time(category.updated_at))
         .push_bind(", ", category.collapsed)
         .push_bind(", ", category.sort_order)
         .push_bind(", ", category.category_type.as_str())

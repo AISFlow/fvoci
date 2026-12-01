@@ -197,27 +197,95 @@ export async function precompressDirectory(directory: string): Promise<string[]>
   return written;
 }
 
+export interface AppChunkRecord {
+  /** Output path relative to `outDir`, e.g. `static/foo-0123456789abcdef.js`. */
+  fileName: string;
+  /** Module IDs bundled into the chunk. */
+  moduleIds: readonly string[];
+}
+
+/**
+ * Reports any JS chunk built from `src/` (excluding `\0` virtual and `?worker`
+ * wrapper shims) that failed to produce every compressed form (`.br`, `.zst`,
+ * `.gz`). WebKit over plain HTTP asks for `gzip`, and a tiny shared module
+ * whose output is smaller than gzip's 18-byte framing has no `.gz` written.
+ */
+export function missingAppChunkEncodings(
+  chunks: Iterable<AppChunkRecord>,
+  srcDirectory: string,
+  outputDir: string,
+  emittedFiles: ReadonlySet<string>,
+  written: ReadonlySet<string>,
+): string[] {
+  const normalizedSrc = srcDirectory.replaceAll('\\', '/');
+  const srcPrefix = normalizedSrc.endsWith('/') ? normalizedSrc : `${normalizedSrc}/`;
+  const problems: string[] = [];
+  for (const chunk of chunks) {
+    if (!chunk.fileName.endsWith('.js')) continue;
+    const fullPath = path.join(outputDir, chunk.fileName);
+    // Vite removes empty CSS-only `.js` chunks (e.g. dynamic `.css` imports) before writing files.
+    if (!emittedFiles.has(fullPath)) continue;
+    const fromAppSrc = chunk.moduleIds.some((rawId) => {
+      if (rawId.startsWith('\0') || rawId.includes('?')) return false;
+      return rawId.replaceAll('\\', '/').startsWith(srcPrefix);
+    });
+    if (!fromAppSrc) continue;
+    const missing = ENCODINGS.map((encoding) => encoding.extension).filter(
+      (extension) => !written.has(fullPath + extension),
+    );
+    if (missing.length > 0) {
+      problems.push(`${chunk.fileName} (missing ${missing.join(', ')})`);
+    }
+  }
+  return problems.sort();
+}
+
 /**
  * Writes the compressed forms of the files under `static/` (see
- * `precompressDirectory`).
+ * `precompressDirectory`), and fails the build if any `src/` JS chunk was too
+ * small to produce all three compressed forms.
  *
  * `index.html` is left alone: the server fills the base URL into it on every
  * request and never sends a file from disk for it.
  */
 export function precompress(): Plugin {
+  const chunks: AppChunkRecord[] = [];
   return {
     name: 'fvoci:precompress',
     apply: 'build',
+    generateBundle(_options, bundle) {
+      chunks.length = 0;
+      for (const item of Object.values(bundle)) {
+        if (item.type === 'chunk') {
+          chunks.push({ fileName: item.fileName, moduleIds: item.moduleIds });
+        }
+      }
+    },
     async closeBundle() {
       const started = performance.now();
-      const staticDirectory = path.join(outputDirectory(this), 'static');
+      const outDir = outputDirectory(this);
+      const staticDirectory = path.join(outDir, 'static');
       // As above: nothing to do after a build that wrote nothing.
       if (!existsSync(staticDirectory)) return;
+      const emitted = new Set(await walk(staticDirectory));
       const written = await precompressDirectory(staticDirectory);
       const extensions = ENCODINGS.map((encoding) => encoding.extension).join('/');
       this.info(
         `precompress: wrote ${written.length} ${extensions} files in ${Math.round(performance.now() - started)} ms`,
       );
+      const srcDirectory = path.resolve(this.environment.config.root, 'src');
+      const missing = missingAppChunkEncodings(
+        chunks,
+        srcDirectory,
+        outDir,
+        emitted,
+        new Set(written),
+      );
+      if (missing.length > 0) {
+        this.error(
+          `app JS chunks too small to produce all compressed forms (${extensions}); merge tiny shared leaf modules in vite.config.ts:\n  ${missing.join('\n  ')}`,
+        );
+      }
     },
   };
 }

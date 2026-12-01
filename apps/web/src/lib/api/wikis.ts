@@ -9,12 +9,7 @@
  */
 import type { DocNode } from '../editor/schema.ts';
 import type { Container } from '../logic/wire.ts';
-import {
-  BackendError,
-  type BodyWrite,
-  type Comment,
-  type CommentVersion,
-} from '../state/backend.ts';
+import type { BodyWrite, Comment, CommentVersion } from '../state/backend.ts';
 import type { WithReactions } from '../state/reaction-types.ts';
 import type { DeletedItem, Paging } from '../state/trash-reads.ts';
 import { BlockTurns } from '../state/write.ts';
@@ -29,15 +24,9 @@ import type {
 } from '../state/wiki-types.ts';
 
 import { ServerPageVersions } from './body-versions.ts';
-import {
-  bodyOf,
-  containerOf,
-  commentOf,
-  commentVersionOf,
-  wireBody,
-  type Schemas,
-} from './convert.ts';
+import { bodyOf, containerOf, wireBody, type Schemas } from './convert.ts';
 import type { RequestOptions } from './http.ts';
+import { ServerItemComments } from './item-comments.ts';
 import { withReactions } from './reactions.ts';
 import type { WorkspacePath } from './requests.ts';
 
@@ -132,6 +121,7 @@ export class ServerWikis implements Wikis {
   /** Keeps the workspace of each wiki read, for the paths under it. */
   readonly #learn: (wikis: readonly Schemas['Container'][]) => void;
   readonly #turns = new BlockTurns();
+  readonly #comments: ServerItemComments;
 
   readonly bodyVersions: ServerPageVersions<WikiPageDetail>;
 
@@ -139,6 +129,14 @@ export class ServerWikis implements Wikis {
     this.#request = request;
     this.#learn = learn;
     this.bodyVersions = new ServerPageVersions(request, pageDetailOf);
+    this.#comments = new ServerItemComments(request, this.#turns, {
+      list: '/wikis/{wikiId}/pages/{pageId}/comments',
+      one: '/wikis/{wikiId}/pages/{pageId}/comments/{commentId}',
+      restore: '/wikis/{wikiId}/pages/{pageId}/comments/{commentId}/restore',
+      versions: '/wikis/{wikiId}/pages/{pageId}/comments/{commentId}/versions',
+      containerKey: 'wikiId',
+      itemKey: 'pageId',
+    });
   }
 
   async wikis(workspaceId: string): Promise<Container[]> {
@@ -247,23 +245,12 @@ export class ServerWikis implements Wikis {
     );
   }
 
-  async comments(wikiId: string, pageId: string): Promise<WithReactions<Comment>[]> {
-    const blocks = await this.#request<Schemas['CommentWithReactions'][]>(
-      '/wikis/{wikiId}/pages/{pageId}/comments',
-      { wikiId, pageId },
-    );
-    return blocks.map((block) => withReactions(commentOf(block), block));
+  comments(wikiId: string, pageId: string): Promise<WithReactions<Comment>[]> {
+    return this.#comments.comments(wikiId, pageId);
   }
 
-  async createComment(wikiId: string, pageId: string, body: DocNode): Promise<Comment> {
-    const request: Schemas['NewPageComment'] = { body: wireBody(body) };
-    return commentOf(
-      await this.#request<Schemas['Block']>(
-        '/wikis/{wikiId}/pages/{pageId}/comments',
-        { wikiId, pageId },
-        { method: 'POST', json: request },
-      ),
-    );
+  createComment(wikiId: string, pageId: string, body: DocNode): Promise<Comment> {
+    return this.#comments.createComment(wikiId, pageId, body);
   }
 
   patchComment(
@@ -272,51 +259,18 @@ export class ServerWikis implements Wikis {
     commentId: string,
     write: BodyWrite,
   ): Promise<Comment> {
-    if (!write.body) {
-      return Promise.reject(new BackendError(400, { detail: 'a comment has a text' }));
-    }
-    const request: Schemas['PageCommentPatch'] = {
-      body: wireBody(write.body),
-      readAt: write.readAt,
-    };
-    return this.#turns.run(commentId, async () =>
-      commentOf(
-        await this.#request<Schemas['Block']>(
-          '/wikis/{wikiId}/pages/{pageId}/comments/{commentId}',
-          { wikiId, pageId, commentId },
-          { method: 'PATCH', json: request },
-        ),
-      ),
-    );
+    return this.#comments.patchComment(wikiId, pageId, commentId, write);
   }
 
-  async deleteComment(wikiId: string, pageId: string, commentId: string): Promise<void> {
-    await this.#request(
-      '/wikis/{wikiId}/pages/{pageId}/comments/{commentId}',
-      { wikiId, pageId, commentId },
-      { method: 'DELETE' },
-    );
+  deleteComment(wikiId: string, pageId: string, commentId: string): Promise<void> {
+    return this.#comments.deleteComment(wikiId, pageId, commentId);
   }
 
-  async restoreComment(wikiId: string, pageId: string, commentId: string): Promise<Comment> {
-    return commentOf(
-      await this.#request<Schemas['Block']>(
-        '/wikis/{wikiId}/pages/{pageId}/comments/{commentId}/restore',
-        { wikiId, pageId, commentId },
-        { method: 'POST' },
-      ),
-    );
+  restoreComment(wikiId: string, pageId: string, commentId: string): Promise<Comment> {
+    return this.#comments.restoreComment(wikiId, pageId, commentId);
   }
 
-  async commentVersions(
-    wikiId: string,
-    pageId: string,
-    commentId: string,
-  ): Promise<CommentVersion[]> {
-    const versions = await this.#request<Schemas['CommentVersion'][]>(
-      '/wikis/{wikiId}/pages/{pageId}/comments/{commentId}/versions',
-      { wikiId, pageId, commentId },
-    );
-    return versions.map(commentVersionOf);
+  commentVersions(wikiId: string, pageId: string, commentId: string): Promise<CommentVersion[]> {
+    return this.#comments.commentVersions(wikiId, pageId, commentId);
   }
 }

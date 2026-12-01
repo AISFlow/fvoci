@@ -7,7 +7,7 @@ use fvoci_model::{Session, User, new_id};
 use fvoci_store::{ConfirmedPassword, Store, StoreError};
 
 use crate::common;
-use crate::tenancy_sources::rust_sources;
+use crate::tenancy_sources::{compiled_lines, rust_sources};
 
 /// A time in milliseconds that the tests count from.
 const T0: i64 = 1_800_000_000_000;
@@ -150,7 +150,7 @@ async fn a_session_confirms_the_password_that_is_still_its_accounts() {
 async fn confirmed_of(test: &common::TestStore, user_id: &str) -> usize {
     let query = format!(
         "SELECT CAST(id AS TEXT) FROM sessions WHERE user_id = '{user_id}' \
-         AND password_confirmed_at <> 0"
+         AND password_confirmed_at IS NOT NULL"
     );
     let confirmed = test.system().texts_unchecked(&query).await;
     confirmed.expect("read").len()
@@ -226,8 +226,9 @@ fn names_column(line: &str) -> bool {
 
 /// One statement sets what a session confirmed: the column is named by one constant
 /// of one file, which is read wherever a session is and written by one `UPDATE`. A
-/// session is stored without it. A file whose tests are a file of their own
-/// (`mod tests;`) is read to its end.
+/// session is stored without it. A file is read to its end, but for its comments and
+/// the unit tests it holds (`mod tests { ... }` under `#[cfg(test)]`): what follows
+/// them, and a module of tests a server compiles, are read as well.
 #[test]
 fn what_a_session_confirmed_is_set_by_one_statement() {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -256,11 +257,9 @@ fn what_a_session_confirmed_is_set_by_one_statement() {
             .to_string_lossy()
             .replace('\\', "/");
         let text = std::fs::read_to_string(&file).expect("a source file");
-        let code = text
-            .lines()
-            .take_while(|line| !line.trim_start().starts_with("mod tests {"))
-            .map(str::trim)
-            .filter(|line| !line.starts_with("//"));
+        // What a server compiles of the file, read as `tenancy_sources.rs` reads it: all
+        // but its comments and its inline unit tests, the code after those as well.
+        let code = compiled_lines(&text).map(str::trim);
         for line in code {
             // In the text of a statement: by its name, or by the constant that is it.
             if names_column(line) || line.contains("CONFIRMED_COLUMN") {

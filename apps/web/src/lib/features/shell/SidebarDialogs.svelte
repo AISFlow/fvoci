@@ -1,19 +1,23 @@
 <!--
   Dialogs owned by `Sidebar.svelte`: workspace people, container trash, category
   naming, deletion confirmation, and cross-workspace container copy.
+  Heavy dialogs load on demand when their `open` state becomes `true`.
 -->
 <script lang="ts">
   import ConfirmDialog from '$lib/components/confirm/ConfirmDialog.svelte';
+  import LazyDialog from '$lib/components/lazy-dialog/LazyDialog.svelte';
   import { m } from '$lib/i18n/paraglide/messages.js';
   import type { Container } from '$lib/logic/wire.ts';
   import type { Category, PeopleAccess, Trash, Workspace } from '$lib/state/index.ts';
 
-  import CategoryNameDialog from './CategoryNameDialog.svelte';
-  import CopyToWorkspaceDialog from './CopyToWorkspaceDialog.svelte';
-  import PeopleDialog from './PeopleDialog.svelte';
+  import {
+    categoryNameDialogChunk,
+    copyToWorkspaceDialogChunk,
+    peopleDialogChunk,
+    trashDialogChunk,
+  } from './dialog-chunks.ts';
   import { shownTitle } from './shown-title.ts';
   import type { SidebarAsked } from './sidebar-actions.ts';
-  import TrashDialog from './TrashDialog.svelte';
 
   interface Props {
     workspace: Workspace;
@@ -49,37 +53,48 @@
     onCopiedToWorkspace,
   }: Props = $props();
 
-  const askedKind = $derived(
-    asked?.kind === 'container' ? (asked.container.kind ?? 'board') : undefined,
-  );
+  const askedKind = $derived(asked?.kind === 'container' ? asked.container.kind : undefined);
   const titleOf = shownTitle;
 </script>
 
 {#if access}
-  <PeopleDialog
-    bind:open={peopleOpen}
-    {workspace}
-    people={access.people}
-    inviteLink={access.inviteLink}
-  />
+  {@const currentAccess = access}
+  <LazyDialog chunk={peopleDialogChunk} bind:open={peopleOpen}>
+    {#snippet children(PeopleDialog)}
+      <PeopleDialog
+        bind:open={peopleOpen}
+        {workspace}
+        people={currentAccess.people}
+        inviteLink={currentAccess.inviteLink}
+      />
+    {/snippet}
+  </LazyDialog>
 {/if}
 
-<TrashDialog
-  bind:open={trashOpen}
-  {trash}
-  {workspace}
-  title={m.shell_trash()}
-  description={m.shell_trash_boards_retention({ days: workspace.trashRetentionDays })}
-  untitled={m['Sidebar.untitled-board']()}
-  testId="board-trash"
-/>
+<LazyDialog chunk={trashDialogChunk} bind:open={trashOpen}>
+  {#snippet children(TrashDialog)}
+    <TrashDialog
+      bind:open={trashOpen}
+      {trash}
+      {workspace}
+      title={m.shell_trash()}
+      description={m.shell_trash_boards_retention({ days: workspace.trashRetentionDays })}
+      untitled={m['Sidebar.untitled-board']()}
+      testId="board-trash"
+    />
+  {/snippet}
+</LazyDialog>
 
-<CategoryNameDialog
-  bind:open={namingOpen}
-  mode={naming.mode}
-  initial={naming.mode === 'rename' ? naming.category.name : ''}
-  onSubmit={onSubmitName}
-/>
+<LazyDialog chunk={categoryNameDialogChunk} bind:open={namingOpen}>
+  {#snippet children(CategoryNameDialog)}
+    <CategoryNameDialog
+      bind:open={namingOpen}
+      mode={naming.mode}
+      initial={naming.mode === 'rename' ? naming.category.name : ''}
+      onSubmit={onSubmitName}
+    />
+  {/snippet}
+</LazyDialog>
 
 <ConfirmDialog
   bind:open={askOpen}
@@ -110,9 +125,13 @@
   onConfirm={onConfirmDelete}
 />
 
-<CopyToWorkspaceDialog
-  bind:open={copyOpen}
-  {workspace}
-  container={copyingContainer}
-  onCopied={onCopiedToWorkspace}
-/>
+<LazyDialog chunk={copyToWorkspaceDialogChunk} bind:open={copyOpen}>
+  {#snippet children(CopyToWorkspaceDialog)}
+    <CopyToWorkspaceDialog
+      bind:open={copyOpen}
+      {workspace}
+      container={copyingContainer}
+      onCopied={onCopiedToWorkspace}
+    />
+  {/snippet}
+</LazyDialog>

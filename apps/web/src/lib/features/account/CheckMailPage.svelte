@@ -7,6 +7,7 @@
 -->
 <script lang="ts">
   import { m } from '$lib/i18n/paraglide/messages.js';
+  import { nameWindow } from '$lib/layout/window-title.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
 
   import ResendLink from './ResendLink.svelte';
@@ -21,6 +22,8 @@
   }
 
   let { email, onResend, onSignUpAgain }: Props = $props();
+
+  nameWindow(() => [m.verify_check_title()]);
 
   /** Takes the reader to what replaced the form they were on. */
   function focused(heading: HTMLElement): void {

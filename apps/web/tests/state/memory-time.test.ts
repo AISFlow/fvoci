@@ -31,7 +31,6 @@ async function makeBoard(backend: MemoryBackend, workspaceId: string) {
         collapsedGroups: [],
         shownProperties: [],
         visibleGroups: [],
-        cardOrder: [],
         columnWidths: {},
         columnCalculations: {},
         groupCalculations: {},
@@ -116,6 +115,34 @@ describe('MemoryTime parity with server rules', () => {
 
     const exact = await backend.time.listTimeEntries({ from: 1000, to: 1000 });
     expect(exact.entries.map((e) => e.id)).toEqual([e1.id]);
+  });
+
+  it('holds every entry that meets the window and counts its part in it, as the server does', async () => {
+    const { backend } = makeEnv();
+    const over = await backend.time.createTimeEntry({
+      kind: 'study',
+      startedAt: 1000,
+      endedAt: 9000,
+      note: 'over the start',
+    });
+    await backend.time.createTimeEntry({ kind: 'work', startedAt: 1000, endedAt: 2000 });
+    const running = await backend.time.startTimeEntry({ kind: 'lecture' });
+
+    const window = await backend.time.listTimeEntries({ from: 5000, to: 6999 });
+    expect(window.entries.map((e) => e.id)).toEqual([over.id]);
+    expect(window.summary.byKind.study).toBe(2000);
+    expect(window.summary.byKind.work).toBe(0);
+
+    // A window still to come holds no running timer.
+    const later = running.entry.startedAt + 3_600_000;
+    const ahead = await backend.time.listTimeEntries({ from: later, to: later + 1000 });
+    expect(ahead.summary.count).toBe(0);
+    // One that began after it started, by now (the clock moves on), does.
+    const since = await backend.time.listTimeEntries({
+      from: running.entry.startedAt + 1,
+      to: running.entry.startedAt + 3_600_000,
+    });
+    expect(since.entries.map((e) => e.id)).toEqual([running.entry.id]);
   });
 
   it('rejects invalid ranges, re-opening stopped entries, templates, chapters, and preserves deleted target snapshots', async () => {

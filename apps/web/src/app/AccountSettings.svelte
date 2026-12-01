@@ -2,7 +2,8 @@
   The part of the settings that is the reader's account, where the features
   of the account meet: its address, the sign-ins connected to it, the
   personal API tokens it gives agents, leaving an organization, and deleting
-  it. A session that is over is told as everywhere (`signedIn`).
+  it; under them, the pages of the server's terms, where it names them. A
+  session that is over is told as everywhere (`signedIn`).
 
   Left, an organization's workspaces are not among the reader's any more: the
   page goes from one of them to the workspace it would start in
@@ -13,6 +14,7 @@
   import { onMount } from 'svelte';
 
   import AccountDeletion from '$lib/features/account/AccountDeletion.svelte';
+  import LegalLinks from '$lib/features/account/LegalLinks.svelte';
   import ApiTokensSection from '$lib/features/account/ApiTokensSection.svelte';
   import { tokenWorkspaces } from '$lib/features/account/api-tokens.ts';
   import LinkedSignIns from '$lib/features/account/LinkedSignIns.svelte';
@@ -150,3 +152,7 @@
     {onDelete}
   />
 {/if}
+<!-- Pages that cannot be read are not linked: nothing here depends on them. -->
+{#await account.legalLinks().catch(() => ({})) then links}
+  <LegalLinks {links} align="start" class="border-t pt-4" />
+{/await}

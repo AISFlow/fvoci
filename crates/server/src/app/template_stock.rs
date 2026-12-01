@@ -13,6 +13,7 @@ use tokio::time::Instant;
 use super::App;
 use super::templates::NotStored;
 use crate::error::AppError;
+use crate::metrics::{Job, JobOutcome};
 use crate::scheduler::RecurringTask;
 
 /// How long after one attempt to store the owed templates the recurring task makes the
@@ -81,9 +82,18 @@ impl App {
     }
 
     /// Stores the built-in templates if they are owed, after any attempt under way.
-    /// Returns whether nothing is owed any more.
+    /// Returns whether nothing is owed any more. It is what the recurring task does,
+    /// and is counted as a run of the job `restock_templates`: done if nothing is owed
+    /// afterwards, failed if the file storage still did not take them.
     pub async fn restock_templates(&self) -> bool {
-        self.restock(Duration::ZERO).await
+        let stocked = self.restock(Duration::ZERO).await;
+        let outcome = if stocked {
+            JobOutcome::Done
+        } else {
+            JobOutcome::Failed
+        };
+        self.metrics().job_ran(Job::RestockTemplates, outcome);
+        stocked
     }
 
     /// Starts an attempt to store the owed templates in the background, for a request

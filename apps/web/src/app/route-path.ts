@@ -4,6 +4,7 @@
  */
 import { readBasePath } from '$lib/chunk-reload.svelte.ts';
 import { buildUrl, type ContainerPlace } from '$lib/logic/urls.ts';
+import { assertNeverContainerKind } from '$lib/logic/wire.ts';
 
 export { readBasePath };
 
@@ -354,11 +355,19 @@ export function settled(target: RouteTarget): Route {
 
 /** The route of a board, wiki, diary or course (`kind`). */
 export function placeRoute(container: ContainerPlace): Route {
-  const { workspaceId, id } = container;
-  if (container.kind === 'wiki') return { kind: 'wiki', workspaceId, wikiId: id };
-  if (container.kind === 'diary') return { kind: 'diary', workspaceId, diaryId: id };
-  if (container.kind === 'course') return { kind: 'course', workspaceId, courseId: id };
-  return { kind: 'board', workspaceId, boardId: id };
+  const { workspaceId, id, kind } = container;
+  switch (kind) {
+    case 'board':
+      return { kind: 'board', workspaceId, boardId: id };
+    case 'wiki':
+      return { kind: 'wiki', workspaceId, wikiId: id };
+    case 'diary':
+      return { kind: 'diary', workspaceId, diaryId: id };
+    case 'course':
+      return { kind: 'course', workspaceId, courseId: id };
+    default:
+      return assertNeverContainerKind(kind);
+  }
 }
 
 function encodeParts(parts: readonly (string | undefined)[]): string[] {

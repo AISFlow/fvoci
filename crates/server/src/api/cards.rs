@@ -3,8 +3,8 @@
 use axum::body::Bytes;
 use axum::extract::Path;
 use fvoci_model::{
-    Block, BlockType, BodyVersion, BodyVersionContent, Card, CardPatch, CardWithReactions,
-    CompactCard, KeptBodyVersion,
+    Block, BlockType, BodyVersion, BodyVersionContent, Card, CardPatch, CardPreviewEntry,
+    CardWithReactions, CompactCard, KeptBodyVersion,
 };
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -139,6 +139,7 @@ pub(crate) enum CardsOfPage {
 pub(super) fn routes() -> OpenApiRouter<App> {
     OpenApiRouter::new()
         .routes(routes!(handle_create_card, handle_get_cards))
+        .routes(routes!(handle_get_card_previews))
         .routes(routes!(handle_get_card, handle_patch_card))
         .routes(routes!(handle_get_card_by_number))
         .routes(routes!(
@@ -199,6 +200,12 @@ pub(super) async fn card_reached(
 /// `dueDatePropertyId`: elsewhere 400 at `/recurrence` with reason
 /// `recurrence_needs_board_rules`.
 /// A template keeps its recurrence and makes no next card.
+///
+/// A board has at most 10000 cards that are no templates (sub-cards counted, those in
+/// the trash not): one more is 400 with the reason `too_many_cards` and the `limit`, as
+/// is the completion of a card that repeats whose next card would be one more. A template
+/// is not counted, so a full board still takes one. A new card that comes without an
+/// `order` goes last in the board's manual order.
 ///
 /// The value of a card relation property (of the `type` `relation`) is `null` or a list
 /// of relation link objects (`{"card": "<cardId>", "kind": "fs" | "ss" | "ff" | "sf",
@@ -333,6 +340,38 @@ async fn handle_get_cards(
         return Ok(json_response(&CardsOfPage::Compact(compact)));
     }
     Ok(json_response(&CardsOfPage::Whole(cards)))
+}
+
+/// What a gallery shows of the cards of a board
+///
+/// For whoever reads the board: of each card that is no template and whose body has an
+/// image or text, what `getCards` with `preview=true` gives as its `preview` (the file of
+/// the body's first image, which `getFile` gives, and the beginning of its text), and
+/// nothing else of the card. A card without either is left out. Oldest first, all of
+/// them at once: read from what was worked out of each body when it was stored, without
+/// reading a body.
+#[utoipa::path(
+    get,
+    path = "/w/{workspaceId}/boards/{boardId}/card-previews",
+    operation_id = "getBoardCardPreviews",
+    tag = tag::CARDS,
+    params(MemberWorkspaceId, BoardId),
+    responses((status = 200, description = "The previews of the board's cards.", body = Vec<CardPreviewEntry>)),
+)]
+async fn handle_get_card_previews(
+    Delegated(ws, ..): Delegated<Read, InWorkspace>,
+    Path((_, board_id)): Path<(String, String)>,
+) -> ApiResult {
+    require_container_permission(
+        &ws.app,
+        &ws.caller.user_id,
+        &board_id,
+        ContainerPermission::View,
+        "access denied to fetch cards",
+    )
+    .await?;
+    let previews = ws.app.card_previews(&board_id).await?;
+    Ok(json_response(&previews))
 }
 
 /// The cards of the board `board_id` that `query` chooses, as `getCards` describes

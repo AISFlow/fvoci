@@ -1,9 +1,10 @@
 <!--
   The bell of the top bar: how many notifications the reader has not read,
-  and, opened, the newest of them, the unread marked. One is a link to its
-  card or page: a plain click goes there (`onGo`, which marks it read), and
-  ⌘/Ctrl or a middle click opens it in a new tab as any link does. "Mark all
-  as read" marks those shown and what came before them.
+  and, opened, the newest of them, the unread marked (`NotificationBellPanel`,
+  loaded on first open). One is a link to its card or page: a plain click goes
+  there (`onGo`, which marks it read), and ⌘/Ctrl or a middle click opens it
+  in a new tab as any link does. "Mark all as read" marks those shown and what
+  came before them.
 
   The count and the list come from the inbox (`NotificationInbox`), which
   keeps them up to date while the page is open; the list is read when the
@@ -21,29 +22,28 @@
   K, the arrows, Enter, E, U, ⇧U: `inbox-keys.ts`); and every one read put
   away at once.
 -->
+<script lang="ts" module>
+  import { LazyChunk } from '$lib/chunk-reload.svelte.ts';
+
+  const panelChunk = new LazyChunk(() => import('./NotificationBellPanel.svelte'));
+</script>
+
 <script lang="ts">
-  import ArchiveIcon from '@lucide/svelte/icons/archive';
   import BellIcon from '@lucide/svelte/icons/bell';
-  import CalendarCheckIcon from '@lucide/svelte/icons/calendar-check';
   import XIcon from '@lucide/svelte/icons/x';
 
   import IconButton from '$lib/components/icon-button/IconButton.svelte';
+  import LazySurface from '$lib/components/lazy-dialog/LazySurface.svelte';
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { closeOnBack } from '$lib/layout/back.svelte.ts';
   import { pane } from '$lib/layout/room.svelte.ts';
-  import { relativeTime } from '$lib/logic/format.ts';
-  import { userDisplayName } from '$lib/logic/users.ts';
-  import type { InboxTab, NotificationInbox } from '$lib/state/notification-inbox.svelte.ts';
+  import type { NotificationInbox } from '$lib/state/notification-inbox.svelte.ts';
   import type { Notification } from '$lib/state/notification-types.ts';
   import { Button } from '$lib/ui/button/index.js';
   import * as Dialog from '$lib/ui/dialog/index.js';
   import * as Popover from '$lib/ui/popover/index.js';
 
-  import { listKeys } from './inbox-keys.ts';
-  import { bellLabel, notificationText, unreadBadge } from './notification-words.ts';
-  import NotificationRow from './NotificationRow.svelte';
-  import NotificationTabs from './NotificationTabs.svelte';
-  import type { RowActions } from './row-actions.ts';
+  import { bellLabel, unreadBadge } from './notification-words.ts';
 
   interface Props {
     inbox: NotificationInbox;
@@ -61,6 +61,11 @@
 
   /** The list as a sheet of the whole screen, as a narrow pane opens it. */
   let sheet = $state(false);
+  let open = $state(false);
+  let now = $state(Date.now());
+  let went = false;
+
+  const label = $derived(bellLabel(inbox.unread));
 
   // The back button closes the sheet, as the other dialogs: the page under it stays.
   closeOnBack(
@@ -70,23 +75,8 @@
     },
   );
 
-  let open = $state(false);
-  /** When the list was last shown: the times are written from it. */
-  let now = $state(Date.now());
-  /** Closed because a notification was gone to: the focus is the destination's, not the opener's. */
-  let went = false;
-
-  const label = $derived(bellLabel(inbox.unread));
-  const keysHintId = $props.id();
-
-  function nameOf(notification: Notification): string | undefined {
-    const actorId = notification.subject?.actorId;
-    const user = actorId ? inbox.people.get(actorId) : undefined;
-    return user ? userDisplayName(user) : undefined;
-  }
-
-  /** The bell pressed opens the popover, or in a narrow pane the sheet in its place. */
   function toggled(next: boolean): void {
+    if (next) panelChunk.ensure();
     if (next && pane.measured && !pane.columns) {
       sheetToggled(true);
       return;
@@ -96,11 +86,11 @@
   }
 
   function sheetToggled(next: boolean): void {
+    if (next) panelChunk.ensure();
     sheet = next;
     shown(next);
   }
 
-  /** The list is read while it is shown, the popover's or the sheet's. */
   function shown(next: boolean): void {
     if (next) {
       went = false;
@@ -111,8 +101,7 @@
     }
   }
 
-  function onclick(event: MouseEvent, notification: Notification): void {
-    // A click with a key that opens a new tab is the browser's.
+  function onItemClick(event: MouseEvent, notification: Notification): void {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
     event.preventDefault();
     went = true;
@@ -120,25 +109,6 @@
     inbox.close();
     onGo(notification);
   }
-
-  const actions: RowActions = {
-    toggleRead: (notification) => void inbox.toggleRead(notification),
-    toggleArchive: (notification) =>
-      void (notification.archivedAt === 0
-        ? inbox.archive(notification)
-        : inbox.unarchive(notification)),
-  };
-
-  /** Whether "read all" reads anything: something listed is unread. Its button and ⇧U alike. */
-  const canReadAll = $derived(inbox.listed && inbox.items.some((one) => one.readAt === 0));
-
-  const keys = listKeys({
-    of: (id) => inbox.items.find((one) => one.id === id),
-    ...actions,
-    readAll: () => {
-      if (canReadAll) void inbox.readAll();
-    },
-  });
 
   function onCloseAutoFocus(event: Event): void {
     if (!went) return;
@@ -172,11 +142,19 @@
     {onCloseAutoFocus}
     class="max-h-[min(32rem,calc(100dvh-4rem))] w-[min(24rem,calc(100vw-1rem-var(--safe-left)-var(--safe-right)))] gap-0 overflow-y-auto p-0"
   >
-    <div class="flex items-center gap-2 border-b px-3 py-2">
-      <h2 class="flex-1 font-semibold">{m.notifications_title()}</h2>
-      {@render readAll()}
-    </div>
-    {@render list()}
+    {#if !panelChunk.value}
+      <div class="flex items-center gap-2 border-b px-3 py-2">
+        <h2 class="flex-1 font-semibold">{m.notifications_title()}</h2>
+        <Button variant="ghost" size="sm" disabled data-testid="read-all-notifications">
+          {m.notifications_read_all()}
+        </Button>
+      </div>
+    {/if}
+    <LazySurface chunk={panelChunk} loadingLabel={m.notifications_loading()}>
+      {#snippet children(Panel)}
+        <Panel mode="popover" {inbox} {locale} {now} {hrefOf} {sourceOf} {onItemClick} />
+      {/snippet}
+    </LazySurface>
   </Popover.Content>
 </Popover.Root>
 
@@ -187,110 +165,27 @@
     {onCloseAutoFocus}
     class="top-0 left-0 flex h-dvh max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none p-0 pt-(--safe-top) pr-(--safe-right) pb-(--safe-bottom) pl-(--safe-left) ring-0 sm:max-w-none"
   >
-    <Dialog.Header class="shrink-0 flex-row items-center gap-2 border-b py-2 pr-2 pl-4">
-      <Dialog.Title class="min-w-0 flex-1 text-base font-semibold">
-        {m.notifications_title()}
-      </Dialog.Title>
-      {@render readAll()}
-      <Dialog.Close>
-        {#snippet child({ props }: { props: Record<string, unknown> })}
-          <IconButton {...props} label={m.ui_close()}>
-            <XIcon />
-          </IconButton>
-        {/snippet}
-      </Dialog.Close>
-    </Dialog.Header>
-    <div class="min-h-0 flex-1 overflow-y-auto">
-      {@render list()}
-    </div>
+    {#if !panelChunk.value}
+      <Dialog.Header class="shrink-0 flex-row items-center gap-2 border-b py-2 pr-2 pl-4">
+        <Dialog.Title class="min-w-0 flex-1 text-base font-semibold">
+          {m.notifications_title()}
+        </Dialog.Title>
+        <Button variant="ghost" size="sm" disabled data-testid="read-all-notifications">
+          {m.notifications_read_all()}
+        </Button>
+        <Dialog.Close>
+          {#snippet child({ props }: { props: Record<string, unknown> })}
+            <IconButton {...props} label={m.ui_close()}>
+              <XIcon />
+            </IconButton>
+          {/snippet}
+        </Dialog.Close>
+      </Dialog.Header>
+    {/if}
+    <LazySurface chunk={panelChunk} loadingLabel={m.notifications_loading()}>
+      {#snippet children(Panel)}
+        <Panel mode="sheet" {inbox} {locale} {now} {hrefOf} {sourceOf} {onItemClick} />
+      {/snippet}
+    </LazySurface>
   </Dialog.Content>
 </Dialog.Root>
-
-{#snippet readAll()}
-  {#if inbox.tab !== 'archived'}
-    <IconButton
-      label={m.notifications_archive_read()}
-      disabled={!inbox.listed || !inbox.items.some((one) => one.readAt !== 0)}
-      data-testid="archive-read-notifications"
-      onclick={() => void inbox.archiveRead()}
-    >
-      <ArchiveIcon />
-    </IconButton>
-  {/if}
-  <Button
-    variant="ghost"
-    size="sm"
-    disabled={!canReadAll}
-    data-testid="read-all-notifications"
-    onclick={() => void inbox.readAll()}
-  >
-    {m.notifications_read_all()}
-  </Button>
-{/snippet}
-
-{#snippet list()}
-  <NotificationTabs tab={inbox.tab} onShow={(tab: InboxTab) => void inbox.show(tab)} />
-  {#if !inbox.listed}
-    <p class="p-4 text-muted-foreground">{m.notifications_loading()}</p>
-  {:else if inbox.items.length === 0}
-    <p class="p-4 text-muted-foreground" data-testid="no-notifications">
-      {inbox.tab === 'all'
-        ? m.notifications_empty()
-        : inbox.tab === 'archived'
-          ? m.notifications_archived_empty()
-          : m.notifications_tab_empty()}
-    </p>
-  {:else}
-    <ul class="grid overflow-x-hidden" aria-describedby={keysHintId} {@attach keys}>
-      {#each inbox.items as notification (notification.id)}
-        {@const unread = notification.readAt === 0}
-        <NotificationRow
-          {notification}
-          text={notificationText(notification.subject, nameOf(notification))}
-          href={notification.subject ? hrefOf(notification) : undefined}
-          {actions}
-          onclick={(event: MouseEvent) => {
-            onclick(event, notification);
-          }}
-        >
-          {#snippet line()}
-            {@render lineOf(notification, unread)}
-          {/snippet}
-        </NotificationRow>
-      {/each}
-    </ul>
-    <p id={keysHintId} class="hidden px-3 py-2 text-xs text-muted-foreground pointer-fine:block">
-      {m.notifications_keys()}
-    </p>
-  {/if}
-{/snippet}
-
-{#snippet lineOf(notification: Notification, unread: boolean)}
-  {@const source = sourceOf(notification)}
-  <span
-    class={['mt-1.5 size-2 shrink-0 rounded-full', unread ? 'bg-primary' : 'bg-transparent']}
-    aria-hidden="true"
-  ></span>
-  <span class="grid min-w-0 flex-1 gap-0.5">
-    <span class={['flex items-start gap-1.5', unread && 'font-medium']}>
-      {#if notification.subject?.kind === 'review_due' || notification.subject?.kind === 'due_soon'}
-        <CalendarCheckIcon class="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden="true" />
-      {/if}
-      <span>{notificationText(notification.subject, nameOf(notification))}</span>
-    </span>
-    {#if notification.subject?.agentTokenName}
-      <span class="truncate text-xs text-muted-foreground" data-testid="notification-agent">
-        {m.agent_badge({ name: notification.subject.agentTokenName })}
-      </span>
-    {/if}
-    {#if source}
-      <span class="truncate text-xs text-muted-foreground" data-testid="notification-source">
-        {source}
-      </span>
-    {/if}
-    <span class="text-xs text-muted-foreground">
-      {relativeTime(notification.updatedAt, locale, Math.max(now, notification.updatedAt))}
-      {#if unread}<span class="sr-only">· {m.notifications_unread()}</span>{/if}
-    </span>
-  </span>
-{/snippet}

@@ -13,6 +13,7 @@
   import { Switch } from '$lib/ui/switch/index.js';
   import ConfirmDialog from '$lib/components/confirm/ConfirmDialog.svelte';
   import { oidcProblem, pendingOutcome } from './oidc-problem.ts';
+  import OrgSsoAddress from './OrgSsoAddress.svelte';
   import OrgSsoFormer from './OrgSsoFormer.svelte';
   import OrgSsoPending from './OrgSsoPending.svelte';
 
@@ -27,8 +28,13 @@
     onTry: () => Promise<void>;
     /** Ends the keeping of the former provider as it was read (`createdAt`), before its time. */
     endFormer: (createdAt: number) => Promise<void>;
+    /**
+     * The address, with its origin, that leads the organization's people to its single
+     * sign-on; shown while the provider is set up and takes sign-ins.
+     */
+    signInAddress?: string;
   }
-  let { read, save, remove, onSignIn, discard, onTry, endFormer }: Props = $props();
+  let { read, save, remove, onSignIn, discard, onTry, endFormer, signInAddress }: Props = $props();
   const uid = $props.id();
   let provider = $state.raw<OidcProvider | undefined>(undefined);
   let loaded = $state(false);
@@ -350,6 +356,9 @@
         </div>
       {:else}
         <p class="text-xs text-muted-foreground">{m.org_sso_callback_after_save()}</p>
+      {/if}
+      {#if provider?.enabled && signInAddress}
+        <OrgSsoAddress id="{uid}-login-address" address={signInAddress} />
       {/if}
       <label class="flex items-start justify-between gap-3">
         <span class="text-sm">{m.org_sso_enabled()}</span>

@@ -157,9 +157,23 @@ export function shiftPeriod(anchor: CalendarDate, period: TimePeriod, delta: -1 
 }
 
 /**
- * Adds a live running timer's elapsed duration into a server `summary` when
- * the timer started within `[range.from, range.to]` and matches `filterKind`.
- * Server summaries already count the running entry with `0` ms.
+ * The milliseconds of `[startedAt, endedAt)` (a running entry: up to `now`) that fall in
+ * the inclusive `[range.from, range.to]`, as the server counts an entry in a period: an
+ * entry over midnight counts in each day the part it spent there.
+ */
+export function msInRange(
+  entry: { startedAt: number; endedAt: number | null },
+  now: number,
+  range: { from: number; to: number },
+): number {
+  const end = Math.min(entry.endedAt ?? now, range.to + 1);
+  return Math.max(0, end - Math.max(entry.startedAt, range.from));
+}
+
+/**
+ * Adds a live running timer's time within `[range.from, range.to]` into a server
+ * `summary` when it matches `filterKind`: the server lists a running timer in every
+ * period it started by the end of, and counts it with `0` ms.
  */
 export function liveSummary(
   summary: SummaryLike,
@@ -170,13 +184,12 @@ export function liveSummary(
 ): SummaryLike {
   if (
     active?.endedAt !== null ||
-    active.startedAt < range.from ||
     active.startedAt > range.to ||
     (filterKind !== 'all' && active.kind !== filterKind)
   ) {
     return summary;
   }
-  const extra = Math.max(0, now - active.startedAt);
+  const extra = msInRange(active, now, range);
   if (extra === 0) return summary;
   return {
     count: summary.count,
@@ -304,14 +317,19 @@ export function formatPeriodHeading(
   return `${startFmt} – ${endFmt}`;
 }
 
-/** Groups entries (already ordered newest first) by their local calendar day in `timeZone`. */
+/**
+ * Groups entries (already ordered newest first) by their local calendar day in `timeZone`:
+ * the day each started, or the period's first day (`from`) for one that ran into the
+ * period from before it.
+ */
 export function groupEntriesByDay<T extends { startedAt: number }>(
   entries: readonly T[],
   timeZone: string,
+  from = Number.NEGATIVE_INFINITY,
 ): { day: CalendarDate; entries: T[] }[] {
   const groups: { day: CalendarDate; entries: T[] }[] = [];
   for (const entry of entries) {
-    const day = dateOfInstant(entry.startedAt, timeZone);
+    const day = dateOfInstant(Math.max(entry.startedAt, from), timeZone);
     const tail = groups.at(-1);
     if (tail?.day === day) tail.entries.push(entry);
     else groups.push({ day, entries: [entry] });

@@ -5,8 +5,9 @@
   reader is told; deleting the day's entry makes room.
 -->
 <script lang="ts">
+  import LazyDialog from '$lib/components/lazy-dialog/LazyDialog.svelte';
   import { MOOD_FACES } from '$lib/features/diary/moods.ts';
-  import TrashDialog from '$lib/features/shell/TrashDialog.svelte';
+  import { trashDialogChunk } from '$lib/features/shell/dialog-chunks.ts';
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { parseCalendarDate } from '$lib/logic/dates.ts';
   import { displayDayWithYear } from '$lib/logic/format.ts';
@@ -27,13 +28,17 @@
   }
 </script>
 
-<TrashDialog
-  bind:open
-  {trash}
-  {workspace}
-  title={m.diary_trash()}
-  description={m.diary_trash_retention({ days: workspace.trashRetentionDays })}
-  untitled={m.diary_untitled()}
-  nameItem={nameOf}
-  testId="entry-trash"
-/>
+<LazyDialog chunk={trashDialogChunk} bind:open>
+  {#snippet children(TrashDialog)}
+    <TrashDialog
+      bind:open
+      {trash}
+      {workspace}
+      title={m.diary_trash()}
+      description={m.diary_trash_retention({ days: workspace.trashRetentionDays })}
+      untitled={m.diary_untitled()}
+      nameItem={nameOf}
+      testId="entry-trash"
+    />
+  {/snippet}
+</LazyDialog>

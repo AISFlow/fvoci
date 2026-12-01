@@ -289,7 +289,6 @@ test('"display by" chosen for a view that named no date can be taken back on the
         visibleGroups: [],
         hiddenGroups: [],
         collapsedGroups: [],
-        cardOrder: [],
         filter: { operation: 'and', filters: [] },
       },
     },

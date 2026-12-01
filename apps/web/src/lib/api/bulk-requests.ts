@@ -1,6 +1,7 @@
 /**
  * The requests of `ServerBackend` (`api/backend.ts`) that change many cards
- * of a board in one call: `batchPatchCards`.
+ * of a board in one call: `batchPatchCards`, and `revertCards`, which sets
+ * them back as an undo does.
  *
  * A card's writes are sent in turn (`BlockTurns`), so that two quick ones do
  * not pass each other on the way. A batch takes its turn on every card it
@@ -8,7 +9,13 @@
  * ended, and a write of one of them sent after it waits for its answer.
  */
 import type { BlockTurns } from '../state/write.ts';
-import type { CardPropertiesPatch, CardSummary, CardTelling } from '../state/backend.ts';
+import type {
+  CardPropertiesPatch,
+  CardRevertInput,
+  CardRevertOutput,
+  CardSummary,
+  CardTelling,
+} from '../state/backend.ts';
 
 import type { InWorkspaceFn } from './block-requests.ts';
 import { cardOf, type Schemas } from './convert.ts';
@@ -74,6 +81,41 @@ export class ServerBulk {
         },
       );
       return cards.map(cardOf);
+    });
+  }
+
+  revertCards(
+    boardId: string,
+    cards: readonly CardRevertInput[],
+    telling?: CardTelling,
+  ): Promise<CardRevertOutput> {
+    const request: Schemas['CardRevertBatch'] = {
+      cards: cards.map((card) => ({
+        cardId: card.cardId,
+        ...(card.updatedProperties === undefined
+          ? {}
+          : { updatedProperties: card.updatedProperties }),
+        ...(card.deletedProperties === undefined
+          ? {}
+          : { deletedProperties: [...card.deletedProperties] }),
+        ...(card.order === undefined ? {} : { order: card.order }),
+        ...(card.takeBackNext === undefined ? {} : { takeBackNext: card.takeBackNext }),
+      })),
+    };
+    const ids = cards.flatMap((card) =>
+      card.takeBackNext ? [card.cardId, card.takeBackNext.nextId] : [card.cardId],
+    );
+    return inTurns(this.#turns, ids, async () => {
+      const reverted = await this.#inWorkspace<Schemas['RevertedCards']>(
+        '/boards/{boardId}/cards/batch-revert',
+        { boardId },
+        {
+          method: 'POST',
+          json: request,
+          query: { disableNotify: telling?.quiet ? 'true' : undefined },
+        },
+      );
+      return { cards: reverted.cards.map(cardOf), deletedNextIds: reverted.deletedNextIds };
     });
   }
 }

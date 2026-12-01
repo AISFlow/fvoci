@@ -245,7 +245,12 @@
             </span>
           </div>
         </div>
-        <p class="text-muted-foreground">{m.course_schedule_no_auto_shift()}</p>
+        <p
+          class={overdueCount > 0 ? 'text-destructive' : 'text-muted-foreground'}
+          data-testid="course-schedule-no-auto-shift"
+        >
+          {m.course_schedule_no_auto_shift()}
+        </p>
       </div>
 
       {#if errors.general}

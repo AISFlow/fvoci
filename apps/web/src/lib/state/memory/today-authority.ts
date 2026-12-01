@@ -52,12 +52,7 @@ function memoryTodayCards(
 ): TodayCardItem[] {
   const cards: TodayCardItem[] = [];
   for (const board of ctx.world.containers.values()) {
-    if (
-      board.workspaceId !== workspaceId ||
-      (board.kind ?? 'board') !== 'board' ||
-      board.isTemplate
-    )
-      continue;
+    if (board.workspaceId !== workspaceId || board.kind !== 'board' || board.isTemplate) continue;
     const duePropId =
       board.dueDatePropertyId ?? board.cardProperties.find((p) => p.type === 'date')?.id;
     if (!duePropId) continue;

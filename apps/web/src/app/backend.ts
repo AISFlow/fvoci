@@ -31,6 +31,11 @@ export interface StartedBackend {
   people?: People;
   /** The organization's administration and the workspaces' records; only the server has them. */
   organizations?: Organizations;
+  /**
+   * Whether Hangul documents are opened, to be read or edited: the server's `allowHwpViewer`.
+   * In memory they are, unless the page's address says `?hwp=0`.
+   */
+  hangul: () => Promise<boolean>;
 }
 
 export type BackendName = 'server' | 'memory';
@@ -132,18 +137,19 @@ async function startServer(): Promise<StartedBackend> {
     account: backend,
     people: backend.people,
     organizations: new ServerOrganizations(http),
+    hangul: () => backend.allowsHwpViewer(),
   };
 }
 
 /**
  * The backend of a reader by a board's or a wiki's public link (`/shared/…`):
- * the server's, which reads it by the link's read token alone, and the place
- * it shows it in.
+ * the server's, which reads it by the link's read token alone, the place it
+ * shows it in, and whether Hangul documents are opened, as for anybody.
  */
 export async function startShared(
   containerId: string,
   readToken: string,
-): Promise<{ backend: Backend; place: string }> {
+): Promise<{ backend: Backend; place: string; hangul: () => Promise<boolean> }> {
   const { SharedBackend, SHARED_PLACE } = await import('$lib/api/shared-backend.ts');
   const base = readBasePath(document);
   // The device's theme and density stay as they are: the reader has no account's.
@@ -154,7 +160,7 @@ export async function startShared(
     readToken,
     settings,
   );
-  return { backend, place: SHARED_PLACE };
+  return { backend, place: SHARED_PLACE, hangul: () => backend.allowsHwpViewer() };
 }
 
 export async function startBackend(): Promise<StartedBackend> {
@@ -205,7 +211,9 @@ async function startMemory(): Promise<StartedBackend> {
     // The formula library as the bodies draw with it, for e2e/editor-attacks.spec.ts.
     math: () => import('$lib/editor/math.ts'),
   };
-  return { backend };
+  // `?hwp=0` is a client configuration that does not let Hangul documents be opened.
+  const hangul = new URLSearchParams(location.search).get('hwp') !== '0';
+  return { backend, hangul: () => Promise.resolve(hangul) };
 }
 
 /** Confirming a registration's address is available before there is an account. */

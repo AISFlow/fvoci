@@ -22,6 +22,7 @@
   import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
   import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
   import { tick } from 'svelte';
+  import type { Attachment } from 'svelte/attachments';
   import CardPresence from '../CardPresence.svelte';
   import type { BoardStore } from '$lib/state/index.ts';
 
@@ -75,6 +76,14 @@
     selected?: boolean;
     /** Rows are being selected: every row shows its box. */
     selecting?: boolean;
+    /**
+     * Where the table draws only some rows (table-window.ts): the row's place
+     * among those of its group a drag counts (`data-drag-at`), its place among
+     * all rows (`aria-rowindex`), and what measures it.
+     */
+    dragAt?: number;
+    rowIndex?: number;
+    measure?: Attachment<HTMLElement> | undefined;
   }
 
   let {
@@ -93,6 +102,9 @@
     showIndent = false,
     selected = false,
     selecting = false,
+    dragAt,
+    rowIndex,
+    measure,
   }: Props = $props();
 
   /**
@@ -136,13 +148,16 @@
 
 <div
   bind:this={row}
+  {@attach measure}
   role="row"
+  aria-rowindex={rowIndex}
   aria-selected={host.canEdit ? selected : undefined}
   data-nav-row
   data-row={card.id}
   data-card={card.id}
   data-level={showIndent ? level : undefined}
   data-drag-item={draggable ? card.id : undefined}
+  data-drag-at={draggable && dragAt !== undefined && dragAt >= 0 ? dragAt : undefined}
   data-dragging={dragging ? '' : undefined}
   data-drop-before={dropBefore ? '' : undefined}
   data-selected={selected ? '' : undefined}

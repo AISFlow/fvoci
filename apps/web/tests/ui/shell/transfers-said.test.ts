@@ -151,4 +151,35 @@ describe('the stack reached by F8', () => {
     const group = document.querySelector('[data-transfer-group]');
     expect(group?.textContent).toContain('· 1 not uploaded');
   });
+
+  it('hands focus synchronously on F8 and keeps data-reached when Keep going returns focus', () => {
+    const { transfers, one } = twoWorkspaces();
+    render(Transfers, { workspace: one });
+    const field = document.createElement('textarea');
+    document.body.append(field);
+    transfers.upload({ file: file('keys.txt'), send: never });
+    flushSync();
+    flushSync(() => {
+      field.focus();
+    });
+    const stack = screen.getByTestId('transfers');
+    expect(stack).toHaveAttribute('data-writing');
+
+    // Synchronous handoff inside F8 keydown without waiting a microtask tick.
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F8', bubbles: true }));
+    const stop = screen.getByRole('button', { name: 'Stop keys.txt' });
+    expect(stack).not.toHaveAttribute('data-writing');
+    expect(stack).toHaveAttribute('data-reached');
+    expect(document.activeElement).toBe(stop);
+
+    // Asking and choosing Keep going keeps data-reached and hands focus back synchronously.
+    flushSync(() => {
+      stop.click();
+    });
+    const keep = screen.getByRole('button', { name: 'Keep going' });
+    expect(document.activeElement).toBe(keep);
+    keep.click();
+    expect(document.activeElement).toBe(stop);
+    expect(stack).toHaveAttribute('data-reached');
+  });
 });

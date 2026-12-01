@@ -548,3 +548,40 @@ async fn a_write_of_no_document_is_not_found() {
     );
     test.teardown().await;
 }
+
+/// Logging updates that newly name several files of the card's board puts down a
+/// reference for each of them in one write.
+#[tokio::test]
+async fn logging_updates_puts_down_every_new_file_of_the_board() {
+    let test = common::setup().await;
+    let store = &test.store;
+    let author = common::user(store, "kelly.kapoor").await;
+    let board_id = board_with_files(store, &author, &["one.png", "two.png"]).await;
+    let card_id = card_with(store, &board_id, body_showing("one", &[]), &author).await;
+    store
+        .create_body_doc(&card_id, FIRST_STATE, b"a digest")
+        .await
+        .expect("a document");
+    let read = as_read(store, &card_id).await;
+
+    store
+        .append_body_updates(
+            &card_id,
+            &[(b"shows two files", &author)],
+            read,
+            &["one.png".into(), "two.png".into()],
+            &[],
+            BodyBefore::Leave,
+        )
+        .await
+        .expect("logged with both files");
+
+    let refs = store
+        .texts_unchecked(&format!(
+            "SELECT name FROM file_refs WHERE block_id = '{card_id}' ORDER BY name"
+        ))
+        .await
+        .expect("the references are read");
+    assert_eq!(refs, ["one.png", "two.png"], "both file_refs rows exist");
+    test.teardown().await;
+}

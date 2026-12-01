@@ -4,6 +4,7 @@
  * of its workspaces the reader is in. One whose provider is off, or that has
  * none, is left out.
  */
+import type { LegalLinks } from '$lib/logic/legal-links.ts';
 import {
   isOwnSpace,
   type Account,
@@ -11,6 +12,7 @@ import {
   type SignInOrganization,
   type WorkspaceInfo,
 } from '$lib/state/index.ts';
+import { safeOidcAuthorizationUrl } from '$lib/state/oidc.ts';
 
 export async function signInOrganizations(
   workspaces: readonly WorkspaceInfo[],
@@ -39,10 +41,11 @@ export async function signInOrganizations(
 
 /**
  * What the sign-in page does through the account of the backend: what it reads
- * of the server, the start of a sign-in through an organization's provider
- * (`toProvider`, which sends the browser there), and the two ends of a sign-in
- * that is held while the organization moves to another provider. `home` is the
- * address of the app, where the browser goes on signed in.
+ * of the server and the pages of its terms, the start of a sign-in through an
+ * organization's provider (`toProvider`, which sends the browser there), and
+ * the two ends of a sign-in that is held while the organization moves to
+ * another provider. `home` is the address of the app, where the browser goes
+ * on signed in.
  */
 export function signInWays(
   account: Account | undefined,
@@ -50,6 +53,7 @@ export function signInWays(
   home: string,
 ): {
   optionsOf: (orgId: string | undefined) => Promise<LoginOptions>;
+  legalOf: () => Promise<LegalLinks>;
   onOidcStart: (orgId: string) => Promise<void>;
   onCarryOver: (orgId: string) => Promise<void>;
   onStartAnew: (orgId: string) => Promise<void>;
@@ -57,10 +61,11 @@ export function signInWays(
   return {
     optionsOf: (orgId) =>
       account?.loginOptions(orgId) ?? Promise.resolve({ registrationOpen: true }),
+    legalOf: () => account?.legalLinks() ?? Promise.resolve({}),
     onOidcStart: toProvider,
     onCarryOver: async (orgId) => {
       if (!account) throw new Error('no backend to sign in to');
-      location.assign(await account.startOidcCarryOver(orgId));
+      location.assign(safeOidcAuthorizationUrl(await account.startOidcCarryOver(orgId)));
     },
     onStartAnew: async (orgId) => {
       if (!account) throw new Error('no backend to sign in to');

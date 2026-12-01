@@ -34,7 +34,7 @@
 use fvoci_model::Invitation;
 
 use crate::NewLink;
-use crate::db::{Dialect, Id, LockRank, OrganizationHeld, RowLock, Scope};
+use crate::db::{Id, LockRank, OrganizationHeld, RowLock, Scope, Time};
 use crate::error::StoreError;
 use crate::{containers, org_admin};
 
@@ -51,11 +51,7 @@ pub(crate) struct Turn(());
 /// holds the links of any.
 pub(crate) async fn take_turn(scope: &mut Scope<'_>) -> Result<Turn, StoreError> {
     scope.record_lock(LockRank::LinkTurn, "links", RowLock::Update);
-    if scope.dialect() == Dialect::Postgres {
-        let mut sql = scope.sql("SELECT pg_advisory_xact_lock(");
-        sql.bind(SEVERAL_LINKS_LOCK).push(")");
-        scope.fetch_optional(sql).await?;
-    }
+    scope.wait_for_turn(SEVERAL_LINKS_LOCK).await?;
     Ok(Turn(()))
 }
 
@@ -139,8 +135,8 @@ pub(crate) async fn hold_for_new_link(
             Some((container_id, _)) => sql.push_bind(" AND container_id = ", Id(container_id)),
             None => sql.push(" AND container_id IS NULL"),
         };
-        sql.push_bind(" AND revoked_at = ", 0_i64)
-            .push_bind(" AND expires_at > ", link.now)
+        sql.push(" AND revoked_at IS NULL")
+            .push_bind(" AND expires_at > ", Time(link.now))
             .push_lock(scope.row_lock(LockRank::Invitation, mailed.parent_id, RowLock::Share));
         if !scope.exists(sql).await? {
             return Err(StoreError::not_found("invitation"));

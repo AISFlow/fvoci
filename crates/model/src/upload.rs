@@ -59,8 +59,8 @@ pub struct Upload {
     pub created_at: i64,
     /// When the session ends, in milliseconds since the Unix epoch.
     pub expires_at: i64,
-    /// When the session was closed to new parts; zero while it is open.
-    pub closed_at: i64,
+    /// When the session was closed to new parts; `None` while it is open.
+    pub closed_at: Option<i64>,
     /// The object store's identifier of the multipart upload, or empty.
     pub multipart_id: String,
     /// Where the file goes in the object store, for a multipart upload; empty where the

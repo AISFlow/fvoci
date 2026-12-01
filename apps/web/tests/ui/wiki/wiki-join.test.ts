@@ -26,3 +26,26 @@ it('joins once, the hint describing the button, and not again while it joins', a
   await fireEvent.click(button);
   expect(onJoin).toHaveBeenCalledTimes(1);
 });
+
+it('renders board-join and course-join banners with their respective test IDs and enrollment copy', async () => {
+  const onJoin = vi.fn();
+  const { unmount } = render(WikiJoin, {
+    kind: 'board',
+    joining: false,
+    role: 'commenter',
+    onJoin,
+  });
+  expect(screen.getByTestId('board-join')).toHaveTextContent(
+    'Joining makes you one, as Commenter.',
+  );
+  expect(screen.getByRole('button', { name: 'Join this board' })).toBeInTheDocument();
+  unmount();
+
+  render(WikiJoin, { kind: 'course', joining: false, onJoin });
+  expect(screen.getByTestId('course-join')).toHaveTextContent(
+    'Enroll to record progress, reviews and attendance, and to post questions',
+  );
+  const enroll = screen.getByRole('button', { name: 'Enroll' });
+  await fireEvent.click(enroll);
+  expect(onJoin).toHaveBeenCalledTimes(1);
+});

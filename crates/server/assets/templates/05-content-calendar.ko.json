@@ -124,13 +124,6 @@
       "type": "view",
       "title": "달력",
       "fields": {
-        "cardOrder": [
-          "1a08f0e3-8816-5fb7-8610-d681645fdb94",
-          "e09e0d42-f645-5404-81b7-828c878b7fe3",
-          "8ae7f471-69b6-5af4-a778-c9ec7770b1c2",
-          "cdfbd43f-f6bd-584f-9de6-ec50431728d1",
-          "a4910976-1279-56ea-9dac-fcfaf45eeb72"
-        ],
         "collapsedGroups": [],
         "columnCalculations": {},
         "columnWidths": {},
@@ -153,13 +146,6 @@
       "type": "view",
       "title": "표지 갤러리",
       "fields": {
-        "cardOrder": [
-          "1a08f0e3-8816-5fb7-8610-d681645fdb94",
-          "e09e0d42-f645-5404-81b7-828c878b7fe3",
-          "8ae7f471-69b6-5af4-a778-c9ec7770b1c2",
-          "cdfbd43f-f6bd-584f-9de6-ec50431728d1",
-          "a4910976-1279-56ea-9dac-fcfaf45eeb72"
-        ],
         "collapsedGroups": [],
         "columnCalculations": {},
         "columnWidths": {},
@@ -185,13 +171,6 @@
       "type": "view",
       "title": "진행 상황",
       "fields": {
-        "cardOrder": [
-          "1a08f0e3-8816-5fb7-8610-d681645fdb94",
-          "e09e0d42-f645-5404-81b7-828c878b7fe3",
-          "8ae7f471-69b6-5af4-a778-c9ec7770b1c2",
-          "cdfbd43f-f6bd-584f-9de6-ec50431728d1",
-          "a4910976-1279-56ea-9dac-fcfaf45eeb72"
-        ],
         "collapsedGroups": ["9fbe9f25-85b1-5b41-8ce0-0d26f659836d"],
         "columnCalculations": {},
         "columnWidths": {},
@@ -224,13 +203,6 @@
       "type": "view",
       "title": "전체 목록",
       "fields": {
-        "cardOrder": [
-          "1a08f0e3-8816-5fb7-8610-d681645fdb94",
-          "e09e0d42-f645-5404-81b7-828c878b7fe3",
-          "8ae7f471-69b6-5af4-a778-c9ec7770b1c2",
-          "cdfbd43f-f6bd-584f-9de6-ec50431728d1",
-          "a4910976-1279-56ea-9dac-fcfaf45eeb72"
-        ],
         "collapsedGroups": [],
         "columnCalculations": {
           "__title": "count",
@@ -272,6 +244,7 @@
       "fields": {
         "icon": "🗂️",
         "isTemplate": false,
+        "order": "A",
         "properties": {
           "70a23d2c-c625-5914-bf38-2b743dbe75d0": "9fbe9f25-85b1-5b41-8ce0-0d26f659836d",
           "95a734c3-abb2-5fdc-9b23-6dadf28dad22": "a91e6e13-e04e-5959-9226-4717c208be2e",
@@ -381,6 +354,7 @@
       "fields": {
         "icon": "📊",
         "isTemplate": false,
+        "order": "K",
         "properties": {
           "70a23d2c-c625-5914-bf38-2b743dbe75d0": "51117d36-696b-5660-b735-d12d330a65c2",
           "95a734c3-abb2-5fdc-9b23-6dadf28dad22": "e2c158c6-4929-5af7-9cc1-e7671d56a02b",
@@ -475,6 +449,7 @@
       "fields": {
         "icon": "🎬",
         "isTemplate": false,
+        "order": "V",
         "properties": {
           "70a23d2c-c625-5914-bf38-2b743dbe75d0": "522aec7a-93a0-5890-a880-05a834d0f399",
           "95a734c3-abb2-5fdc-9b23-6dadf28dad22": "26edc147-a209-58da-bd18-b3a78105c333",
@@ -569,6 +544,7 @@
       "fields": {
         "icon": "🎙️",
         "isTemplate": false,
+        "order": "f",
         "properties": {
           "70a23d2c-c625-5914-bf38-2b743dbe75d0": "611cf64d-c9cd-516f-b30d-b7dde77c1e76",
           "95a734c3-abb2-5fdc-9b23-6dadf28dad22": "a91e6e13-e04e-5959-9226-4717c208be2e",
@@ -630,6 +606,7 @@
       "fields": {
         "icon": "🎁",
         "isTemplate": false,
+        "order": "p",
         "properties": {
           "70a23d2c-c625-5914-bf38-2b743dbe75d0": "e10523e9-db55-5cbb-960b-d88cedfaf2d1",
           "95a734c3-abb2-5fdc-9b23-6dadf28dad22": "e2c158c6-4929-5af7-9cc1-e7671d56a02b",

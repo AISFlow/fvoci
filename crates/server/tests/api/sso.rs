@@ -194,6 +194,90 @@ async fn an_organization_that_takes_no_password_opens_for_its_providers_sessions
     fake.stop();
 }
 
+/// The page of a link says, before it asks for a password that would be refused, that
+/// the organization the link leads into takes sessions made through its provider only,
+/// and which organization to sign in to: for a link for members and one for a guest,
+/// whoever holds it. It tells no more than the 401 of accepting does, and a token that
+/// lets nobody in is answered as before.
+#[tokio::test]
+async fn a_link_says_that_its_organization_takes_no_password_and_which_it_is() {
+    let fake = FakeProvider::start().await;
+    let ts = server_for(&fake).await;
+    let org_id = org_of(&ts).await;
+    set_provider(&ts, &org_id, &fake).await;
+    let board = ts
+        .create_board(ROOT_WORKSPACE_ID, ContainerVisibility::Open)
+        .await;
+    let invitations = format!("/w/{ROOT_WORKSPACE_ID}/invitations");
+    let mut tokens = Vec::new();
+    for request in [
+        json!({"role": "member"}),
+        json!({"role": "guest", "containerId": board.id}),
+    ] {
+        let link: fvoci_model::Invitation =
+            ts.client.post(&invitations, &request).await.created_json();
+        tokens.push(link.token.expect("the token of a new link"));
+    }
+    let preview = async |token: &str| {
+        ts.anonymous()
+            .post("/invitations/preview", &json!({"token": token}))
+            .await
+    };
+    let said_of = async |token: &str| -> (Value, Value) {
+        let shown = preview(token).await;
+        shown.check_ok();
+        let shown = shown.value();
+        (
+            shown["ssoRequired"].clone(),
+            shown["organizationId"].clone(),
+        )
+    };
+
+    for token in &tokens {
+        assert_eq!(
+            said_of(token).await,
+            (json!(false), Value::Null),
+            "not required"
+        );
+    }
+    let admin = admin_through_provider(&ts, &fake, &org_id).await;
+    require_sso(&admin, &org_id, &fake, Passwords::Refused)
+        .await
+        .check_ok();
+    for token in &tokens {
+        assert_eq!(
+            said_of(token).await,
+            (json!(true), json!(org_id)),
+            "required: the organization to sign in to is named"
+        );
+    }
+    for client in [&ts.client, &ts.client2] {
+        let signed_in = client
+            .post("/invitations/preview", &json!({"token": tokens[0]}))
+            .await
+            .value();
+        assert_eq!(signed_in["ssoRequired"], json!(true), "{signed_in}");
+    }
+    let unknown = preview("no-such-link").await;
+    unknown.check_not_found();
+    assert!(
+        !unknown.text().contains(&org_id),
+        "a token that lets nobody in names no organization: {}",
+        unknown.text()
+    );
+
+    require_sso(&admin, &org_id, &fake, Passwords::Taken)
+        .await
+        .check_ok();
+    assert_eq!(
+        said_of(&tokens[0]).await,
+        (json!(false), Value::Null),
+        "released"
+    );
+    ts.teardown().await;
+    fake.stop();
+}
+
 /// Taking no password is switched on from a session made through the very provider,
 /// and while it is on the provider is not switched off, removed, or set to another
 /// issuer or client.
@@ -514,6 +598,7 @@ const OPEN_TO_ANY_SESSION: &[&str] = &[
     "getUnreadNotifications",
     "getSharedBlocks",
     "getSharedContainer",
+    "getSharedCardPreviews",
     "getSharedCards",
     "getSharedFile",
     "getSharedFileRecord",
@@ -1012,20 +1097,24 @@ async fn a_public_link_stays_open_and_reads_the_same_for_a_session_that_opens_no
     let read_token = ts.share(&named.board.id).await;
     let anonymous = ts.anonymous();
     let board = &named.board.id;
-    // Under the workspace and under the link: the link's blocks are the board's views
-    // and cards together.
+    // Under the workspace and under the link, whose views are the blocks of type view
+    // (a link reads its blocks a shape at a time).
     for (under, rest, shared_rest) in [
-        ("containers", String::new(), String::new()),
-        ("boards", "/views".to_owned(), "/blocks".to_owned()),
-        ("boards", "/cards".to_owned(), "/cards".to_owned()),
+        ("containers", String::new(), "?".to_owned()),
+        (
+            "boards",
+            "/views".to_owned(),
+            "/blocks?type=view&".to_owned(),
+        ),
+        ("boards", "/cards".to_owned(), "/cards?".to_owned()),
         (
             "containers",
             format!("/files/{}/info", named.file_id),
-            format!("/files/{}/info", named.file_id),
+            format!("/files/{}/info?", named.file_id),
         ),
     ] {
         let path = format!("/{under}/{board}{rest}");
-        let shared = format!("/shared/{board}{shared_rest}?readToken={read_token}");
+        let shared = format!("/shared/{board}{shared_rest}readToken={read_token}");
         let as_anybody = anonymous.get(&shared).await;
         as_anybody.check_ok();
         for signed_in in [&ts.client, &admin] {
@@ -1033,7 +1122,7 @@ async fn a_public_link_stays_open_and_reads_the_same_for_a_session_that_opens_no
             response.check_ok();
             assert_eq!(response.value(), as_anybody.value(), "{path}");
         }
-        let wrong = format!("/shared/{board}{shared_rest}?readToken=not-the-token");
+        let wrong = format!("/shared/{board}{shared_rest}readToken=not-the-token");
         assert_eq!(
             ts.client.get(&wrong).await.status,
             anonymous.get(&wrong).await.status,

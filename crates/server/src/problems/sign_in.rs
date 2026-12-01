@@ -34,9 +34,9 @@ pub(super) fn describe_sign_in(reason: Reason) -> Option<&'static str> {
              (`setPassword`) before leaving an organization. Nothing changed."
         }
         Reason::SecretKeyRequired => {
-            "Status 409. The server seals the client secret of a provider with its key, \
-             `FVOCI_SECRET_KEY`, and has none: a provider cannot be stored until the server is \
-             started with one."
+            "Status 409. The server seals the client secret of a provider, and an \
+             organization's API key of the AI assistant, with its key, `FVOCI_SECRET_KEY`, and \
+             has none: neither can be stored until the server is started with one."
         }
         Reason::OidcIssuerUnverified => {
             "Status 400. The discovery document of the issuer could not be read, or does not \

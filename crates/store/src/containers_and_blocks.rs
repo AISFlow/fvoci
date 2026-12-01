@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::convert::Infallible;
 
 use fvoci_model::{
-    Block, BlockType, Container, ContainerMember, ContainerVisibility, ContainersAndBlocks,
+    Block, BlockType, Container, ContainerCopy, ContainerMember, ContainersAndBlocks, CopyTitle,
     DeleteContainersAndBlocks, DuplicateAs, FileRecord, ValidatedCourseSchedule,
     renew_containers_and_blocks_ids,
 };
@@ -13,10 +13,11 @@ use tokio::sync::mpsc::Receiver;
 use crate::Store;
 use crate::blocks::{self, BlockFilter, CopyChanges, CopyTitles, Written};
 use crate::body_versions::BodyWrite;
+use crate::card_room::CardRooms;
 use crate::card_values;
 use crate::container_membership;
 use crate::containers;
-use crate::db::{Dialect, Scope};
+use crate::db::Scope;
 use crate::error::StoreError;
 use crate::file_refs::NewBodyFiles;
 use crate::files;
@@ -214,11 +215,7 @@ impl Store {
         }
         self.transaction(async |scope| {
             // On SQLite the transaction holds the database from its start.
-            if scope.dialect() == Dialect::Postgres {
-                let mut sql = scope.sql("SELECT pg_advisory_xact_lock(");
-                sql.bind(BUILTIN_TEMPLATES_LOCK).push(")");
-                scope.execute(sql).await?;
-            }
+            scope.wait_for_turn(BUILTIN_TEMPLATES_LOCK).await?;
             // Under READ COMMITTED, the default, the read below sees what the transaction
             // that held the lock before committed. A stricter isolation level would take
             // its snapshot before the lock is granted, and miss that.
@@ -405,6 +402,8 @@ async fn stream_block_batches_in_tx<E>(
     let now = scope.now_millis();
     let mut named = Vec::new();
     let mut finished = false;
+    // The boards are new: their room is read once, and the cards counted as they come.
+    let mut rooms = CardRooms::default();
     while let Some(next) = batches.recv().await {
         let mut batch = match next {
             StreamBatch::Batch(batch) => batch,
@@ -431,7 +430,7 @@ async fn stream_block_batches_in_tx<E>(
         for index in blocks::parents_first(&batch) {
             let block = &mut batch[index];
             named.extend(
-                blocks::insert_block_at(
+                blocks::insert_block_among(
                     scope,
                     block,
                     user_id,
@@ -441,6 +440,7 @@ async fn stream_block_batches_in_tx<E>(
                         body_write: BodyWrite::Whole,
                         telling: Telling::Nobody,
                     },
+                    &mut rooms,
                 )
                 .await?,
             );
@@ -555,23 +555,15 @@ pub(crate) async fn duplicate_container(
     changes: CopyChanges<'_>,
 ) -> Result<(ContainersAndBlocks, Vec<ContainerMember>), StoreError> {
     let mut container = containers::get_container(scope, container_id).await?;
-    for name in changes.without_properties {
-        container.properties.remove(*name);
-    }
-
-    let as_template = duplicate_as == DuplicateAs::Template;
-    if as_template == container.is_template {
-        // board -> board or template -> template
-        container.title = (titles.copy_of)(&container.title);
-    } else if as_template {
-        // template from board
-        titles.new_template.clone_into(&mut container.title);
-    }
-
-    // The copy is private to the user who made it.
-    container.visibility = ContainerVisibility::Private;
-    container.is_template = as_template;
-    user_id.clone_into(&mut container.created_by);
+    container.make_copy(&ContainerCopy {
+        by: user_id,
+        made_as: duplicate_as,
+        without_properties: changes.without_properties,
+        title: CopyTitle::Ruled {
+            copy_of: titles.copy_of,
+            new_template: titles.new_template,
+        },
+    });
     if let Some(workspace_id) = to_workspace {
         // A workspace of another organization is none, before anything is written.
         if !workspace_membership::is_workspace_here(scope, workspace_id).await? {
@@ -585,11 +577,11 @@ pub(crate) async fn duplicate_container(
         .into_iter()
         .filter(|block| block.block_type != BlockType::Comment)
         .collect();
+    files::drop_attachments_of_no_record(scope, container_id, &mut blocks).await?;
     card_values::clear_copied_values(&mut blocks, &container.card_properties);
-    let dates = fvoci_model::date_property_ids(&container.card_properties);
-    for block in &mut blocks {
-        fvoci_model::move_dates(&mut block.fields, &dates, changes.days_later);
-    }
+    // A board has no units: its blocks move by the days of the copy.
+    let days = changes.days_later;
+    fvoci_model::move_copied_days(&mut blocks, &container.card_properties, days, days);
 
     // A board without blocks, or with comments only, is copied as a board without blocks.
     let mut copies = renew_containers_and_blocks_ids(ContainersAndBlocks {

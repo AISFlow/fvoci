@@ -521,9 +521,9 @@ async fn board_views_card_moves_batch_ops_comments_and_attachments() {
         .filter_map(|m| m["block"]["type"].as_str())
         .collect();
     assert_eq!(
-        block_events.first().copied(),
-        Some("view"),
-        "view blockChanged must precede card blockChanged: {block_events:?}"
+        block_events,
+        ["card", "card"],
+        "the moved cards are told of, and the view, which is not written, is not"
     );
     tend_notifications(&ts.app).await;
     let unread: Value = ts.client2.get("/notifications/unread").await.ok_json();

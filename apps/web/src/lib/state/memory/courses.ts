@@ -10,8 +10,8 @@
  *   whose chapter is gone restores it last at the top.
  */
 import type { DocNode } from '../../editor/schema.ts';
-import { createBoard, type Container } from '../../logic/wire.ts';
-import { BackendError, type DeletedItem, type Paging } from '../backend.ts';
+import type { Container } from '../../logic/wire.ts';
+import type { BackendError, DeletedItem, Paging } from '../backend.ts';
 import type {
   CourseDraft,
   CourseExamsApi,
@@ -24,7 +24,6 @@ import type {
   CourseUnitDetail,
   RedistributeScheduleRequest,
   UnitDraft,
-  UnitKind,
   UnitMove,
   UnitPatch,
   UnitProgress,
@@ -34,10 +33,7 @@ import type {
 } from '../course-types.ts';
 import type { WithReactions } from '../reaction-types.ts';
 
-import { checkedWhole } from './bodies.ts';
-import { MemoryBodyVersions, writtenWhole } from './body-versions.ts';
-import { fileAsNew } from './categories.ts';
-import { memberRole } from './container-access.ts';
+import { MemoryBodyVersions } from './body-versions.ts';
 import { memoryCourseExams } from './course-exams.ts';
 import { memoryCourseMeetings } from './course-meetings.ts';
 import {
@@ -50,26 +46,20 @@ import {
   memoryRedistributeMyCourseSchedule,
 } from './course-schedules.ts';
 import {
-  checkedUnitScheduleFields,
-  checkedUnitTitle as checkedTitle,
-  isCourseBlock,
-  memoryRestoreUnit,
-  patchedUnitScheduleFields,
-  unitDetailOf as detailOf,
-} from './course-unit-fields.ts';
+  createMemoryCourse,
+  createMemoryCourseUnit,
+  deletedMemoryCourseUnits,
+  deleteMemoryCourseUnit,
+  listMemoryCourses,
+  listMemoryCourseUnits,
+  moveMemoryCourseUnit,
+  patchMemoryCourseUnit,
+  readMemoryCourseUnit,
+  restoreMemoryCourseUnit,
+  type MemoryCourseContext,
+} from './course-units.ts';
 import { MemoryPageComments, type OnPage } from './page-comments.ts';
-import {
-  DEFAULT_COURSE_LIMITS,
-  PageTree,
-  refuseLimit,
-  type CourseLimits,
-  type Place,
-} from './page-tree.ts';
-import { withMemoryReactions } from './reactions.ts';
-import { fail } from './refuse.ts';
-import { copy, memberOf, orderOf, scramble, unitOf } from './shapes.ts';
-import { checkWorkspace } from './spaces.ts';
-import { deletedUnitsOf, deletion } from './trash.ts';
+import { DEFAULT_COURSE_LIMITS, type CourseLimits } from './page-tree.ts';
 import { memoryMyProgress, memoryProgressSummary, memoryPutUnitProgress } from './unit-progress.ts';
 import { MemoryUnitReviews } from './unit-reviews.ts';
 import {
@@ -79,9 +69,7 @@ import {
   setUnitWatch,
 } from './unit-watch.ts';
 import type { WikiHost } from './wikis.ts';
-import type { StoredBlock, StoredCard, World } from './world.ts';
-
-const isCourse = (board: Container | undefined): board is Container => board?.kind === 'course';
+import type { World } from './world.ts';
 
 export class MemoryCourses extends MemoryPageComments implements Courses {
   readonly #host: WikiHost;
@@ -102,6 +90,10 @@ export class MemoryCourses extends MemoryPageComments implements Courses {
 
   get #world(): World {
     return this.#host.world;
+  }
+
+  get #ctx(): MemoryCourseContext {
+    return { world: this.#world, userId: this.#host.userId, limits: this.limits };
   }
 
   get reviews(): MemoryUnitReviews {
@@ -157,265 +149,54 @@ export class MemoryCourses extends MemoryPageComments implements Courses {
     }
   }
 
-  #role(courseId: string): string {
-    return memberRole(this.#world, this.#host.userId, courseId, 'course');
-  }
-
-  #mayWrite(courseId: string): void {
-    const role = this.#role(courseId);
-    if (role !== 'admin' && role !== 'editor') fail(403, 'access denied to the course');
-  }
-
-  #node(courseId: string, unitId: string): StoredBlock {
-    const block = this.#world.blocks.get(unitId);
-    if (!block || !isCourseBlock(block) || block.containerId !== courseId) {
-      fail(404, 'no such unit');
-    }
-    return block;
-  }
-
-  #nodesOf(courseId: string): StoredBlock[] {
-    return this.#world.blocksOf(courseId).filter(isCourseBlock);
-  }
-
-  #tellUnits(courseId: string, blocks: readonly StoredBlock[]): void {
-    this.#world.tellContainer(courseId, {
-      kind: 'units',
-      containerId: courseId,
-      units: blocks.map(unitOf),
-    });
-  }
-
-  #tree(courseId: string): PageTree {
-    return new PageTree(
-      this.#nodesOf(courseId).map((block) => ({
-        id: block.id,
-        parentId: block.parentId,
-        order: orderOf(block),
-      })),
-    );
-  }
-
-  #writePlace(node: StoredBlock, place: Place): StoredBlock[] {
-    const now = this.#world.now();
-    const renumbered = place.renumbered.flatMap(([id, order]) => {
-      const sibling = this.#world.blocks.get(id);
-      if (!sibling) return [];
-      sibling.fields = { ...sibling.fields, order };
-      sibling.updatedAt = now;
-      return [sibling];
-    });
-    node.fields = { ...node.fields, order: place.order };
-    return renumbered;
-  }
-
-  #checkParent(courseId: string, kind: UnitKind, parentId: string, selfId?: string): void {
-    if (parentId === '') return;
-    if (kind === 'chapter') {
-      fail(400, 'a chapter goes at the top of the course', { field: 'parentId' });
-    }
-    if (selfId !== undefined && parentId === selfId) {
-      fail(400, 'the parent is the unit itself', { field: 'parentId' });
-    }
-    const parent = this.#world.blocks.get(parentId);
-    if (parent?.type !== 'chapter' || parent.containerId !== courseId) {
-      fail(400, 'the parent is no chapter of the course', { field: 'parentId' });
-    }
-  }
-
-  #checkCounts(courseId: string, addChapters: number, addUnits: number): void {
-    const nodes = this.#nodesOf(courseId);
-    const chapters = nodes.filter((block) => block.type === 'chapter').length;
-    const units = nodes.filter((block) => block.type === 'unit').length;
-    if (addChapters > 0 && chapters + addChapters > this.limits.chapters) {
-      refuseLimit('too_many_chapters', this.limits.chapters);
-    }
-    if (addUnits > 0 && units + addUnits > this.limits.units) {
-      refuseLimit('too_many_units', this.limits.units);
-    }
-  }
-
   async courses(workspaceId: string): Promise<Container[]> {
     await this.#enter('courses');
-    checkWorkspace(this.#world, this.#host.userId, workspaceId);
-    const userId = this.#host.userId;
-    const theirs = [...this.#world.containers.values()].filter(
-      (board) =>
-        isCourse(board) &&
-        !board.isTemplate &&
-        board.workspaceId === workspaceId &&
-        (board.visibility === 'open' ||
-          (this.#world.members.get(board.id) ?? []).some((member) => member.userId === userId)),
-    );
-    return scramble(theirs).map(copy);
+    return listMemoryCourses(this.#world, this.#host.userId, workspaceId);
   }
 
   async createCourse(workspaceId: string, draft: CourseDraft): Promise<Container> {
     await this.#enter('createCourse');
-    checkWorkspace(this.#world, this.#host.userId, workspaceId);
-    const world = this.#world;
-    const userId = this.#host.userId;
-    const now = world.now();
-    const course: Container = {
-      ...createBoard(),
-      id: world.newId(),
-      workspaceId,
-      kind: 'course',
-      createdBy: userId,
-      modifiedBy: userId,
-      visibility: draft.visibility,
-      minimumRole: draft.minimumRole ?? 'commenter',
-      title: draft.title,
-      description: draft.description ?? '',
-      icon: draft.icon ?? '',
-      cardProperties: [],
-      createdAt: now,
-      updatedAt: now,
-    };
-    world.containers.set(course.id, course);
-    world.members.set(course.id, [memberOf(course.id, userId, 'admin')]);
-    world.tellContainer(course.id, { kind: 'container', container: copy(course) });
-    world.tellUsers([userId], { kind: 'container', container: copy(course) });
-    fileAsNew(world, userId, course);
-    return copy(course);
+    return createMemoryCourse(this.#world, this.#host.userId, workspaceId, draft);
   }
 
   async units(courseId: string): Promise<CourseUnit[]> {
     await this.#enter('units');
-    this.#role(courseId);
-    return scramble(this.#nodesOf(courseId)).map(unitOf);
+    return listMemoryCourseUnits(this.#ctx, courseId);
   }
 
   async unit(courseId: string, unitId: string): Promise<WithReactions<CourseUnitDetail>> {
     await this.#enter('unit');
-    this.#role(courseId);
-    return withMemoryReactions(this.#world, detailOf(this.#node(courseId, unitId)));
+    return readMemoryCourseUnit(this.#ctx, courseId, unitId);
   }
 
   async createUnit(courseId: string, draft: UnitDraft): Promise<CourseUnitDetail> {
     await this.#enter('createUnit');
-    this.#mayWrite(courseId);
-    const kind: UnitKind = draft.kind ?? 'unit';
-    const title = checkedTitle(draft.title ?? '');
-    const parentId = draft.parentId ?? '';
-    this.#checkParent(courseId, kind, parentId);
-    const scheduleFields = checkedUnitScheduleFields(kind, draft);
-    this.#checkCounts(courseId, kind === 'chapter' ? 1 : 0, kind === 'unit' ? 1 : 0);
-    const place = this.#tree(courseId).place(parentId, draft.after);
-    const now = this.#world.now();
-    const userId = this.#host.userId;
-    const made: StoredBlock = {
-      id: this.#world.newId(),
-      containerId: courseId,
-      parentId,
-      createdBy: userId,
-      modifiedBy: userId,
-      type: kind,
-      title,
-      fields: scheduleFields,
-      body: null,
-      createdAt: now,
-      updatedAt: now,
-    };
-    const renumbered = this.#writePlace(made, place);
-    this.#world.blocks.set(made.id, made);
-    this.#tellUnits(courseId, [...renumbered, made]);
-    return detailOf(made);
+    return createMemoryCourseUnit(this.#ctx, courseId, draft);
   }
 
   async patchUnit(courseId: string, unitId: string, patch: UnitPatch): Promise<CourseUnitDetail> {
     await this.#enter('patchUnit');
-    this.#mayWrite(courseId);
-    const node = this.#node(courseId, unitId);
-    if (node.type === 'chapter' && patch.body !== undefined) {
-      fail(400, 'a chapter has no body', { field: 'body' });
-    }
-    const title = patch.title === undefined ? undefined : checkedTitle(patch.title);
-    const nextFields = patchedUnitScheduleFields(node, patch);
-    if (patch.body !== undefined && patch.readAt === undefined) {
-      fail(400, 'a body is written with the time it was read', { field: 'readAt' });
-    }
-    const body: DocNode | null | undefined =
-      patch.body === undefined
-        ? undefined
-        : checkedWhole(this.#world, courseId, unitId, patch.body);
-    if (patch.readAt !== undefined && patch.readAt !== node.updatedAt) {
-      throw new BackendError(409, { detail: 'the unit changed since it was read' });
-    }
-    const write = (): void => {
-      if (title !== undefined) node.title = title;
-      if (body !== undefined) node.body = body;
-      if (nextFields !== undefined) node.fields = nextFields;
-      node.updatedAt = this.#world.now();
-      node.modifiedBy = this.#host.userId;
-    };
-    if (body === undefined) write();
-    else writtenWhole(this.#world, node as StoredCard, body, this.#host.userId, write);
-    if (body !== undefined) this.#world.bodyWritten?.(unitId);
-    this.#tellUnits(courseId, [node]);
-    return detailOf(node);
+    return patchMemoryCourseUnit(this.#ctx, courseId, unitId, patch);
   }
 
   async moveUnit(courseId: string, unitId: string, to: UnitMove): Promise<CourseUnitDetail> {
     await this.#enter('moveUnit');
-    this.#mayWrite(courseId);
-    const node = this.#node(courseId, unitId);
-    const kind: UnitKind = node.type === 'chapter' ? 'chapter' : 'unit';
-    const parentId = to.parentId ?? '';
-    this.#checkParent(courseId, kind, parentId, unitId);
-    const tree = this.#tree(courseId);
-    if (node.parentId === parentId && tree.isAt(unitId, parentId, to.after)) return detailOf(node);
-    const place = tree.place(parentId, to.after, unitId);
-    const renumbered = this.#writePlace(node, place);
-    node.parentId = parentId;
-    node.updatedAt = this.#world.now();
-    node.modifiedBy = this.#host.userId;
-    this.#tellUnits(courseId, [...renumbered, node]);
-    return detailOf(node);
+    return moveMemoryCourseUnit(this.#ctx, courseId, unitId, to);
   }
 
   async deleteUnit(courseId: string, unitId: string): Promise<void> {
     await this.#enter('deleteUnit');
-    this.#mayWrite(courseId);
-    const node = this.#node(courseId, unitId);
-    const gone = [node];
-    for (const above of gone) gone.push(...this.#world.childrenOf(above.id));
-    this.#world.deletedBlocks.set(unitId, {
-      containerId: courseId,
-      blocks: gone,
-      ...deletion({ world: this.#world, userId: this.#host.userId }),
-    });
-    for (const block of gone) this.#world.blocks.delete(block.id);
-    this.#world.tellContainer(courseId, {
-      kind: 'blocksDeleted',
-      containerId: courseId,
-      blockIds: [unitId],
-    });
+    deleteMemoryCourseUnit(this.#ctx, courseId, unitId);
   }
 
   async deletedUnits(courseId: string, paging?: Paging): Promise<DeletedItem[]> {
     await this.#enter('deletedUnits');
-    this.#mayWrite(courseId);
-    return deletedUnitsOf(this.#world, courseId, paging);
+    return deletedMemoryCourseUnits(this.#ctx, courseId, paging);
   }
 
   async restoreUnit(courseId: string, unitId: string): Promise<CourseUnitDetail> {
     await this.#enter('restoreUnit');
-    this.#mayWrite(courseId);
-    return memoryRestoreUnit({
-      world: this.#world,
-      userId: this.#host.userId,
-      courseId,
-      unitId,
-      tree: this.#tree(courseId),
-      checkCounts: (chapters, units) => {
-        this.#checkCounts(courseId, chapters, units);
-      },
-      writePlace: (node, place) => this.#writePlace(node, place),
-      tellUnits: (blocks) => {
-        this.#tellUnits(courseId, blocks);
-      },
-    });
+    return restoreMemoryCourseUnit(this.#ctx, courseId, unitId);
   }
 
   async watching(workspaceId: string, userId: string): Promise<string[]> {

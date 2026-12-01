@@ -1,5 +1,6 @@
 <script lang="ts">
   import { m } from '$lib/i18n/paraglide/messages.js';
+  import { nameWindow } from '$lib/layout/window-title.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
   import { Input } from '$lib/ui/input/index.js';
   import { Label } from '$lib/ui/label/index.js';
@@ -21,6 +22,7 @@
   // svelte-ignore state_referenced_locally
   let email = $state(given);
   let working = $state(false);
+  nameWindow(() => [m.reset_request_title()]);
   let done = $state(false);
   let problem = $state<string | undefined>(undefined);
 

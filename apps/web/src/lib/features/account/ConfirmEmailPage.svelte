@@ -8,6 +8,7 @@
 -->
 <script lang="ts">
   import { m } from '$lib/i18n/paraglide/messages.js';
+  import { nameWindow } from '$lib/layout/window-title.svelte.ts';
   import { isBackendError } from '$lib/state/index.ts';
   import { Button } from '$lib/ui/button/index.js';
 
@@ -22,6 +23,7 @@
   }
 
   let { token, confirm, homeHref }: Props = $props();
+  nameWindow(() => [m.confirm_email_title()]);
 
   /** The change, once the button asked for it. */
   let confirming = $state.raw<Promise<void>>();

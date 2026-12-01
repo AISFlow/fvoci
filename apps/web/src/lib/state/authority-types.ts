@@ -4,6 +4,7 @@
  * value on many cards among them), cross-workspace
  * container copy, and the account/workspace `'Today'` hub.
  */
+import type { Recurrence } from '../logic/recurrence.ts';
 import type { BoardView, Container, MemberRole, PropertyValue } from '../logic/wire.ts';
 
 import type { CardPatch, CardSummary, CardTelling, Comment, ViewDraft } from './backend.ts';
@@ -70,8 +71,29 @@ export interface CardMovesInput {
 }
 
 export interface CardMovesOutput {
-  view: BoardView;
+  /** The moved cards, in their new places. */
   cards: CardSummary[];
+  /** The other cards the server numbered anew to leave the moved ones room. */
+  companionCards: CardSummary[];
+}
+
+/**
+ * One card an undo sets back (`revertCards`): values it gets back and loses,
+ * its place back (`''` for none), and the next card a completion made, which
+ * goes again while the card repeats as it did.
+ */
+export interface CardRevertInput {
+  cardId: string;
+  updatedProperties?: Record<string, PropertyValue>;
+  deletedProperties?: readonly string[];
+  order?: string;
+  takeBackNext?: { nextId: string; recurrence: Recurrence };
+}
+
+/** What `revertCards` set back: the cards, and the next cards it took back. */
+export interface CardRevertOutput {
+  cards: CardSummary[];
+  deletedNextIds: string[];
 }
 
 /** The most cards one request of the board's batch routes takes (`batchPatchCards`, `batchDeleteCards`, card moves). */
@@ -200,6 +222,16 @@ export interface ServerAuthorityOfBackend {
     patch: CardPropertiesPatch,
     telling?: CardTelling,
   ): Promise<CardSummary[]>;
+  /**
+   * Sets `1..=200` distinct cards of a board back, all or none
+   * (`POST /boards/{boardId}/cards/batch-revert`): what an undo of a change
+   * of several cards writes. A card in the trash is passed over.
+   */
+  revertCards(
+    boardId: string,
+    cards: readonly CardRevertInput[],
+    telling?: CardTelling,
+  ): Promise<CardRevertOutput>;
   /** Deletes up to 200 cards in a single transaction as individually restorable entries. */
   batchDeleteCards(boardId: string, cardIds: readonly string[]): Promise<void>;
   /** Restores up to 200 deleted cards in a single transaction. */

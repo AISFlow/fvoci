@@ -132,6 +132,62 @@ async fn a_member_who_leaves_is_told_and_finds_the_organization_no_more() {
     ts.teardown().await;
 }
 
+/// Leaving an organization takes the stars of its workspaces and no others: those of
+/// the account's own space, an organization of its own, stay. On SQLite no row policy
+/// narrows the delete to the organization left, so it is the delete's own condition
+/// that keeps them.
+#[tokio::test]
+async fn who_leaves_keeps_the_stars_of_their_own_space() {
+    let ts = Setup::native().start().await.init_basic().await;
+    let org_id = org_of(&ts).await;
+    let member = &ts.client2;
+    let member_id = member.me().await.id;
+    let own = crate::own_space::own_workspace(member).await;
+    let mut starred = Vec::new();
+    for workspace_id in [ROOT_WORKSPACE_ID, own.id.as_str()] {
+        let board: Container = member
+            .post(
+                &format!("/w/{workspace_id}/boards"),
+                &json!({"workspaceId": workspace_id, "visibility": "private", "title": "Starred"}),
+            )
+            .await
+            .created_json();
+        member
+            .put(
+                &format!("/w/{workspace_id}/favorites/{}", board.id),
+                &Value::Null,
+            )
+            .await
+            .check_no_content();
+        starred.push(board.id);
+    }
+
+    leave(member, &org_id).await.check_no_content();
+
+    let listed: Vec<fvoci_model::Favorite> = member
+        .get(&format!("/w/{}/favorites", own.id))
+        .await
+        .ok_json();
+    let listed: Vec<&str> = listed.iter().map(|star| star.target_id.as_str()).collect();
+    assert_eq!(listed, [starred[1].as_str()], "the own space's star stays");
+    let rows = ts
+        .app
+        .store()
+        .system()
+        .texts_unchecked(&format!(
+            "SELECT CAST(target_id AS TEXT) FROM favorites \
+             WHERE CAST(user_id AS TEXT) = '{member_id}'"
+        ))
+        .await
+        .expect("read");
+    assert_eq!(
+        rows,
+        [starred[1].clone()],
+        "none of the organization's is left"
+    );
+    ts.teardown().await;
+}
+
 /// What stands in the way of leaving is refused with its reason, and nothing changes:
 /// the server's only administrator stays in its first organization, the only
 /// administrator of one with somebody else in it stays, and so does its only person.

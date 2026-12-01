@@ -244,7 +244,7 @@ describe('relation screen-reader labels (en & ko)', () => {
     expect(relationBadge('ss', 2)).toBe('SS +2일');
     expect(relationBadge('ff', -1)).toBe('FF -1일');
     expect(arrowAccessibleLabel('설계', '구현', 'ss', 2, true, false)).toBe(
-      '설계에서 구현(으)로, 시작→시작, +2일 간격. 어긋남.',
+      '설계에서 구현 방향으로, 시작→시작, +2일 간격. 어긋남.',
     );
     expect(
       barLateSentences([{ from: 'a', to: 'c', kind: 'sf', lagDays: 3 }], titleOf, list),

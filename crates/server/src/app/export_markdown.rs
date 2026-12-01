@@ -358,7 +358,7 @@ fn relations_in(block: &Block, relations: &HashSet<&str>, into: &mut BTreeSet<St
     if block.block_type != BlockType::Card {
         return;
     }
-    let Some(Value::Object(properties)) = block.fields.get("properties") else {
+    let Some(properties) = block.card_values() else {
         return;
     };
     for (id, value) in properties {

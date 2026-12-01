@@ -18,13 +18,17 @@ use fvoci_model::{
 use fvoci_store::{Looking, Paging, Reach, Sight, Store};
 
 use crate::common::{self, TestStore};
+use fvoci_store::testing::time_sql;
 
 /// Sets the time each of the rows was made at.
 async fn set_created_at(test: &TestStore, table: &str, times: &[(&str, i64)]) {
     for (id, created_at) in times {
         common::execute_raw(
             &test.database_connection(),
-            &format!("UPDATE {table} SET created_at = {created_at} WHERE id = '{id}'"),
+            &format!(
+                "UPDATE {table} SET created_at = {} WHERE id = '{id}'",
+                time_sql(*created_at)
+            ),
         )
         .await;
     }
@@ -496,7 +500,10 @@ async fn subscription_ties_fall_back_to_identifiers() {
     subscribe(&cards[0], &users[1]).await;
     common::execute_raw(
         &test.database_connection(),
-        "UPDATE subscriptions SET notified_at = 5, created_at = 5",
+        &format!(
+            "UPDATE subscriptions SET notified_at = {at}, created_at = {at}",
+            at = time_sql(5)
+        ),
     )
     .await;
 
@@ -584,8 +591,9 @@ async fn reactions_come_by_the_first_answer_with_each_emoji() {
         common::execute_raw(
             &test.database_connection(),
             &format!(
-                "UPDATE reactions SET created_at = {at} \
-                 WHERE user_id = '{user_id}' AND emoji = '{emoji}'"
+                "UPDATE reactions SET created_at = {} \
+                 WHERE user_id = '{user_id}' AND emoji = '{emoji}'",
+                time_sql(at)
             ),
         )
         .await;
@@ -685,7 +693,10 @@ async fn the_trash_comes_the_last_deleted_first() {
         for (id, deleted_at) in ids.iter().zip([200, 200, 100]) {
             common::execute_raw(
                 &test.database_connection(),
-                &format!("UPDATE {table} SET deleted_at = {deleted_at} WHERE id = '{id}'"),
+                &format!(
+                    "UPDATE {table} SET deleted_at = {} WHERE id = '{id}'",
+                    time_sql(deleted_at)
+                ),
             )
             .await;
         }

@@ -813,7 +813,7 @@ fn trello_importer_emits_native_view_field_keys() {
     assert_eq!(trello_views.len(), 1, "one board view emitted for Trello");
     assert_eq!(
         trello_views[0].fields.len(),
-        13,
+        12,
         "exact native Trello view key set"
     );
     for key in [
@@ -880,7 +880,7 @@ async fn notion_importer_emits_native_view_field_keys() {
         "select CSV emits board view with groupBy"
     );
     for view in notion_views {
-        let expected_len = if view.title == "Board" { 13 } else { 12 };
+        let expected_len = if view.title == "Board" { 12 } else { 11 };
         assert_eq!(
             view.fields.len(),
             expected_len,

@@ -26,9 +26,19 @@
     unitHref: (item: LearningTodayItem) => string;
     onOpenUnit: (item: LearningTodayItem) => void;
     onRefresh: () => void;
+    /** Rendered inside `TodayHubPage`'s tab panel without outer scroll or duplicate heading. */
+    embedded?: boolean;
   }
 
-  let { store, workspaceId, timeZone, unitHref, onOpenUnit, onRefresh }: Props = $props();
+  let {
+    store,
+    workspaceId,
+    timeZone,
+    unitHref,
+    onOpenUnit,
+    onRefresh,
+    embedded = false,
+  }: Props = $props();
 
   const uid = $props.id();
   const totalCount = $derived(store.overdueUnits.length + store.todayUnits.length);
@@ -126,17 +136,21 @@
 <div
   bind:this={rootEl}
   tabindex="-1"
-  class="h-full overflow-y-auto overscroll-contain outline-none"
+  class={['outline-none', !embedded && 'h-full overflow-y-auto overscroll-contain']}
   data-testid="learning-today-view"
 >
   <p class="sr-only" role="status" aria-live="polite">{announcement}</p>
-  <div class="mx-auto flex w-full max-w-4xl flex-col gap-5 px-4 py-5 sm:px-6">
+  <div class={['flex w-full flex-col gap-5', !embedded && 'mx-auto max-w-4xl px-4 py-5 sm:px-6']}>
     <div class="flex flex-wrap items-start justify-between gap-3">
       <div class="min-w-0">
-        <h2 class="text-xl font-semibold tracking-tight sm:text-2xl">
-          {m.learning_today_title()}
-        </h2>
-        <p class="mt-0.5 text-sm text-muted-foreground">{m.learning_today_subtitle()}</p>
+        {#if !embedded}
+          <h2 class="text-xl font-semibold tracking-tight sm:text-2xl">
+            {m.learning_today_title()}
+          </h2>
+        {/if}
+        <p class={[!embedded && 'mt-0.5', 'text-sm text-muted-foreground']}>
+          {m.learning_today_subtitle()}
+        </p>
         {#if store.today}
           <p class="mt-1 text-xs text-muted-foreground" data-testid="learning-today-date">
             {m.course_schedule_today_label({ today: store.today, timeZone })}

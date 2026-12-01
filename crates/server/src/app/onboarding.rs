@@ -7,11 +7,11 @@ use std::time::Duration;
 
 use fvoci_model::DuplicateAs;
 use fvoci_model::{
-    BlockType, ContainerVisibility, ContainersAndBlocks, OrgKind, date_property_ids, move_dates,
+    BlockType, ContainerCopy, ContainersAndBlocks, CopyTitle, OrgKind, move_copied_days,
     renew_containers_and_blocks_ids,
 };
 
-use super::accept_language::Reader;
+use super::accept_language::{Device, Reader};
 use super::board_ops::remap_copied_block_files;
 use super::container_copies::{Stored, titles_in};
 use super::language::Language;
@@ -37,10 +37,10 @@ impl App {
         &self,
         user_id: &str,
         workspace_id: &str,
-        accept_language: Option<&str>,
+        device: &Device,
     ) -> Result<String, AppError> {
         let now = crate::auth::now_millis();
-        self.create_welcome_board_at(user_id, workspace_id, accept_language, now)
+        self.create_welcome_board_at(user_id, workspace_id, device, now)
             .await
     }
 
@@ -53,7 +53,7 @@ impl App {
         &self,
         user_id: &str,
         workspace_id: &str,
-        accept_language: Option<&str>,
+        device: &Device,
         now: i64,
     ) -> Result<String, AppError> {
         let org_kind = if self.store().is_own_space().await? {
@@ -61,7 +61,7 @@ impl App {
         } else {
             OrgKind::Shared
         };
-        let reader = self.reader_at(user_id, accept_language, now).await?;
+        let reader = self.reader_at(user_id, device, now).await?;
         let template_id = self
             .welcome_template_id_for(reader.language, org_kind)
             .await?;
@@ -92,14 +92,14 @@ impl App {
         user_id: &str,
         workspace_id: &str,
         org_kind: OrgKind,
-        accept_language: Option<&str>,
+        device: &Device,
     ) {
         let made = self.spawn_tracked({
             let app = self.clone();
             let org_id = org_id.to_owned();
             let user_id = user_id.to_owned();
             let workspace_id = workspace_id.to_owned();
-            let accept_language = accept_language.map(str::to_owned);
+            let device = device.clone();
             async move {
                 let now = crate::auth::now_millis();
                 match app
@@ -108,7 +108,7 @@ impl App {
                         &user_id,
                         &workspace_id,
                         org_kind,
-                        accept_language.as_deref(),
+                        &device,
                         now,
                     )
                     .await
@@ -160,13 +160,13 @@ impl App {
         user_id: &str,
         workspace_id: &str,
         org_kind: OrgKind,
-        accept_language: Option<&str>,
+        device: &Device,
         now: i64,
     ) -> Result<Option<String>, AppError> {
         if self.store().is_workspace_welcomed(workspace_id).await? {
             return Ok(None);
         }
-        let reader = self.reader_at(user_id, accept_language, now).await?;
+        let reader = self.reader_at(user_id, device, now).await?;
         let Some(template_id) = self.marked_template_for(reader.language, org_kind).await? else {
             self.restock_templates_soon();
             return Ok(None);
@@ -236,13 +236,12 @@ impl App {
         let mut template = self.container(template_id).await?;
         let changes = changes_of_copy(&template, reader.today.as_deref());
         self.write_container_bodies(template_id).await?;
-        for name in changes.without_properties {
-            template.properties.remove(*name);
-        }
-        template.visibility = ContainerVisibility::Private;
-        template.is_template = false;
-        template.is_builtin = false;
-        user_id.clone_into(&mut template.created_by);
+        template.make_copy(&ContainerCopy {
+            by: user_id,
+            made_as: DuplicateAs::Copy,
+            without_properties: changes.without_properties,
+            title: CopyTitle::Kept,
+        });
         workspace_id.clone_into(&mut template.workspace_id);
 
         let mut blocks: Vec<_> = self
@@ -251,10 +250,13 @@ impl App {
             .into_iter()
             .filter(|block| block.block_type != BlockType::Comment)
             .collect();
-        let dates = date_property_ids(&template.card_properties);
-        for block in &mut blocks {
-            move_dates(&mut block.fields, &dates, changes.days_later);
-        }
+        // An attachment of no file of the template would be copied as one of nothing.
+        self.store()
+            .drop_attachments_of_no_record(template_id, &mut blocks)
+            .await?;
+        // A board has no units: its blocks move by the days of the copy.
+        let days = changes.days_later;
+        move_copied_days(&mut blocks, &template.card_properties, days, days);
         let copies = renew_containers_and_blocks_ids(ContainersAndBlocks {
             containers: vec![template],
             blocks,
@@ -306,19 +308,13 @@ impl App {
 
     /// Gives somebody who came into the workspace as a member their welcome board, a
     /// private board of their own there, if their account has none yet.
-    pub(super) async fn welcome_member(
-        &self,
-        user_id: &str,
-        workspace_id: &str,
-        accept_language: Option<&str>,
-    ) {
+    pub(super) async fn welcome_member(&self, user_id: &str, workspace_id: &str, device: &Device) {
         let made = self.spawn_tracked({
             let app = self.clone();
             let (user_id, workspace_id) = (user_id.to_owned(), workspace_id.to_owned());
-            let accept_language = accept_language.map(str::to_owned);
+            let device = device.clone();
             async move {
-                app.welcome_and_log(&user_id, &workspace_id, accept_language.as_deref())
-                    .await;
+                app.welcome_and_log(&user_id, &workspace_id, &device).await;
             }
         });
         match tokio::time::timeout(WELCOME_WAIT, made).await {
@@ -341,16 +337,9 @@ impl App {
         }
     }
 
-    async fn welcome_and_log(
-        &self,
-        user_id: &str,
-        workspace_id: &str,
-        accept_language: Option<&str>,
-    ) {
+    async fn welcome_and_log(&self, user_id: &str, workspace_id: &str, device: &Device) {
         let now = crate::auth::now_millis();
-        let made = self
-            .welcome_once(user_id, workspace_id, accept_language, now)
-            .await;
+        let made = self.welcome_once(user_id, workspace_id, device, now).await;
         match made {
             Ok(Some(board_id)) => {
                 tracing::info!(
@@ -374,10 +363,10 @@ impl App {
 
     /// [`App::welcome_member`] in the default workspace of the handle's organization,
     /// which somebody who signs in through its provider comes into.
-    pub(super) async fn welcome_newcomer(&self, user_id: &str, accept_language: Option<&str>) {
+    pub(super) async fn welcome_newcomer(&self, user_id: &str, device: &Device) {
         match self.store().organization().await {
             Ok(organization) => {
-                self.welcome_member(user_id, &organization.default_workspace_id, accept_language)
+                self.welcome_member(user_id, &organization.default_workspace_id, device)
                     .await;
             }
             Err(error) => {
@@ -390,7 +379,7 @@ impl App {
         &self,
         user_id: &str,
         workspace_id: &str,
-        accept_language: Option<&str>,
+        device: &Device,
         now: i64,
     ) -> Result<Option<String>, AppError> {
         let org_kind = if self.store().is_own_space().await? {
@@ -398,7 +387,7 @@ impl App {
         } else {
             OrgKind::Shared
         };
-        let reader = self.reader_at(user_id, accept_language, now).await?;
+        let reader = self.reader_at(user_id, device, now).await?;
         let Some(template_id) = self.marked_template_for(reader.language, org_kind).await? else {
             self.restock_templates_soon();
             return Ok(None);

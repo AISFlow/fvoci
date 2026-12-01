@@ -3,7 +3,7 @@
 //! the password have moved it. Stored as a digest only, outside any organization. While
 //! it stands its address is the account's to have again, and nobody else takes it.
 
-use crate::db::{Id, LockRank, RowLock, Scope};
+use crate::db::{Id, LockRank, RowLock, Scope, Time};
 use crate::email_change::{self, EMAIL_CHANGE_LIFETIME_MILLIS};
 use crate::{Store, StoreError, oidc_identities, password_reset, sessions, signups, users};
 
@@ -74,21 +74,21 @@ impl Store {
                 return Ok(None);
             };
             let mut take = scope.sql("DELETE FROM email_reverts WHERE token_hash = ");
-            take.bind(digest).push_bind(" AND expires_at > ", now);
+            take.bind(digest).push_bind(" AND expires_at > ", Time(now));
             if scope.execute(take).await? == 0 {
                 return Ok(None);
             }
             let mut later = scope.sql("DELETE FROM email_reverts WHERE user_id = ");
             later
                 .bind(Id(&link.user_id))
-                .push_bind(" AND created_at > ", link.created_at);
+                .push_bind(" AND created_at > ", Time(link.created_at));
             scope.execute(later).await?;
             let restored =
                 if email_change::is_held(scope, &link.email, Some(&link.user_id), now).await? {
-                    email_change::set_address(scope, &link.user_id, "", 0, now).await?;
+                    email_change::set_address(scope, &link.user_id, "", None, now).await?;
                     None
                 } else {
-                    email_change::set_address(scope, &link.user_id, &link.email, now.max(1), now)
+                    email_change::set_address(scope, &link.user_id, &link.email, Some(now), now)
                         .await?;
                     Some(link.email)
                 };
@@ -138,7 +138,7 @@ struct Link {
 async fn find(scope: &mut Scope<'_>, digest: &str, now: i64) -> Result<Option<Link>, StoreError> {
     let mut sql =
         scope.sql("SELECT user_id, email, created_at FROM email_reverts WHERE token_hash = ");
-    sql.bind(digest).push_bind(" AND expires_at > ", now);
+    sql.bind(digest).push_bind(" AND expires_at > ", Time(now));
     scope
         .fetch_optional(sql)
         .await?
@@ -146,7 +146,7 @@ async fn find(scope: &mut Scope<'_>, digest: &str, now: i64) -> Result<Option<Li
             Ok(Link {
                 user_id: row.id(0)?,
                 email: row.text(1)?,
-                created_at: row.int(2)?,
+                created_at: row.time(2)?,
             })
         })
         .transpose()
@@ -179,7 +179,7 @@ pub(crate) async fn after_latest(
     let mut latest = scope.sql("SELECT MAX(created_at) FROM email_reverts WHERE user_id = ");
     latest.bind(Id(user_id));
     let latest = match scope.fetch_optional(latest).await? {
-        Some(row) => row.opt_int(0)?,
+        Some(row) => row.opt_time(0)?,
         None => None,
     };
     Ok(latest.map_or(now, |latest| now.max(latest.saturating_add(1))))
@@ -207,8 +207,8 @@ pub(crate) async fn insert(
     sql.bind(digest)
         .push_bind(", ", Id(user_id))
         .push_bind(", ", email)
-        .push_bind(", ", made)
-        .push_bind(", ", now.saturating_add(EMAIL_REVERT_LIFETIME_MILLIS))
+        .push_bind(", ", Time(made))
+        .push_bind(", ", Time(now.saturating_add(EMAIL_REVERT_LIFETIME_MILLIS)))
         .push(")");
     scope.execute(sql).await?;
     Ok(())
@@ -223,7 +223,7 @@ pub(crate) async fn holds(
     now: i64,
 ) -> Result<bool, StoreError> {
     let mut sql = scope.sql("SELECT 1 FROM email_reverts WHERE lower(email) = lower(");
-    sql.bind(email).push_bind(") AND expires_at > ", now);
+    sql.bind(email).push_bind(") AND expires_at > ", Time(now));
     if let Some(but) = but {
         sql.push_bind(" AND user_id <> ", Id(but));
     }
@@ -241,7 +241,7 @@ pub(crate) async fn end_of_user(scope: &mut Scope<'_>, user_id: &str) -> Result<
 /// Removes the links that ended by `now`.
 pub(crate) async fn delete_expired(scope: &mut Scope<'_>, now: i64) -> Result<(), StoreError> {
     let mut sql = scope.sql("DELETE FROM email_reverts WHERE expires_at <= ");
-    sql.bind(now);
+    sql.bind(Time(now));
     scope.execute(sql).await?;
     Ok(())
 }

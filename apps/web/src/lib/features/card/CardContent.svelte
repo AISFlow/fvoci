@@ -13,11 +13,12 @@
   open) says so and can be closed.
 -->
 <script lang="ts">
+  import type { Editor as TiptapEditor } from '@tiptap/core';
   import { untrack, type Snippet } from 'svelte';
 
   import { m } from '$lib/i18n/paraglide/messages.js';
   import type { CardFrame } from '$lib/layout/presentation.ts';
-  import { ancestorsOf } from '$lib/logic/card-hierarchy.ts';
+  import { ancestorsOf, directChildrenOf } from '$lib/logic/card-hierarchy.ts';
   import type { BoardView } from '$lib/logic/wire.ts';
   import {
     embeddedBoards,
@@ -55,12 +56,24 @@
     /** The address of a card of the board: its link to copy. */
     cardHref: (cardId: string) => string;
     onClose: () => void;
-    onOpenCard?: (cardId: string) => void;
+    onOpenCard?: (cardId: string, options?: { replace?: boolean }) => void;
     /** Extra actions in the card header (e.g. personal timer), supplied by the app shell. */
     headerActions?: Snippet<[CardStore]> | undefined;
+    /** The editor of the body was made (for each document). */
+    onBodyEditor?: ((cardId: string, editor: TiptapEditor) => void) | undefined;
   }
 
-  let { board, view, card, frame, cardHref, onClose, onOpenCard, headerActions }: Props = $props();
+  let {
+    board,
+    view,
+    card,
+    frame,
+    cardHref,
+    onClose,
+    onOpenCard,
+    headerActions,
+    onBodyEditor,
+  }: Props = $props();
 
   const references = $derived(bodyReferences(board, card.cardId));
   const boardViews = $derived(embeddedBoards(board.workspace).host);
@@ -84,6 +97,19 @@
   let scroller = $state<HTMLElement>();
   /** The reader is deleting the card: it closes as soon as it is gone. */
   let deleting = $state(false);
+  /** Expanded when the reader pressed "+ Sub-cards" on a card with 0 sub-cards. */
+  let subcardsExpanded = $state<boolean>(false);
+  let latchedSubcardsFor: string | undefined;
+  const hasSubcards = $derived(
+    summary !== undefined && directChildrenOf(summary.id, board.hierarchy.childrenMap).length > 0,
+  );
+  const subcardsCollapsed = $derived.by(() => {
+    const id = summary?.id;
+    if (id && (hasSubcards || subcardsExpanded)) latchedSubcardsFor = id;
+    return !id || latchedSubcardsFor !== id;
+  });
+  const attachmentsCollapsed = $derived(card.attachments.length === 0 && card.uploads.length === 0);
+  let focusAttachForCard: string | undefined;
   /** The versions of the body, read anew each time their dialog opens. */
   let versions = $state.raw<VersionsReading>();
   let versionsOpen = $state(false);
@@ -103,7 +129,7 @@
     // (a gap of the server, recorded in e2e-live/body.spec.ts).
     await card.settleBody();
     const copy = await whileHere(store, () => store.duplicateCard(cardId));
-    if (copy) open?.(copy.id);
+    if (copy) open?.(copy.id, { replace: true });
   }
 
   async function remove(): Promise<void> {
@@ -183,7 +209,7 @@
       {:else if hasParent}
         <CardParentBar {board} card={summary} {onOpenCard} />
       {/if}
-      <CardTitle {board} card={summary} autofocus={blank}>
+      <CardTitle {board} card={summary} autofocus={blank} dialogTitle>
         {#snippet meta()}
           {#if !summary.fields.isTemplate && !hasParent}
             <CardParentBar {board} card={summary} {onOpenCard} />
@@ -198,13 +224,45 @@
           {references}
           {boardViews}
           keep={() => keepVersion(cardVersions(board, card))}
+          onEditor={(editor: TiptapEditor) => onBodyEditor?.(card.cardId, editor)}
         />
-        <CommentReactions reactions={card.reactions} blockId={card.cardId} />
-        {#if !summary.fields.isTemplate}
-          <SubcardsSection {board} card={summary} {onOpenCard} />
-        {/if}
-        <CardBacklinks workspace={board.workspace} blockId={card.cardId} />
-        <CardAttachments {board} {card} />
+        <div class="flex flex-col gap-6 empty:hidden">
+          <div
+            class="flex flex-wrap items-center gap-2 empty:hidden"
+            data-testid="card-inline-actions"
+          >
+            <CommentReactions
+              reactions={card.reactions}
+              blockId={card.cardId}
+            />{#if !summary.fields.isTemplate && subcardsCollapsed}<SubcardsSection
+                {board}
+                card={summary}
+                {onOpenCard}
+                bind:expanded={subcardsExpanded}
+              />{/if}{#if attachmentsCollapsed}<CardAttachments
+                {board}
+                {card}
+                onExpandWithFocus={() => {
+                  focusAttachForCard = card.cardId;
+                }}
+              />{/if}
+          </div>
+          {#if !summary.fields.isTemplate && !subcardsCollapsed}
+            <SubcardsSection {board} card={summary} {onOpenCard} bind:expanded={subcardsExpanded} />
+          {/if}
+          <CardBacklinks workspace={board.workspace} blockId={card.cardId} />
+          {#if !attachmentsCollapsed}
+            <CardAttachments
+              {board}
+              {card}
+              takeExpandedFocus={() => {
+                const take = focusAttachForCard === card.cardId;
+                focusAttachForCard = undefined;
+                return take;
+              }}
+            />
+          {/if}
+        </div>
         {#if board.workspace.backend.cardActivity}
           <CardActivity {board} card={summary} />
         {/if}

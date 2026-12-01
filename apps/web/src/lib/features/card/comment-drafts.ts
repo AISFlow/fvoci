@@ -18,3 +18,8 @@ export function keepDraft(cardId: string, text: string): void {
   if (text === '') drafts.delete(cardId);
   else drafts.set(cardId, text);
 }
+
+/** Clears every remembered comment draft on sign-out or session expiry. */
+export function forgetCommentDrafts(): void {
+  drafts.clear();
+}

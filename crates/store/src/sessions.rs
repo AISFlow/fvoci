@@ -10,7 +10,7 @@ use fvoci_model::{LoginOrigin, Session};
 
 use crate::Store;
 use crate::api_tokens;
-use crate::db::{FromRow, Id, LockRank, OptId, Param, Row, RowLock, Scope, Sql};
+use crate::db::{FromRow, Id, LockRank, OptId, Param, Row, RowLock, Scope, Sql, Time};
 use crate::error::StoreError;
 use crate::oidc::{Identity, StoredProvider};
 
@@ -18,7 +18,7 @@ use crate::oidc::{Identity, StoredProvider};
 const STORED_COLUMNS: &str = "id, user_id, created_at, last_used_at, expires_at, user_agent, login_provider_id, \
      login_org_id, login_issuer, login_subject, login_revision";
 
-/// The column that says when a session confirmed its account's password, 0 for one
+/// The column that says when a session confirmed its account's password, `NULL` for one
 /// that has not. A session is stored without it ([`insert_session`]), and one
 /// statement sets it ([`Store::confirm_session_password`]).
 const CONFIRMED_COLUMN: &str = "password_confirmed_at";
@@ -162,7 +162,7 @@ impl Store {
                 return Ok(false);
             }
             let mut sql = scope.sql(["UPDATE sessions SET ", CONFIRMED_COLUMN, " = "]);
-            sql.bind(now)
+            sql.bind(Time(now))
                 .push_bind(", token_hash = ", token_digest)
                 .push_bind(" WHERE id = ", Id(confirmed.session_id))
                 .push_bind(" AND user_id = ", Id(confirmed.user_id));
@@ -193,8 +193,8 @@ impl Store {
                 " FROM sessions WHERE token_hash = ",
             ]);
             sql.bind(token_digest)
-                .push_bind(" AND expires_at > ", now)
-                .push_bind(" AND last_used_at > ", idle_since)
+                .push_bind(" AND expires_at > ", Time(now))
+                .push_bind(" AND last_used_at > ", Time(idle_since))
                 .push(
                     " AND EXISTS (SELECT 1 FROM users WHERE users.id = sessions.user_id \
                      AND users.deleted_at IS NULL)",
@@ -214,8 +214,8 @@ impl Store {
     pub async fn count_live_sessions(&self, now: i64, idle_since: i64) -> Result<i64, StoreError> {
         self.with_conn(async |scope| {
             let mut sql = scope.sql("SELECT COUNT(*) FROM sessions WHERE expires_at > ");
-            sql.bind(now)
-                .push_bind(" AND last_used_at > ", idle_since)
+            sql.bind(Time(now))
+                .push_bind(" AND last_used_at > ", Time(idle_since))
                 .push(
                     " AND EXISTS (SELECT 1 FROM users WHERE users.id = sessions.user_id \
                      AND users.deleted_at IS NULL)",
@@ -235,9 +235,9 @@ impl Store {
     pub async fn touch_session(&self, session_id: &str, now: i64) -> Result<(), StoreError> {
         self.with_write_conn(async |scope| {
             let mut sql = scope.sql("UPDATE sessions SET last_used_at = ");
-            sql.bind(now)
+            sql.bind(Time(now))
                 .push_bind(" WHERE id = ", Id(session_id))
-                .push_bind(" AND last_used_at < ", now);
+                .push_bind(" AND last_used_at < ", Time(now));
             scope.execute(sql).await?;
             Ok(())
         })
@@ -258,7 +258,7 @@ impl Store {
     ) -> Result<(), StoreError> {
         self.with_write_conn(async |scope| {
             let mut sql = scope.sql("UPDATE sessions SET last_used_at = ");
-            sql.bind(last_used_at)
+            sql.bind(Time(last_used_at))
                 .push_bind(" WHERE id = ", Id(session_id));
             scope.execute(sql).await?;
             Ok(())
@@ -297,12 +297,13 @@ impl Store {
         idle_since: i64,
     ) -> Result<SessionsEnded, StoreError> {
         self.transaction(async |scope| {
-            let mut sql = scope.sql("SELECT id FROM sessions WHERE expires_at <= ");
-            sql.bind(now).push_bind(" OR last_used_at <= ", idle_since);
-            let ended: Vec<String> = scope.all(sql).await?;
+            // One statement finds and removes them: the sessions named are the ones that
+            // went, not those a read before found, of which one used since stays.
             let mut sql = scope.sql("DELETE FROM sessions WHERE expires_at <= ");
-            sql.bind(now).push_bind(" OR last_used_at <= ", idle_since);
-            scope.execute(sql).await?;
+            sql.bind(Time(now))
+                .push_bind(" OR last_used_at <= ", Time(idle_since))
+                .push(" RETURNING id");
+            let ended: Vec<String> = scope.all(sql).await?;
             Ok(if ended.is_empty() {
                 SessionsEnded::none()
             } else {
@@ -330,12 +331,12 @@ impl FromRow for Session {
         Ok(Session {
             id: row.id(0)?,
             user_id: row.id(1)?,
-            created_at: row.int(2)?,
-            last_used_at: row.int(3)?,
-            expires_at: row.int(4)?,
+            created_at: row.time(2)?,
+            last_used_at: row.time(3)?,
+            expires_at: row.time(4)?,
             user_agent: row.text(5)?,
             login: login_origin(row)?,
-            password_confirmed_at: Some(row.int(11)?).filter(|at| *at != 0),
+            password_confirmed_at: row.opt_time(11)?,
         })
     }
 }
@@ -507,10 +508,12 @@ async fn hold_account_proved_by(
     let Some(row) = scope.fetch_optional(sql).await? else {
         return Ok(None);
     };
-    if row.text(0)? != seen_password_hash || (proof == Proof::Password && row.int(2)? != 0) {
+    if row.text(0)? != seen_password_hash
+        || (proof == Proof::Password && row.opt_time(2)?.is_some())
+    {
         return Ok(None);
     }
-    Ok(Some(if row.opt_int(1)?.is_none() {
+    Ok(Some(if row.opt_time(1)?.is_none() {
         SignedInto::InUse
     } else {
         SignedInto::Waiting
@@ -548,9 +551,9 @@ pub(crate) async fn insert_session(
     sql.bind(token_digest)
         .push_bind(", ", Id(&session.id))
         .push_bind(", ", Id(&session.user_id))
-        .push_bind(", ", session.created_at)
-        .push_bind(", ", session.created_at)
-        .push_bind(", ", session.expires_at)
+        .push_bind(", ", Time(session.created_at))
+        .push_bind(", ", Time(session.created_at))
+        .push_bind(", ", Time(session.expires_at))
         .push_bind(", ", &session.user_agent)
         .push_bind(", ", OptId(session.login_provider_id().unwrap_or_default()))
         .push_bind(

@@ -11,6 +11,7 @@ import { cardUpdatedAt } from './card-time.ts';
 import { comparePoints, type DatePoint } from './dates.ts';
 import { diagnostics } from './diagnostics.ts';
 import {
+  cardPlace,
   cardProperty,
   parseDateValue,
   plainPropertyValue,
@@ -46,35 +47,31 @@ export function titleOrCreatedOrder(first: Card, second: Card, locale: string): 
   return titleComparator(new Intl.Collator(locale))(first, second);
 }
 
-/**
- * By the position the cards were dragged to. Cards that were never placed
- * come after all placed ones, oldest first.
- */
-export function manualComparator(cardOrder: readonly string[]): Comparator {
-  const position = new Map<string, number>();
-  cardOrder.forEach((id, index) => {
-    // An identifier listed twice counts at its first place.
-    if (!position.has(id)) position.set(id, index);
-  });
-  const of = (card: Card): number => position.get(card.id) ?? Number.POSITIVE_INFINITY;
-  return (first, second) => {
-    const a = of(first);
-    const b = of(second);
-    if (a !== b) return a < b ? -1 : 1;
-    return createdOrder(first, second);
-  };
-}
+/** Strings by code unit, as the server compares orders by byte: they are ASCII. */
+const byCodeUnit = (first: string, second: string): number =>
+  first < second ? -1 : first > second ? 1 : 0;
 
-export function manualOrder(cardOrder: readonly string[], first: Card, second: Card): number {
-  return manualComparator(cardOrder)(first, second);
-}
+/**
+ * The board's manual order, the cards' own (`logic/card-places.ts`): by their
+ * places and identifiers, and those without a place after every placed one,
+ * oldest first. As the server lists them, code unit by code unit, never by
+ * the language's collation.
+ */
+export const manualComparator: Comparator = (first, second) => {
+  const a = cardPlace(first);
+  const b = cardPlace(second);
+  if (a !== undefined && b !== undefined) {
+    return byCodeUnit(a, b) || byCodeUnit(first.id, second.id);
+  }
+  if (a !== undefined) return -1;
+  if (b !== undefined) return 1;
+  return createdOrder(first, second);
+};
 
 /** What sorting needs to know besides the cards. */
 export interface SortContext {
   templates: readonly PropertyTemplate[];
   sort: readonly SortOption[];
-  /** The manual order, used when there are no sort options. */
-  cardOrder: readonly string[];
   /** The username of a user, for sorting by person. */
   usernameOf?: (userId: string) => string | undefined;
   /** The language whose alphabetical order text is sorted in. */
@@ -195,7 +192,7 @@ export function sortCards(cards: readonly Card[], context: SortContext): Card[] 
 
 /** The comparator `sortCards` sorts with. */
 export function cardComparator(context: SortContext): Comparator {
-  if (context.sort.length < 1) return manualComparator(context.cardOrder);
+  if (context.sort.length < 1) return manualComparator;
 
   const collator = new Intl.Collator(context.locale);
   const byTitle = titleComparator(collator);

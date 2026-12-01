@@ -12,7 +12,7 @@ use fvoci_model::{BlockType, ContainerKind, NotificationFilter, NotificationKind
 
 use crate::Store;
 use crate::blocks::Paging;
-use crate::db::{Dialect, FromRow, Id, Row, Scope, Sql};
+use crate::db::{FromRow, Id, Row, Scope, Sql, Time};
 use crate::directory::{HAS_PASSWORD, Making, org_kind, taken};
 use crate::error::StoreError;
 use crate::search_docs::select_documents;
@@ -104,11 +104,11 @@ pub struct StoredNotification {
     pub times: i64,
     /// How many people did it, as far as they are counted.
     pub people: i64,
-    /// When its reader read it; 0 until then, and since the latest of it.
-    pub read_at: i64,
-    /// When its reader put it away (`notification_triage.rs`); 0 while it is in the
-    /// inbox, and since the latest of it.
-    pub archived_at: i64,
+    /// When its reader read it; `None` until then, and since the latest of it.
+    pub read_at: Option<i64>,
+    /// When its reader put it away (`notification_triage.rs`); `None` while it is in
+    /// the inbox, and since the latest of it.
+    pub archived_at: Option<i64>,
 }
 
 /// Where a card or a page a notification is about is now, and what it is called.
@@ -177,7 +177,7 @@ impl Store {
             .with_conn(async |scope| {
                 let closed = reader.closed_organizations(scope).await?;
                 let mut sql = scope.sql(
-                    "SELECT COUNT(*) FROM notifications WHERE read_at = 0 AND recipient_id = ",
+                    "SELECT COUNT(*) FROM notifications WHERE read_at IS NULL AND recipient_id = ",
                 );
                 reader.push_theirs(&closed, &mut sql);
                 Ok(scope.first(sql).await?.unwrap_or(0))
@@ -249,19 +249,14 @@ impl Store {
                 let Some(row) = scope.fetch_optional(sql).await? else {
                     return Ok(None);
                 };
-                if row.int(1)? == 0 {
-                    let read_at = now.max(1);
-                    let mut sql = match scope.dialect() {
-                        Dialect::Postgres => {
-                            scope.sql("UPDATE notifications SET read_at = GREATEST(")
-                        }
-                        Dialect::Sqlite => scope.sql("UPDATE notifications SET read_at = MAX("),
-                    };
-                    sql.bind(read_at)
+                if row.opt_time(1)?.is_none() {
+                    let mut sql = scope.sql("UPDATE notifications SET read_at = ");
+                    sql.push(&scope.greatest_open())
+                        .bind(Time(now))
                         .push(", updated_at)")
                         .push_bind(" WHERE recipient_id = ", Id(reader.user_id))
                         .push_bind(" AND id = ", Id(notification_id))
-                        .push(" AND read_at = 0");
+                        .push(" AND read_at IS NULL");
                     scope.execute(sql).await?;
                 }
                 Ok(Some(row.id(0)?))
@@ -285,15 +280,12 @@ impl Store {
         self.system()
             .transaction(async |scope| {
                 let closed = reader.closed_organizations(scope).await?;
-                let read_at = now.max(1);
-                let mut sql = match scope.dialect() {
-                    Dialect::Postgres => scope.sql("UPDATE notifications SET read_at = GREATEST("),
-                    Dialect::Sqlite => scope.sql("UPDATE notifications SET read_at = MAX("),
-                };
-                sql.bind(read_at)
-                    .push(", updated_at) WHERE read_at = 0 AND recipient_id = ");
+                let mut sql = scope.sql("UPDATE notifications SET read_at = ");
+                sql.push(&scope.greatest_open())
+                    .bind(Time(now))
+                    .push(", updated_at) WHERE read_at IS NULL AND recipient_id = ");
                 reader.push_theirs(&closed, &mut sql);
-                sql.push_bind(" AND updated_at <= ", through)
+                sql.push_bind(" AND updated_at <= ", Time(through))
                     .push(" RETURNING org_id");
                 let mut read = BTreeMap::new();
                 for row in scope.fetch_all(sql).await? {
@@ -445,13 +437,13 @@ impl FromRow for StoredNotification {
             block_id: row.id(4)?,
             container_id: row.id(5)?,
             actor_id: row.id(6)?,
-            created_at: row.int(7)?,
-            updated_at: row.int(8)?,
+            created_at: row.time(7)?,
+            updated_at: row.time(8)?,
             times: row.int(9)?,
             people: people_of(&row.text(10)?),
-            read_at: row.int(11)?,
+            read_at: row.opt_time(11)?,
             actor_token_name: row.opt_text(12)?,
-            archived_at: row.int(13)?,
+            archived_at: row.opt_time(13)?,
         })
     }
 }

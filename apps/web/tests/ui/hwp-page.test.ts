@@ -55,12 +55,14 @@ describe("a page's picture is copied, not taken as it is", () => {
         '<image width="2" height="2" href="https://example.invalid/track.png"/>',
         '<image width="2" height="2" href="javascript:alert(1)"/>',
         '<image width="2" height="2" href="data:text/html,hi"/>',
+        '<image width="2" height="2" href="data:image/svg+xml;base64,PHN2Zy8+"/>',
       ].join(''),
     );
     const sources = [...made.querySelectorAll('image')].map((image) => image.getAttribute('href'));
     expect(sources).toEqual([
       'data:image/png;base64,iVBORw0KGgo=',
       'data:image/jpeg;base64,/9j/',
+      null,
       null,
       null,
       null,

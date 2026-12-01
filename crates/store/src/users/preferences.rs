@@ -110,17 +110,27 @@ pub(crate) async fn patch_client_state(
     patch: &ClientStatePatch,
 ) -> Result<BTreeMap<String, String>, StoreError> {
     lock_user(scope, user_id).await?;
-    for (key, value) in &patch.updated_fields {
-        let mut sql = scope.sql("INSERT INTO user_client_state (user_id, key, value) VALUES (");
-        sql.bind(Id(user_id))
-            .push_bind(", ", key)
-            .push_bind(", ", value)
-            .push(") ON CONFLICT (user_id, key) DO UPDATE SET value = EXCLUDED.value");
+    // A statement for what is set and one for what is removed, a hundred names to each
+    // (what an account keeps at most): a name is in the map once, so the upsert meets
+    // each row once.
+    let updated: Vec<(&String, &String)> = patch.updated_fields.iter().collect();
+    for chunk in updated.chunks(CLIENT_STATE_MAX_ENTRIES) {
+        let mut sql = scope.sql("INSERT INTO user_client_state (user_id, key, value) VALUES ");
+        for (index, (key, value)) in chunk.iter().enumerate() {
+            sql.push_bind(if index == 0 { "(" } else { ", (" }, Id(user_id))
+                .push_bind(", ", *key)
+                .push_bind(", ", *value)
+                .push(")");
+        }
+        sql.push(" ON CONFLICT (user_id, key) DO UPDATE SET value = EXCLUDED.value");
         scope.execute(sql).await?;
     }
-    for key in &patch.deleted_fields {
+    for chunk in patch.deleted_fields.chunks(CLIENT_STATE_MAX_ENTRIES) {
         let mut sql = scope.sql("DELETE FROM user_client_state WHERE user_id = ");
-        sql.bind(Id(user_id)).push_bind(" AND key = ", key);
+        sql.bind(Id(user_id))
+            .push(" AND key IN (")
+            .bind_list(chunk.iter().map(String::as_str))
+            .push(")");
         scope.execute(sql).await?;
     }
     let entries = get_client_state(scope, user_id).await?;

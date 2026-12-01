@@ -10,6 +10,7 @@
   import { onMount, tick } from 'svelte';
 
   import { m } from '$lib/i18n/paraglide/messages.js';
+  import { nameWindow } from '$lib/layout/window-title.svelte.ts';
   import type { AccountDeletion } from '$lib/state/index.ts';
   import { Button } from '$lib/ui/button/index.js';
 
@@ -31,6 +32,7 @@
   }
 
   let { read, onCancel, onStale, onSignOut, locale }: Props = $props();
+  nameWindow(() => [m.account_leaving_title()]);
 
   /** Until when it waits; undefined until it is read, and when it could not be. */
   let standing = $state.raw<AccountDeletion | undefined>(undefined);

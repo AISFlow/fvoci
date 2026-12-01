@@ -2,7 +2,14 @@
 //! (with its files in the volume, and again as if they were in S3), the volumes taken
 //! away, `restore.sh` into the new ones, and `update.sh`, which refuses an `.env` that
 //! lacks a line before it stops anything, then updates and says how long fvoci was
-//! down.
+//! down. `offsite.sh` copies the backup into the profile `s3`'s `SeaweedFS` and back;
+//! then the profile `observability` scrapes the updated server.
+
+mod observability;
+mod offsite;
+mod update;
+
+pub(super) use update::kept_tags;
 
 use std::collections::BTreeMap;
 use std::os::unix::fs::PermissionsExt as _;
@@ -13,7 +20,7 @@ use anyhow::{Context as _, Result, bail, ensure};
 use serde_json::json;
 
 use super::scenario::{self, Client};
-use super::{Trial, fvoci_started, no_secret_in, no_values_in, script_output, secrets_file};
+use super::{Trial, no_secret_in, no_values_in, script_output, secrets_file};
 use crate::steps::{capture, say};
 
 /// What the tables hold, table by table, as PostgreSQL's superuser counts; but the
@@ -29,8 +36,19 @@ const COUNT_ROWS: &str = "SELECT table_name || '=' || (xpath('/row/c/text()', \
 const LIST_FILES: &str = "cd /data/files && find . -type f -not -path './.tmp/*' \
      -not -name .fvoci-ready -exec sha256sum {} + | sort -k 2";
 
-/// A secret the trial's `.env` sets, whose line `update.sh` must miss.
-const LACKING: &str = "FVOCI_SES_SECRET_ACCESS_KEY";
+/// The tables that [`Kept`] writes a row in beside the users and the blocks, those of
+/// the newest migrations: the card's activity, its reaction and the board's star.
+const KEPT_TABLES: [&str; 3] = ["card_events", "reactions", "favorites"];
+
+/// The emoji of the reaction [`Kept`] puts on its card.
+const REACTION: &str = "\u{1f44d}";
+
+/// [`REACTION`] in a path, its bytes encoded.
+const REACTION_IN_PATH: &str = "%F0%9F%91%8D";
+
+/// Where the migrations of PostgreSQL are, under the checkout: the newest one's number
+/// is the schema a backup of the trial must have.
+const MIGRATIONS: &str = "crates/store/schema/postgres";
 
 /// Where the trial's backups go, in `main` and `s3`: removed with the trial's other
 /// files.
@@ -47,16 +65,25 @@ pub(super) fn round_trip(trial: &Trial, directory: &Path) -> Result<()> {
     let backups = folder(directory).join("main");
     let kept = Kept::write(trial, directory)?;
     let rows = counted_rows(trial)?;
+    for table in KEPT_TABLES {
+        ensure!(
+            rows_in(&rows, table).is_some_and(|count| count > 0),
+            "the account kept no row in {table}: {rows}"
+        );
+    }
     let files = listed_files(trial)?;
     ensure!(
         files.contains(&format!("/{}/", kept.board)),
         "the upload is not in the volume: {files}"
     );
 
+    offsite::refuses_without_its_config(trial, directory)?;
     let made = run_script(trial, "backup.sh", &["--dir", &backups.to_string_lossy()])?;
     let backup = only_backup(&backups)?;
     check_private(&backups, &backup, trial)?;
+    let schema = backup_schema(trial, &backup)?;
     say(&format!("    {}", last_said(&made, "backup")));
+    offsite::round_trips(trial, directory, &backup)?;
     backs_up_no_files_from_s3(trial, directory)?;
     names_a_quoted_project(trial, directory)?;
     reads_the_key_as_compose_does(trial, directory)?;
@@ -78,6 +105,10 @@ pub(super) fn round_trip(trial: &Trial, directory: &Path) -> Result<()> {
         restored.contains("every file the records name is in the volume"),
         "restore.sh did not find every file: {restored}"
     );
+    ensure!(
+        restored.contains(&format!("restore: schema {schema}, ")),
+        "restore.sh did not say the schema of the backup, {schema}: {restored}"
+    );
     let rows_now = counted_rows(trial)?;
     ensure!(
         rows_now == rows,
@@ -90,13 +121,59 @@ pub(super) fn round_trip(trial: &Trial, directory: &Path) -> Result<()> {
     );
     kept.check(trial, directory)?;
     say(&format!(
-        "    {}: rows, files, login, the file's bytes and the search are as before",
+        "    {}: rows, files, login, the file's bytes, the reaction, the star and the search are as before",
         last_said(&restored, "restore")
     ));
 
-    refuses_a_lacking_env(trial, directory)?;
-    refuses_a_profile_off(trial, directory)?;
-    updates(trial, &backups)
+    update::refuses_a_lacking_env(trial, directory)?;
+    update::refuses_a_profile_off(trial, directory)?;
+    update::updates(trial, &backups)?;
+    observability::scrapes(trial)
+}
+
+/// The schema of the backup as its `made` says it, which must be the checkout's newest
+/// migration: a trial at the head of its branch backs up all of it.
+fn backup_schema(trial: &Trial, backup: &Path) -> Result<u32> {
+    let record = std::fs::read_to_string(backup.join("made")).context("reading made")?;
+    let schema = record
+        .lines()
+        .find_map(|line| line.strip_prefix("schema="))
+        .with_context(|| format!("made says no schema: {record}"))?;
+    let schema: u32 = schema
+        .parse()
+        .with_context(|| format!("made's schema is not a migration's number: {schema}"))?;
+    let newest = newest_migration(&trial.root.join(MIGRATIONS))?;
+    ensure!(
+        schema == newest,
+        "the backup's schema is {schema}, not the newest migration, {newest}"
+    );
+    Ok(schema)
+}
+
+/// The number of the newest migration in `directory`, whose files are `<number>_<name>.sql`.
+fn newest_migration(directory: &Path) -> Result<u32> {
+    let mut newest = None;
+    for entry in
+        std::fs::read_dir(directory).with_context(|| format!("reading {}", directory.display()))?
+    {
+        let name = entry
+            .with_context(|| format!("reading {}", directory.display()))?
+            .file_name();
+        let number = name
+            .to_str()
+            .and_then(|name| name.strip_suffix(".sql"))
+            .and_then(|name| name.split_once('_'))
+            .and_then(|(number, _)| number.parse::<u32>().ok());
+        newest = newest.max(number);
+    }
+    newest.with_context(|| format!("no migration in {}", directory.display()))
+}
+
+/// The rows of `table` in what [`counted_rows`] wrote, if it counted it.
+fn rows_in(rows: &str, table: &str) -> Option<u64> {
+    rows.split(' ')
+        .find_map(|counted| counted.strip_prefix(table)?.strip_prefix('='))
+        .and_then(|count| count.parse().ok())
 }
 
 /// What is done before one run of `restore.sh` that must be refused.
@@ -406,69 +483,6 @@ fn take_volumes_away(trial: &Trial) -> Result<()> {
     Ok(())
 }
 
-/// `update.sh` that expects another commit fails after fvoci is ready, saying it
-/// serves; then one that expects the image's says how long fvoci was down.
-fn updates(trial: &Trial, backups: &Path) -> Result<()> {
-    let backups = backups.to_string_lossy();
-    let (succeeded, said) = script_output(
-        trial.script(
-            "update.sh",
-            &["--no-pull", "--commit", "0000000", "--dir", &backups],
-        ),
-        "update.sh",
-    )?;
-    no_secret_in(trial, "update.sh", &said)?;
-    ensure!(
-        !succeeded && said.contains("is ready and serving, but ping says the commit"),
-        "update.sh expecting another commit did not fail saying so: {said}"
-    );
-    let updated = run_script(trial, "update.sh", &["--no-pull", "--dir", &backups])?;
-    let commit = format!("fvoci runs the commit {}", trial.images.revision());
-    ensure!(
-        updated.contains("fvoci was down") && updated.contains(&commit),
-        "update.sh did not say how long fvoci was down and which commit it runs: {updated}"
-    );
-    say("    update.sh expecting another commit fails, saying fvoci serves");
-    for line in updated.lines().filter(|line| line.starts_with("update: ")) {
-        say(&format!("    {line}"));
-    }
-    let tags = kept_tags(trial)?;
-    ensure!(
-        tags.len() >= 2,
-        "two update.sh runs must keep distinct before-update tags (not overwrite the first): {tags:?}"
-    );
-    say(&format!(
-        "    two update.sh runs kept {} distinct before-update tags",
-        tags.len()
-    ));
-    Ok(())
-}
-
-/// All `before-update-<project>-*` (and legacy `before-update-<project>`) image tags
-/// created by `update.sh` for this trial.
-pub(super) fn kept_tags(trial: &Trial) -> Result<Vec<String>> {
-    let pattern = format!("fvoci-server:before-update-{}*", trial.project);
-    let listed = capture(
-        "docker",
-        &[
-            "image",
-            "ls",
-            "--format",
-            "{{.Repository}}:{{.Tag}}",
-            "--filter",
-            &format!("reference={pattern}"),
-        ],
-    )?;
-    ensure!(listed.succeeded, "docker image ls failed: {}", listed.error);
-    Ok(listed
-        .output
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .map(str::to_owned)
-        .collect())
-}
-
 /// What a person keeps in the installation before the backup: an account, a card whose
 /// body the search finds, and a file.
 struct Kept {
@@ -532,6 +546,12 @@ impl Kept {
         let uploaded: serde_json::Value =
             serde_json::from_str(&answer.body).context("the upload's answer")?;
         let file = scenario::text(&uploaded, "fileId")?;
+        client.expect(
+            "PUT",
+            &format!("{w}/containers/{board}/blocks/{card}/reactions/{REACTION_IN_PATH}"),
+            None,
+        )?;
+        client.expect("PUT", &format!("{w}/favorites/{board}"), None)?;
         Ok(Self {
             password,
             file_path: format!("{w}/containers/{board}/files/{file}"),
@@ -542,7 +562,8 @@ impl Kept {
         })
     }
 
-    /// Signs in anew and finds the card and the file as they were.
+    /// Signs in anew and finds the card with its reaction, the star and the file as they
+    /// were.
     fn check(&self, trial: &Trial, directory: &Path) -> Result<()> {
         let client = Client::new(&trial.base, directory)?;
         client.expect(
@@ -555,6 +576,21 @@ impl Kept {
             file.status == 200 && file.body == self.contents,
             "the file is not read back as it was written ({})",
             file.status
+        );
+        let card = client.expect(
+            "GET",
+            &format!("{}/cards/{}", self.workspace, self.card),
+            None,
+        )?;
+        ensure!(
+            card["reactions"].to_string().contains(REACTION),
+            "the card's reaction is gone: {}",
+            card["reactions"]
+        );
+        let favorites = client.expect("GET", &format!("{}/favorites", self.workspace), None)?;
+        ensure!(
+            favorites.to_string().contains(&self.board),
+            "the board's star is gone: {favorites}"
         );
         scenario::find_card(&client, &self.workspace, &self.card)
     }
@@ -697,140 +733,15 @@ fn names_a_quoted_project(trial: &Trial, directory: &Path) -> Result<()> {
     Ok(())
 }
 
-/// `update.sh` with an `.env` that lacks a secret's line names it and stops before
-/// anything changes: fvoci is the same container, started when it was.
-fn refuses_a_lacking_env(trial: &Trial, directory: &Path) -> Result<()> {
-    let before = fvoci_started(trial)?;
-    let env = secrets_file(directory, "lacking.env")?;
-    let text = std::fs::read_to_string(&trial.env_file).context("reading the trial's .env")?;
-    let line = format!("{LACKING}=");
-    let lines: Vec<&str> = text
-        .lines()
-        .filter(|kept| !kept.starts_with(&line))
-        .collect();
-    super::write_private(&env, &lines.join("\n"))?;
-    let refused = script_output(
-        trial.script(
-            "update.sh",
-            &[
-                "--no-pull",
-                "--env-file",
-                &env.to_string_lossy(),
-                "--dir",
-                &folder(directory).join("main").to_string_lossy(),
-            ],
-        ),
-        "update.sh",
-    );
-    let _ = std::fs::remove_file(&env);
-    let (succeeded, said) = refused?;
-    no_secret_in(trial, "update.sh", &said)?;
+/// Removes the volume or network `name` (`kind`) of the trial, which `rm` of its
+/// container leaves; one that is gone already is no failure.
+fn remove_left(kind: &str, name: &str) -> Result<()> {
+    let removed = capture("docker", &[kind, "rm", name])?;
+    let gone = removed.error.contains("no such") || removed.error.contains("not found");
     ensure!(
-        !succeeded
-            && said.contains(&format!("lacks {LACKING}"))
-            && said.contains("Nothing was changed"),
-        "update.sh with an .env lacking {LACKING} did not refuse, naming it: {said}"
-    );
-    ensure!(
-        fvoci_started(trial)? == before,
-        "update.sh refused but fvoci was made or started anew"
-    );
-    say(&format!(
-        "    update.sh names the lacking {LACKING} and leaves fvoci running"
-    ));
-    Ok(())
-}
-
-/// `update.sh` while a service of a profile runs (mailpit, of `mail`) and the profile is
-/// not given: it refuses, naming the service, before anything changes.
-fn refuses_a_profile_off(trial: &Trial, directory: &Path) -> Result<()> {
-    let mailpit = Mailpit::start(trial)?;
-    let before = fvoci_started(trial)?;
-    let refused = script_output(
-        trial.script(
-            "update.sh",
-            &[
-                "--no-pull",
-                "--dir",
-                &folder(directory).join("main").to_string_lossy(),
-            ],
-        ),
-        "update.sh",
-    );
-    mailpit.remove()?;
-    let (succeeded, said) = refused?;
-    no_secret_in(trial, "update.sh", &said)?;
-    ensure!(
-        !succeeded
-            && said.contains("mailpit runs, but compose does not see it")
-            && said.contains("Nothing was changed"),
-        "update.sh with mailpit running and its profile off did not refuse, naming it: {said}"
-    );
-    ensure!(
-        fvoci_started(trial)? == before,
-        "update.sh refused but fvoci was made or started anew"
-    );
-    say("    update.sh refuses while mailpit runs with its profile off, and leaves fvoci running");
-    Ok(())
-}
-
-/// mailpit of the profile `mail`, started for one check and removed whatever happens
-/// after its start began: left running, it would make every later `update.sh` refuse.
-struct Mailpit<'a> {
-    trial: &'a Trial,
-    removed: bool,
-}
-
-impl<'a> Mailpit<'a> {
-    const PROFILE: [&'static str; 2] = ["--profile", "mail"];
-
-    fn start(trial: &'a Trial) -> Result<Self> {
-        // Made first: a start that fails may have made the container.
-        let mailpit = Mailpit {
-            trial,
-            removed: false,
-        };
-        let up = ["up", "--detach", "--no-deps", "--wait", "mailpit"];
-        let started = trial.compose(&[&Self::PROFILE[..], &up].concat())?;
-        ensure!(
-            started.succeeded,
-            "mailpit did not start: {}",
-            started.error
-        );
-        Ok(mailpit)
-    }
-
-    /// Removes the container with its volumes, and fails if one of mailpit is left.
-    fn remove(mut self) -> Result<()> {
-        self.removed = true;
-        remove_mailpit(self.trial)
-    }
-}
-
-impl Drop for Mailpit<'_> {
-    fn drop(&mut self) {
-        if !self.removed {
-            // One that stays is found by the take-down's look for leftovers.
-            let _ = remove_mailpit(self.trial);
-        }
-    }
-}
-
-fn remove_mailpit(trial: &Trial) -> Result<()> {
-    let rm = ["rm", "--stop", "--force", "--volumes", "mailpit"];
-    let removed = trial.compose(&[&Mailpit::PROFILE[..], &rm].concat())?;
-    ensure!(
-        removed.succeeded,
-        "mailpit was not removed: {}",
+        removed.succeeded || gone,
+        "docker {kind} rm {name} failed: {}",
         removed.error
-    );
-    let ps = ["ps", "--all", "--quiet", "mailpit"];
-    let left = trial.compose(&[&Mailpit::PROFILE[..], &ps].concat())?;
-    ensure!(
-        left.succeeded && left.output.is_empty(),
-        "mailpit's container is left: {} {}",
-        left.output,
-        left.error
     );
     Ok(())
 }
@@ -881,6 +792,44 @@ fn listed_files(trial: &Trial) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rows_are_read_by_table_name_alone() {
+        let rows = "card_events=2 favorites=1 reactions=0 users=1";
+        assert_eq!(rows_in(rows, "card_events"), Some(2));
+        assert_eq!(rows_in(rows, "reactions"), Some(0));
+        assert_eq!(rows_in(rows, "events"), None);
+        assert_eq!(rows_in(rows, "card"), None);
+    }
+
+    /// A folder of the system's temporary one, removed when dropped.
+    struct TempDir(PathBuf);
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn the_newest_migration_is_the_greatest_number() {
+        let directory = TempDir(
+            std::env::temp_dir().join(format!("fvoci-xtask-migrations-{}", std::process::id())),
+        );
+        std::fs::create_dir_all(&directory.0).expect("temp dir");
+        for name in [
+            "0001_baseline.sql",
+            "0010_later.sql",
+            "0002_card_events.sql",
+            "README",
+        ] {
+            std::fs::write(directory.0.join(name), "").expect("a migration's file");
+        }
+        assert_eq!(
+            newest_migration(&directory.0).expect("a newest migration"),
+            10
+        );
+    }
 
     #[test]
     fn the_last_line_said_is_the_scripts_not_composes() {

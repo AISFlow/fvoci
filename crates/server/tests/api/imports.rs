@@ -1036,6 +1036,7 @@ async fn native_archive_deduplicates_members_round_trips_and_rejects_retired_v1_
     // A view of a `.fvoci` version 1 archive with a key that no view has is rejected
     // with 400.
     for retired_key in [
+        "cardOrder",
         "hiddenOptionIds",
         "visibleOptionIds",
         "collapsedOptionIds",
@@ -1058,5 +1059,65 @@ async fn native_archive_deduplicates_members_round_trips_and_rejects_retired_v1_
             .check_bad_request();
     }
 
+    ts.teardown().await;
+}
+
+/// The times an archive gives its board, its cards and their edits are not kept: at
+/// either end of `i64` (which PostgreSQL would keep as `infinity`), past the last time a
+/// JavaScript `Date` holds, or before the epoch, the import is made at the server's now
+/// and no card is marked edited.
+#[tokio::test]
+async fn an_archives_times_at_and_past_the_ends_are_made_now() {
+    let ts = Setup::native().start().await.init_basic().await;
+    for (place, value) in ["board", "card", "edited"].into_iter().flat_map(|place| {
+        [i64::MAX, i64::MIN, fvoci_model::MAX_TIME_MILLIS + 1, -1].map(|value| (place, value))
+    }) {
+        let at = |here: &str, otherwise: i64| if place == here { value } else { otherwise };
+        let board = json!({"type": "container", "data": {
+            "id": "b1", "workspaceId": TEST_WORKSPACE_ID, "visibility": "private", "title": "T",
+            "createdAt": at("board", 1), "updatedAt": 1,
+        }});
+        let card = json!({"type": "block", "data": {
+            "id": "c1", "containerId": "b1", "parentId": "", "type": "card", "title": "C",
+            "fields": {}, "createdAt": at("card", 1), "updatedAt": 1, "editedAt": at("edited", 0),
+        }});
+        let bytes =
+            native_archive_entries(&[("b1/container.jsonl", &format!("{board}\n{card}\n"))]);
+        let before = fvoci_server::auth::now_millis();
+        let answer = import(&ts.client, TEST_WORKSPACE_ID, &bytes).await;
+        assert_eq!(
+            answer.status,
+            StatusCode::OK,
+            "{place} {value}: {}",
+            answer.text()
+        );
+        let after = fvoci_server::auth::now_millis();
+        let board_id = answer.value()["containerIds"][0]
+            .as_str()
+            .expect("the board made")
+            .to_owned();
+        let made = boards_of(&ts)
+            .await
+            .into_iter()
+            .find(|board| board.id == board_id)
+            .expect("the board is listed");
+        assert!(
+            (before..=after).contains(&made.created_at),
+            "{place} {value}: the board is made now, not at {}",
+            made.created_at
+        );
+        let cards: Vec<Block> = crate::blocks::blocks_of(&ts.client, &board_id)
+            .await
+            .into_iter()
+            .filter(|block| block.block_type == BlockType::Card)
+            .collect();
+        assert_eq!(cards.len(), 1, "{place} {value}: the card");
+        assert!(
+            (before..=after).contains(&cards[0].created_at) && cards[0].edited_at == 0,
+            "{place} {value}: the card is made now and not edited: {} {}",
+            cards[0].created_at,
+            cards[0].edited_at
+        );
+    }
     ts.teardown().await;
 }

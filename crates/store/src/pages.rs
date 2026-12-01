@@ -12,7 +12,7 @@ use fvoci_model::{
 };
 use serde_json::Value;
 
-use crate::db::{Dialect, Id, Scope};
+use crate::db::{Id, Scope, Sql, Time};
 use crate::{Store, StoreError, blocks, comment_places, containers, page_places};
 
 /// What a write of a tree (of a wiki's pages, of a course's chapters and units) stored:
@@ -215,8 +215,8 @@ pub(crate) async fn page_nodes(
             block_type: BlockType::Page,
             title: row.text(2)?,
             fields: row.json_map(3, "fields")?,
-            created_at: row.int(4)?,
-            updated_at: row.int(5)?,
+            created_at: row.time(4)?,
+            updated_at: row.time(5)?,
             ..Block::default()
         }));
     }
@@ -266,38 +266,35 @@ pub(crate) async fn write_place(
 const ORDER_READ_COLUMNS: &str = "id, parent_id, created_by, modified_by, type, title, fields, \
                                   created_at, updated_at, container_id, number";
 
+/// The start of the statement that gives blocks the order `order` (`fields.order`) and
+/// moves their `updatedAt` on, past what it was and to now at least: the caller says
+/// which blocks, and what comes back.
+pub(crate) fn set_order(scope: &Scope<'_>, order: String) -> Sql {
+    let set = scope.json_text_set("fields", PAGE_ORDER_FIELD);
+    let mut sql = scope.sql("UPDATE blocks SET fields = ");
+    sql.push(&set.open)
+        .bind(order)
+        .push(&set.close)
+        .push(", updated_at = ")
+        .push(&scope.greatest_open())
+        .bind(Time(scope.now_millis()))
+        .push(", ")
+        .push(&scope.a_millisecond_after("updated_at"))
+        .push(")");
+    sql
+}
+
 /// Stores a new order of a page and nothing else of it: who changed it last stays, and
 /// nothing that follows from a block (its files, what a search holds of it) reads its
 /// order. Its `updatedAt` moves on, so that whoever holds it takes the change. Updates
-/// `fields.order` in SQL via `json_set` / `jsonb_set` and returns the page without
-/// loading its `body`.
+/// `fields.order` in SQL ([`set_order`]) and returns the page without loading its
+/// `body`.
 async fn write_order(
     scope: &mut Scope<'_>,
     page_id: &str,
     order: String,
 ) -> Result<Block, StoreError> {
-    let now = scope.now_millis();
-    let mut sql = match scope.dialect() {
-        Dialect::Sqlite => scope.sql(
-            "UPDATE blocks SET fields = json_set(COALESCE(fields, '{}'), '$.order', ",
-        ),
-        Dialect::Postgres => scope.sql(
-            "UPDATE blocks SET fields = jsonb_set(COALESCE(fields::jsonb, '{}'::jsonb), '{order}', to_jsonb(",
-        ),
-    };
-    sql.bind(order);
-    match scope.dialect() {
-        Dialect::Sqlite => {
-            sql.push("), updated_at = MAX(")
-                .bind(now)
-                .push(", updated_at + 1)");
-        }
-        Dialect::Postgres => {
-            sql.push("::text), true)::json, updated_at = GREATEST(")
-                .bind(now)
-                .push(", updated_at + 1)");
-        }
-    }
+    let mut sql = set_order(scope, order);
     sql.push_bind(" WHERE id = ", Id(page_id))
         .push([" RETURNING ", ORDER_READ_COLUMNS]);
     let row = scope
@@ -312,8 +309,8 @@ async fn write_order(
         block_type: blocks::block_type_column(&row, 4, "type")?,
         title: row.text(5)?,
         fields: row.json_map(6, "fields")?,
-        created_at: row.int(7)?,
-        updated_at: row.int(8)?,
+        created_at: row.time(7)?,
+        updated_at: row.time(8)?,
         deleted_at: None,
         container_id: row.id(9)?,
         number: crate::card_numbers::number_from_row(&row, 10)?,

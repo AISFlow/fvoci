@@ -575,3 +575,327 @@ async fn too_many_cards_and_a_card_out_of_reach_are_refused_to_an_agent() {
     }
     th.teardown().await;
 }
+
+/// A time an agent sends is a number like any other: at either end of `i64`, past the
+/// last time a JavaScript `Date` holds or before the epoch, `updatedSince` of a listing
+/// and `readAt` of a card's or a page's write are answered or refused as the tool's own
+/// outcome, never as a failure of the server.
+#[tokio::test]
+async fn times_at_and_past_the_ends_are_the_tools_outcome_and_no_failure() {
+    let th = Setup::native().start().await.init_basic().await;
+    let board = th
+        .create_board(TEST_WORKSPACE_ID, fvoci_model::ContainerVisibility::Private)
+        .await;
+    let card: Value = th
+        .client
+        .post(
+            &format!("{TEST_WS}/boards/{}/cards", board.id),
+            &json!({"title": "dated"}),
+        )
+        .await
+        .created_json();
+    let agent = agent_writing(&th, &th.client).await;
+    for value in [i64::MAX, i64::MIN, fvoci_model::MAX_TIME_MILLIS + 1, -1] {
+        let listing = json!({"workspaceId": TEST_WORKSPACE_ID, "boardId": board.id,
+                             "updatedSince": value});
+        let listed = call(&agent, "list_cards", &listing).await;
+        assert!(
+            listed["isError"].is_boolean(),
+            "updatedSince {value}: {listed}"
+        );
+        let write = json!({"workspaceId": TEST_WORKSPACE_ID, "cardId": card["id"],
+                           "bodyMarkdown": "whole", "readAt": value});
+        let written = call(&agent, "save_card", &write).await;
+        assert!(written["isError"].is_boolean(), "readAt {value}: {written}");
+    }
+    th.teardown().await;
+}
+
+/// U+0000, which PostgreSQL keeps in no text, in what an agent sends: a tool that writes
+/// refuses it as the routes do (400, naming what holds it), and one that reads finds
+/// nothing by it; none fails the server.
+#[tokio::test]
+async fn u0000_is_refused_by_a_tool_that_writes_and_finds_nothing_for_one_that_reads() {
+    let th = Setup::native().start().await.init_basic().await;
+    let board = th
+        .create_board(TEST_WORKSPACE_ID, fvoci_model::ContainerVisibility::Private)
+        .await;
+    let card: Value = th
+        .client
+        .post(
+            &format!("{TEST_WS}/boards/{}/cards", board.id),
+            &json!({"title": "plain"}),
+        )
+        .await
+        .created_json();
+    let agent = agent_writing(&th, &th.client).await;
+    let (ws, nul) = (TEST_WORKSPACE_ID, "a\u{0}b");
+    let on_board = |more: Value| {
+        let mut arguments = json!({"workspaceId": ws, "boardId": board.id});
+        arguments
+            .as_object_mut()
+            .expect("an object")
+            .extend(more.as_object().expect("an object").clone());
+        arguments
+    };
+    for (tool, arguments) in [
+        ("find_people", json!({"workspaceId": ws, "q": nul})),
+        ("search_workspace", json!({"workspaceId": ws, "q": nul})),
+        ("list_cards", on_board(json!({"q": nul}))),
+        (
+            "list_cards",
+            on_board(json!({"propertyId": nul, "propertyValue": nul, "assigneeId": nul})),
+        ),
+    ] {
+        let found = called(&agent, tool, &arguments).await;
+        let listed = found
+            .as_object()
+            .and_then(|members| members.values().find_map(Value::as_array))
+            .unwrap_or_else(|| panic!("{tool}: {found}"));
+        assert!(listed.is_empty(), "{tool}: {found}");
+    }
+    for (tool, arguments) in [
+        ("list_cards", json!({"workspaceId": ws, "boardId": nul})),
+        (
+            "list_comments",
+            json!({"workspaceId": ws, "kind": "card", "containerId": board.id, "itemId": nul}),
+        ),
+        ("get_workspace_overview", json!({"workspaceId": nul})),
+    ] {
+        let problem = refused(&agent, tool, &arguments).await;
+        assert_eq!(problem["status"], 404, "{tool}: {problem}");
+    }
+    let id = &card["id"];
+    for (tool, arguments, pointer) in [
+        ("save_card", on_board(json!({"title": nul})), "/title"),
+        (
+            "save_card",
+            json!({"workspaceId": ws, "cardId": id, "appendMarkdown": nul}),
+            "/markdown",
+        ),
+        (
+            "save_card",
+            json!({"workspaceId": ws, "cardId": id, "bodyMarkdown": nul}),
+            "/bodyMarkdown",
+        ),
+        (
+            "save_card",
+            json!({"workspaceId": ws, "cardId": id, "properties": {nul: nul}}),
+            "/updatedProperties",
+        ),
+        (
+            "post_comment",
+            json!({"workspaceId": ws, "kind": "card", "containerId": board.id,
+                   "itemId": id, "markdown": nul}),
+            "/markdown",
+        ),
+    ] {
+        let problem = refused(&agent, tool, &arguments).await;
+        assert_eq!(
+            (&problem["status"], &problem["errors"][0]["pointer"]),
+            (&json!(400), &json!(pointer)),
+            "{tool}: {problem}"
+        );
+    }
+    let kept: Value = th
+        .client
+        .get(&format!("{TEST_WS}/boards/{}/cards", board.id))
+        .await
+        .ok_json();
+    assert_eq!(kept[0]["title"], "plain", "{kept}");
+    assert_eq!(kept.as_array().map(Vec::len), Some(1), "{kept}");
+    th.teardown().await;
+}
+
+/// What a write token lets an agent write is what its person may write: a viewer of a
+/// board and a wiki, through every tool that writes, makes and changes nothing there;
+/// a commenter comments and changes nothing else.
+#[tokio::test]
+async fn a_write_token_writes_no_more_than_its_persons_role_on_the_board() {
+    let th = Setup::native().start().await.init_basic().await;
+    let board = th
+        .create_board(TEST_WORKSPACE_ID, fvoci_model::ContainerVisibility::Private)
+        .await;
+    let card: Value = th
+        .client
+        .post(
+            &format!("{TEST_WS}/boards/{}/cards", board.id),
+            &json!({"title": "kept"}),
+        )
+        .await
+        .created_json();
+    let (wiki, page) = crate::wiki_isolation::wiki_of(&th.client, "private").await;
+    let user2 = th.client2.me().await.id;
+    let agent = agent_writing(&th, &th.client2).await;
+    let (ws, id) = (TEST_WORKSPACE_ID, &card["id"]);
+    for role in [
+        fvoci_model::ContainerRole::Viewer,
+        fvoci_model::ContainerRole::Commenter,
+    ] {
+        for container in [&board.id, &wiki] {
+            let member = crate::boards::member(container, &user2, role);
+            crate::boards::add_member(&th, &member).await;
+            // A member already stays as they are: the role is changed as an update.
+            th.app
+                .update_container_member(&member)
+                .await
+                .expect("the role is changed")
+                .expect("the member is there");
+        }
+        for (tool, arguments) in [
+            (
+                "save_card",
+                json!({"workspaceId": ws, "boardId": board.id, "title": "made"}),
+            ),
+            (
+                "save_card",
+                json!({"workspaceId": ws, "boardId": board.id, "bodyMarkdown": "made"}),
+            ),
+            (
+                "save_card",
+                json!({"workspaceId": ws, "cardId": id, "title": "changed"}),
+            ),
+            (
+                "save_card",
+                json!({"workspaceId": ws, "cardId": id, "appendMarkdown": "added"}),
+            ),
+            (
+                "save_cards",
+                json!({"workspaceId": ws, "boardId": board.id, "cardIds": [id],
+                       "properties": {"p": "v"}}),
+            ),
+            (
+                "save_page_or_unit",
+                json!({"workspaceId": ws, "kind": "page", "containerId": wiki, "title": "made"}),
+            ),
+            (
+                "save_page_or_unit",
+                json!({"workspaceId": ws, "kind": "page", "containerId": wiki, "id": page,
+                       "title": "changed"}),
+            ),
+        ] {
+            let problem = refused(&agent, tool, &arguments).await;
+            assert_eq!(
+                problem["status"], 403,
+                "{role:?} {tool} {arguments}: {problem}"
+            );
+        }
+        let comment = json!({"workspaceId": ws, "kind": "card", "containerId": board.id,
+                             "itemId": id, "markdown": "said"});
+        let commented = call(&agent, "post_comment", &comment).await;
+        assert_eq!(
+            commented["isError"],
+            role == fvoci_model::ContainerRole::Viewer,
+            "{role:?}: {commented}"
+        );
+    }
+    let cards: Value = th
+        .client
+        .get(&format!("{TEST_WS}/boards/{}/cards", board.id))
+        .await
+        .ok_json();
+    assert_eq!(cards.as_array().map(Vec::len), Some(1), "{cards}");
+    assert_eq!(
+        (&cards[0]["title"], &cards[0]["properties"]),
+        (&json!("kept"), &json!({})),
+        "{cards}"
+    );
+    let pages: Value = th
+        .client
+        .get(&format!("{TEST_WS}/wikis/{wiki}/pages"))
+        .await
+        .ok_json();
+    assert!(
+        !pages.to_string().contains("made") && !pages.to_string().contains("changed"),
+        "{pages}"
+    );
+    th.teardown().await;
+}
+
+/// The bounds an agent is told of its arguments are kept, not only told: one past each,
+/// and none where one is needed, is refused at the argument, by the same reading of it
+/// as the routes', and nothing is written.
+#[tokio::test]
+async fn an_argument_past_its_bound_is_refused_where_it_is() {
+    let th = Setup::native().start().await.init_basic().await;
+    let board = th
+        .create_board(TEST_WORKSPACE_ID, fvoci_model::ContainerVisibility::Private)
+        .await;
+    let card: Value = th
+        .client
+        .post(
+            &format!("{TEST_WS}/boards/{}/cards", board.id),
+            &json!({"title": "kept"}),
+        )
+        .await
+        .created_json();
+    let agent = agent_writing(&th, &th.client).await;
+    let (ws, id) = (TEST_WORKSPACE_ID, &card["id"]);
+    let too_many: Vec<Value> = (0..201).map(|_| id.clone()).collect();
+    let mut every_366 = weekly();
+    every_366["every"] = json!(366);
+    for (tool, arguments, at) in [
+        (
+            "search_workspace",
+            json!({"workspaceId": ws, "q": "kept", "limit": 51}),
+            ("parameter", "limit"),
+        ),
+        (
+            "search_workspace",
+            json!({"workspaceId": ws, "q": "kept", "limit": 0}),
+            ("parameter", "limit"),
+        ),
+        (
+            "list_cards",
+            json!({"workspaceId": ws, "boardId": board.id, "perPage": 1001}),
+            ("parameter", "perPage"),
+        ),
+        (
+            "list_activity",
+            json!({"workspaceId": ws, "cardId": id, "perPage": 1001}),
+            ("parameter", "perPage"),
+        ),
+        (
+            "save_cards",
+            json!({"workspaceId": ws, "boardId": board.id, "cardIds": too_many,
+                   "properties": {}}),
+            ("pointer", "/cardIds"),
+        ),
+        (
+            "save_cards",
+            json!({"workspaceId": ws, "boardId": board.id, "cardIds": [], "properties": {}}),
+            ("pointer", "/cardIds"),
+        ),
+    ] {
+        let problem = refused(&agent, tool, &arguments).await;
+        assert_eq!(problem["status"], 400, "{tool} {arguments}: {problem}");
+        assert_eq!(
+            problem["errors"][0][at.0], at.1,
+            "{tool} {arguments}: {problem}"
+        );
+    }
+    // A repetition is read as its arguments are: past 365 it is no argument of the tool.
+    let params = json!({"name": "save_card", "arguments":
+        {"workspaceId": ws, "cardId": id, "recurrence": every_366}});
+    let answer: Value = send(&agent, &request("tools/call", &params))
+        .await
+        .ok_json();
+    assert_eq!(answer["error"]["code"], -32602, "{answer}");
+    assert!(
+        answer["error"]["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("1 to 365")),
+        "{answer}"
+    );
+    let read: Value = th
+        .client
+        .get(&format!("{TEST_WS}/cards/{}", id.as_str().expect("an id")))
+        .await
+        .ok_json();
+    assert_eq!(
+        (&read["title"], &read["recurrence"]),
+        (&json!("kept"), &Value::Null),
+        "{read}"
+    );
+    th.teardown().await;
+}

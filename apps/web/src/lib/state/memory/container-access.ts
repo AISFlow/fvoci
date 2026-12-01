@@ -23,8 +23,7 @@ export function memberRole(
   kind: ContainerKind | 'any' = 'board',
 ): Exclude<Role, ''> {
   const container = world.containers.get(containerId);
-  if (!container || (kind !== 'any' && (container.kind ?? 'board') !== kind))
-    fail(404, 'no such board');
+  if (!container || (kind !== 'any' && container.kind !== kind)) fail(404, 'no such board');
   const role = roleOn(world.members.get(containerId) ?? [], userId);
   if (role !== '') return role;
   const works = workersOf(world, container.workspaceId).has(userId);

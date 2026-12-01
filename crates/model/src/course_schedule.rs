@@ -397,8 +397,8 @@ impl CourseScheduleUpdate {
 /// personal schedule.
 ///
 /// Omitted or `null` members fall back to defaults: `fromDate` defaults to today in the
-/// caller's configured time zone (UTC when `auto`), and `targetDate` / `studyDays` fall
-/// back to the course's saved schedule.
+/// caller's configured time zone (when `auto`, in the device's `X-Fvoci-Time-Zone`, else
+/// UTC), and `targetDate` / `studyDays` fall back to the course's saved schedule.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, utoipa::ToSchema)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct RedistributeScheduleRequest {
@@ -548,8 +548,8 @@ pub struct ScheduledUnit {
 pub struct CourseScheduleView {
     /// The course's saved shared schedule, or `null` if none has been configured yet.
     pub schedule: Option<CourseSchedule>,
-    /// Today's calendar date (`YYYY-MM-DD`) in the caller's configured time zone (UTC when
-    /// set to `auto`).
+    /// Today's calendar date (`YYYY-MM-DD`) in the caller's configured time zone (when set
+    /// to `auto`, in the device's `X-Fvoci-Time-Zone`, else UTC).
     pub today: String,
     /// Number of incomplete live units whose `effectiveDate` equals `today`.
     pub today_count: u32,
@@ -590,8 +590,8 @@ pub struct LearningTodayItem {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceLearningToday {
-    /// Today's calendar date (`YYYY-MM-DD`) in the caller's configured time zone (UTC when
-    /// set to `auto`).
+    /// Today's calendar date (`YYYY-MM-DD`) in the caller's configured time zone (when set
+    /// to `auto`, in the device's `X-Fvoci-Time-Zone`, else UTC).
     pub today: String,
     /// Incomplete units with `effectiveDate == today`, ordered by course creation order
     /// (`createdAt`, `courseId`) and then outline order within each course.

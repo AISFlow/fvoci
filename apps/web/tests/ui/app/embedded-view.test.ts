@@ -126,7 +126,7 @@ describe('a calendar shown in a body', () => {
       (block) => block.containerId === boardId && block.type === 'card',
     );
     for (const card of cards) made.world.blocks.set(card.id, { ...card, createdAt: old });
-    const now = await made.backend.createCard(boardId, { title: 'Today' });
+    await made.backend.createCard(boardId, { title: 'Today' });
     const [template] = await made.backend.views(boardId);
     if (!template) throw new Error('the board has no view');
     const calendar = await made.backend.createView(boardId, {
@@ -135,7 +135,6 @@ describe('a calendar shown in a body', () => {
         ...template.fields,
         viewType: 'calendar',
         groupBy: undefined,
-        cardOrder: [...cards.map((card) => card.id), now.id],
       },
     });
     const { workspace } = await openFirstBoard(made);

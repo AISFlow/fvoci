@@ -8,6 +8,7 @@
 
 use axum::body::Bytes;
 use axum::extract::Path;
+use axum::http::HeaderMap;
 use fvoci_model::{
     CompleteUnitReview, CompletedUnitReview, CreateUnitNote, PatchUnitNote, ReviewStatusFilter,
     ScheduleUnitReview, TodayReviewItem, UnitNote, UnitNoteKind, UnitReview,
@@ -18,12 +19,15 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use super::contract::params::{
-    CourseId, MemberWorkspaceId, NoteId, NoteKind, ReviewId, ReviewStatus, ReviewUnitId, UnitId,
+    CourseId, DeviceTimeZone, MemberWorkspaceId, NoteId, NoteKind, ReviewId, ReviewStatus,
+    ReviewUnitId, UnitId,
 };
 use super::contract::tag;
 use super::query::{QueryParams, non_empty_opt};
 use super::workspace::InCourse;
-use super::{ApiResult, created, decode_object, json_response, no_content, require_granted};
+use super::{
+    ApiResult, created, decode_object, device, json_response, no_content, require_granted,
+};
 use crate::app::{App, ContainerAccess};
 use crate::error::AppError;
 use crate::permissions::{ContainerPermission, Grant};
@@ -148,13 +152,14 @@ async fn handle_list_my_course_reviews(
     path = "/w/{workspaceId}/courses/{courseId}/units/{unitId}/reviews",
     operation_id = "scheduleUnitReview",
     tag = tag::COURSES,
-    params(MemberWorkspaceId, CourseId, UnitId),
+    params(MemberWorkspaceId, CourseId, UnitId, DeviceTimeZone),
     request_body = ScheduleUnitReview,
     responses((status = 201, description = "The scheduled personal review.", body = UnitReview)),
 )]
 async fn handle_schedule_unit_review(
     InCourse(ws): InCourse,
     Path((_, course_id, unit_id)): Path<(String, String, String)>,
+    headers: HeaderMap,
     body: Bytes,
 ) -> ApiResult {
     let user_id = ws.caller.user_id.as_str();
@@ -168,7 +173,7 @@ async fn handle_schedule_unit_review(
     require_enrolled_member(&access, "join the course before scheduling reviews")?;
     let request: ScheduleUnitReview = decode_object(&body)?;
     let now = ws.app.schedule_now_millis();
-    let today = ws.app.user_today(user_id, now).await?;
+    let today = ws.app.user_today(user_id, now, &device(&headers)).await?;
     let new = request.check_request(&today)?;
     let review = ws
         .app
@@ -190,13 +195,14 @@ async fn handle_schedule_unit_review(
     path = "/w/{workspaceId}/courses/{courseId}/reviews/{reviewId}/complete",
     operation_id = "completeUnitReview",
     tag = tag::COURSES,
-    params(MemberWorkspaceId, CourseId, ReviewId),
+    params(MemberWorkspaceId, CourseId, ReviewId, DeviceTimeZone),
     request_body = CompleteUnitReview,
     responses((status = 200, description = "The completed review and suggested next interval.", body = CompletedUnitReview)),
 )]
 async fn handle_complete_unit_review(
     InCourse(ws): InCourse,
     Path((_, course_id, review_id)): Path<(String, String, String)>,
+    headers: HeaderMap,
     body: Bytes,
 ) -> ApiResult {
     let user_id = ws.caller.user_id.as_str();
@@ -215,7 +221,7 @@ async fn handle_complete_unit_review(
     };
     let now = ws.app.schedule_now_millis();
     let next = if request.schedule_next_interval_days.is_some() {
-        let today = ws.app.user_today(user_id, now).await?;
+        let today = ws.app.user_today(user_id, now, &device(&headers)).await?;
         request.check_request(&today)?
     } else {
         None
@@ -411,7 +417,8 @@ async fn handle_delete_unit_note(
 /// My reviews due today in a workspace
 ///
 /// Returns the caller's own pending reviews whose `scheduledDate` is on or before today
-/// (in the caller's configured time zone, or UTC) across all live courses of the
+/// (in the caller's time zone: that of their settings, or where those say `auto` the
+/// device's, `X-Fvoci-Time-Zone`, else UTC) across all live courses of the
 /// workspace in which the caller is an active member. Ordered by `scheduledDate`
 /// ascending, then `createdAt` ascending, then `id` ascending. Other users' reviews are
 /// never returned.
@@ -420,13 +427,16 @@ async fn handle_delete_unit_note(
     path = "/w/{workspaceId}/learning/reviews/today",
     operation_id = "getWorkspaceTodayReviews",
     tag = tag::COURSES,
-    params(MemberWorkspaceId),
+    params(MemberWorkspaceId, DeviceTimeZone),
     responses((status = 200, description = "The caller's pending reviews due today or overdue.", body = Vec<TodayReviewItem>)),
 )]
-async fn handle_get_workspace_today_reviews(InCourse(ws): InCourse) -> ApiResult {
+async fn handle_get_workspace_today_reviews(
+    InCourse(ws): InCourse,
+    headers: HeaderMap,
+) -> ApiResult {
     let user_id = ws.caller.user_id.as_str();
     let now = ws.app.schedule_now_millis();
-    let today = ws.app.user_today(user_id, now).await?;
+    let today = ws.app.user_today(user_id, now, &device(&headers)).await?;
     let items = ws
         .app
         .workspace_today_reviews(&ws.workspace_id, user_id, &today)

@@ -5,7 +5,7 @@
  * away; a redo makes a next card anew. A drop into the column of done, and a
  * value set on several cards at once, are the same.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { cardProperty, cardRecurredTo, cardRecurrence } from '$lib/logic/wire.ts';
 import { nextCardNotices, setCardsProperty } from '$lib/state/index.ts';
@@ -113,24 +113,27 @@ describe('the next card of a card that repeats, on a board', () => {
     }
   });
 
-  it('stops repeating and goes before the card repeats again, and stays once done', async () => {
+  it('goes with the values of the card in one write, and stays once done', async () => {
     const { backend, board, card, waters, workspace } = await chores();
     await board.setCardProperty(card.id, STATUS, 'done');
     const calls: string[] = [];
+    const reverting = backend.revertCards.bind(backend);
     const patching = backend.patchCard.bind(backend);
-    const deleting = backend.batchDeleteCards.bind(backend);
-    backend.patchCard = async (...args) => {
-      if (args[2].recurrence === null) calls.push('stop');
-      else if (args[2].recurrence) calls.push('repeat');
-      return patching(...args);
+    backend.revertCards = async (...args) => {
+      calls.push(`revert ${args[1].map((item) => item.takeBackNext?.nextId ?? '-').join(' ')}`);
+      return reverting(...args);
     };
-    backend.batchDeleteCards = async (...args) => {
-      calls.push('delete');
-      return deleting(...args);
+    backend.patchCard = async (...args) => {
+      calls.push('patch');
+      return patching(...args);
     };
     const firstNext = cardRecurredTo(board.card(card.id) ?? card) ?? '';
     await workspace.undoLast();
-    expect(calls).toEqual(['stop', 'delete', 'repeat']);
+    expect(calls).toEqual([`revert ${firstNext}`]);
+    const repeating = board.card(card.id);
+    expect(repeating && cardProperty(repeating, STATUS)).toBe('todo');
+    expect(repeating && cardRecurrence(repeating)?.unit).toBe('week');
+    expect(board.card(firstNext)).toBeUndefined();
 
     // Done by another before the undo: the chain goes on from it.
     await workspace.redoLast();
@@ -138,7 +141,9 @@ describe('the next card of a card that repeats, on a board', () => {
     await backend.patchCard(board.boardId, nextId, { updatedProperties: { [STATUS]: 'done' } });
     calls.length = 0;
     await workspace.undoLast();
-    expect(calls).toEqual([]);
+    expect(calls).toEqual([`revert ${nextId}`]);
+    // The server kept it: it stays on the board.
+    expect(board.card(nextId)).toBeDefined();
     const undone = board.card(card.id);
     expect(undone && cardProperty(undone, STATUS)).toBe('todo');
     expect(undone && cardRecurrence(undone)).toBeUndefined();
@@ -158,5 +163,30 @@ describe('the next card of a card that repeats, on a board', () => {
     expect(board.card(card.id)?.title).toBe('Water the fern');
     // The next card, still called as the card was, stays.
     expect(await waters()).toHaveLength(1);
+  });
+
+  it('leaves the history alone once a later change came, in the same millisecond', async () => {
+    // A clock that stands still: the two changes share a checkpoint, and only their
+    // steps tell them apart (`UndoManager.currentStep`), as the notice must.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const { board, card, waters, notices, workspace } = await chores();
+      await board.setCardProperty(card.id, STATUS, 'done');
+      await settle();
+      const firstStep = workspace.undo.currentStep;
+      const firstCheckpoint = workspace.undo.currentCheckpoint;
+      expect(notices.notice?.step).toBe(firstStep);
+
+      await board.changeCard(card.id, (each) => ({ ...each, title: 'Water the fern' }));
+      expect(workspace.undo.currentCheckpoint).toBe(firstCheckpoint);
+      expect(workspace.undo.currentStep).not.toBe(firstStep);
+
+      await notices.undo();
+      expect(notices.notice).toBeUndefined();
+      expect(board.card(card.id)?.title).toBe('Water the fern');
+      expect(await waters()).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -6,6 +6,7 @@ use fvoci_model::{AuditAction, AuditRecord, AuditRecordActor};
 use fvoci_store::{AuditPlace, Paging, Store, StoreError};
 
 use crate::common;
+use fvoci_store::testing::time_sql;
 
 async fn records(store: &Store) -> Vec<AuditRecord> {
     let paging = Paging {
@@ -65,7 +66,10 @@ async fn the_operators_password_acts_are_recorded_in_each_organization_of_the_pe
             .await
             .expect("a member of the deleted one");
         deleted
-            .execute_unchecked("UPDATE organizations SET deleted_at = 1")
+            .execute_unchecked(&format!(
+                "UPDATE organizations SET deleted_at = {}",
+                time_sql(1)
+            ))
             .await
             .expect("deleted");
         let held = deleted.count_rows("audit_log").await.expect("counted");

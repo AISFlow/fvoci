@@ -6,7 +6,9 @@
  * lands on the next one, a page told before they were left out is not the
  * reader's, and only a deck has hidden slides. And a frame given up: one that
  * did not start, an engine that did not come, each told as its own cause; a
- * file not drawn in its time asks the reader whether to wait on for it.
+ * file not drawn in its time asks the reader whether to wait on for it. And a
+ * Hangul document where the server does not let it be opened: told by its
+ * bytes, offered as a download, with nothing fetched or handed to a frame.
  */
 import { Blob as NodeBlob } from 'node:buffer';
 
@@ -14,7 +16,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { LIMITS, ViewerSession } from '$lib/file-viewer/session.svelte.ts';
 
-import { koreanHwpx } from '../support/hwp-files.ts';
+import { koreanHwp, koreanHwpx } from '../support/hwp-files.ts';
 import { koreanPdf } from '../support/viewer-files.ts';
 import { numberedPptx } from '../support/viewer-pptx.ts';
 
@@ -220,5 +222,100 @@ describe("a deck's hidden slides in the session", () => {
     deck.tell({ kind: 'shown', pages: 3 });
     expect(deck.session.slides).toBeUndefined();
     expect(deck.session.page).toBe(1);
+  });
+});
+
+describe('a Hangul document where the server does not let it be opened', () => {
+  /** A session of `file` whose server says `allowed` of Hangul documents; what it asked. */
+  function session(name: string, file: Buffer, allowed: () => Promise<boolean>) {
+    const engine = vi.fn(() => Promise.resolve(new ArrayBuffer(8)));
+    const hangul = vi.fn(allowed);
+    const made = new ViewerSession(
+      {
+        name,
+        size: file.length,
+        read: () => Promise.resolve(new NodeBlob([new Uint8Array(file)]) as Blob),
+      },
+      {
+        theme: () => 'light',
+        lang: () => 'en',
+        onKey: () => undefined,
+        onDownload: () => undefined,
+        engine,
+        hangul,
+      },
+    );
+    sessions.push(made);
+    return { made, engine, hangul };
+  }
+
+  it('is not opening while the answer is awaited, and is then offered as a download', async () => {
+    let answer = (_allowed: boolean): void => undefined;
+    const { made, engine, hangul } = session(
+      'report.hwpx',
+      koreanHwpx(),
+      () => new Promise<boolean>((resolve) => (answer = resolve)),
+    );
+    await vi.waitFor(() => {
+      expect(hangul).toHaveBeenCalledOnce();
+    });
+    expect(made.status).toEqual({ name: 'reading' });
+    answer(false);
+    await vi.waitFor(() => {
+      expect(made.status).toEqual({ name: 'hangul-off' });
+    });
+    // A frame that says it is ready after all is handed nothing, and no engine is fetched.
+    const frame = document.createElement('iframe');
+    document.body.append(frame);
+    const window_ = frame.contentWindow;
+    if (!window_) throw new Error('no frame');
+    const sent = vi.spyOn(window_, 'postMessage');
+    made.attach(frame);
+    window.dispatchEvent(new MessageEvent('message', { data: { kind: 'ready' }, source: window_ }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(sent).not.toHaveBeenCalled();
+    expect(engine).not.toHaveBeenCalled();
+    expect(made.status).toEqual({ name: 'hangul-off' });
+    // What "Download" saves.
+    expect(made.blob?.size).toBe(koreanHwpx().length);
+  });
+
+  it('is told by its bytes, whatever its name, and nothing is fetched for it', async () => {
+    for (const [name, file] of [
+      ['report.hwp', koreanHwp()],
+      ['renamed.pdf', koreanHwpx()],
+      ['renamed.docx', koreanHwp()],
+    ] as const) {
+      const { made, engine } = session(name, file, () => Promise.resolve(false));
+      await vi.waitFor(() => {
+        expect(made.status, name).toEqual({ name: 'hangul-off' });
+      });
+      expect(engine, name).not.toHaveBeenCalled();
+    }
+  });
+
+  it('is offered as a download where the answer could not be read', async () => {
+    const { made, engine } = session('report.hwpx', koreanHwpx(), () =>
+      Promise.reject(new Error('gone')),
+    );
+    await vi.waitFor(() => {
+      expect(made.status).toEqual({ name: 'hangul-off' });
+    });
+    expect(engine).not.toHaveBeenCalled();
+  });
+
+  it('leaves every other kind of file as it was, unasked', async () => {
+    const { made, hangul } = session('report.pdf', koreanPdf(1), () => Promise.resolve(false));
+    await vi.waitFor(() => {
+      expect(made.status).toEqual({ name: 'opening', format: 'pdf', late: false });
+    });
+    expect(hangul).not.toHaveBeenCalled();
+  });
+
+  it('opens where the server lets it', async () => {
+    const { made } = session('report.hwpx', koreanHwpx(), () => Promise.resolve(true));
+    await vi.waitFor(() => {
+      expect(made.status).toEqual({ name: 'opening', format: 'hwpx', late: false });
+    });
   });
 });

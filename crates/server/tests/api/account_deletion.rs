@@ -16,6 +16,7 @@ use crate::oidc::{
 use crate::own_space::{own_workspace, workspaces_and_own};
 use crate::sso::{Passwords, admin_through_provider, require_sso};
 use crate::websocket::{Event, Socket, subscribe_to_workspace};
+use fvoci_store::testing::{duration_sql, time_sql};
 
 /// The account's own space as the asking names it among what goes: empty here.
 fn gone_space(org_id: &str) -> Value {
@@ -333,7 +334,8 @@ async fn an_account_without_a_password_asks_from_a_sign_in_made_just_now() {
     ts.app
         .store()
         .execute_unchecked(&format!(
-            "UPDATE sessions SET created_at = created_at - 600000 WHERE user_id = '{ada}'"
+            "UPDATE sessions SET created_at = created_at - {} WHERE user_id = '{ada}'",
+            duration_sql(600_000)
         ))
         .await
         .expect("the session is aged");
@@ -467,7 +469,10 @@ async fn an_organization_behind_the_wall_does_not_go_by_a_password() {
     ts.app
         .store()
         .system()
-        .execute_unchecked("UPDATE organizations SET created_at = 1 WHERE name = 'another'")
+        .execute_unchecked(&format!(
+            "UPDATE organizations SET created_at = {} WHERE name = 'another'",
+            time_sql(1)
+        ))
         .await
         .expect("the other organization is the older");
     set_provider(&ts, &org_id, &fake).await;

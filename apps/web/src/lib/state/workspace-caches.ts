@@ -37,15 +37,27 @@ export interface CacheLimits {
   wikis?: number;
 }
 
+export interface AccessLossEffects {
+  clear(): void;
+  dropWorkspace(workspaceId: string): void;
+  dropOrg(workspaces: readonly WorkspaceInfo[], orgId: string): void;
+  dropPersonal(workspaces: readonly WorkspaceInfo[]): void;
+  evictContainer(containerId: string): void;
+  pruneWorkspaces(workspaces: readonly WorkspaceInfo[]): void;
+  pruneContainers(workspaceId: string, allowed: ReadonlySet<string>): void;
+}
+
 export class WorkspaceCaches<B extends CacheableBoard = CacheableBoard> {
   readonly workspaces: WorkspaceCache;
   readonly boards: BoardCache<B>;
   readonly wikis: WikiCache;
+  readonly #accessLost: AccessLossEffects | undefined;
 
-  constructor(limits: CacheLimits = {}) {
+  constructor(limits: CacheLimits = {}, accessLost?: AccessLossEffects) {
     this.workspaces = new WorkspaceCache(limits.workspaces ?? MAX_CACHED_WORKSPACES);
     this.boards = new BoardCache<B>(limits.boards ?? MAX_CACHED_BOARDS);
     this.wikis = new WikiCache(limits.wikis ?? MAX_CACHED_WIKIS);
+    this.#accessLost = accessLost;
   }
 
   /** Immediately discards every cached workspace, board and wiki entry. */
@@ -53,14 +65,17 @@ export class WorkspaceCaches<B extends CacheableBoard = CacheableBoard> {
     this.workspaces.clear();
     this.boards.clear();
     this.wikis.clear();
+    this.#accessLost?.clear();
   }
 
+  /** Invalidates cached snapshots for `workspaceId` (routine admin refresh; preserves live transfers). */
   evictWorkspace(workspaceId: string, skipBoard?: B): void {
     this.workspaces.delete(workspaceId);
     this.boards.deleteWorkspace(workspaceId, skipBoard);
     this.wikis.deleteWorkspace(workspaceId);
   }
 
+  /** Invalidates cached snapshots for `orgId` (routine admin refresh; preserves live transfers). */
   evictOrg(workspaces: readonly WorkspaceInfo[], orgId: string, skipBoard?: B): void {
     this.workspaces.deleteOrg(workspaces, orgId);
     this.boards.deleteOrg(workspaces, orgId, skipBoard);
@@ -73,49 +88,74 @@ export class WorkspaceCaches<B extends CacheableBoard = CacheableBoard> {
     this.wikis.deletePersonal(workspaces);
   }
 
+  /** Tears down caches and live workspace state when `workspaceId` is no longer accessible. */
+  dropMissingWorkspace(workspaceId: string, skipBoard?: B): void {
+    this.evictWorkspace(workspaceId, skipBoard);
+    this.#accessLost?.dropWorkspace(workspaceId);
+  }
+
   evictContainer(containerId: string, skipBoard?: B): void {
     this.boards.delete(containerId, skipBoard);
     this.wikis.delete(containerId);
+    this.#accessLost?.evictContainer(containerId);
   }
 
   pruneWorkspaces(workspaces: readonly WorkspaceInfo[], skipBoard?: B): void {
     this.workspaces.pruneWorkspaces(workspaces);
     this.boards.pruneWorkspaces(workspaces, skipBoard);
     this.wikis.pruneWorkspaces(workspaces);
+    this.#accessLost?.pruneWorkspaces(workspaces);
   }
 
   pruneContainers(workspaceId: string, containers: readonly Container[], skipBoard?: B): void {
     const allowed = new Set(containers.map((container) => container.id));
     this.boards.pruneContainers(workspaceId, allowed, skipBoard);
     this.wikis.pruneContainers(workspaceId, allowed);
+    this.#accessLost?.pruneContainers(workspaceId, allowed);
   }
 
-  /** Evicts caches affected by an SSO or personal-space password lock error. */
+  /** Evicts caches and live workspace state affected by an SSO or personal-space password lock error. */
   evictForClosing(
     host: { readonly workspaces: readonly WorkspaceInfo[]; readonly board: B | undefined },
     error: unknown,
     closing: { readonly entered: 'sso' | 'password'; readonly closed: WorkspaceInfo | undefined },
   ): void {
-    if (closing.closed) this.evictWorkspace(closing.closed.id, host.board);
+    if (closing.closed) {
+      this.evictWorkspace(closing.closed.id, host.board);
+      this.#accessLost?.dropWorkspace(closing.closed.id);
+    }
     if (closing.entered === 'password') {
       this.evictPersonal(host.workspaces, host.board);
+      this.#accessLost?.dropPersonal(host.workspaces);
       return;
     }
     const orgId = ssoOrgOf(error);
-    if (orgId !== undefined) this.evictOrg(host.workspaces, orgId, host.board);
+    if (orgId !== undefined) {
+      this.evictOrg(host.workspaces, orgId, host.board);
+      this.#accessLost?.dropOrg(host.workspaces, orgId);
+    }
   }
 
-  /** Evicts caches when entering or revalidating a workspace ends in missing/sso/password. */
+  /** Evicts caches and live workspace state when entering or revalidating ends in missing/sso/password. */
   evictForEntered(
     workspaces: readonly WorkspaceInfo[],
     workspaceId: string,
     read: Exclude<entry.Entered, { status: 'ready' }>,
     skipBoard?: B,
   ): void {
-    if (read.status === 'missing') this.evictWorkspace(workspaceId, skipBoard);
-    else if (read.status === 'password') this.evictPersonal(workspaces, skipBoard);
-    else if (read.closed.orgId) this.evictOrg(workspaces, read.closed.orgId, skipBoard);
-    else this.evictWorkspace(workspaceId, skipBoard);
+    if (read.status === 'missing') {
+      this.evictWorkspace(workspaceId, skipBoard);
+      this.#accessLost?.dropWorkspace(workspaceId);
+    } else if (read.status === 'password') {
+      this.evictPersonal(workspaces, skipBoard);
+      this.#accessLost?.dropPersonal(workspaces);
+    } else if (read.closed.orgId) {
+      this.evictOrg(workspaces, read.closed.orgId, skipBoard);
+      this.#accessLost?.dropOrg(workspaces, read.closed.orgId);
+    } else {
+      this.evictWorkspace(workspaceId, skipBoard);
+      this.#accessLost?.dropWorkspace(workspaceId);
+    }
   }
 
   /** Parks a reusable open board into the LRU cache, or closes and drops it. */
@@ -236,7 +276,7 @@ export async function refreshWorkspaceSidebar<B extends CacheableBoard>(
       return;
     }
     if (isBackendError(error) && (error.status === 403 || error.status === 404)) {
-      caches.evictWorkspace(workspace.id, host.board);
+      caches.dropMissingWorkspace(workspace.id, host.board);
       if (hooks.isCurrent(reading, workspace)) {
         hooks.leaveWithoutCaching(host.asked);
         host.entered = 'missing';

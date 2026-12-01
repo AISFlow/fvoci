@@ -88,7 +88,7 @@ fn the_users_of_person_properties_are_emptied_one_by_one() {
         "visibleGroups": ["u2"],
         "collapsedGroups": [""],
         "groupCalculations": {"u1": {"calculation": "count"}, "": {"calculation": "sum"}},
-        "cardOrder": ["c1"],
+        "order": "V",
         "filter": {"operation": "and", "filters": [
             {"propertyId": "owner", "condition": "includes", "values": ["u1"]},
             {"operation": "or", "filters": [
@@ -106,7 +106,7 @@ fn the_users_of_person_properties_are_emptied_one_by_one() {
             "visibleGroups": [],
             "collapsedGroups": [""],
             "groupCalculations": {"": {"calculation": "sum"}},
-            "cardOrder": ["c1"],
+            "order": "V",
             "filter": {"operation": "and", "filters": [
                 {"propertyId": "owner", "condition": "includes", "values": [""]},
                 {"operation": "or", "filters": [

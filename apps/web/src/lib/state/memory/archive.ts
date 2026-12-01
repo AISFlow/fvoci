@@ -3,7 +3,7 @@
  * own version, then each board and its blocks, one per line. What the rooms
  * of their cards took is written into the cards first (`flushContainers`).
  */
-import { createBoard, type Container } from '../../logic/wire.ts';
+import { createBoard, type Container, type ContainerKind } from '../../logic/wire.ts';
 import type {
   DownloadedFile,
   DownloadOptions,
@@ -194,6 +194,7 @@ function parseCourseScheduleLine(
 }
 
 const ALLOWED_LINE_TYPES = new Set(['container', 'block', 'containerMember', 'courseSchedule']);
+const ALLOWED_CONTAINER_KINDS: ReadonlySet<string> = new Set(['board', 'wiki', 'diary', 'course']);
 
 /** Reads an archive file into its containers, blocks, and optional course schedules (`importArchive`). */
 export async function readArchive(file: File): Promise<{
@@ -210,7 +211,8 @@ export async function readArchive(file: File): Promise<{
   const containers = lines
     .filter((line) => line.type === 'container')
     .map((line) => {
-      const raw = line.data as Partial<Container> | null | undefined;
+      const raw = line.data as
+        (Omit<Partial<Container>, 'kind'> & { kind?: unknown }) | null | undefined;
       if (
         !raw ||
         typeof raw !== 'object' ||
@@ -218,7 +220,11 @@ export async function readArchive(file: File): Promise<{
       ) {
         fail(400, 'invalid container in archive');
       }
-      return raw as Container;
+      const kind = raw.kind ?? 'board';
+      if (typeof kind !== 'string' || !ALLOWED_CONTAINER_KINDS.has(kind)) {
+        fail(400, 'invalid container kind in archive');
+      }
+      return { ...(raw as Container), kind: kind as ContainerKind };
     });
   const blocks = lines
     .filter((line) => line.type === 'block')
@@ -233,7 +239,7 @@ export async function readArchive(file: File): Promise<{
   const byId = new Map(containers.map((container) => [container.id, container]));
   for (const containerId of schedules.keys()) {
     const target = byId.get(containerId);
-    if (!target || (target.kind ?? 'board') !== 'course') {
+    if (target?.kind !== 'course') {
       fail(400, 'courseSchedule must reference a course container');
     }
   }
@@ -378,7 +384,7 @@ export function summarizeImport(
     files: 0,
   };
   for (const container of created) {
-    const kind = container.kind ?? 'board';
+    const { kind } = container;
     if (kind === 'wiki') counts.wikis += 1;
     else if (kind === 'course') counts.courses += 1;
     else if (kind === 'board') counts.boards += 1;

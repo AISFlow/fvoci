@@ -1,11 +1,12 @@
 /** A small world and the stores over it, for the tests of the state. */
-import { afterEach } from 'vitest';
+import { afterEach, vi } from 'vitest';
 
 import { loadTemplates, seedWorld, type SeedTemplate } from '$lib/state/memory/seed.ts';
 import { ServerBackend } from '$lib/api/backend.ts';
 import { MemoryBackend } from '$lib/state/memory/backend.ts';
 import type { World } from '$lib/state/memory/world.ts';
 import { Workspace, type BoardStore } from '$lib/state/index.ts';
+import { resetDeviceTimeZoneForTests } from '$lib/state/device-time-zone.svelte.ts';
 import type { DocNode } from '$lib/editor/schema.ts';
 
 export const STATUS = 'status';
@@ -45,7 +46,6 @@ export const SMALL: SeedTemplate = {
         visibleGroups: ['todo', 'doing', 'done', ''],
         hiddenGroups: [],
         sort: [],
-        cardOrder: ['c1', 'c2', 'c3'],
         filter: { operation: 'and', filters: [] },
       },
     },
@@ -54,19 +54,19 @@ export const SMALL: SeedTemplate = {
     {
       id: 'c1',
       title: 'Alpha',
-      fields: { icon: '', isTemplate: false, properties: { [STATUS]: 'todo' } },
+      fields: { icon: '', isTemplate: false, order: 'V', properties: { [STATUS]: 'todo' } },
       body: text('first body'),
     },
     {
       id: 'c2',
       title: 'Beta',
-      fields: { icon: '', isTemplate: false, properties: { [STATUS]: 'todo' } },
+      fields: { icon: '', isTemplate: false, order: 'W', properties: { [STATUS]: 'todo' } },
       body: null,
     },
     {
       id: 'c3',
       title: 'Gamma',
-      fields: { icon: '', isTemplate: false, properties: { [STATUS]: 'doing' } },
+      fields: { icon: '', isTemplate: false, order: 'X', properties: { [STATUS]: 'doing' } },
       body: null,
     },
   ],
@@ -95,12 +95,18 @@ afterEach(() => {
   for (const workspace of opened.splice(0)) workspace.close();
 });
 
-export function setup(templates: readonly SeedTemplate[] = [SMALL]): Setup {
+/** The world of `templates` and a workspace over it, in the language `locale` says (English). */
+export function setup(
+  templates: readonly SeedTemplate[] = [SMALL],
+  locale: () => string = () => 'en',
+): Setup {
   const { world, readerId } = seedWorld(templates);
+  // Each test is a page of its own, as far as the device's zone told is concerned.
+  resetDeviceTimeZoneForTests();
   const backend = new MemoryBackend(world, readerId);
   const otherId = [...world.users.keys()].find((id) => id !== readerId);
   if (!otherId) throw new Error('the seed has one person only');
-  const workspace = new Workspace({ backend, locale: () => 'en' });
+  const workspace = new Workspace({ backend, locale });
   opened.push(workspace);
   return { world, backend, other: backend.as(otherId), workspace };
 }
@@ -132,4 +138,20 @@ export function serverBackend(basePath: string): ServerBackend {
   const backend = new ServerBackend(basePath);
   backend.enter(SERVER_WORKSPACE);
   return backend;
+}
+
+/** What the runtime says of itself, as it was before a test made the browser travel. */
+const RESOLVED_OPTIONS: (this: Intl.DateTimeFormat) => Intl.ResolvedDateTimeFormatOptions =
+  Reflect.get(Intl.DateTimeFormat.prototype, 'resolvedOptions');
+
+/**
+ * The browser says it is in `zone` from now on (`browserTimeZone()`), until the mocks are
+ * restored (`vi.restoreAllMocks()`); said again, the later wins.
+ */
+export function browserTravelsTo(zone: string): void {
+  vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockImplementation(function (
+    this: Intl.DateTimeFormat,
+  ) {
+    return { ...RESOLVED_OPTIONS.call(this), timeZone: zone };
+  });
 }

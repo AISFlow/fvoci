@@ -1,6 +1,6 @@
 //! Single-use password reset credentials, stored only as digests, outside any organization.
 
-use crate::db::{Id, LockRank, RowLock, Scope};
+use crate::db::{Id, LockRank, RowLock, Scope, Time};
 use crate::{Store, StoreError};
 use crate::{email_change, sessions, users};
 
@@ -61,7 +61,7 @@ impl Store {
         let began = std::time::Instant::now();
         self.transaction(async |scope| {
             let mut find = scope.sql("SELECT user_id FROM password_resets WHERE token_hash = ");
-            find.bind(digest).push_bind(" AND expires_at > ", now);
+            find.bind(digest).push_bind(" AND expires_at > ", Time(now));
             let Some(user_id) = scope.first::<String>(find).await? else {
                 return Ok(None);
             };
@@ -75,7 +75,7 @@ impl Store {
             let now =
                 now.saturating_add(i64::try_from(began.elapsed().as_millis()).unwrap_or(i64::MAX));
             let mut take = scope.sql("DELETE FROM password_resets WHERE token_hash = ");
-            take.bind(digest).push_bind(" AND expires_at > ", now);
+            take.bind(digest).push_bind(" AND expires_at > ", Time(now));
             if scope.execute(take).await? == 0 {
                 return Ok(None);
             }
@@ -83,8 +83,8 @@ impl Store {
             let mut change = scope.sql("UPDATE users SET password_hash = ");
             change
                 .bind(password_hash)
-                .push_bind(", password_locked_at = ", 0_i64)
-                .push_bind(", updated_at = ", now)
+                .push(", password_locked_at = NULL")
+                .push_bind(", updated_at = ", Time(now))
                 .push_bind(" WHERE id = ", Id(&user_id));
             scope.execute(change).await?;
             let ended = sessions::delete_sessions_of_user(scope, &user_id).await?;
@@ -115,7 +115,7 @@ pub(crate) async fn delete_expired_password_resets(
     now: i64,
 ) -> Result<(), StoreError> {
     let mut expired = scope.sql("DELETE FROM password_resets WHERE expires_at <= ");
-    expired.bind(now);
+    expired.bind(Time(now));
     scope.execute(expired).await?;
     Ok(())
 }
@@ -136,7 +136,10 @@ pub(crate) async fn insert_password_reset(
         scope.sql("INSERT INTO password_resets (token_hash, user_id, expires_at) SELECT ");
     sql.bind(digest)
         .push(", id")
-        .push_bind(", ", now.saturating_add(PASSWORD_RESET_LIFETIME_MILLIS))
+        .push_bind(
+            ", ",
+            Time(now.saturating_add(PASSWORD_RESET_LIFETIME_MILLIS)),
+        )
         .push_bind(" FROM users WHERE id = ", Id(user_id))
         .push(" AND ")
         .push(RESETTABLE);

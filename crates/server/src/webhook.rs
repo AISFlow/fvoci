@@ -14,13 +14,24 @@ use crate::auth::oidc::fetch::{Addresses, CONNECT_TIMEOUT, CheckedResolver, is_r
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Posts block changes to the configured addresses.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Webhook {
     urls: Vec<String>,
     addresses: Addresses,
     /// `None` if there are no addresses: no client is needed then, and building one
     /// can fail (for example on a system without certificate authorities).
     http: Option<reqwest::Client>,
+}
+
+/// How many addresses there are, and not the addresses: one may hold a token of its
+/// receiver in its path or its query, and the application is written to logs whole.
+impl std::fmt::Debug for Webhook {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Webhook")
+            .field("urls", &self.urls.len())
+            .field("addresses", &self.addresses)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Webhook {
@@ -155,5 +166,21 @@ async fn drain_bounded(mut response: reqwest::Response) {
         if drained >= MAX_DRAIN_BYTES {
             break;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Addresses, Webhook};
+
+    #[test]
+    fn the_debug_form_counts_the_addresses_and_shows_none_of_them() {
+        let secret = "https://hooks.example/notify?token=s3cr3t";
+        let webhook =
+            Webhook::with_addresses(vec![secret.to_owned()], Addresses::Any).expect("a client");
+        let shown = format!("{webhook:?}");
+        assert!(!shown.contains("s3cr3t"), "{shown}");
+        assert!(!shown.contains("hooks.example"), "{shown}");
+        assert!(shown.contains("urls: 1"), "{shown}");
     }
 }

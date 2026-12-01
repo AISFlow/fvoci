@@ -138,8 +138,12 @@ test('somebody starts an organization, and a second person comes in by its link 
   const made = page.waitForResponse(madeABoard);
   await sidebar(page).getByTestId('add-board').click();
   await page.getByTestId('template-picker').getByTestId('empty-board').click();
-  await made;
+  const { id: newBoardId } = (await (await made).json()) as Schemas['Container'];
+  // The page is on the new board before its title is typed: until then it still shows the
+  // board it came from, and the typing would land there (and be lost to the board's own load).
+  await expect(page).toHaveURL(new RegExp(`/boards/${newBoardId}/[\\w-]+$`));
   const title = page.getByTestId('top-bar').getByTestId('board-title');
+  await expect(title).toHaveValue('');
   await title.fill('Launch plan');
   await title.press('Enter');
   await expect(boardLink(page, 'Launch plan')).toBeVisible();

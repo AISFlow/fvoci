@@ -21,7 +21,7 @@ pub(super) fn message(message: &Outgoing) -> anyhow::Result<Vec<u8>> {
         .to(message.to.as_str())
         .message_id(message_id)
         .header("Content-Language", Raw::new(message.language.tag()))
-        .subject(message.subject)
+        .subject(message.subject.as_str())
         .text_body(message.plain.as_str())
         .html_body(message.html.as_str())
         .write_to_vec()?)

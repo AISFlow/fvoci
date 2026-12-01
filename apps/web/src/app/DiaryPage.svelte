@@ -27,6 +27,10 @@
   import DiaryNameDialog from '$lib/features/diary/DiaryNameDialog.svelte';
   import { DeviceToday } from '$lib/features/diary/today.svelte.ts';
   import YearCell from '$lib/features/diary/YearCell.svelte';
+  import {
+    diaryBarTools,
+    registerContainerBarTools,
+  } from '$lib/features/shell/container-bar-tools.svelte.ts';
   import { holdSaveKey } from '$lib/editor/save-key.ts';
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { page } from '$lib/layout/room.svelte.ts';
@@ -41,6 +45,7 @@
     stepMonthDay,
     writable,
     yearOf,
+    type MonthDay,
   } from '$lib/logic/diary-days.ts';
   import { displayDay, displayYear } from '$lib/logic/format.ts';
   import {
@@ -75,10 +80,30 @@
     const store = diary;
     if (!store) return;
     let deactivate: (() => void) | undefined;
+    let unregisterTools: (() => void) | undefined;
     untrack(() => {
       deactivate = workspace.activateContainer(store);
+      unregisterTools = registerContainerBarTools(workspace, store.diaryId, () =>
+        !store.missing && monthDay
+          ? diaryBarTools({
+              title: store.diary?.title || m.diary_untitled(),
+              onRename: () => {
+                renaming = true;
+              },
+              onTrash: () => {
+                trash = entryTrash(store);
+                void trash.read();
+                trashOpen = true;
+              },
+              onDelete: () => {
+                deleting = true;
+              },
+            })
+          : undefined,
+      );
     });
     return () => {
+      unregisterTools?.();
       store.close();
       deactivate?.();
     };
@@ -101,15 +126,19 @@
     if (store && day) untrack(() => void store.show(day));
   });
 
-  /** The earliest year asked for, before the diary's first. */
-  let reach = $state(Infinity);
+  /** The earliest year asked for on this route, before the diary's first; resets on route change. */
+  let reachState = $derived<{ route: Route; year: number }>({
+    route: router.route,
+    year: Infinity,
+  });
+  const effectiveReach = $derived(Math.min(reachState.year, router.diaryReach ?? Infinity));
   /** The year the diary was made in, on the reader's calendar. */
   const made = $derived(
     diary?.diary
       ? yearOf(dateOfInstant(diary.diary.createdAt, workspace.regional.timeZone))
       : yearOf(today.date),
   );
-  const from = $derived(Math.min(made, reach));
+  const from = $derived(Math.min(made, effectiveReach));
   const days = $derived(
     monthDay
       ? pageDays(
@@ -134,31 +163,42 @@
     return undefined;
   });
 
-  /** The year named in the address (`?year=YYYY`), when that day is among the page's days. */
-  const target = $derived.by(() => {
+  function resolveDiaryYear(year: string | undefined): CalendarDate | undefined {
     const day = monthDay;
-    const year = askedYear;
     if (!day || !year) return undefined;
     const date = dateIn(Number(year), day);
     if (!date) return undefined;
     if ((diary?.entries ?? []).some((entry) => entry.date === date)) return date;
+    const start = from;
     // Checked against today as the page opened: midnight never opens another day.
-    const shown = untrack(() => pageDays(day, today.date, from, []));
+    const shown = untrack(() => pageDays(day, today.date, start, []));
     return shown.includes(date) && untrack(() => writable(date, today.date)) ? date : undefined;
-  });
+  }
+
+  /** The year named in the address (`?year=YYYY`), when that day is among the page's days. */
+  const target = $derived(resolveDiaryYear(askedYear));
+  /** Inline year restored on Back/Forward (`popstate`) from `history.state`, never on reload. */
+  const restored = $derived(resolveDiaryYear(router.diaryOpenYear));
+
+  function defaultDateOf(day: MonthDay): CalendarDate | undefined {
+    const date = dateIn(yearOf(today.date), day);
+    return date && writable(date, today.date) ? date : undefined;
+  }
 
   /** This year's day, as the page opens on a day of the year: open if it has come. */
   const opening = $derived.by(() => {
     const day = monthDay;
     if (!day) return undefined;
-    return untrack(() => {
-      const date = dateIn(yearOf(today.date), day);
-      return date && writable(date, today.date) ? date : undefined;
-    });
+    return untrack(() => defaultDateOf(day));
   });
-  /** The year the reader opened on this day of the year; resets whenever the route changes. */
-  let chosen = $derived<{ route: Route; date: CalendarDate | undefined }>({
+  /** The year the reader opened on this day of the year; resets whenever route or restored year changes. */
+  let chosen = $derived<{
+    route: Route;
+    openYear: string | undefined;
+    date: CalendarDate | undefined;
+  }>({
     route: router.route,
+    openYear: router.diaryOpenYear,
     date: undefined,
   });
   /** The day the reader opened by pressing it: the caret goes into it. */
@@ -169,27 +209,56 @@
     const id = diaryId;
     if (id && untrack(() => takeWriteToday(id)) && page.stage !== 'compact') pressed = today.date;
   });
-  const open = $derived(chosen.date ?? target ?? opening);
+  const open = $derived(chosen.date ?? restored ?? target ?? opening);
 
   function openDate(date: CalendarDate): void {
-    // Reading `chosen` first syncs its route dependency before overriding `date` for this route.
-    chosen = { route: chosen.route, date };
+    const yearNum = yearOf(date);
+    const day = monthDayOf(date);
+    if (monthDay && monthDay === day) {
+      const defaultDate = untrack(() => defaultDateOf(day));
+      const openYear =
+        date === defaultDate && askedYear === undefined ? undefined : String(yearNum);
+      router.setDiaryOpenYear(openYear);
+      if (yearNum < made) {
+        const nextReach = Math.min(effectiveReach, yearNum);
+        reachState = { route: reachState.route, year: Math.min(reachState.year, yearNum) };
+        router.setDiaryReach(nextReach);
+      }
+    }
+    // Reading `chosen` first syncs its dependencies before overriding `date` for this route.
+    chosen = { route: chosen.route, openYear: chosen.openYear, date };
   }
 
   function step(by: 1 | -1): void {
-    if (monthDay) router.openDay(stepMonthDay(monthDay, by));
+    if (!monthDay) return;
+    router.openDay(stepMonthDay(monthDay, by), {
+      ...(effectiveReach < made ? { reach: effectiveReach } : {}),
+    });
   }
 
   /** A day picked from the month: its day of the year, its year shown and open. */
   function pick(date: CalendarDate): void {
-    reach = Math.min(reach, yearOf(date));
-    router.openDay(monthDayOf(date));
-    openDate(date);
+    const yearNum = yearOf(date);
+    const day = monthDayOf(date);
+    const defaultDate = untrack(() => defaultDateOf(day));
+    const queryYear = date === defaultDate ? undefined : String(yearNum);
+    const nextReach = monthDay === day ? Math.min(effectiveReach, yearNum) : yearNum;
+    router.openDay(day, {
+      ...(queryYear ? { year: queryYear } : {}),
+      ...(yearNum < made ? { reach: nextReach } : {}),
+    });
+    if (yearNum < made) {
+      reachState = { route: reachState.route, year: Math.min(reachState.year, nextReach) };
+    }
+    chosen = { route: chosen.route, openYear: chosen.openYear, date };
   }
 
   function toToday(): void {
-    router.openDay(monthDayOf(today.date));
-    openDate(today.date);
+    const date = today.date;
+    router.openDay(monthDayOf(date), {
+      ...(effectiveReach < made ? { reach: effectiveReach } : {}),
+    });
+    chosen = { route: chosen.route, openYear: chosen.openYear, date };
   }
 
   let renaming = $state(false);
@@ -264,7 +333,6 @@
   <div class="h-full overflow-y-auto" data-testid="diary-page" data-month-day={day}>
     <div class="mx-auto flex max-w-3xl flex-col gap-2 px-4 pt-4 pb-16 roomy:px-3">
       <DayHeader
-        {title}
         calendar={store.calendar}
         monthDay={day}
         today={today.date}
@@ -273,17 +341,6 @@
         onStep={step}
         onToday={toToday}
         onPick={pick}
-        onRename={() => {
-          renaming = true;
-        }}
-        onTrash={() => {
-          trash = entryTrash(store);
-          void trash.read();
-          trashOpen = true;
-        }}
-        onDelete={() => {
-          deleting = true;
-        }}
       />
       {#if day === '02-29'}
         <p class="text-sm text-muted-foreground">{m.diary_leap_only()}</p>
@@ -332,7 +389,9 @@
             class="self-start text-muted-foreground roomy:min-h-touch"
             data-testid="diary-earlier"
             onclick={() => {
-              reach = Math.min(reach, yearOf(earlier));
+              const nextReach = Math.min(effectiveReach, yearOf(earlier));
+              reachState = { route: reachState.route, year: nextReach };
+              if (nextReach < made) router.setDiaryReach(nextReach);
             }}
           >
             {m.diary_earlier_year({ year: displayYear(earlier, locale) })}

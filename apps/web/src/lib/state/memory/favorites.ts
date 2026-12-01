@@ -55,7 +55,7 @@ export class MemoryFavorites implements Favorites {
     ) {
       return undefined;
     }
-    const [icon, containerKind] = [container.icon ?? '', container.kind ?? 'board'];
+    const [icon, containerKind] = [container.icon ?? '', container.kind];
     const { title } = container;
     return { targetId: id, kind: 'container', title, icon, containerId: id, containerKind };
   }

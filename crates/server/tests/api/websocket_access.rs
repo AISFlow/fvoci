@@ -14,7 +14,10 @@ use crate::common::{ROOT_WORKSPACE_ID, Setup, TEST_WORKSPACE_ID, TestServer};
 use crate::org_admin::{make_workspace, org_of};
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
-const WAIT: Duration = Duration::from_secs(5);
+/// How long a test waits for what is to come. Every wait ends once it comes, so this
+/// costs only a failing test its time; a machine running the whole suite at once can
+/// take seconds to come to a socket.
+const WAIT: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Copy, Debug)]
 enum Moment {
@@ -41,9 +44,41 @@ async fn subscribe(
             .await
             .expect("the subscription reaches the registration seam");
     } else {
-        barrier(ts, socket).await;
+        let came = crate::common::carried_out(ts.app.ws(), socket).await;
+        acknowledged(socket, &came, &command).await;
     }
     pause
+}
+
+/// Reads up to the answer that says the subscription `command` is registered, among
+/// what `came` before a barrier and then from `socket`. The server queues that answer
+/// before it is done with the command, but its writer may put it on the wire after the
+/// barrier's Pong: left there, it would be the first thing a test reads next.
+async fn acknowledged(socket: &mut Socket, came: &[Message], command: &Value) {
+    let answer = match command["type"].as_str() {
+        Some("subscribeWorkspace") => "workspaceSubscribed",
+        Some("subscribeBlocks") => "blocksSubscribed",
+        other => panic!("no subscription answers {other:?}"),
+    };
+    let answers = |frame: &Message| {
+        let Message::Text(text) = frame else {
+            return false;
+        };
+        serde_json::from_str::<Value>(text).is_ok_and(|message| message["type"] == answer)
+    };
+    if came.iter().any(answers) {
+        return;
+    }
+    tokio::time::timeout(WAIT, async {
+        while let Some(frame) = socket.next().await {
+            if answers(&frame.expect("a frame")) {
+                return;
+            }
+        }
+        panic!("the connection ended before {answer}");
+    })
+    .await
+    .unwrap_or_else(|_| panic!("the subscription is answered with {answer}"));
 }
 
 /// Waits until the server has carried out what `socket` sent before.
@@ -372,20 +407,17 @@ async fn an_unrelated_revocation_does_not_end_a_validating_subscription() {
         .expect("card stored");
     let token = ts.share(&board.id).await;
     let mut socket = ts.anonymous().as_browser().connect_websocket().await;
-    let pause = subscribe(
-        &ts,
-        &mut socket,
-        json!({
-            "type": "subscribeBlocks", "workspaceId": TEST_WORKSPACE_ID,
-            "blockIds": [card.id], "readToken": token,
-        }),
-        Moment::Validated,
-    )
-    .await
-    .expect("the seam is installed");
+    let command = json!({
+        "type": "subscribeBlocks", "workspaceId": TEST_WORKSPACE_ID,
+        "blockIds": [card.id], "readToken": token,
+    });
+    let pause = subscribe(&ts, &mut socket, command.clone(), Moment::Validated)
+        .await
+        .expect("the seam is installed");
     EndShare::Off.apply(&ts, &unrelated.id).await;
     pause.resume();
-    barrier(&ts, &mut socket).await;
+    let came = crate::common::carried_out(ts.app.ws(), &mut socket).await;
+    acknowledged(&mut socket, &came, &command).await;
     ts.app
         .ws()
         .broadcast_block_change(TEST_WORKSPACE_ID, &card)
@@ -773,7 +805,7 @@ async fn revocation_between_dispatch_check_and_queue_is_rechecked() {
         pause.resume();
         sending.await.expect("dispatch ends");
         if public {
-            ended(&mut socket).await;
+            ended_untold(&mut socket).await;
         } else {
             ts.app
                 .ws()
@@ -797,6 +829,64 @@ async fn revocation_between_dispatch_check_and_queue_is_rechecked() {
         }
         ts.teardown().await;
     }
+}
+
+/// As [`ended`], when nothing may come before the end: the change checked before the
+/// link closed is not queued after it.
+async fn ended_untold(socket: &mut Socket) {
+    tokio::time::timeout(WAIT, async {
+        while let Some(frame) = socket.next().await {
+            if let Message::Text(text) = frame.expect("a protocol frame") {
+                let message: Value = serde_json::from_str(&text).expect("JSON");
+                assert_ne!(
+                    message["type"], "blockChanged",
+                    "the stale shared block was not queued"
+                );
+                if message["type"] == "blocksUnsubscribed" {
+                    return;
+                }
+            }
+        }
+        panic!("the connection ended without telling the peer why");
+    })
+    .await
+    .expect("revocation promptly tells the connection");
+    still_open(socket).await;
+}
+
+/// The answer to a subscription that the server writes after the Pong of the barrier
+/// is read as the answer, not taken for what comes next. The Pong is made to come first
+/// here, as a machine under load can have it.
+#[tokio::test]
+async fn an_answer_written_after_the_barrier_is_read_as_the_subscriptions() {
+    let ts = Setup::local_mode().start().await.init_basic().await;
+    let user = ts.client.me().await.id;
+    let mut socket = ts.client.connect_websocket().await;
+    let command = json!({"type": "subscribeWorkspace", "workspaceId": ROOT_WORKSPACE_ID});
+    let pause = subscribe(&ts, &mut socket, command.clone(), Moment::Validated)
+        .await
+        .expect("the subscription is held");
+    // The barrier's Pong, while the subscription waits to be registered and answered.
+    still_open(&mut socket).await;
+    pause.resume();
+    ts.app.ws().carried_out().await;
+    acknowledged(&mut socket, &[], &command).await;
+    ts.app
+        .ws()
+        .broadcast_category_reorder(ROOT_WORKSPACE_ID, &user, &[])
+        .await;
+    let next = tokio::time::timeout(WAIT, async {
+        while let Some(frame) = socket.next().await {
+            if let Message::Text(text) = frame.expect("a frame") {
+                return serde_json::from_str::<Value>(&text).expect("JSON");
+            }
+        }
+        panic!("the connection ended");
+    })
+    .await
+    .expect("the reorder is told");
+    assert_eq!(next["type"], "categoriesReordered", "{next}");
+    ts.teardown().await;
 }
 
 /// What is left of a user's subscriptions after their roles change is asked of the

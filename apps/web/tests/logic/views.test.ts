@@ -211,7 +211,10 @@ describe('property behaviour', () => {
     expect(Object.keys(PROPERTY_BEHAVIORS).sort()).toEqual(
       [...SELECTABLE_PROPERTY_TYPES, 'file'].sort(),
     );
-    expect(propertyBehavior('something-new')).toBe(PROPERTY_BEHAVIORS.file);
+    // A kind this app does not know behaves as a file does, but names no file in a CSV file.
+    const { exportValue: _unknown, ...unknown } = propertyBehavior('something-new');
+    const { exportValue: _file, ...file } = PROPERTY_BEHAVIORS.file;
+    expect(unknown).toEqual(file);
   });
 
   it('says which kinds can group, filter and be edited', () => {
@@ -402,6 +405,15 @@ describe('CSV rows', () => {
     const shown = { ...view, shownProperties: ['owner', 'helpers', 'by', 'last'] };
     const rows = tableRows([made], [owner, helpers, by, changed], shown, 'Name', people);
     expect(rows[1]).toEqual(['t', 'Ann (@ann)', 'bo, Unknown user', 'Ann (@ann)', 'Unknown user']);
+  });
+
+  it('names files by their names, and one whose name is not known by its identifier', () => {
+    const files: PropertyTemplate = { id: 'files', name: 'Files', type: 'file', options: [] };
+    const made = card('1', 't', { files: ['f1', 'f2'] });
+    const names: Record<string, string> = { f1: 'plan.pdf' };
+    const named = { ...context, fileName: (id: string) => names[id] };
+    const shown = { ...view, shownProperties: ['files'] };
+    expect(tableRows([made], [files], shown, 'Name', named)[1]).toEqual(['t', 'plan.pdf, f2']);
   });
 
   it('writes a box as a truth value, ticked or not', () => {

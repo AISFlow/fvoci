@@ -6,20 +6,33 @@ use thiserror::Error;
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::JsonMap;
-use crate::block::{Block, BlockPatch, BlockType, PropertyChanges};
+use crate::block::{
+    Block, BlockPatch, BlockType, CARD_VALUES_FIELD, PropertyChanges, TEMPLATE_FIELD,
+};
 use crate::body::{Body, BodyChange, BodySummary};
 use crate::body_markdown::ComplexBlock;
+use crate::card_order::card_order_of;
 use crate::card_property::{PersonProperties, check_card_property_values};
 use crate::id::new_id;
-use crate::recurrence::{RECURRED_TO_FIELD, RECURRENCE_FIELD, Recurrence};
+use crate::page::PAGE_ORDER_FIELD;
+use crate::recurrence::{
+    RECURRED_TO_FIELD, RECURRED_TO_NUMBER_FIELD, RECURRENCE_FIELD, Recurrence,
+};
 use crate::refusal::{RefusalReason, Refusals};
 
 /// The member of a card's fields that holds its icon.
-pub(crate) const CARD_ICON_FIELD: &str = "icon";
+pub const CARD_ICON_FIELD: &str = "icon";
 
 /// How deep a card hierarchy on a board may go: a top-level card is at depth 1,
 /// its child at depth 2, and its grandchild at depth 3.
 pub const MAX_CARD_DEPTH: u32 = 3;
+
+/// The most cards a board may have: its cards that are no templates, sub-cards
+/// included and those in the trash not counted. A write that would make more (a new
+/// card, a copy, a card restored, the next card of one that repeats, an import, a
+/// template made a card) is refused with [`crate::BlockError::TooManyCards`]. Templates
+/// are not counted: a full board still takes new ones.
+pub const CARDS_PER_BOARD: u32 = 10_000;
 
 /// Errors from validating cards and converting them to and from blocks.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -65,7 +78,7 @@ pub struct Card {
     /// again; a template created without a number takes the next number when made a card.
     /// The server gives it: what a request sends here is ignored, whatever it is.
     #[schema(minimum = 1)]
-    #[serde(deserialize_with = "crate::block::number_as_sent")]
+    #[serde(deserialize_with = "crate::block::card_number_as_sent")]
     pub number: Option<u32>,
     /// The identifier of the user who created the card.
     pub created_by: String,
@@ -77,6 +90,13 @@ pub struct Card {
     pub icon: String,
     /// Whether the card is a template.
     pub is_template: bool,
+    /// The card's place in its board's manual order: a view without sort options lists
+    /// the cards by it as strings compare (by code unit, not by a locale), and by `id`
+    /// where two have the same; the cards without one (`""`) come after them, oldest
+    /// first. The server gives it: a new card that comes without one goes last, a copy
+    /// right after the card it copies, and `moveViewCards` moves cards. Empty for a
+    /// template.
+    pub order: String,
     /// Property values keyed by property identifier: a string, a list of strings, or
     /// `null`; for a property of the type `date` a date value (`{"from":
     /// "2026-03-05"}`, `{"from": "2026-03-05", "to": "2026-03-09"}` or `{"from":
@@ -155,6 +175,11 @@ pub struct Card {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     pub recurred_to: Option<String>,
+    /// With `recurredTo`: the number of the card it names (`Card.number`), so that it can
+    /// be shown as `#12` without reading that card. The server writes it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false, minimum = 1)]
+    pub recurred_to_number: Option<u32>,
 }
 
 /// A card in short, as a list gives it with `compact=true` (`getCards`): enough to tell
@@ -171,6 +196,8 @@ pub struct CompactCard {
     pub parent_id: String,
     /// The display title.
     pub title: String,
+    /// The card's place in its board's manual order, as `Card.order`.
+    pub order: String,
     /// Property values keyed by property identifier, as `Card.properties`.
     #[schema(value_type = Object)]
     pub properties: JsonMap,
@@ -187,6 +214,7 @@ impl From<Card> for CompactCard {
             number: card.number,
             parent_id: card.parent_id,
             title: card.title,
+            order: card.order,
             properties: card.properties,
             has_body: card.has_body,
             updated_at: card.updated_at,
@@ -212,6 +240,20 @@ pub struct CardPreview {
 
 /// The longest text of a [`CardPreview`], in UTF-16 code units.
 pub const CARD_PREVIEW_TEXT_LENGTH: usize = 200;
+
+/// What a gallery shows of the body of one card of a board
+/// (`getBoardCardPreviews`, `getSharedCardPreviews`): only of a card whose body has an
+/// image or text.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(default, rename_all = "camelCase")]
+pub struct CardPreviewEntry {
+    /// The card's identifier.
+    pub id: String,
+    /// As [`CardPreview::image_file_id`]: empty if the body has no image.
+    pub image_file_id: String,
+    /// As [`CardPreview::text`]: empty for a body without text.
+    pub text: String,
+}
 
 impl CardPreview {
     /// The preview of a body whose plain text is `text` and whose first image shows
@@ -284,8 +326,8 @@ impl Card {
     ///
     /// # Errors
     ///
-    /// Returns every member that is refused: an icon of more than one grapheme, and
-    /// each value of `properties` that has not the shape of one.
+    /// Returns every member that is refused: an icon of more than one grapheme or with
+    /// U+0000, and each value of `properties` that has not the shape of one.
     pub fn check_request(&self) -> Result<(), Refusals> {
         let mut refused = Refusals::new();
         refuse_icon_and_values(
@@ -302,7 +344,7 @@ impl Card {
     /// # Errors
     ///
     /// Returns [`CardError::Invalid`] naming the first problem: a missing identifier, board
-    /// or timestamp, or an icon of more than one grapheme.
+    /// or timestamp, or an icon of more than one grapheme or with U+0000.
     pub fn validate(&self) -> Result<(), CardError> {
         if self.id.is_empty() {
             return Err(CardError::Invalid(NO_ID));
@@ -344,21 +386,21 @@ impl Card {
             Some(Value::String(icon)) => icon.clone(),
             Some(_) => return Err(CardError::InvalidFieldType { field: "icon" }),
         };
-        let is_template = match block.fields.get("isTemplate") {
+        let is_template = match block.fields.get(TEMPLATE_FIELD) {
             None | Some(Value::Null) => false,
             Some(Value::Bool(is_template)) => *is_template,
             Some(_) => {
                 return Err(CardError::InvalidFieldType {
-                    field: "isTemplate",
+                    field: TEMPLATE_FIELD,
                 });
             }
         };
-        let properties = match block.fields.get("properties") {
+        let properties = match block.fields.get(CARD_VALUES_FIELD) {
             None => JsonMap::new(),
             Some(Value::Object(properties)) => properties.clone(),
             Some(_) => {
                 return Err(CardError::InvalidFieldType {
-                    field: "properties",
+                    field: CARD_VALUES_FIELD,
                 });
             }
         };
@@ -374,6 +416,11 @@ impl Card {
             title: block.title.clone(),
             icon,
             is_template,
+            order: if is_template {
+                String::new()
+            } else {
+                card_order_of(&block.fields).unwrap_or_default().to_owned()
+            },
             properties,
             body: block.body.clone(),
             has_body: summary.has_body,
@@ -394,6 +441,12 @@ impl Card {
                 .get(RECURRED_TO_FIELD)
                 .and_then(Value::as_str)
                 .map(str::to_owned),
+            recurred_to_number: block
+                .fields
+                .get(RECURRED_TO_NUMBER_FIELD)
+                .and_then(Value::as_u64)
+                .and_then(|number| u32::try_from(number).ok())
+                .filter(|number| *number >= 1),
         };
         card.populate(now);
         Ok(card)
@@ -406,13 +459,19 @@ impl From<Card> for Block {
     fn from(card: Card) -> Self {
         let mut fields = JsonMap::new();
         fields.insert(CARD_ICON_FIELD.to_owned(), Value::from(card.icon));
-        fields.insert("isTemplate".to_owned(), Value::from(card.is_template));
-        fields.insert("properties".to_owned(), Value::Object(card.properties));
+        fields.insert(TEMPLATE_FIELD.to_owned(), Value::from(card.is_template));
+        fields.insert(CARD_VALUES_FIELD.to_owned(), Value::Object(card.properties));
         if let Some(recurrence) = card.recurrence {
             fields.insert(RECURRENCE_FIELD.to_owned(), recurrence.to_value());
         }
         if let Some(next) = card.recurred_to {
             fields.insert(RECURRED_TO_FIELD.to_owned(), Value::from(next));
+        }
+        if let Some(number) = card.recurred_to_number {
+            fields.insert(RECURRED_TO_NUMBER_FIELD.to_owned(), Value::from(number));
+        }
+        if !card.order.is_empty() {
+            fields.insert(PAGE_ORDER_FIELD.to_owned(), Value::from(card.order));
         }
 
         Self {
@@ -494,9 +553,9 @@ impl CardPatch {
     ///
     /// # Errors
     ///
-    /// Returns every member that is refused: an icon of more than one grapheme, a new
-    /// body without `readAt`, and each value of `updatedProperties` that has not the
-    /// shape of one. A value of a property the patch also deletes is not looked at: it
+    /// Returns every member that is refused: an icon of more than one grapheme or with
+    /// U+0000, a new body without `readAt`, and each value of `updatedProperties` that
+    /// has not the shape of one. A value of a property the patch also deletes is not looked at: it
     /// is gone when the patch is applied.
     pub fn check_request(&self) -> Result<(), Refusals> {
         let mut refused = Refusals::new();
@@ -551,8 +610,9 @@ impl CardPatch {
     ///
     /// # Errors
     ///
-    /// Returns [`CardError::Invalid`] if the new icon is more than one grapheme, and
-    /// [`CardError::ReadAtMissing`] for a new body without the time it was read at.
+    /// Returns [`CardError::Invalid`] if the new icon is more than one grapheme or holds
+    /// U+0000, and [`CardError::ReadAtMissing`] for a new body without the time it was
+    /// read at.
     pub fn validate(&self) -> Result<(), CardError> {
         if !self.body.is_keep() && self.read_at.is_none() {
             return Err(CardError::ReadAtMissing);
@@ -620,6 +680,8 @@ where
 
 /// What an icon of more than one grapheme cluster is refused with.
 pub(crate) const ICON_OF_SEVERAL: &str = "an icon is at most one grapheme";
+/// What an icon of U+0000 is refused with: PostgreSQL's jsonb stores no U+0000.
+const ICON_OF_NUL: &str = "an icon holds the character U+0000";
 
 /// The words of [`CardError::Invalid`] for a card without an identifier.
 const NO_ID: &str = "the card has no identifier";
@@ -636,10 +698,13 @@ pub(crate) fn is_icon(icon: &str) -> bool {
     icon.graphemes(true).count() <= 1
 }
 
-/// Rejects an icon of more than one grapheme cluster.
+/// Rejects an icon of more than one grapheme cluster, or of U+0000.
 fn check_icon(icon: &str) -> Result<(), CardError> {
     if !is_icon(icon) {
         return Err(CardError::Invalid(ICON_OF_SEVERAL));
+    }
+    if icon.contains('\0') {
+        return Err(CardError::Invalid(ICON_OF_NUL));
     }
     Ok(())
 }
@@ -652,12 +717,8 @@ fn refuse_icon_and_values<'v>(
     values: impl IntoIterator<Item = (&'v String, &'v Value)>,
     values_member: &str,
 ) {
-    if icon.is_some_and(|icon| check_icon(icon).is_err()) {
-        refused.refuse(
-            "icon",
-            RefusalReason::Invalid,
-            CardError::Invalid(ICON_OF_SEVERAL).to_string(),
-        );
+    if let Some(Err(error)) = icon.map(check_icon) {
+        refused.refuse("icon", RefusalReason::Invalid, error.to_string());
     }
     if let Err(of_values) = check_card_property_values(values, values_member) {
         for refusal in of_values {
