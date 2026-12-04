@@ -189,6 +189,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/calendar/{token}.ics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Live personal RFC 5545 `.ics` calendar feed
+         * @description Authenticates by the secret token in the path (without reading any session cookie) and
+         *     returns an RFC 5545 `VCALENDAR` containing up to 500 upcoming and recent assigned due
+         *     cards, readable course meetings and exams, and pending personal spaced-repetition unit
+         *     reviews from shared workspaces. Personal spaces, personal diaries, diary entries, and
+         *     SSO-walled organizations are never included. Invalid, revoked, or rotated tokens
+         *     uniformly answer `404 Not Found`.
+         */
+        get: operations["getCalendarFeedIcs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/client-config": {
         parameters: {
             query?: never;
@@ -324,7 +349,7 @@ export interface paths {
          *     enough. Anywhere else a token that would confirm is answered 403 with the reason
          *     `password_required`, and the request is sent again with `password`, the password the
          *     registration was made with: a wrong one is the 401 of `login` (`invalid_credentials`),
-         *     counted with the failed logins to the registration's user name, and too many are
+         *     counted with the failed logins to the registration's address, and too many are
          *     429. A request that is refused so leaves the link as it was. Nothing is asked of a
          *     token that confirms nothing, so the answers tell no more of whether a registration
          *     waits than the token does.
@@ -363,16 +388,77 @@ export interface paths {
         /**
          * Mail a new confirmation link
          * @description Answers 204 with an empty body whether or not a registration that is not confirmed
-         *     yet has the user name (or else the address), and whatever became of the message;
+         *     yet has the address, and whatever became of the message;
          *     lookup and delivery run in the background. A new link ends the one before it. A
          *     registration's address is sent at most `mail_reset_per_account_hour` messages an
          *     hour, its first link counted: more requests are answered the same, send nothing
          *     and lock nothing. Requests are limited by where they come from, with the requests
-         *     for a reset link (429). A request that names neither is 400. A server that sends no
+         *     for a reset link (429). A request that names no address is 400. A server that sends no
          *     mail answers 404; one that sends mail answers also after `emailVerification` was
          *     turned off, for the registrations made while it was on.
          */
         post: operations["requestEmailVerification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/forms/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * An intake form, as whoever holds its address reads it
+         * @description What the form asks: its title, description and the labels of its title field and
+         *     its button, whether it asks for consent and in which words, and its questions in
+         *     order, each with the type of its answer, the options of a `select` or `multiSelect`,
+         *     whether it must be answered, and the earlier question whose answer shows it
+         *     (`showWhen`). A question of a property the board no longer has, or that waits for a
+         *     value no longer there, is left out. Nothing else of the board is told: not the
+         *     board, its workspace or organization, who made the form, the values it sets unasked,
+         *     what it draws, or how many cards it took. No session is needed, and one that comes
+         *     along is not looked at. 404 unless the token opens a form that takes cards; 429 for
+         *     an address that has had many such answers within a minute.
+         */
+        get: operations["getPublicForm"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/forms/{token}/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a card to an intake form
+         * @description Sends the form a card: its `title` (required), a `note` that becomes its body, the
+         *     answers to the form's questions by property (`values`), and `consentAccepted`,
+         *     required true where the form asks for consent. A question that its `showWhen` hides
+         *     needs no answer, and what is sent for it is dropped; one that is shown and required
+         *     must be answered, and every answer must fit its property. What is refused is
+         *     answered 400 with every member at fault. The card is made by nobody, with the values
+         *     the form sets unasked over the answers, and the option its assignment draws; it is
+         *     counted as the form's in the same transaction, and whoever follows the board is told.
+         *     The answers are checked against the form, the board's properties and the
+         *     organization's policy as they are when the card is stored. The answer is the form's
+         *     thank-you message. No session is needed, and one that comes along is not looked at.
+         *     404 unless the token opens a form that takes cards; 429 for an address that sent 30
+         *     cards within ten minutes.
+         */
+        post: operations["submitPublicForm"];
         delete?: never;
         options?: never;
         head?: never;
@@ -394,9 +480,10 @@ export interface paths {
          *     that is. A request with a session lets in the user of the session, and names no
          *     `account` (400 if it does). A request without one makes the `account` it names and
          *     lets that in: the account's members are checked as `register` checks them (400,
-         *     with `errors`, which name them under `/account`), and a name or an email address
-         *     that is taken is 409 with the reason `username_taken` or `email_taken`. Accepting
-         *     does not sign in.
+         *     with `errors`, which name them under `/account`), its handle is made of its address
+         *     as `register` makes it where it names none, and an email address that is taken, or a
+         *     handle it chose that is, is 409 with the reason `email_taken` or `username_taken`.
+         *     Accepting does not sign in.
          *
          *     A member's link makes the account a member of the workspace and of its
          *     organization; who is a guest of the workspace becomes a member, and who works there
@@ -461,7 +548,7 @@ export interface paths {
          * Look at an invitation
          * @description What the link of `token` shows to whoever holds it, before they accept it and
          *     whether they are signed in or not: the name of the workspace it leads into and the
-         *     name of who made it (the name they are shown by, or their login name), and for a
+         *     name of who made it (the name they are shown by, or their handle), and for a
          *     guest's link the title of the board (`containerTitle`).
          *
          *     A token that lets nobody in is 404 with the reason `invitation_unavailable`, as
@@ -488,14 +575,16 @@ export interface paths {
         put?: never;
         /**
          * Sign in
-         * @description Starts a session for the user with the given name, or, if no user has that name,
-         *     with the given email address. The session comes in the `Set-Cookie` header and
-         *     nowhere else.
+         * @description Starts a session for the account whose email address is `email`, without the white
+         *     space around it and in any letter case: an account is signed in to by its address
+         *     alone, not by its handle. The session comes in the `Set-Cookie` header and nowhere
+         *     else.
          *
          *     Wrong credentials are 401 with the reason `invalid_credentials`, whatever was wrong
-         *     about them, a missing password too. Attempts are counted at the name and at the
-         *     email address the request gives, each for itself, and by where they come from; too
-         *     many are 429. What is counted does not depend on whether there is such an account.
+         *     about them: a missing password, a missing address or a handle in its place too, after
+         *     the same work. Attempts are counted at the email address the request gives, and by
+         *     where they come from; too many are 429. What is counted does not depend on whether
+         *     there is such an account.
          *
          *     On a server that asks for the email address of a registration to be confirmed
          *     (`emailVerification` of `getLoginOptions`), the right password of a registration
@@ -792,6 +881,274 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/operator/orgs/{orgId}/release-sso": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Release SSO enforcement for a shared organization
+         * @description Clears `sso_required` on a live shared organization so administrators can regain access
+         *     when their identity provider is unavailable. Personal spaces return 404.
+         */
+        post: operations["operatorReleaseOrgSso"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Operator compliance overview
+         * @description Returns active/suspended/pending-deletion user counts, shared organization count
+         *     (personal spaces are never counted), uninspected audit count, and active policy versions.
+         *     Requires an instance administrator session with recent password confirmation
+         *     (`confirmPassword`); otherwise returns 403 (`admin_required` or
+         *     `password_confirmation_required`).
+         */
+        get: operations["operatorOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/policies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Update active policy versions
+         * @description Updates `termsVersion` and `privacyVersion` on `instance`, immediately reflected in
+         *     `getClientConfig`, and records the change in `operator_audit_log`.
+         */
+        put: operations["operatorUpdatePolicies"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/registers/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List operator audit register entries
+         * @description Returns one page of `operator_audit_log` (newest first, 2-year retention under PIPA
+         *     Safety Measures Article 8), optionally narrowed to uninspected entries.
+         *
+         *     Reading this register intentionally does not insert an `operator_audit_log` row, so
+         *     inspecting uninspected entries during monthly review does not generate infinite
+         *     self-referential uninspected rows.
+         */
+        get: operations["operatorListAuditRegister"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/registers/audit/inspect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign off monthly inspection of operator audit entries
+         * @description Marks uninspected `operator_audit_log` entries up to and including `upToId` as
+         *     inspected (permitted once per entry by the database immutability trigger) and records
+         *     the inspection sign-off in `operator_audit_log`.
+         */
+        post: operations["operatorInspectAuditRegister"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/registers/destructions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List personal data destruction register entries
+         * @description Returns one page of `privacy_destruction_log` (newest first, 3-year retention under
+         *     PIPA Article 21; contains irreversible SHA-256 reference keys and counts only, 0% PII).
+         */
+        get: operations["operatorListDestructionRegister"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/registers/privileges": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List administrator privilege register entries
+         * @description Returns one page of `admin_privilege_log` (newest first, 3-year retention under PIPA
+         *     Safety Measures Article 5) and records `list_privilege_register` in
+         *     `operator_audit_log` before returning data.
+         */
+        get: operations["operatorListPrivilegeRegister"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/users/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Search data subject accounts
+         * @description Searches non-erased accounts by identifier, username, email, or display name using POST
+         *     so PII queries are never logged in URLs. Returns account metadata and shared
+         *     organization memberships only (never personal spaces, diaries, or customer content).
+         *     Requires a non-empty `reason` (1-500 chars) and records every call in `operator_audit_log`.
+         */
+        post: operations["operatorSearchUsers"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/users/{userId}/erase": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Immediately erase an account
+         * @description Erases `userId` immediately while enforcing `last_admin` and `last_org_admin`
+         *     invariants, removing personal spaces and PII, and atomically recording
+         *     `privacy_destruction_log` (0% PII) and `operator_audit_log`.
+         */
+        post: operations["operatorEraseUser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/users/{userId}/personal-data-package": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Export a data subject's personal data package
+         * @description Generates a PIPA Article 35 personal data metadata package for `userId` (account
+         *     metadata, OIDC identities, session metadata without hashes, API token metadata without
+         *     hashes, consent history, and shared organization/workspace memberships only; personal
+         *     spaces, diaries, and customer content are excluded). Requires a non-empty `reason`.
+         */
+        post: operations["operatorGetPersonalDataPackage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/users/{userId}/suspension": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Suspend or resume personal data processing for an account
+         * @description Sets or clears `processing_suspended_at` under PIPA Article 37. Suspending ends active
+         *     sessions and WebSocket connections and blocks general API, workspace, container, MCP,
+         *     and WebSocket access with 403 (`processing_suspended`), while keeping `getMe`,
+         *     `getMyPersonalData`, `reconsent`, account deletion, and `logout` accessible.
+         */
+        post: operations["operatorSetUserSuspension"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/users/{userId}/verify-email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Verify an account's email address
+         * @description Confirms a pending registration by ID or marks an active user's email address verified
+         *     without mail delivery, recording the action in `operator_audit_log`.
+         */
+        post: operations["operatorVerifyUserEmail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/org": {
         parameters: {
             query?: never;
@@ -973,6 +1330,42 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/org/{orgId}/geo-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Organization Google Maps proxy settings
+         * @description Returns whether external Google Maps proxy features are enabled for this organization,
+         *     whether an organization-owned BYOK key is stored (`hasOrgApiKey`, masked suffix in
+         *     `keyHint`), whether an operator fallback key is configured (`operatorKeyAvailable`), and
+         *     which source is active (`effectiveSource`). Plaintext API keys are never returned.
+         */
+        get: operations["getOrgGeoSettings"];
+        /**
+         * Update organization Google Maps proxy settings
+         * @description Sets whether external Google Maps proxy calls are enabled and optionally seals a
+         *     BYOK `apiKey` using `FVOCI_SECRET_KEY` (409 `secret_key_required` if the server has no
+         *     secret key). Omitting `apiKey` keeps the stored key; setting `clearApiKey` removes it
+         *     so the operator fallback key (if any) applies. Changes are audited under `org_geo_updated`
+         *     without recording any key material.
+         */
+        put: operations["putOrgGeoSettings"];
+        post?: never;
+        /**
+         * Reset organization Google Maps proxy settings
+         * @description Removes the organization's stored `org_geo_settings` row and clears any sealed BYOK
+         *     API key, reverting to server defaults (`operator` key if configured, otherwise `none`).
+         */
+        delete: operations["deleteOrgGeoSettings"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1431,12 +1824,13 @@ export interface paths {
          * @description Consumes a reset token before its one-hour expiry and sets the new password.
          *     All of the account's sessions and WebSocket connections end, and so do its other
          *     reset links, as they do when the password is changed or set by an operator. The sign-in
-         *     lock of the account, at its user name and its email, ends, and so does the wait of the
+         *     lock of the account, at its email address, ends, and so does the wait of the
          *     address that finished the reset. An account that waits to be deleted waits still:
          *     signing in with the new password shows the way back (`getAccountDeletion`), and
-         *     taking the deletion back is the person's own act there. A missing, expired or already
-         *     used token answers the same 400, naming `token` in `errors`, and so does the token of
-         *     an account whose erasing began.
+         *     taking the deletion back is the person's own act there. A password that violates the
+         *     Korean PIPA password creation rules answers 400 naming `password` without consuming the
+         *     token. A missing, expired or already used token answers the same 400, naming `token` in
+         *     `errors`, and so does the token of an account whose erasing began.
          */
         post: operations["completePasswordReset"];
         delete?: never;
@@ -1507,10 +1901,13 @@ export interface paths {
          * @description The check that the server is ready: the database reads the table of the sessions,
          *     which every signed-in request reads, and this process holds the lock of the server
          *     in it; and the file storage takes a small file, gives it back and removes it, each
-         *     within two seconds. An answer is kept five seconds; a
-         *     request after that waits for the checks made anew, up to two and a half seconds
-         *     (a probe's timeout of three seconds is enough), and else gets the answer before.
-         *     Neither answer says why a check failed: the log does.
+         *     within two seconds. An answer is kept five seconds. On an S3-compatible object store
+         *     a passing round trip of the small file is kept 15 minutes, until a request of the
+         *     bucket fails (not for an object that is not there) or goes four seconds unanswered;
+         *     an answer that the files fail is kept its five seconds whatever fails meanwhile. A
+         *     request that finds no answer kept waits for the checks made anew two and a half
+         *     seconds at most in all, and else gets the answer before. Neither answer says why a
+         *     check failed: the log does.
          */
         get: operations["ready"];
         put?: never;
@@ -1544,9 +1941,16 @@ export interface paths {
          *     reason `required`. On a server that takes one organization (`org_creation` is
          *     `first_user_only`) only the first user registers; everybody after is
          *     refused with 403 and the reason `invitation_required`, whatever else the request
-         *     says, and gets in by the link of an invitation (`acceptInvitation`). A name or an
-         *     email address that is taken is 409 with the reason `username_taken` or
-         *     `email_taken`. Registering does not sign in.
+         *     says, and gets in by the link of an invitation (`acceptInvitation`).
+         *
+         *     The account's handle (`username`), which it is @mentioned by and may change later
+         *     (`patchMe`), is made of the email address where the request names none: the part
+         *     before the `@` without a `+tag`, in lower case, of ASCII letters, digits, `.`, `_`
+         *     and `-` (every run of other characters is one `-`), or `user` where nothing is left;
+         *     numbered (`young-2` … `young-20`) or else with a random number (`young-4821`) where
+         *     another account or registration has it. A handle made so is never refused as taken.
+         *     An email address that is taken, or a handle the request chose that is, is 409 with
+         *     the reason `email_taken` or `username_taken`. Registering does not sign in.
          *
          *     On a server that asks for the email address to be confirmed (`emailVerification` of
          *     `getLoginOptions`), registering makes no account: it answers 202 with no body, and
@@ -1560,13 +1964,16 @@ export interface paths {
          *     over HTTPS; `HttpOnly`, for the seven days): no session, it reaches nothing, and
          *     shows `completeEmailVerification` that the browser is the registrant's. A
          *     registration from a browser that has the cookie of one that waits still replaces
-         *     that one: whoever mistyped an address registers again at once, under the same user
-         *     name, and the link mailed for the first confirms nothing any more. Without the
-         *     cookie the name and the address of a registration that waits are taken.
+         *     that one: whoever mistyped an address registers again at once, and the link mailed
+         *     for the first confirms nothing any more. Without the
+         *     cookie the handle and the address of a registration that waits are taken.
          *
-         *     The name and the email address must not be blank, the email address must look like
-         *     one, the display name (`displayName`, may be left out) is checked as `patchMe` checks it,
-         *     the password must have at least 8 characters and at most 1024 bytes, and the organization
+         *     The email address must not be blank and must look like one, a handle the request
+         *     chooses is read as `patchMe` reads it, the display name (`displayName`, may be left out) is checked as `patchMe` checks it,
+         *     the password must satisfy the Korean PIPA password creation rules (at least 8 characters
+         *     with 3+ character types or 10+ characters with 2+ types, at most 1024 UTF-8 bytes, no
+         *     control characters, fewer than 4 identical consecutive characters, and distinct from the
+         *     handle (the one the address makes, where none is chosen) and email), and the organization
          *     name, where there is one, is read as a display name is; otherwise the
          *     request is 400, and `errors` names every member that is refused, each with
          *     its `reason`: `required`, `invalid_format`, `too_short`, `too_long` or
@@ -1782,6 +2189,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/shared/{containerId}/trip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sanitized read-only 4-tab snapshot of a shared trip
+         * @description Returns the trip's schedule, daily rollups, stored coordinates/polylines, bookings,
+         *     prep lists, and (unless hidden by `shareHideExpenses`) expenses and settlement summary
+         *     for a companion holding the trip's public link read token. Strips all user identifiers,
+         *     honors `shareHideSensitiveNotes`, never calls external Google Maps APIs, and answers
+         *     404 for non-trip containers or invalid tokens.
+         */
+        get: operations["getSharedTrip"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/shared/{containerId}/units": {
         parameters: {
             query?: never;
@@ -1855,7 +2286,8 @@ export interface paths {
         head?: never;
         /**
          * Change the user's account
-         * @description Changes what the body names of the user of the session's name: its parts
+         * @description Changes what the body names of the user of the session: its handle (`username`),
+         *     which others @mention it by, and its name: the parts of its name
          *     (`firstName`, `lastName`, `latinFirstName`, `latinLastName`), the name they wrote to
          *     be shown by (`customName`), which of them they are shown by (`nameShown`), the title
          *     and the credentials. White space around a part is dropped, and empty or `null` is
@@ -1865,9 +2297,14 @@ export interface paths {
          *     U+2800, U+3164, U+FEFF, U+FFA0, U+FFF9–U+FFFB). `title` is a
          *     code of its list or `null`; `credentials` at most three codes of their list, each
          *     once, in the order they are written, or `null` for none. `displayName` follows: the
-         *     server makes it from these (`contracts/name-vectors.json`). A member that is no such
-         *     thing, or a value that breaks these rules, is refused (400 naming it) and changes
-         *     nothing. Answers the user as `getMe` does.
+         *     server makes it from these (`contracts/name-vectors.json`). The handle is a string
+         *     without the white space around it, not blank, of at most 64 characters, without `@`,
+         *     control characters and characters that show nothing, break a line or turn the text
+         *     around; it is the account's in any letter case, and one that another account
+         *     (deleted or not) or a registration that waits has is 409 with the reason
+         *     `username_taken`, naming `username`. A member that is no such thing, or a value that
+         *     breaks these rules, is refused (400 naming it) and changes nothing; all of the
+         *     change is made, or none. Answers the user as `getMe` does.
          */
         patch: operations["patchMe"];
         trace?: never;
@@ -1931,6 +2368,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/users/me/calendar-feed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Status of the signed-in user's personal calendar feed
+         * @description Returns whether a calendar subscription token is active along with its `createdAt` and
+         *     `lastUsedAt` timestamps. Never returns the plaintext token or subscription URL.
+         */
+        get: operations["getCalendarFeed"];
+        put?: never;
+        /**
+         * Create or rotate the signed-in user's personal calendar feed link
+         * @description Generates a fresh 256-bit secret token, immediately invalidating any previously issued
+         *     calendar subscription URL, and returns the `https://` and `webcal://` subscription
+         *     URLs once. Only the SHA-256 hex digest is stored on the server.
+         */
+        post: operations["createCalendarFeed"];
+        /**
+         * Revoke the signed-in user's personal calendar feed link
+         * @description Immediately deletes the active subscription token. Any subsequent requests to the old
+         *     `.ics` URL answer `404 Not Found`.
+         */
+        delete: operations["deleteCalendarFeed"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users/me/client-state": {
         parameters: {
             query?: never;
@@ -1955,6 +2424,28 @@ export interface paths {
          *     their size.
          */
         patch: operations["patchClientState"];
+        trace?: never;
+    };
+    "/api/v1/users/me/consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record re-consent to active policies
+         * @description Records agreement to the currently active terms of service and privacy policy versions
+         *     (and 14+ age confirmation) in `users` and `user_consent_log`. Remains accessible while
+         *     the account's processing is suspended (`processing_suspended`).
+         */
+        post: operations["reconsent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/users/me/deletion": {
@@ -2003,7 +2494,8 @@ export interface paths {
          *     whose only administrator stays as the only one of an organization with other
          *     people does.
          *
-         *     `username` is the account's login name, in any letter case: another is 400 naming
+         *     `username` is the account's handle (`username` of `getMe`), in any letter case, as a
+         *     check of which account goes: another is 400 naming
          *     `/username`. An account with a password (`proof` is `password`) sends it: a wrong
          *     one is 400 with the reason `invalid_credentials`, naming `/password`, and too many
          *     are 429, as for `changePassword`. An account without one (`proof` is `sign_in`)
@@ -2227,7 +2719,8 @@ export interface paths {
          *     made through a provider in the last five minutes. Any other session is 403 with
          *     the reason `sign_in_again`: the account signs in through the provider again
          *     (`startOidcLogin`) and sends the request from the session that comes of it.
-         *     From then on the account signs in with it (`login`) by its user name, and reaches
+         *     From then on the account signs in with it (`login`) once it has an email address of
+         *     its own (`requestEmailChange`; one made through a provider has none), and reaches
          *     its own space so, also once it is no longer in the organization whose provider made
          *     it; an organization that takes only sessions made through its provider goes on
          *     asking for those (`sso_required`). The account's other sessions end, and this one
@@ -2241,8 +2734,11 @@ export interface paths {
          *     account's other sessions are closed.
          *
          *     Once only: an account that has a password is 409, and changes it with
-         *     `changePassword`. The password must have at least 8 characters and at most 1024
-         *     bytes; otherwise the request is 400 and `errors` names `password`.
+         *     `changePassword`. The password must satisfy the Korean PIPA password creation rules (8+
+         *     characters with 3+ character types or 10+ characters with 2+ types, at most 1024 UTF-8
+         *     bytes, no control characters, fewer than 4 identical consecutive characters, and distinct
+         *     from the account's handle and email); otherwise the request is 400 and `errors` names
+         *     `password`.
          */
         put: operations["setPassword"];
         /**
@@ -2252,9 +2748,11 @@ export interface paths {
          *
          *     A wrong old password is 400 (not 401: the session is good) with the reason
          *     `invalid_credentials`, and `errors` names `oldPassword`. Wrong ones are counted with the
-         *     failed logins to the account by its name, and too many are 429, also for a login.
-         *     The new password must have at least 8 characters and at most 1024 bytes; `errors`
-         *     names every member that is refused. A password
+         *     failed logins to the account at its address, and too many are 429, also for a login.
+         *     The new password must satisfy the Korean PIPA password creation rules (8+ characters with
+         *     3+ character types or 10+ characters with 2+ types, at most 1024 UTF-8 bytes, no control
+         *     characters, fewer than 4 identical consecutive characters, and distinct from the account's
+         *     handle and email); `errors` names every member that is refused. A password
          *     that was changed by somebody else while this request was under way is 409.
          */
         post: operations["changePassword"];
@@ -2299,6 +2797,30 @@ export interface paths {
          *     is 409 too.
          */
         post: operations["confirmPassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/me/personal-data": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export own personal data package
+         * @description Returns the caller's PIPA Article 35 personal data disclosure and portability package
+         *     (account profile, email verification state, linked OIDC identities, active session
+         *     metadata without token hashes, personal API token metadata without hashes, consent
+         *     history, and shared organization/workspace memberships). Remains accessible while the
+         *     account's processing is suspended (`processing_suspended`).
+         */
+        get: operations["getMyPersonalData"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2613,25 +3135,28 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Ask the AI assistant about a card or a page
+         * Ask the AI assistant about a card, a page, or a course unit
          * @description Sends the title and the plain text of the body (mentions and references left out, up
-         *     to 60,000 characters together) of a card of a board or a page of a wiki that the user
-         *     reads, with what is asked (`action`, and `prompt`, the user's own words), to the
-         *     provider of the organization's assistant, and answers with its suggestion. Nothing of
+         *     to 60,000 characters together) of a card of a board, a page of a wiki, or a unit of a
+         *     course that the user reads, together with the extracted text of files currently
+         *     attached to the block (up to 24 KiB UTF-8, unless `includeAttachments` is `false`),
+         *     and what is asked (`action`, and `prompt`, the user's own words), to the provider of
+         *     the organization's assistant, and answers with its suggestion. The `quiz` action is
+         *     available for course units alone (400 at `action` for a card or a page). Nothing of
          *     the block is changed: the user takes the suggestion, or leaves it. A guest of the
          *     workspace is not answered, as the workspace is not there for them (404). A block of
-         *     another container, a block that is no card and no page, and anything of a diary are
-         *     not found (404), and nothing is sent; who may see a board but not read it is
-         *     refused (403). Then the organization's settings are asked: the assistant turned off
-         *     is 403 (`ai_disabled`), no key to use 503 (`ai_not_configured`), a key that does not
-         *     open 503 (`ai_key_unreadable`). Then a block to be rewritten whole (`improve`) whose
-         *     title and body together run past the 60,000 characters the assistant is given is
-         *     refused (400, at `blockId`, `too_long`): the title takes its share first, so a long
-         *     title leaves the body less, and a body that does not fit in what is left is cut, and
-         *     the rewrite of a cut document could not replace the body. A summary or a list of it
-         *     is answered. Then the hourly limits, 429
-         *     (`ai_rate_limited`) with `Retry-After`. A provider that does not take the request is
-         *     503 (`ai_unavailable`), a model that declines is 409 (`ai_refused`).
+         *     another container, a block that is no card, page, or course unit, and anything of a
+         *     diary (including its attachments) are not found (404), and nothing is sent; who may
+         *     see a container but not read it is refused (403). Then the organization's settings are
+         *     asked: the assistant turned off is 403 (`ai_disabled`), no key to use 503
+         *     (`ai_not_configured`), a key that does not open 503 (`ai_key_unreadable`). Then a
+         *     block to be rewritten whole (`improve`) whose title and body together run past the
+         *     60,000 characters the assistant is given is refused (400, at `blockId`, `too_long`):
+         *     the title takes its share first, so a long title leaves the body less, and a body that
+         *     does not fit in what is left is cut, and the rewrite of a cut document could not
+         *     replace the body. A summary, checklist, or quiz of it is answered. Then the hourly
+         *     limits, 429 (`ai_rate_limited`) with `Retry-After`. A provider that does not take the
+         *     request is 503 (`ai_unavailable`), a model that declines is 409 (`ai_refused`).
          *
          *     With `Accept: text/event-stream` the answer streams as server-sent events: `delta`
          *     events whose data is `{"text": …}`, the text that follows, then one `done` event
@@ -2663,7 +3188,8 @@ export interface paths {
          *     with a role, and of its open ones for who works in the workspace (also those they
          *     have not joined), offered as a download with its length, in the format of
          *     `exportContainerArchive`, and under its limits. 404 unless the user is a member of the
-         *     workspace; a guest's archive has the boards and wikis they were invited to.
+         *     workspace; a guest's archive has the boards and wikis they were invited to. The
+         *     workspace's trips are not in it, as a trip has no archive.
          */
         get: operations["exportWorkspaceArchive"];
         put?: never;
@@ -2715,7 +3241,8 @@ export interface paths {
          *     pages that are each other's parents, a comment on anything but a card or page, a
          *     wiki that is a template, and a wiki deeper or with more pages than the
          *     organization's limits allow (400 with the reason `page_too_deep` or
-         *     `too_many_pages`).
+         *     `too_many_pages`), and a container of the kind `trip`, which has no archive (a trip
+         *     comes in by `importTripXlsx`).
          *
          *     The containers, blocks, memberships and files of the archive are committed all or
          *     none: if any container or file fails, all staged files are removed and nothing is
@@ -2822,6 +3349,78 @@ export interface paths {
          *     own. `getBoardViews` reads it.
          */
         post: operations["createBoard"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/w/{workspaceId}/boards/import-spreadsheet": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make a board of a spreadsheet
+         * @description Makes a board of the `.csv`, `.tsv` or `.xlsx` file in one transaction: its title
+         *     (`boardTitle`, else the file's name without its extension), a property for each column
+         *     `options.columns` maps to a new one (`newProperty`, of its `propertyType`; a
+         *     `select` or `multiSelect` with the labels its rows name), a card for each row with
+         *     something in the columns mapped (titled by the column mapped to `title`, with the
+         *     Markdown of the one mapped to `body` as its body), a table view, and, where a property
+         *     is a `select`, a kanban view grouped by the first. Columns left out of a non-empty
+         *     `columns` are skipped; without `columns`, each is mapped as the preview infers it. A
+         *     value that does not fit its property is left out with a warning.
+         *
+         *     The user becomes the board's admin, as `createBoard` makes one; a guest is 403. A
+         *     mapping that is no mapping of the sheet's columns is 400 under `/columns/N`; what
+         *     `previewSpreadsheet` refuses is refused alike, and rows whose cards would hold more
+         *     than 32 MiB of values and bodies together are 422 (`spreadsheet_too_large`). An image
+         *     or a file a body's Markdown names (`fvoci-file://`) is left out with a warning
+         *     (`bodyDropped`): an import brings no files.
+         *
+         *     It is an import as `importArchive` is: a user runs one import at a time, and the
+         *     server as many as its setting `max_concurrent_imports` (2 unless set). Over either it
+         *     is 429 with the reason `import_running` or `server_imports_busy`.
+         */
+        post: operations["importSpreadsheetBoard"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/w/{workspaceId}/boards/preview-spreadsheet": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview a spreadsheet to import as cards
+         * @description Reads a `.csv`, `.tsv` (UTF-8 with or without its byte order mark, UTF-16 with it,
+         *     or CP949/EUC-KR) or `.xlsx` file and answers with its sheets, the header and first
+         *     ten rows of the sheet `sheet` (left out, the first visible one with cells), what each
+         *     column is inferred as, and how many rows it has. Nothing is stored. Without `boardId`
+         *     it is for a new board, for whoever makes boards in the workspace (a guest is 403);
+         *     with it, for whoever may add cards to that board (403, or 404 for a board that is not
+         *     there for them).
+         *
+         *     A body past 16 MiB is 413 (`file_too_large`); a file that is no spreadsheet read
+         *     (`spreadsheet_unsupported`), an encrypted workbook (`spreadsheet_encrypted`), a corrupt
+         *     one or text in no encoding read (`spreadsheet_unreadable`), one past a bound
+         *     (`spreadsheet_too_large`: 32 MiB unpacked, 32 sheets, 64 columns, 5,000 rows, a cell
+         *     of 64 KiB), a sheet name it lacks (`spreadsheet_sheet_missing`) and a sheet with
+         *     nothing in it (`spreadsheet_empty`) are 422.
+         */
+        post: operations["previewSpreadsheet"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3319,6 +3918,133 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/w/{workspaceId}/boards/{boardId}/forms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The intake forms of a board
+         * @description The forms of the board, the oldest first, with their tokens, how many cards each took
+         *     (`submissionCount`) and how many of them each option of its assignment was drawn for
+         *     (`assignmentCounts`). For the board's admins (403 for anybody else who sees it); a
+         *     board of the user's own space has none, and is not there (404).
+         */
+        get: operations["listBoardForms"];
+        put?: never;
+        /**
+         * Make an intake form of a board
+         * @description Makes a form whose address (`/forms/{token}`, the token the server makes) takes
+         *     cards for the board from anybody who holds it, without an account. It asks for the
+         *     card's title, a note that becomes its body, and the values of at most 50 of the
+         *     board's properties (`fields`) of the types `text`, `number`, `select`,
+         *     `multiSelect`, `date`, `checkbox`, `url`, `email` and `phone`; a field may be shown
+         *     only while an earlier `select` or `checkbox` field has a value (`showWhen`). It may
+         *     set values unasked (`defaultProperties`), ask for consent (`consentRequired`), and
+         *     draw an option of a `select` property for each card (`randomAssignment`). Settings
+         *     that do not fit the board's properties are refused (400) at the member at fault; a
+         *     board has at most 20 forms. For the board's admins (403 for anybody else). A form
+         *     that takes cards (`enabled`) is refused with 403 and the reason `public_links_off`
+         *     while the organization has its public links off, and with 403 and the reason
+         *     `sharing_disabled` where the server is configured without public links.
+         */
+        post: operations["createBoardForm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/w/{workspaceId}/boards/{boardId}/forms/{formId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete an intake form of a board
+         * @description Deletes the form: its address opens nothing from then on, and the cards it took
+         *     stay on the board. For the board's admins; a form of another board is not there
+         *     (404).
+         */
+        delete: operations["deleteBoardForm"];
+        options?: never;
+        head?: never;
+        /**
+         * Change an intake form of a board
+         * @description Changes what the patch sends of the form's settings, as `createBoardForm` takes
+         *     them, and keeps the rest; `randomAssignment` set to `null` takes the assignment
+         *     away, and an assignment of another property counts its draws anew. Turning the form
+         *     on is refused as making one that takes cards is; turning it off never is. For the
+         *     board's admins; a form of another board is not there (404).
+         */
+        patch: operations["updateBoardForm"];
+        trace?: never;
+    };
+    "/api/v1/w/{workspaceId}/boards/{boardId}/forms/{formId}/rotate-token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give an intake form a new token
+         * @description Gives the form a new token the server makes: its old address opens nothing from
+         *     then on (404). For the board's admins; a form of another board is not there (404).
+         */
+        post: operations["rotateBoardFormToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/w/{workspaceId}/boards/{boardId}/import-spreadsheet": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add a spreadsheet's rows to a board as cards
+         * @description Adds a card for each row of the `.csv`, `.tsv` or `.xlsx` file with something in the
+         *     columns `options.columns` maps, after the board's last card, in one transaction: a
+         *     column is the cards' titles (`title`), their bodies in Markdown (`body`), a property of
+         *     the board (`property`, by `propertyId`), a property to add (`newProperty`), or
+         *     nothing (`skip`). The options rows name that a `select` or `multiSelect` property
+         *     lacks are added to it. A value that does not fit its property is left out with a
+         *     warning.
+         *
+         *     For whoever may add cards to the board (403, or 404 for a board that is not there
+         *     for them or no board of cards); one whose mapping adds a property, for whoever may
+         *     change its properties too (403). Where the caller may not, a property gets no
+         *     options, and a value naming one it lacks is left out with a warning. A mapping that
+         *     is no mapping of the sheet's columns onto the board is 400 under `/columns/N`; a
+         *     property mapped to that the board no longer has, or that is of a type that takes no
+         *     values from a spreadsheet now, is 409; what `previewSpreadsheet` and
+         *     `importSpreadsheetBoard` refuse is refused alike, and an import is one of the user's
+         *     and the server's imports as there (429). The board's listeners hear of the board,
+         *     where its properties changed, and of each card.
+         */
+        post: operations["importSpreadsheetCards"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/w/{workspaceId}/boards/{boardId}/property-order": {
         parameters: {
             query?: never;
@@ -3336,6 +4062,44 @@ export interface paths {
          *     for any change of the board.
          */
         put: operations["reorderCardProperties"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/w/{workspaceId}/boards/{boardId}/snapshot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A board as its reader opens it
+         * @description What a client reads of a board on opening it, in one answer read in one snapshot of
+         *     the database: the board (`board`) as `getContainer` answers it; its views (`views`)
+         *     as `getBoardViews` lists them, oldest first; the first page of its cards (`cards`)
+         *     as `getCards` answers it for `perPage` 1000 and nothing else asked, oldest first,
+         *     where a full page says there may be more, which `getCards` reads from `page` 1 on;
+         *     its members (`members`) as `getMembers` lists them to the user; what the user may do
+         *     there (`permissions`) as `getMyContainerPermissions` says; and the people these name
+         *     (`users`) as `getWorkspaceUsersById` answers for them, oldest account first: who
+         *     made the board, who made and last changed each card of the page, whom those are
+         *     given to in its properties of people, and its members. Whom the user does not see
+         *     there is left out, as one who does not exist.
+         *
+         *     For whoever may read the board and list its members, decided in the same snapshot,
+         *     as `getBoardViews`, `getCards` and `getMembers` decide it: whoever works in the
+         *     workspace reads an open board without joining it; 404 for a board that is not there
+         *     for the user (none, one of another workspace, another kind of container, one they do
+         *     not see, or one they only manage), 403 for one they see without the permission. A
+         *     session's alone, as `getMembers` is: a personal API token is refused (403, reason
+         *     `token_forbidden_endpoint`).
+         */
+        get: operations["getBoardSnapshot"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -4011,6 +4775,9 @@ export interface paths {
          *     pages as they stand and the comments on them are its blocks (not the pages in its
          *     trash, nor the versions of bodies).
          *
+         *     A trip has no archive: its plan is not blocks. It is 400 for a trip, which is
+         *     exported by `exportTripIcs`, `exportTripGpx` and its own workbook routes.
+         *
          *     A user runs one export at a time, and the server as many as its setting
          *     `max_concurrent_exports` (2 unless set). Over either it is 429 with the reason
          *     `export_running` or `server_exports_busy`, and is to be asked for again later. An
@@ -4084,7 +4851,8 @@ export interface paths {
          *     plain text, enforcing `allowCopyOut` (403 with the reason `copy_out_disabled`) and
          *     target storage limits (413 with the reason `storage_full`), and recording
          *     `container_copied_out` in the source organization's audit log when copying across
-         *     organizations.
+         *     organizations. A trip is not copied (404, as for nothing): its plan is not blocks, and
+         *     it is duplicated in its own workspace by `duplicateContainer`.
          */
         post: operations["copyContainerToWorkspace"];
         delete?: never;
@@ -4199,11 +4967,15 @@ export interface paths {
          *     (`Content-Disposition: attachment`) under the name it was uploaded with, which
          *     `getFileRecord` has: `filename*` carries that name, and `filename` the `fileId` for a
          *     reader that knows no `filename*`. A file whose record has no name, or one of more
-         *     than 255 characters, is offered under its `fileId`. The answer honours `Range` with one range,
-         *     unless the request has `If-Range`. It may be cached by the browser of who asked but
-         *     must be revalidated (`Cache-Control: private, no-cache`), and revalidating saves no
-         *     download: the `Last-Modified` of an answer is the time of that answer, so a request
-         *     with the `If-Modified-Since` of an earlier answer gets the whole file again.
+         *     than 255 characters, is offered under its `fileId`. The answer honours `Range` with one
+         *     range, subject to `If-Range` (strong `ETag` or HTTP-date match; a mismatch serves the
+         *     full file). It carries a strong `ETag` derived from the stored version and a
+         *     `Last-Modified` from when the current version was written, and may be cached by the browser of who
+         *     asked but must be revalidated (`Cache-Control: private, no-cache`): an authorised request
+         *     whose `If-None-Match` matches the `ETag` (or whose `If-Modified-Since` is not before
+         *     `Last-Modified` when `If-None-Match` is absent) receives `304 Not Modified` with no body.
+         *     A `HEAD` is answered from the record without reading the file: the headers of the
+         *     whole file, whatever `Range` it carries.
          *
          *     A personal API token is taken, of either scope (`read` or `write`).
          */
@@ -4338,6 +5110,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/w/{workspaceId}/containers/{containerId}/files/{fileId}/versions/{fromVersion}/diff/{toVersion}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Line-by-line plain-text diff between two kept versions of a file
+         * @description Compares the extracted plain text of `fromVersion` and `toVersion` for supported
+         *     document attachments (`.hwp`, `.hwpx`, `.docx`, `.doc`), returning structured unified
+         *     hunks (`equal`, `added`, `removed`). Unsupported binary files return `supported: false`
+         *     with empty hunks. Large inputs or complex edits are bounded and signal `truncated: true`.
+         *     For whom `getFileVersions` is for; a missing file or version is 404.
+         *
+         *     A personal API token is taken, of either scope (`read` or `write`).
+         */
+        get: operations["getFileVersionDiff"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/w/{workspaceId}/containers/{containerId}/files/{fileId}/versions/{version}": {
         parameters: {
             query?: never;
@@ -4463,7 +5261,8 @@ export interface paths {
          *     but that a file, a page, a card or a unit the ZIP holds is linked where it is (a
          *     relative link), a person is named in plain text (`@name`), and what else a reference
          *     names is its title where the user reads it, `[[id]]` where not. Comments, the trash
-         *     and the versions of bodies are not in it.
+         *     and the versions of bodies are not in it. It is 400 for a trip, as
+         *     `exportContainerArchive` is.
          */
         get: operations["exportContainerMarkdown"];
         put?: never;
@@ -5993,6 +6792,35 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/w/{workspaceId}/entry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A workspace as its member enters it
+         * @description What a client reads of a workspace on entering it, in one answer read in one snapshot
+         *     of the database: the people the user sees there (`users`), as `getWorkspaceUsers`
+         *     lists them without a search; their sidebar (`categories`), as `getCategories` has it,
+         *     the default category made first if they have none; and the containers they list
+         *     (`containers`): the boards, the wikis, the diaries, the courses and the trips, in
+         *     that order of kinds, those of a kind as `getWorkspaceBoards`, `getWikis`,
+         *     `getDiaries`, `getCourses` and `listTrips` list them (oldest first, the trips the
+         *     newest first). Diaries in the user's own space alone. A session's alone, as the
+         *     diaries and the trips are: a personal API token is refused (403, reason
+         *     `token_forbidden_endpoint`). 404 unless the user is a member of the workspace.
+         */
+        get: operations["getWorkspaceEntry"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/w/{workspaceId}/favorite-order": {
         parameters: {
             query?: never;
@@ -6075,6 +6903,41 @@ export interface paths {
          *     API token is refused.
          */
         delete: operations["deleteFavorite"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/w/{workspaceId}/graph": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The knowledge graph of a workspace
+         * @description The boards, wikis and courses of this workspace the user reads (as `getCard`,
+         *     `getPage` and `getUnit` ask), the cards, pages and units on them, and the edges
+         *     between those: what the body of one, or of a comment on it, names (`body_link`, to a
+         *     card, a page or a unit by a reference, or to a board by a board view of one of its
+         *     views), and what a card relation of a card names (`card_relation`, with its
+         *     `relationKind`). A diary and its entries are never in it, nor a template, a card that
+         *     is a template of its board's cards, or anything in the trash; an edge is told only
+         *     between two nodes of the answer. The workspace of the user's own space has no graph
+         *     (404, as a workspace the user is no member of).
+         *
+         *     At most `limit` nodes: the cards, pages and units the most linked first, then those
+         *     changed last, each with its container, then the other containers. `truncated` says
+         *     whether there was more to show than that, of what the user reads: a graph of one
+         *     container (`containerId`) or of fewer kinds (`kinds`) shows more of it.
+         *
+         *     A personal API token is taken, of either scope (`read` or `write`).
+         */
+        get: operations["getWorkspaceGraph"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -6290,7 +7153,7 @@ export interface paths {
         };
         /**
          * The members of a workspace
-         * @description Everybody who is in the workspace, its guests too, each with their login name, the
+         * @description Everybody who is in the workspace, its guests too, each with their handle, the
          *     name they are shown by and what they are in the workspace (`admin`, `member` or
          *     `guest`). The oldest membership first, and then by the identifier of the user.
          *
@@ -6401,7 +7264,7 @@ export interface paths {
         /**
          * A workspace in one answer
          * @description The workspace (its name, its organization, what that organization is and what the
-         *     caller is in the workspace), the caller (their login name and the name they are
+         *     caller is in the workspace), the caller (their handle and the name they are
          *     shown by, not their email), and every container of the workspace the caller reads:
          *     those they are a member of, by a role of their own or of a group they are in, and its open ones
          *     unless they are a guest of it. Oldest first. An administrator is not given the
@@ -6811,6 +7674,659 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/w/{workspaceId}/trips": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List trips in a workspace
+         * @description Returns every `ContainerKind::Trip` container the caller can read in the workspace,
+         *     ordered by `createdAt` descending, then by `id`.
+         */
+        get: operations["listTrips"];
+        put?: never;
+        /**
+         * Create a trip container
+         * @description Creates a `ContainerKind::Trip` container, makes the caller its admin, files it under
+         *     their default category, and initializes `trip_settings` (`allowExternalGeo` defaults to
+         *     `false` in personal spaces and `true` in shared organizations). Guests are refused (403).
+         */
+        post: operations["createTrip"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/w/{workspaceId}/trips/import-xlsx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import an `.xlsx` travel workbook into a new Trip
+         * @description Parses a bounded `.xlsx` workbook (at most 32 MiB compressed and 32 MiB decompressed)
+         *     across itinerary, wishlist, bookings, travelers, expenses, tasks, packing, and contacts
+         *     sheets, extracting coordinates from `=HYPERLINK(...)` and Google Maps links offline.
+         *     Malformed files or ZIP bombs return 422. Guests are refused (403).
+         *
+         *     It is an import as `importArchive` is: a user runs one import at a time, and the
+         *     server as many as its setting `max_concurrent_imports` (2 unless set). Over either it
+         *     is 429 with the reason `import_running` or `server_imports_busy`.
+         */
+        post: operations["importTripXlsx"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/w/{workspaceId}/trips/{tripId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Full 4-tab snapshot of a trip
+         * @description Returns container metadata, settings, travelers, computed daily rollups (driving vs stay
+         *     minutes, distance, fuel hints, time-zone shifts, multi-stop Maps URLs), stops with
+         *     conflict badges, Plan B wishlist, bookings, expenses, settlement transfers, tasks,
+         *     packing items, contacts, and effective external geo proxy status. Non-trip containers
+         *     return 404.
+         */
+        get: operations["getTrip"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/w/{workspaceId}/trips/{tripId}/bookings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List trip bookings
+         * @description Returns reservations and vouchers ordered by `startAt` ascending, then `sortOrder`, then `id`.
+         */
+        get: operations["listTripBookings"];
+        put?: never;
+        /** Create a trip booking */
+        post: operations["createTripBooking"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/w/{workspaceId}/trips/{tripId}/bookings/{bookingId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a trip booking */
+        delete: operations["deleteTripBooking"];
+        options?: never;
+        head?: never;
+        /** Update a trip booking */
+        patch: operations["patchTripBooking"];
+        trace?: never;
+    };
+    "/api/v1/w/{workspaceId}/trips/{tripId}/contacts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List trip emergency contacts
+         * @description Returns emergency contacts ordered by `needsInput` descending, then `sortOrder`, then `id`.
+         */
+        get: operations["listTripContacts"];
+        put?: never;
+        /** Create a trip emergency contact */
+        post: operations["createTripContact"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/w/{workspaceId}/trips/{tripId}/contacts/{contactId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a trip emergency contact */
+        delete: operations["deleteTripContact"];
+        options?: never;
+        head?: never;
+        /** Update a trip emergency contact */
+        patch: operations["patchTripContact"];
+        trace?: never;
+    };
+    "/api/v1/w/{workspaceId}/trips/{tripId}/days/{dayDate}/shift": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Atomically ripple-shift a day's stops
+         * @description Shifts `arriveTime` and `departTime` by `deltaMinutes` for `fromStopId` and every later
+         *     stop on `dayDate` within a single transaction. Returns 400 and rolls back untouched if
+         *     any affected stop would cross midnight (`00:00..23:59`).
+         */
+        post: operations["shiftTripDay"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/w/{workspaceId}/trips/{tripId}/expenses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List trip expenses
+         * @description Returns multi-currency expenses with split entries ordered by `expenseDate` ascending,
+         *     then `createdAt`, then `id`.
+         */
+        get: operations["listTripExpenses"];
+        put?: never;
+        /** Create a trip expense */
+        post: operations["createTripExpense"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/w/{workspaceId}/trips/{tripId}/expenses/{expenseId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a trip expense */
+        delete: operations["deleteTripExpense"];
+        options?: never;
+        head?: never;
+        /**
+         * Update a trip expense
+         * @description The shares are checked against the amount and the split mode when the patch names
+         *     `amountMinor`, `splitMode` or `splits` (400 if they do not fit); a patch of the other
+         *     fields leaves them as they are, so an expense whose sharer was deleted stays editable.
+         */
+        patch: operations["patchTripExpense"];
+        trace?: never;
+    };
+    "/api/v1/w/{workspaceId}/trips/{tripId}/export.geojson": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export trip stops, bookings, and route lines as `GeoJSON` (offline) */
+        get: operations["exportTripGeoJson"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/w/{workspaceId}/trips/{tripId}/export.gpx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export trip waypoints and routes as GPX 1.1 (offline) */
+        get: operations["exportTripGpx"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/w/{workspaceId}/trips/{tripId}/export.ics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export trip itinerary stops and bookings as RFC 5545 iCalendar `.ics` (offline) */
+        get: operations["exportTripIcs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/w/{workspaceId}/trips/{tripId}/geo/compute-route": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Compute leg travel time, distance, and polyline
+         * @description Calls Google Routes API via the server proxy when external geo is enabled and a key is
+         *     configured (`source: "google_routes"`), and automatically degrades to a pure-Rust
+         *     offline Haversine + road-factor estimate (`source: "haversine_estimate"`) when external
+         *     geo is disabled or unconfigured. May return 429 `geo_rate_limited`, 503
+         *     `geo_key_unreadable`, or 503 `geo_unavailable`.
+         */
+        post: operations["computeTripRoute"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/w/{workspaceId}/trips/{tripId}/geo/parse-location": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Parse coordinates from a map URL or coordinate string (offline)
+         * @description Extracts `(lat, lng)` and an optional label from Google Maps URLs, Apple Maps URLs,
+         *     decimal coordinates, or degrees-minutes-seconds (DMS) text without making any outbound
+         *     network calls. Returns 400 when no valid coordinates are found.
+         */
+        post: operations["parseTripLocation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/w/{workspaceId}/trips/{tripId}/geo/places-search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Search places via server-proxied Google Places API (New)
+         * @description Proxies Google Places Text Search through the server so the browser never calls Google
+         *     directly or weakens CSP. Refuses with 403 `external_geo_disabled` when the trip or
+         *     organization has external geo turned off (default in personal spaces), 503
+         *     `geo_not_configured` when no API key is set, 503 `geo_key_unreadable` when a sealed
+         *     organization key cannot be opened, 429 `geo_rate_limited` when operator-key hourly
+         *     quotas are exceeded, and 503 `geo_unavailable` if Google does not answer.
+         */
+        post: operations["searchTripPlaces"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/w/{workspaceId}/trips/{tripId}/geo/static-map": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Proxied same-origin static map PNG for a trip or day
+         * @description Renders numbered stop markers and stored route polylines through Google Maps Static API
+         *     (clamped to `64..=640` pixels) and streams the verified `image/png` from the same origin
+         *     with `Cache-Control: private, max-age=3600`. Refuses with 403 `external_geo_disabled`
+         *     when external geo is off, 400 when no geocoded stops exist, 429 `geo_rate_limited`, or
+         *     503 (`geo_not_configured`, `geo_key_unreadable`, `geo_unavailable`).
+         */
+        get: operations["getTripStaticMap"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/w/{workspaceId}/trips/{tripId}/packing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List trip packing checklist items
+         * @description Returns packing items ordered by `scope` ascending, then `sortOrder`, then `id`.
+         */
+        get: operations["listTripPackingItems"];
+        put?: never;
+        /** Create a trip packing item */
+        post: operations["createTripPackingItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/w/{workspaceId}/trips/{tripId}/packing/{itemId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a trip packing item */
+        delete: operations["deleteTripPackingItem"];
+        options?: never;
+        head?: never;
+        /** Update a trip packing item */
+        patch: operations["patchTripPackingItem"];
+        trace?: never;
+    };
+    "/api/v1/w/{workspaceId}/trips/{tripId}/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Update trip settings
+         * @description Replaces date range, home/default currencies, exchange rates, trip principles,
+         *     `allowExternalGeo`, and public-link redaction toggles. Requires editor access.
+         */
+        put: operations["putTripSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/w/{workspaceId}/trips/{tripId}/settlement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Compute multi-currency settlement summary
+         * @description Aggregates totals by currency, category, and date (accounting for date-active traveler
+         *     headcount changes) in integer minor units with zero rounding drift, and produces a
+         *     minimal directed transfer plan.
+         */
+        get: operations["getTripSettlement"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/w/{workspaceId}/trips/{tripId}/stops": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List trip itinerary stops
+         * @description Returns stops with computed stay duration and conflict/hours warnings, ordered by
+         *     `dayDate` ascending, then `sortOrder`, then `id`.
+         */
+        get: operations["listTripStops"];
+        put?: never;
+        /**
+         * Create an itinerary stop
+         * @description Automatically extracts `(lat, lng)` from `mapsUrl` offline when coordinates are omitted.
+         */
+        post: operations["createTripStop"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/w/{workspaceId}/trips/{tripId}/stops/{stopId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete an itinerary stop */
+        delete: operations["deleteTripStop"];
+        options?: never;
+        head?: never;
+        /** Update an itinerary stop */
+        patch: operations["patchTripStop"];
+        trace?: never;
+    };
+    "/api/v1/w/{workspaceId}/trips/{tripId}/stops/{stopId}/demote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Demote a scheduled stop to the Plan B wishlist
+         * @description Atomically removes the stop from the schedule and inserts it into `trip_wishlist`,
+         *     preserving its geographic coordinates and metadata.
+         */
+        post: operations["demoteTripStop"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/w/{workspaceId}/trips/{tripId}/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List pre-departure trip tasks
+         * @description Returns preparation tasks ordered by `done` ascending, then `sortOrder`, then `id`.
+         */
+        get: operations["listTripTasks"];
+        put?: never;
+        /** Create a pre-departure trip task */
+        post: operations["createTripTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/w/{workspaceId}/trips/{tripId}/tasks/{taskId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a pre-departure trip task */
+        delete: operations["deleteTripTask"];
+        options?: never;
+        head?: never;
+        /** Update a pre-departure trip task */
+        patch: operations["patchTripTask"];
+        trace?: never;
+    };
+    "/api/v1/w/{workspaceId}/trips/{tripId}/travelers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List trip travelers
+         * @description Returns travelers of the trip ordered by `sortOrder` ascending, then by `id`.
+         */
+        get: operations["listTripTravelers"];
+        put?: never;
+        /** Add a traveler to a trip */
+        post: operations["createTripTraveler"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/w/{workspaceId}/trips/{tripId}/travelers/{travelerId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a trip traveler */
+        delete: operations["deleteTripTraveler"];
+        options?: never;
+        head?: never;
+        /** Update a trip traveler */
+        patch: operations["patchTripTraveler"];
+        trace?: never;
+    };
+    "/api/v1/w/{workspaceId}/trips/{tripId}/wishlist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Plan B wishlist items
+         * @description Returns candidate places ordered by `sortOrder` ascending, then by `id`.
+         */
+        get: operations["listTripWishlist"];
+        put?: never;
+        /** Add a Plan B wishlist item */
+        post: operations["createTripWishlistItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/w/{workspaceId}/trips/{tripId}/wishlist/{itemId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a Plan B wishlist item */
+        delete: operations["deleteTripWishlistItem"];
+        options?: never;
+        head?: never;
+        /** Update a Plan B wishlist item */
+        patch: operations["patchTripWishlistItem"];
+        trace?: never;
+    };
+    "/api/v1/w/{workspaceId}/trips/{tripId}/wishlist/{itemId}/promote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Promote a Plan B wishlist item into the itinerary
+         * @description Atomically deletes the wishlist entry and inserts a scheduled stop on `dayDate`,
+         *     carrying over its coordinates, Google Place ID, and notes.
+         */
+        post: operations["promoteTripWishlistItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/w/{workspaceId}/uploads/{uploadId}": {
         parameters: {
             query?: never;
@@ -6909,7 +8425,7 @@ export interface paths {
          * The users of a workspace
          * @description Up to ten of the users the user sees in the workspace: whoever works there sees its
          *     members and who is on a board of it with them, a guest only who is on a board of it
-         *     with them; and the user. With `search` those whose login name, display name or a
+         *     with them; and the user. With `search` those whose handle, display name or a
          *     part of whose name (either way round, and the name they wrote) has that text in it,
          *     whatever the case of the letters, without it the ten oldest accounts. Oldest account
          *     first.
@@ -7043,6 +8559,42 @@ export interface paths {
          *     A personal API token is taken that writes (`write`); one that reads only is answered 403 with the reason `token_scope_insufficient`.
          */
         post: operations["createPage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/w/{workspaceId}/wikis/{wikiId}/pages/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import a document file as a wiki page
+         * @description Converts an uploaded `.hwp`, `.hwpx`, or `.docx` document into an editable wiki page
+         *     (extracting headings, paragraphs, and tables into a validated page body) and inserts it
+         *     at the top of the wiki or below `parentId`. For editors of the wiki.
+         *
+         *     The request is a `multipart/form-data` form whose part `file` carries the document and
+         *     a file name (at most 255 characters without U+0000), with optional `parentId` and
+         *     `title` text parts. When `title` is omitted or blank, the page title is derived from the
+         *     file name without its extension. Files larger than the extraction limit (32 MiB, or
+         *     `maxFileBytes` where smaller) are refused with 413 (`file_too_large`).
+         *
+         *     Encrypted, password-protected, DRM-protected, or distribution-locked documents are
+         *     refused with 422 (`document_encrypted`); files that are not `.hwp`, `.hwpx`, or `.docx`
+         *     are refused with 422 (`document_unsupported`); corrupt, truncated, or over-limit
+         *     documents are refused with 422 (`document_unreadable`). Tree limits (`page_too_deep`,
+         *     `too_many_pages`) and invalid `parentId` or `title` values are refused with 400.
+         *
+         *     A personal API token is taken that writes (`write`); one that reads only is answered 403 with the reason `token_scope_insufficient`.
+         */
+        post: operations["importPage"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7431,7 +8983,10 @@ export interface components {
             /** @description The workspace the link let them into. */
             workspaceId: string;
         };
-        /** @description What a user changes of their name. A member that is left out stays as it is. */
+        /**
+         * @description What a user changes of their handle and name. A member that is left out stays as it
+         *     is.
+         */
         AccountChange: {
             /**
              * @description The degrees and qualifications written after the name: at most three, each once,
@@ -7453,6 +9008,12 @@ export interface components {
             latinLastName?: string | null;
             nameShown?: components["schemas"]["NameShown"] | null;
             title?: components["schemas"]["Title"] | null;
+            /**
+             * @description The handle others @mention the user by: not blank, at most 64 characters, without
+             *     `@`, control characters and characters that show nothing, break a line or turn the
+             *     text around; white space around it is dropped. Not `null`.
+             */
+            username?: string;
         };
         /**
          * @description What deleting the account of the session comes to: what stands in its way, what
@@ -7522,6 +9083,10 @@ export interface components {
             hasMoreMeetings: boolean;
             /** @description Whether more than 100 reviews matched across open workspaces. */
             hasMoreReviews: boolean;
+            /** @description Whether more than 100 trip cancellation warnings matched across open workspaces. */
+            hasMoreTripCancelWarnings: boolean;
+            /** @description Whether more than 100 trips matched across open workspaces. */
+            hasMoreTrips: boolean;
             /** @description Whether more than 100 units matched across open workspaces. */
             hasMoreUnits: boolean;
             /**
@@ -7536,6 +9101,10 @@ export interface components {
             reviews: components["schemas"]["TodayReviewEntry"][];
             /** @description Caller's current calendar day (`YYYY-MM-DD`). */
             today: string;
+            /** @description Trip booking free-cancellation deadlines within 3 days across open workspaces. */
+            tripCancelWarnings: components["schemas"]["TodayTripCancelWarning"][];
+            /** @description Active or upcoming (`D-7`..end) trips across open workspaces (up to 100). */
+            trips: components["schemas"]["TodayTripItem"][];
             /** @description Enrolled course units scheduled for today or overdue across open workspaces. */
             units: components["schemas"]["TodayUnitEntry"][];
         };
@@ -7549,22 +9118,61 @@ export interface components {
             isAdmin: boolean;
         };
         /**
-         * @description What the assistant is asked to do with a card or a page.
+         * @description Channel through which instance administrator privileges were granted or revoked.
          * @enum {string}
          */
-        AiAction: "summarize" | "improve" | "checklist";
+        AdminPrivilegeChannel: "bootstrap" | "web_admin" | "unix_socket" | "erasure";
+        /** @description Entry from the `admin_privilege_log` legal register (3-year retention). */
+        AdminPrivilegeEntry: {
+            /** @description Channel through which the privilege changed. */
+            actorChannel: components["schemas"]["AdminPrivilegeChannel"];
+            /** @description Actor account identifier, if performed by an administrator account. */
+            actorUserId?: string | null;
+            /** @description Client IP address, if performed over HTTP. */
+            clientIp: string;
+            /**
+             * Format: int64
+             * @description When the change occurred, in milliseconds since the Unix epoch.
+             */
+            createdAt: number;
+            /** @description `true` if administrator privilege was granted; `false` if revoked. */
+            granted: boolean;
+            /** @description Record identifier. */
+            id: string;
+            /** @description Recorded reason for the privilege change. */
+            reason: string;
+            /** @description Target account identifier whose privilege changed. */
+            targetUserId: string;
+        };
+        /** @description One page of `admin_privilege_log` entries, newest first. */
+        AdminPrivilegePage: {
+            /** @description Entries in descending `(createdAt, id)` order. */
+            entries: components["schemas"]["AdminPrivilegeEntry"][];
+            /** @description Cursor identifier to pass as `before` for the next page, if more entries remain. */
+            nextBefore?: string | null;
+        };
         /**
-         * @description What a member asks of the assistant about a card or a page they can read. The
-         *     server reads the block itself; what it answers is a suggestion, which changes
-         *     nothing until the member takes it.
+         * @description What the assistant is asked to do with a card, a page, or a course unit.
+         * @enum {string}
+         */
+        AiAction: "summarize" | "improve" | "checklist" | "quiz";
+        /**
+         * @description What a member asks of the assistant about a card, a page, or a course unit they can
+         *     read. The server reads the block itself; what it answers is a suggestion, which
+         *     changes nothing until the member takes it.
          */
         AiAssistRequest: {
             /** @description What to do with it. */
             action: components["schemas"]["AiAction"];
-            /** @description The card or page. */
+            /** @description The card, page, or course unit. */
             blockId: string;
-            /** @description The board or wiki the block is in. */
+            /** @description The board, wiki, or course the block is in. */
             containerId: string;
+            /**
+             * @description Whether the extracted text of files currently attached to the block is sent with
+             *     the document. Left out, `true`.
+             */
+            includeAttachments?: boolean;
             /** @description The language to answer in (`ko`, `en-US`). Left out, the language of the text. */
             language?: string;
             /** @description The member's own words of what they want, besides the action. */
@@ -7684,6 +9292,11 @@ export interface components {
             workspaceId: string;
         };
         /**
+         * @description How a `RandomAssignment` draws.
+         * @enum {string}
+         */
+        AssignmentStrategy: "uniform" | "balanced";
+        /**
          * @description A member's attendance status for a course study meeting.
          * @enum {string}
          */
@@ -7692,14 +9305,14 @@ export interface components {
          * @description What a record of the audit log says was done.
          * @enum {string}
          */
-        AuditAction: "self_added_to_container" | "added_to_container" | "org_admin_joined" | "org_admin_left" | "org_admin_revoked" | "org_admin_granted" | "org_admin_removed" | "org_member_removed" | "workspace_created" | "workspace_renamed" | "workspace_deleted" | "workspace_restored" | "public_links_disabled" | "public_links_enabled" | "oidc_provider_configured" | "oidc_provider_removed" | "sso_required" | "sso_released" | "oidc_provider_pending_saved" | "oidc_provider_pending_applied" | "oidc_provider_pending_discarded" | "password_reset_link_made" | "password_set_by_operator" | "oidc_former_provider_kept" | "oidc_former_provider_ended" | "oidc_former_provider_lapsed" | "oidc_identity_bound" | "oidc_identity_carried_over" | "email_verified_by_operator" | "container_copied_out" | "copy_out_disabled" | "copy_out_enabled" | "api_tokens_enabled" | "api_tokens_disabled" | "api_token_revoked" | "org_ai_updated";
+        AuditAction: "self_added_to_container" | "added_to_container" | "org_admin_joined" | "org_admin_left" | "org_admin_revoked" | "org_admin_granted" | "org_admin_removed" | "org_member_removed" | "workspace_created" | "workspace_renamed" | "workspace_deleted" | "workspace_restored" | "public_links_disabled" | "public_links_enabled" | "oidc_provider_configured" | "oidc_provider_removed" | "sso_required" | "sso_released" | "oidc_provider_pending_saved" | "oidc_provider_pending_applied" | "oidc_provider_pending_discarded" | "password_reset_link_made" | "password_set_by_operator" | "oidc_former_provider_kept" | "oidc_former_provider_ended" | "oidc_former_provider_lapsed" | "oidc_identity_bound" | "oidc_identity_carried_over" | "email_verified_by_operator" | "container_copied_out" | "copy_out_disabled" | "copy_out_enabled" | "api_tokens_enabled" | "api_tokens_disabled" | "api_token_revoked" | "org_ai_updated" | "org_geo_updated";
         /** @description A user as a record of the audit log names them. */
         AuditPerson: {
             /** @description The name the user shows; empty for none. */
             displayName: string;
             /** @description The user's identifier. */
             id: string;
-            /** @description The user's login name; empty if the account is gone. */
+            /** @description The user's handle; empty if the account is gone. */
             username: string;
         };
         /** @description One record of the audit log: who did what, to what and whom, and when. */
@@ -7829,6 +9442,151 @@ export interface components {
          * @enum {string}
          */
         BlockType: "card" | "view" | "comment" | "attachment" | "page" | "entry" | "unit" | "chapter";
+        /** @description A form as the admins of its board read it. */
+        BoardForm: {
+            /** @description Whether the form is not sent without agreeing to `consentText`. */
+            consentRequired: boolean;
+            /** @description What is agreed to; not empty while `consentRequired`. */
+            consentText: string;
+            /**
+             * @description What every card the form makes gets unasked: values of properties of the kinds a
+             *     form asks for, none of which the form asks. Never shown to whoever fills it in.
+             */
+            defaultProperties: {
+                [key: string]: unknown;
+            };
+            /** @description What is shown under the title. */
+            description: string;
+            /** @description Whether the form takes cards. Left out when it is made, true. */
+            enabled: boolean;
+            /** @description The properties asked for, in the order the form shows them. */
+            fields: components["schemas"]["FormField"][];
+            randomAssignment?: components["schemas"]["RandomAssignment"] | null;
+            /** @description The label of the button that sends the form; empty, the client's own. */
+            submitLabel: string;
+            /** @description What is shown once the form was sent; empty, the client's own. */
+            thankYouMessage: string;
+            /** @description The form's title, shown at its head; not empty. */
+            title: string;
+            /** @description The label of the field that is the card's title; empty, the client's own. */
+            titleFieldLabel: string;
+        } & {
+            /** @description How many cards each option of the assignment was drawn for, by option. */
+            assignmentCounts: {
+                [key: string]: unknown;
+            };
+            /** @description The board the form sends cards to. */
+            boardId: string;
+            /**
+             * Format: int64
+             * @description When the form was made, in milliseconds since the Unix epoch.
+             */
+            createdAt: number;
+            /** @description Who made the form; empty once their account is gone. */
+            createdBy: string;
+            /** @description The form's identifier. */
+            id: string;
+            /**
+             * Format: int64
+             * @description How many cards the form made.
+             */
+            submissionCount: number;
+            /**
+             * @description The secret of the form's address (`/forms/{token}`): whoever holds it sends cards.
+             *     The server makes it.
+             */
+            token: string;
+            /**
+             * Format: int64
+             * @description When its settings or its token last changed, in milliseconds since the Unix epoch.
+             */
+            updatedAt: number;
+        };
+        /**
+         * @description A change of a form's `BoardFormSettings`: each member that is sent replaces what
+         *     the form had, and `randomAssignment: null` takes the assignment away.
+         */
+        BoardFormPatch: {
+            /** @description Whether agreeing is required. */
+            consentRequired?: boolean | null;
+            /** @description The new text agreed to. */
+            consentText?: string | null;
+            /** @description The new values set unasked, all of them. */
+            defaultProperties?: {
+                [key: string]: unknown;
+            } | null;
+            /** @description The new description. */
+            description?: string | null;
+            /** @description Whether the form takes cards. */
+            enabled?: boolean | null;
+            /** @description The new fields, all of them. */
+            fields?: components["schemas"]["FormField"][] | null;
+            randomAssignment?: components["schemas"]["RandomAssignment"] | null;
+            /** @description The new label of the button. */
+            submitLabel?: string | null;
+            /** @description The new message shown once it was sent. */
+            thankYouMessage?: string | null;
+            /** @description The new title. */
+            title?: string | null;
+            /** @description The new label of the title field. */
+            titleFieldLabel?: string | null;
+        };
+        /** @description What a board's admins set of a form. */
+        BoardFormSettings: {
+            /** @description Whether the form is not sent without agreeing to `consentText`. */
+            consentRequired: boolean;
+            /** @description What is agreed to; not empty while `consentRequired`. */
+            consentText: string;
+            /**
+             * @description What every card the form makes gets unasked: values of properties of the kinds a
+             *     form asks for, none of which the form asks. Never shown to whoever fills it in.
+             */
+            defaultProperties: {
+                [key: string]: unknown;
+            };
+            /** @description What is shown under the title. */
+            description: string;
+            /** @description Whether the form takes cards. Left out when it is made, true. */
+            enabled: boolean;
+            /** @description The properties asked for, in the order the form shows them. */
+            fields: components["schemas"]["FormField"][];
+            randomAssignment?: components["schemas"]["RandomAssignment"] | null;
+            /** @description The label of the button that sends the form; empty, the client's own. */
+            submitLabel: string;
+            /** @description What is shown once the form was sent; empty, the client's own. */
+            thankYouMessage: string;
+            /** @description The form's title, shown at its head; not empty. */
+            title: string;
+            /** @description The label of the field that is the card's title; empty, the client's own. */
+            titleFieldLabel: string;
+        };
+        /**
+         * @description A board as its reader opens it: what `getContainer`, `getBoardViews`, `getCards`,
+         *     `getMembers`, `getMyContainerPermissions` and `getWorkspaceUsersById` answer, read
+         *     together.
+         */
+        BoardSnapshot: {
+            /** @description The board, as `getContainer` answers it. */
+            board: components["schemas"]["Container"];
+            /**
+             * @description The first page of its cards, as `getCards` answers it for `perPage` at its most
+             *     and nothing else asked: the oldest first. A full page says there may be more,
+             *     which `getCards` reads from its second page on.
+             */
+            cards: components["schemas"]["Card"][];
+            /** @description Its members, as `getMembers` lists them. */
+            members: components["schemas"]["ContainerMember"][];
+            /** @description What the reader may do there, as `getMyContainerPermissions` answers it. */
+            permissions: components["schemas"]["ContainerPermissions"];
+            /**
+             * @description The people the board, its cards and its members name that the reader sees in the
+             *     workspace, as `getWorkspaceUsersById` answers for them: who made the board, who
+             *     made and last changed each card, whom the cards are given to, and the members.
+             */
+            users: components["schemas"]["User"][];
+            /** @description Its views, as `getBoardViews` lists them: the oldest first. */
+            views: components["schemas"]["Block"][];
+        };
         /** @description Request body for duplicating a board view (`POST .../views/{viewId}/duplicate`). */
         BoardViewDuplicate: {
             /**
@@ -7960,6 +9718,28 @@ export interface components {
              * @description The place of the version among the card's, counted from 1.
              */
             version: number;
+        };
+        /**
+         * @description Status of the signed-in user's personal `.ics` calendar subscription feed.
+         *
+         *     Never contains the plaintext subscription token or subscription URL: those are shown
+         *     once when the link is created or rotated.
+         */
+        CalendarFeedStatus: {
+            /** @description Whether an active calendar subscription token exists for the account. */
+            active: boolean;
+            /**
+             * Format: int64
+             * @description When the current token was created, in milliseconds since the Unix epoch; absent
+             *     when `active` is `false`.
+             */
+            createdAt?: number | null;
+            /**
+             * Format: int64
+             * @description When a calendar client last fetched the feed with this token, in milliseconds
+             *     since the Unix epoch; absent if never fetched or inactive.
+             */
+            lastUsedAt?: number | null;
         };
         /** @description A card: a titled group of properties with a body on a board. */
         Card: {
@@ -8119,6 +9899,18 @@ export interface components {
              */
             deletedProperties?: string[];
             /**
+             * @description The `updatedAt` of cards of the batch as the client read them, by identifier:
+             *     if one of them has changed since, the batch is refused with 409 and changes
+             *     nothing, as `patchCard`'s `readAt` refuses the change of one. Send it with a
+             *     completion of cards that advance their own due date (`recurrence.mode`
+             *     `advance_due`), so that of two clients that complete the same occurrence the
+             *     second is refused rather than advancing a card a second step. A card left out
+             *     is changed as it is; one named here must be one of `cardIds`.
+             */
+            readAt?: {
+                [key: string]: number;
+            };
+            /**
              * @description Property values to set, by property identifier, as `patchCard` sets them: each
              *     replaces the card's value for that property, and the card's other values stay.
              */
@@ -8201,6 +9993,18 @@ export interface components {
             groupPropertyId?: string | null;
             /** @description Value to assign to `groupPropertyId` (`null` or empty clears the property). */
             groupValue?: unknown;
+            /**
+             * @description The `updatedAt` of moved cards as the client read them, by identifier: where the
+             *     move gives them the value of `groupPropertyId`, it is refused with 409 and changes
+             *     nothing if one of them has changed since, as `patchCard`'s `readAt` refuses the
+             *     change of one. Send it for cards that a move into the board's done column
+             *     completes and that advance their own due date (`recurrence.mode`
+             *     `advance_due`). A card left out is moved as it is; one named here must be one of
+             *     `cardIds`.
+             */
+            readAt?: {
+                [key: string]: number;
+            };
         };
         /** @description Response returned by `POST /w/{ws}/boards/{boardId}/views/{viewId}/card-moves`. */
         CardMovesResult: {
@@ -8248,7 +10052,13 @@ export interface components {
              * Format: int64
              * @description The `updatedAt` of the card as the client read it: if the card has changed since,
              *     the patch is refused with 409 and changes nothing. Needed with `body`, and
-             *     checked whenever it is sent.
+             *     checked whenever it is sent. Send it too with a completion of a card that
+             *     advances its own due date (`recurrence.mode` `advance_due`): of two clients that
+             *     complete the same occurrence at about the same time, the second is refused rather
+             *     than advancing the card a second step. What its editors had typed into the open
+             *     body and not yet written to the card when such a completion comes does not refuse
+             *     it: the server writes that first, and the completion sets no body. A body written
+             *     to the card before, between the read and the completion, refuses it as any change.
              */
             readAt?: number | null;
             recurrence?: components["schemas"]["Recurrence"] | null;
@@ -8325,6 +10135,15 @@ export interface components {
              *     Left out, the card stays where it is.
              */
             order?: string | null;
+            recurrence?: components["schemas"]["Recurrence"] | null;
+            /**
+             * @description Whether the body the card had before a completion that advanced it in place
+             *     (`advance_due`), which unchecked its task items, is given back to it: only while
+             *     its body is still the one that completion wrote, nothing written in it since.
+             *     Otherwise the body stays, and the card is named in
+             *     `RevertedCards::tasks_not_restored`.
+             */
+            restoreTasks?: boolean;
             takeBackNext?: components["schemas"]["TakeBackNext"] | null;
             /** @description Property values to set back, by property identifier, as `patchCard` sets them. */
             updatedProperties?: {
@@ -8428,7 +10247,12 @@ export interface components {
         };
         /** @description A request to change a user's password. */
         ChangePasswordRequest: {
-            /** @description The password to change to. */
+            /**
+             * @description The password to change to: checked against the Korean PIPA password creation
+             *     rules (8+ characters with 3+ character types or 10+ characters with 2+ types, at
+             *     most 1024 UTF-8 bytes, no control characters, fewer than 4 identical consecutive
+             *     characters, and distinct from the account's handle and email).
+             */
             newPassword: string;
             /** @description The current password. */
             oldPassword: string;
@@ -8469,6 +10293,8 @@ export interface components {
              *     for none.
              */
             privacyUrl: string | null;
+            /** @description Active privacy policy version tag set by the instance operator; empty when unversioned. */
+            privacyVersion: string;
             /**
              * @description Whether what cards and pages say can be searched (`searchWorkspaceContent`):
              *     always, on this server. It searches its search server, or its database where none
@@ -8483,6 +10309,8 @@ export interface components {
              *     or older.
              */
             termsUrl: string | null;
+            /** @description Active terms of service version tag set by the instance operator; empty when unversioned. */
+            termsVersion: string;
             /**
              * Format: int32
              * @description How many whole days deleted items stay in the trash before housekeeping purges
@@ -8502,6 +10330,30 @@ export interface components {
                 [key: string]: string;
             };
         };
+        /** @description How one column of a sheet is imported. */
+        ColumnMapping: {
+            /**
+             * Format: int32
+             * @description The column, counted from 0.
+             */
+            column: number;
+            /** @description The name of the new property, for `newProperty`; left out, the header's. */
+            name?: string;
+            /** @description The property of the board, for `property`. */
+            propertyId?: string;
+            /**
+             * @description The type of the new property, for `newProperty`: `text`, `number`, `select`,
+             *     `multiSelect`, `date`, `checkbox`, `url`, `email` or `phone`.
+             */
+            propertyType?: components["schemas"]["PropertyType"];
+            /** @description What it is mapped to. */
+            target: components["schemas"]["ColumnTarget"];
+        };
+        /**
+         * @description What a column is mapped to, in a preview's inference and in an import's mapping.
+         * @enum {string}
+         */
+        ColumnTarget: "title" | "property" | "newProperty" | "body" | "skip";
         /**
          * @description A text a comment had before its body was changed: the body then, who wrote it and
          *     when. The first is the comment as it was posted.
@@ -8626,6 +10478,29 @@ export interface components {
             /** @description The account's password. */
             password: string;
         };
+        /** @description A recorded consent event in `user_consent_log`. */
+        ConsentRecord: {
+            /** @description Whether the 14+ age confirmation was recorded. */
+            ageConfirmed: boolean;
+            /**
+             * Format: int64
+             * @description When the consent was recorded, in milliseconds since the Unix epoch.
+             */
+            createdAt: number;
+            /** @description Identifier of the consent record. */
+            id: string;
+            /** @description Privacy policy version accepted at the time; empty if unversioned. */
+            privacyVersion: string;
+            /** @description How the consent was collected. */
+            source: components["schemas"]["ConsentSource"];
+            /** @description Terms of service version accepted at the time; empty if unversioned. */
+            termsVersion: string;
+        };
+        /**
+         * @description How a user's consent record was collected.
+         * @enum {string}
+         */
+        ConsentSource: "signup" | "invite_accept" | "reconsent";
         /** @description A board: a set of blocks and the property definitions of its cards. */
         Container: {
             /** @description The property definitions of the board's cards, in display order. */
@@ -8712,11 +10587,12 @@ export interface components {
         };
         /**
          * @description What a container of a workspace is for: a board holds cards and their views, a wiki
-         *     holds pages, a diary holds the entries of its days, and a course holds chapters and
-         *     units. A container is of one kind from when it is made and never of another.
+         *     holds pages, a diary holds the entries of its days, a course holds chapters and
+         *     units, and a trip holds travel plans, bookings, expenses and checklists. A container
+         *     is of one kind from when it is made and never of another.
          * @enum {string}
          */
-        ContainerKind: "board" | "wiki" | "diary" | "course";
+        ContainerKind: "board" | "wiki" | "diary" | "course" | "trip";
         /** @description A user's membership of a board. */
         ContainerMember: {
             /** @description The identifier of the board. */
@@ -9076,7 +10952,7 @@ export interface components {
              *     `null`, as no member that is not optional is.
              */
             password?: string;
-            /** @description The account's login name, typed out: that the person means this account. */
+            /** @description The account's handle, typed out: that the person means this account. */
             username: string;
         };
         /**
@@ -9324,6 +11200,19 @@ export interface components {
          * @enum {string}
          */
         FavoriteKind: "container" | "card" | "page" | "unit";
+        /**
+         * @description When a field is shown: while an earlier field of the form, a `select` or a
+         *     `checkbox`, has this value.
+         */
+        FieldCondition: {
+            /**
+             * @description The option of the `select` it must have, or `"true"` (checked) or `"false"`
+             *     (not checked) for a `checkbox`.
+             */
+            equalsOptionId: string;
+            /** @description The property of the earlier field. */
+            propertyId: string;
+        };
         /** @description A form with one file. */
         FileForm: {
             /**
@@ -9411,12 +11300,189 @@ export interface components {
              */
             baseVersion: number;
         };
+        /** @description Line-by-line plain-text diff between two kept versions of a file. */
+        FileVersionDiff: {
+            /**
+             * Format: int32
+             * @description Total number of `added` lines returned across all hunks.
+             */
+            addedLines: number;
+            /**
+             * Format: int64
+             * @description Base version number compared from.
+             */
+            fromVersion: number;
+            /** @description Changed hunks with surrounding context; empty when `supported` is `false` or both texts match. */
+            hunks: components["schemas"]["FileVersionDiffHunk"][];
+            /**
+             * Format: int32
+             * @description Total number of `removed` lines returned across all hunks.
+             */
+            removedLines: number;
+            /** @description Whether this file supports plain-text comparison (`.hwp`, `.hwpx`, `.docx`, `.doc`). */
+            supported: boolean;
+            /**
+             * Format: int64
+             * @description Target version number compared to.
+             */
+            toVersion: number;
+            /** @description Whether either side's text or the diff computation hit safety limits and was truncated. */
+            truncated: boolean;
+        };
+        /** @description One contiguous region of changes with surrounding unchanged context lines. */
+        FileVersionDiffHunk: {
+            /**
+             * Format: int32
+             * @description Number of lines from `fromVersion` covered by this hunk.
+             */
+            fromCount: number;
+            /**
+             * Format: int32
+             * @description 1-based starting line number in `fromVersion` (`0` when inserting into an empty base).
+             */
+            fromStart: number;
+            /** @description Diff lines belonging to this hunk, in reading order. */
+            lines: components["schemas"]["FileVersionDiffLine"][];
+            /**
+             * Format: int32
+             * @description Number of lines from `toVersion` covered by this hunk.
+             */
+            toCount: number;
+            /**
+             * Format: int32
+             * @description 1-based starting line number in `toVersion` (`0` when deleting all lines).
+             */
+            toStart: number;
+        };
+        /** @description One line inside a hunk of a file version diff. */
+        FileVersionDiffLine: {
+            /**
+             * Format: int32
+             * @description 1-based line number in `fromVersion`, or `null` for an `added` line.
+             */
+            fromLine: number | null;
+            /** @description Whether this line is unchanged context (`equal`), inserted (`added`), or deleted (`removed`). */
+            kind: components["schemas"]["FileVersionDiffLineKind"];
+            /** @description Plain text of the line without its trailing newline. */
+            text: string;
+            /**
+             * Format: int32
+             * @description 1-based line number in `toVersion`, or `null` for a `removed` line.
+             */
+            toLine: number | null;
+        };
+        /**
+         * @description The kind of a line inside a file version diff hunk.
+         * @enum {string}
+         */
+        FileVersionDiffLineKind: "equal" | "added" | "removed";
         FinishPasswordReset: {
-            /** @description The new password: at least eight characters, at most 1024 bytes. */
+            /**
+             * @description The new password: at least 8 characters with 3+ character types or 10+ characters
+             *     with 2+ types, at most 1024 UTF-8 bytes, without control characters or 4+ identical
+             *     consecutive characters, and distinct from the account's handle and email.
+             */
             password: string;
             /** @description The secret from the reset link's fragment. */
             token: string;
         };
+        /** @description A property of the board that a form asks for. */
+        FormField: {
+            /** @description What is shown under the field. */
+            helpText: string;
+            /** @description What the field is called on the form; empty, the property's name. */
+            label: string;
+            /** @description The property, one of the board's of a kind a form asks for (`ASKED_TYPES`). */
+            propertyId: string;
+            /** @description Whether the form is not sent without it, while it is shown. */
+            required: boolean;
+            showWhen?: components["schemas"]["FieldCondition"] | null;
+        };
+        /** @description What whoever fills a form in sends. */
+        FormSubmission: {
+            /** @description Whether the consent text was agreed to. */
+            consentAccepted?: boolean;
+            /** @description A note, the card's body: plain text, each line a paragraph. */
+            note?: string;
+            /** @description The card's title; not blank. */
+            title: string;
+            /** @description The answers, by the `propertyId` of their field. */
+            values?: {
+                [key: string]: unknown;
+            };
+        };
+        /** @description What sending a form answers: that it was taken, and nothing of the card it made. */
+        FormSubmitted: {
+            /** @description Always true. */
+            submitted: boolean;
+            /** @description What to show; empty, the client's own. */
+            thankYouMessage: string;
+        };
+        /**
+         * @description Whose Google Maps API key a request uses.
+         * @enum {string}
+         */
+        GeoKeySource: "org" | "operator" | "none";
+        /** @description A geographic point (`lat`, `lng`) used in route computation requests. */
+        GeoPoint: {
+            /**
+             * Format: double
+             * @description Latitude in WGS84 degrees (`-90..=90`).
+             */
+            lat: number;
+            /**
+             * Format: double
+             * @description Longitude in WGS84 degrees (`-180..=180`).
+             */
+            lng: number;
+        };
+        /**
+         * @description The kind of a container a graph shows: a `ContainerKind` other than a diary or a
+         *     trip, which no graph names, so that no node can say it is of one.
+         * @enum {string}
+         */
+        GraphContainerKind: "board" | "wiki" | "course";
+        /** @description An edge of the graph, between two of its nodes. */
+        GraphEdge: {
+            /** @description What the edge stands for. */
+            kind: components["schemas"]["GraphEdgeKind"];
+            /** @description The dependency kind of a card relation; absent for a body link. */
+            relationKind?: components["schemas"]["RelationKind"];
+            /** @description The node that links: whose body names, or whose card relation does. */
+            sourceId: string;
+            /** @description The node linked to. */
+            targetId: string;
+        };
+        /**
+         * @description What an edge of the graph stands for.
+         * @enum {string}
+         */
+        GraphEdgeKind: "body_link" | "card_relation";
+        /** @description A node of the graph: a board, a wiki or a course, or a card, a page or a unit on one. */
+        GraphNode: {
+            /** @description The board, wiki or course it is, or is on: for a container, its own identifier. */
+            containerId: string;
+            /** @description The kind of that container: never a diary or a trip. */
+            containerKind: components["schemas"]["GraphContainerKind"];
+            /** @description The title of that container. */
+            containerTitle: string;
+            /**
+             * Format: int32
+             * @description How many edges of this graph start or end at it.
+             */
+            degree: number;
+            /** @description The identifier of the container or of the block. */
+            id: string;
+            /** @description What it is. */
+            kind: components["schemas"]["GraphNodeKind"];
+            /** @description Its title; empty for one without. */
+            title: string;
+        };
+        /**
+         * @description What a node of the graph is.
+         * @enum {string}
+         */
+        GraphNodeKind: "board" | "card" | "wiki" | "page" | "course" | "unit";
         /** @description A request to turn the invitations of guests to a workspace's boards on or off. */
         GuestInvitationsChange: {
             /** @description Whether the admins of the workspace's boards may invite guests to them. */
@@ -9461,6 +11527,27 @@ export interface components {
          * @enum {string}
          */
         ImportFormat: "fvoci" | "trello" | "notion";
+        /**
+         * @description A multipart form uploading a `.hwp`, `.hwpx`, or `.docx` document to import as a wiki
+         *     page.
+         */
+        ImportPageForm: {
+            /**
+             * Format: binary
+             * @description The `.hwp`, `.hwpx`, or `.docx` document file (with a file name).
+             */
+            file: string;
+            /**
+             * @description Optional identifier of the parent page in the same wiki; left out or empty for the
+             *     top of the wiki.
+             */
+            parentId?: string;
+            /**
+             * @description Optional explicit page title; left out or blank to derive from the uploaded file
+             *     name without its extension.
+             */
+            title?: string;
+        };
         /** @description An archive or external export to import: sent in parts with `createImportUpload`. */
         ImportRequest: {
             /**
@@ -9492,6 +11579,16 @@ export interface components {
             /** @description Number of additional skipped items or warnings omitted past `MAX_REPORTED_WARNINGS`. */
             warningsOmitted?: number;
         };
+        /** @description Multipart form for importing a multi-sheet `.xlsx` travel workbook into a new Trip. */
+        ImportTripXlsxForm: {
+            /**
+             * Format: binary
+             * @description The `.xlsx` workbook file (at most 32 MiB).
+             */
+            file: string;
+            /** @description Optional fallback trip title when the workbook does not specify one. */
+            title?: string;
+        };
         /** @description One skipped or degraded item recorded during an import. */
         ImportWarning: {
             /** @description Machine-readable reason code. */
@@ -9506,6 +11603,25 @@ export interface components {
          * @enum {string}
          */
         ImportWarningCode: "external_attachment_linked" | "external_image_linked" | "missing_local_asset" | "closed_item_skipped" | "content_truncated" | "markdown_degraded" | "unsupported_entry_skipped" | "unresolved_reference" | "csv_row_warning";
+        /** @description What a preview infers of one column. */
+        InferredColumn: {
+            /** @description The text of its header, or `Column N` for an empty one. */
+            header: string;
+            /**
+             * Format: int32
+             * @description The column, counted from 0.
+             */
+            index: number;
+            /** @description The labels of a `select` column, in the order they first come. */
+            options: string[];
+            /** @description The type of property its values fit, read from its first rows. */
+            propertyType: components["schemas"]["PropertyType"];
+            /**
+             * @description `title` for the column of the cards' titles, `newProperty` for the others, and
+             *     `skip` for one with nothing in it.
+             */
+            target: components["schemas"]["ColumnTarget"];
+        };
         /**
          * @description One thing of a request that was refused, and where in the request it is: exactly
          *     one of `pointer`, `parameter` and `header` says.
@@ -9596,7 +11712,7 @@ export interface components {
             /** @description For a guest: the title of the board or the wiki they are invited to. */
             containerTitle?: string | null;
             /**
-             * @description The name of who made the link: the name they are shown by, or their login name
+             * @description The name of who made the link: the name they are shown by, or their handle
              *     if they have none.
              */
             inviterName: string;
@@ -9631,6 +11747,28 @@ export interface components {
              *     not shown again.
              */
             token: string;
+        };
+        /**
+         * @description Newly issued (or rotated) personal `.ics` calendar subscription feed.
+         *
+         *     `httpsUrl` and `webcalUrl` embed the plaintext secret token and are returned once;
+         *     the server stores only its SHA-256 hex digest.
+         */
+        IssuedCalendarFeed: {
+            /** @description Always `true` for a newly issued calendar subscription feed. */
+            active: boolean;
+            /**
+             * Format: int64
+             * @description When this token was created, in milliseconds since the Unix epoch.
+             */
+            createdAt: number;
+            /**
+             * @description Full HTTP(S) subscription URL (`https://.../api/v1/calendar/{token}.ics` or
+             *     `http://...` on plain-HTTP servers).
+             */
+            httpsUrl: string;
+            /** @description Full `webcal://` subscription URL for Apple Calendar on macOS and iOS. */
+            webcalUrl: string;
         };
         /** @description The answer to an editor who asked to keep a body as a version now. */
         KeptBodyVersion: {
@@ -9692,7 +11830,7 @@ export interface components {
             diaries?: number;
             /**
              * Format: int64
-             * @description How many files its boards, wikis, diaries and courses in use hold.
+             * @description How many files its boards, wikis, diaries, courses and trips in use hold.
              */
             files?: number;
             /** @description The organization's identifier. */
@@ -9701,6 +11839,11 @@ export interface components {
             kind: components["schemas"]["OrgKind"];
             /** @description Its name; empty if it was given none, as the account's own space always is. */
             name: string;
+            /**
+             * Format: int64
+             * @description How many trips it has in use.
+             */
+            trips?: number;
             /**
              * Format: int64
              * @description How many wikis it has in use.
@@ -9819,14 +11962,18 @@ export interface components {
             /** @description Whether signing in through the organization's provider is on. */
             oidc: boolean;
         };
-        /** @description What a sign-in sends: a user name or an email address, and a password. */
+        /**
+         * @description What a sign-in sends: the email address of the account, in any letter case, and its
+         *     password.
+         */
         LoginRequest: {
-            /** @description The email address to log in with, used when no user has the given name. */
-            email?: string;
-            /** @description The password of the account that `username` or `email` names. */
+            /**
+             * @description The email address of the account to sign in to; white space around it and its
+             *     letter case make no difference.
+             */
+            email: string;
+            /** @description The password of the account that `email` names. */
             password: string;
-            /** @description The user name to log in with. */
-            username?: string;
         };
         /** @description Markdown to add after the last of a body. */
         MarkdownAppend: {
@@ -9843,6 +11990,11 @@ export interface components {
          */
         Me: components["schemas"]["User"] & {
             /**
+             * Format: int64
+             * @description When the account confirmed being at least 14 years old, in milliseconds since the Unix epoch.
+             */
+            ageConfirmedAt?: number | null;
+            /**
              * @description The email address of the account, which nobody else is answered; empty for an
              *     account that has none.
              */
@@ -9858,6 +12010,26 @@ export interface components {
              *     becomes `email` by the link mailed to it; left out when it waits for none.
              */
             pendingEmail?: string | null;
+            /**
+             * Format: int64
+             * @description When the account accepted the privacy policy, in milliseconds since the Unix epoch.
+             */
+            privacyAcceptedAt?: number | null;
+            /** @description Version of the privacy policy the account accepted; omitted when none is recorded. */
+            privacyVersion?: string | null;
+            /**
+             * Format: int64
+             * @description When processing of the account's personal data was suspended under PIPA Article 37,
+             *     in milliseconds since the Unix epoch; omitted while active.
+             */
+            processingSuspendedAt?: number | null;
+            /**
+             * Format: int64
+             * @description When the account accepted the terms of service, in milliseconds since the Unix epoch.
+             */
+            termsAcceptedAt?: number | null;
+            /** @description Version of the terms of service the account accepted; omitted when none is recorded. */
+            termsVersion?: string | null;
         };
         /** @description One member's attendance record on a study meeting. */
         MeetingAttendance: {
@@ -9974,7 +12146,7 @@ export interface components {
         };
         /**
          * @description Which name a person is shown by. When it is empty the next one down the list is
-         *     taken; the login name is the last.
+         *     taken; the handle is the last.
          * @enum {string}
          */
         NameShown: "name" | "latin_name" | "custom_name" | "username";
@@ -9984,6 +12156,21 @@ export interface components {
          */
         NewAccount: {
             /**
+             * @description Whether the registrant agreed to the privacy policy (required when `privacyUrl`
+             *     or `privacyVersion` is configured).
+             */
+            acceptedPrivacy?: boolean;
+            /**
+             * @description Whether the registrant agreed to the terms of service (required when `termsUrl`
+             *     or `termsVersion` is configured).
+             */
+            acceptedTerms?: boolean;
+            /**
+             * @description Whether the registrant confirmed being at least 14 years old (required when policy
+             *     consent is configured).
+             */
+            confirmedAge?: boolean;
+            /**
              * @description The name to be shown by; may be left out or empty for none, not `null`. Checked
              *     as `patchMe` checks it: at most 64 UTF-16 code units without control characters.
              */
@@ -9991,12 +12178,17 @@ export interface components {
             /** @description The email address. */
             email: string;
             /**
-             * @description The password the account is to have: at least 8 characters, and at most 1024
-             *     bytes in UTF-8.
+             * @description The password the account is to have: at least 8 characters and at most 1024
+             *     UTF-8 bytes without control characters, combining at least 3 character types with
+             *     8+ characters or 2+ types with 10+ characters, with fewer than 4 identical
+             *     consecutive characters and distinct from the account's handle and email.
              */
             password: string;
-            /** @description The login name. */
-            username: string;
+            /**
+             * @description The handle the account is @mentioned by; left out or blank for one made of the
+             *     email address (`crate::derive_handle_base`), as `register` makes it.
+             */
+            username?: string;
         };
         /** @description What the owner of an account asks a new token to be (`createApiToken`). */
         NewApiToken: {
@@ -10074,6 +12266,32 @@ export interface components {
             /** @description Whether the board is open or private. */
             visibility: components["schemas"]["ContainerVisibility"];
         };
+        /** @description An intake form to make: its title, and what else it is to be other than empty. */
+        NewBoardForm: {
+            /** @description Whether a card is taken only with consent. */
+            consentRequired?: boolean | null;
+            /** @description The words consent is asked in: required with `consentRequired`. */
+            consentText?: string | null;
+            /** @description The values it sets on every card unasked, by property, as a card's `properties`. */
+            defaultProperties?: {
+                [key: string]: unknown;
+            } | null;
+            /** @description What the form says below its title, at most 4000 characters. */
+            description?: string | null;
+            /** @description Whether the form takes cards; `true` if left out. */
+            enabled?: boolean | null;
+            /** @description Its questions, in order: at most 50. */
+            fields?: components["schemas"]["FormField"][] | null;
+            randomAssignment?: components["schemas"]["RandomAssignment"] | null;
+            /** @description The words of its button; the client's own if empty. */
+            submitLabel?: string | null;
+            /** @description What it says once a card is taken; the client's own if empty. */
+            thankYouMessage?: string | null;
+            /** @description The form's title, at most 200 characters. */
+            title: string;
+            /** @description The label of the card's title; the client's own if empty. */
+            titleFieldLabel?: string | null;
+        };
         /** @description Request body for creating a board view (`POST /w/{ws}/boards/{boardId}/views`). */
         NewBoardView: {
             /**
@@ -10087,7 +12305,7 @@ export interface components {
             } | null;
             /** @description Display title of the view. */
             title: string;
-            /** @description Layout kind (`board`, `table`, `gallery`, `calendar`, `gantt`). */
+            /** @description Layout kind (`board`, `table`, `gallery`, `calendar`, `gantt`, `canvas`). */
             viewType: components["schemas"]["ViewType"];
         };
         /** @description A card to make. */
@@ -10317,6 +12535,300 @@ export interface components {
             /** @description The user of the session: a user subscribes for themselves only. */
             userId: string;
         };
+        /** @description Request payload for `POST /api/v1/w/{workspaceId}/trips`. */
+        NewTrip: {
+            /** @description Trip description; defaults to empty. */
+            description?: string;
+            /** @description Trip icon (typically an emoji); defaults to empty. */
+            icon?: string;
+            /** @description Minimum role for members joining an open trip; defaults to `editor`. */
+            minimumRole?: components["schemas"]["MinimumRole"];
+            /** @description Trip title; defaults to empty. */
+            title?: string;
+            /** @description Whether the trip is `open` to workspace workers or `private` to invited members. */
+            visibility: components["schemas"]["ContainerVisibility"];
+        };
+        /** @description Body for `POST .../bookings`. */
+        NewTripBooking: {
+            /** @description Baggage or pickup note. */
+            baggageNote?: string;
+            /** @description Kind of booking. */
+            bookingKind: components["schemas"]["TripBookingKind"];
+            /** @description Optional flight/booking code. */
+            codeOrFlightNo?: string;
+            /** @description Optional confirmation/PNR code. */
+            confirmationNo?: string;
+            /** @description Optional ISO country code. */
+            countryCode?: string | null;
+            /** @description Optional currency code. */
+            currency?: string;
+            /** @description Destination or street address. */
+            destinationOrAddress?: string;
+            /** @description End date or datetime text. */
+            endAt?: string;
+            /** @description Attached voucher file IDs. */
+            fileIds?: string[];
+            /** @description Optional free-cancellation deadline (`YYYY-MM-DD`). */
+            freeCancelUntil?: string | null;
+            /** @description Optional Google Place ID. */
+            googlePlaceId?: string | null;
+            /** @description Guests or authorized drivers. */
+            guestsOrDrivers?: string;
+            /**
+             * Format: double
+             * @description Optional latitude.
+             */
+            lat?: number | null;
+            /**
+             * Format: double
+             * @description Optional longitude.
+             */
+            lng?: number | null;
+            /** @description Origin or region. */
+            originOrRegion?: string;
+            /** @description Cancellation policy note. */
+            policyNote?: string;
+            /** @description Provider name. */
+            provider: string;
+            /**
+             * Format: int32
+             * @description Optional sort order.
+             */
+            sortOrder?: number | null;
+            /** @description Start date or datetime text. */
+            startAt?: string;
+            /** @description Terminal or room label. */
+            terminalOrRoom?: string;
+            /**
+             * Format: int64
+             * @description Optional total cost in minor currency units.
+             */
+            totalCostMinor?: number | null;
+        };
+        /** @description Body for `POST .../contacts`. */
+        NewTripContact: {
+            /** @description Address text. */
+            address?: string;
+            /** @description Email address. */
+            email?: string;
+            /** @description Contact name. */
+            name: string;
+            /** @description Highlights missing contact details that must be filled in. */
+            needsInput?: boolean;
+            /** @description Notes. */
+            notes?: string;
+            /** @description Phone number. */
+            phone?: string;
+            /** @description Role or label. */
+            roleOrLabel?: string;
+            /**
+             * Format: int32
+             * @description Optional sort order.
+             */
+            sortOrder?: number | null;
+        };
+        /** @description Body for `POST .../expenses`. */
+        NewTripExpense: {
+            /**
+             * Format: int64
+             * @description Amount in minor currency units (`>= 0`).
+             */
+            amountMinor: number;
+            /** @description Spending category. */
+            category?: components["schemas"]["TripExpenseCategory"];
+            /** @description Currency code (e.g. `"USD"`, `"KRW"`). */
+            currency: string;
+            /** @description Calendar date of the expense (`YYYY-MM-DD`). */
+            expenseDate: string;
+            /** @description Attached receipt file IDs. */
+            fileIds?: string[];
+            /** @description Optional notes. */
+            notes?: string;
+            /** @description Optional traveler who paid. */
+            paidByTravelerId?: string | null;
+            /** @description Split mode. */
+            splitMode?: components["schemas"]["TripExpenseSplitMode"];
+            /** @description Explicit split participants for `equal_selected` / `exact_amounts`. */
+            splits?: components["schemas"]["TripExpenseSplitInput"][];
+            /** @description Expense title. */
+            title: string;
+        };
+        /** @description Body for `POST .../packing`. */
+        NewTripPackingItem: {
+            /** @description Optional assigned traveler ID. */
+            assigneeTravelerId?: string | null;
+            /** @description Optional category. */
+            category?: string;
+            /** @description Optional notes. */
+            notes?: string;
+            /** @description Whether already packed. */
+            packed?: boolean;
+            /**
+             * Format: int32
+             * @description Quantity (`>= 1`, defaults to 1).
+             */
+            quantity?: number;
+            /** @description Shared vs personal scope. */
+            scope?: components["schemas"]["TripPackingScope"];
+            /**
+             * Format: int32
+             * @description Optional sort order.
+             */
+            sortOrder?: number | null;
+            /** @description Packing item title. */
+            title: string;
+        };
+        /** @description Body for `POST .../stops`. */
+        NewTripStop: {
+            /** @description Optional local arrival time (`HH:MM`). */
+            arriveTime?: string | null;
+            /** @description Optional country code. */
+            countryCode?: string | null;
+            /** @description Calendar day (`YYYY-MM-DD`). */
+            dayDate: string;
+            /** @description Optional local departure time (`HH:MM`). */
+            departTime?: string | null;
+            /**
+             * Format: double
+             * @description Incoming leg distance in kilometers.
+             */
+            distanceKm?: number | null;
+            /**
+             * Format: int32
+             * @description Optional elevation in meters.
+             */
+            elevationM?: number | null;
+            /** @description Attached container file IDs. */
+            fileIds?: string[];
+            /** @description Optional formatted address. */
+            formattedAddress?: string;
+            /** @description Gas/EV charging note. */
+            gasNote?: string;
+            /** @description Optional Google Place ID. */
+            googlePlaceId?: string | null;
+            /** @description Optional IANA time zone. */
+            ianaTz?: string | null;
+            /**
+             * Format: double
+             * @description Optional WGS84 latitude.
+             */
+            lat?: number | null;
+            /**
+             * Format: double
+             * @description Optional WGS84 longitude.
+             */
+            lng?: number | null;
+            /** @description Optional Maps URL (coordinates auto-extracted if `lat`/`lng` omitted). */
+            mapsUrl?: string;
+            /** @description Meal note. */
+            mealNote?: string;
+            /** @description Optional venue opening hours text. */
+            openHours?: string;
+            /** @description Parking note. */
+            parking?: string;
+            /** @description Optional place name. */
+            placeName?: string;
+            /** @description Optional reservation time (`HH:MM`). */
+            reservationTime?: string | null;
+            /** @description Optional encoded road polyline. */
+            routePolyline?: string | null;
+            /** @description Incoming route description. */
+            routeText?: string;
+            /**
+             * Format: int32
+             * @description Optional position within `dayDate`.
+             */
+            sortOrder?: number | null;
+            /** @description Tips note. */
+            tipsNote?: string;
+            /** @description Stop title. */
+            title: string;
+            /** @description Incoming leg directions URL. */
+            transitMapsUrl?: string;
+            /**
+             * Format: int32
+             * @description Incoming transit duration in minutes.
+             */
+            transitMinutes?: number | null;
+            /** @description Mode of travel for incoming leg. */
+            transitMode?: components["schemas"]["TripTransitMode"];
+            /** @description Weather note. */
+            weatherNote?: string;
+            /** @description Weather forecast URL. */
+            weatherUrl?: string;
+        };
+        /** @description Body for `POST .../tasks`. */
+        NewTripTask: {
+            /** @description Optional assignee traveler ID. */
+            assigneeTravelerId?: string | null;
+            /** @description Optional category. */
+            category?: string;
+            /** @description Initial completion state. */
+            done?: boolean;
+            /** @description Optional due date (`YYYY-MM-DD`). */
+            dueDate?: string | null;
+            /** @description Optional notes. */
+            notes?: string;
+            /**
+             * Format: int32
+             * @description Optional sort order.
+             */
+            sortOrder?: number | null;
+            /** @description Task title. */
+            title: string;
+        };
+        /** @description Body for `POST .../travelers`. */
+        NewTripTraveler: {
+            /** @description Optional inclusive start date (`YYYY-MM-DD`). */
+            activeFrom?: string | null;
+            /** @description Optional inclusive end date (`YYYY-MM-DD`). */
+            activeUntil?: string | null;
+            /** @description Traveler display name. */
+            name: string;
+            /** @description Optional role label. */
+            role?: string;
+            /**
+             * Format: int32
+             * @description Optional display order.
+             */
+            sortOrder?: number;
+            /** @description Optional linked fvoci user identifier. */
+            userId?: string | null;
+        };
+        /** @description Body for `POST .../wishlist`. */
+        NewTripWishlistItem: {
+            /** @description Candidate category. */
+            category?: components["schemas"]["TripWishlistCategory"];
+            /** @description Optional ISO country code. */
+            countryCode?: string | null;
+            /** @description Optional formatted address. */
+            formattedAddress?: string | null;
+            /** @description Optional Google Place ID. */
+            googlePlaceId?: string | null;
+            /**
+             * Format: double
+             * @description Optional latitude.
+             */
+            lat?: number | null;
+            /**
+             * Format: double
+             * @description Optional longitude.
+             */
+            lng?: number | null;
+            /** @description Optional Maps URL. */
+            mapsUrl?: string;
+            /** @description Optional notes. */
+            notes?: string;
+            /** @description Region or city label. */
+            region?: string;
+            /**
+             * Format: int32
+             * @description Optional sort order.
+             */
+            sortOrder?: number | null;
+            /** @description Place title. */
+            title: string;
+        };
         /** @description A unit or chapter to make in a course. */
         NewUnit: {
             /**
@@ -10421,7 +12933,7 @@ export interface components {
          * @description What a notification tells of.
          * @enum {string}
          */
-        NotificationKind: "mention" | "assignment" | "comment" | "review_due" | "meeting_upcoming" | "due_soon" | "added_to_container";
+        NotificationKind: "mention" | "assignment" | "comment" | "review_due" | "meeting_upcoming" | "due_soon" | "due_today" | "added_to_container";
         /** @description What a notification is about, for a reader who reads it now. */
         NotificationSubject: {
             /**
@@ -10612,6 +13124,240 @@ export interface components {
              */
             linkPassword?: string;
         };
+        /**
+         * @description Channel through which an operator action was invoked.
+         * @enum {string}
+         */
+        OperatorAuditChannel: "web_admin" | "unix_socket";
+        /** @description Entry from the `operator_audit_log` legal register (2-year retention). */
+        OperatorAuditEntry: {
+            /** @description Action name. */
+            action: string;
+            /** @description Channel used to perform the action. */
+            actorChannel: components["schemas"]["OperatorAuditChannel"];
+            /** @description Operator account identifier, if performed over `web_admin`. */
+            actorUserId?: string | null;
+            /** @description Client IP address recorded for the action; empty on Unix socket. */
+            clientIp: string;
+            /**
+             * Format: int64
+             * @description When the entry was recorded, in milliseconds since the Unix epoch.
+             */
+            createdAt: number;
+            /** @description Non-PII structured detail object. */
+            detail: unknown;
+            /** @description Record identifier. */
+            id: string;
+            /**
+             * Format: int64
+             * @description When this entry was signed off during monthly inspection, if inspected.
+             */
+            inspectedAt?: number | null;
+            /** @description Operator who signed off the inspection, if inspected. */
+            inspectedBy?: string | null;
+            /** @description Outcome of the action. */
+            outcome: components["schemas"]["OperatorAuditOutcome"];
+            /** @description Recorded operator reason. */
+            reason: string;
+            /** @description Target data subject account identifier, if applicable. */
+            subjectUserId?: string | null;
+            /** @description Target shared organization identifier, if applicable. */
+            targetOrgId?: string | null;
+            /** @description Client `User-Agent` recorded for the action; empty on Unix socket. */
+            userAgent: string;
+        };
+        /** @description Request to sign off monthly inspection of `operator_audit_log` entries up to `upToId`. */
+        OperatorAuditInspectRequest: {
+            /** @description Optional inspection note recorded in the resulting audit sign-off entry (max 500 chars). */
+            note?: string;
+            /** @description Identifier of the newest uninspected audit entry covered by this sign-off. */
+            upToId: string;
+        };
+        /** @description Result of an `operator_audit_log` inspection sign-off. */
+        OperatorAuditInspectResult: {
+            /**
+             * Format: int64
+             * @description Timestamp recorded on the inspected entries, in milliseconds since the Unix epoch.
+             */
+            inspectedAt: number;
+            /**
+             * Format: int64
+             * @description Number of previously uninspected entries marked inspected.
+             */
+            inspectedCount: number;
+        };
+        /**
+         * @description Outcome of an operator action recorded in `operator_audit_log`.
+         * @enum {string}
+         */
+        OperatorAuditOutcome: "succeeded" | "refused" | "failed";
+        /** @description One page of `operator_audit_log` entries, newest first. */
+        OperatorAuditPage: {
+            /** @description Entries in descending `(createdAt, id)` order. */
+            entries: components["schemas"]["OperatorAuditEntry"][];
+            /** @description Cursor identifier to pass as `before` for the next page, if more entries remain. */
+            nextBefore?: string | null;
+        };
+        /**
+         * @description SaaS operator compliance overview (metadata counts and policy versions only; excludes
+         *     personal spaces and customer content).
+         */
+        OperatorOverview: {
+            /**
+             * Format: int64
+             * @description Active, non-deleted accounts.
+             */
+            activeUserCount: number;
+            /**
+             * Format: int64
+             * @description Most recent audit inspection timestamp, if any.
+             */
+            lastAuditInspectedAt?: number | null;
+            /**
+             * Format: int64
+             * @description Accounts awaiting end of grace period before erasure.
+             */
+            pendingDeletionUserCount: number;
+            /**
+             * Format: int64
+             * @description When policy versions were last updated, if ever.
+             */
+            policyUpdatedAt?: number | null;
+            /** @description Active privacy policy version tag; empty if unversioned. */
+            privacyVersion: string;
+            /**
+             * Format: int64
+             * @description Active shared organizations (excludes system and personal spaces).
+             */
+            sharedOrganizationCount: number;
+            /**
+             * Format: int64
+             * @description Active accounts currently under processing suspension.
+             */
+            suspendedUserCount: number;
+            /** @description Active terms of service version tag; empty if unversioned. */
+            termsVersion: string;
+            /**
+             * Format: int64
+             * @description Entries in `operator_audit_log` awaiting monthly inspection sign-off.
+             */
+            uninspectedAuditCount: number;
+        };
+        /** @description Active instance-level policy versions stored in `instance`. */
+        OperatorPolicies: {
+            /**
+             * Format: int64
+             * @description When policy versions were last updated, in milliseconds since the Unix epoch.
+             */
+            policyUpdatedAt?: number | null;
+            /** @description Active privacy policy version tag; empty if unversioned. */
+            privacyVersion: string;
+            /** @description Active terms of service version tag; empty if unversioned. */
+            termsVersion: string;
+        };
+        /** @description Request to update active instance-level policy versions. */
+        OperatorPoliciesRequest: {
+            /** @description New privacy policy version tag (max 64 chars; empty clears it). */
+            privacyVersion?: string;
+            /** @description Mandatory operator reason recorded in `operator_audit_log` (1-500 chars). */
+            reason: string;
+            /** @description New terms of service version tag (max 64 chars; empty clears it). */
+            termsVersion?: string;
+        };
+        /** @description Request carrying a mandatory operator reason (1-500 chars after trimming). */
+        OperatorReasonRequest: {
+            /** @description Mandatory operator reason recorded in `operator_audit_log` (1-500 chars). */
+            reason: string;
+        };
+        /** @description Request to suspend or resume personal data processing for an account (PIPA Article 37). */
+        OperatorSuspensionRequest: {
+            /** @description Mandatory operator reason recorded in `operator_audit_log` (1-500 chars). */
+            reason: string;
+            /** @description `true` to suspend processing and end active sessions/WebSockets; `false` to resume. */
+            suspended: boolean;
+        };
+        /** @description Resulting processing suspension state of an account. */
+        OperatorSuspensionResult: {
+            /**
+             * Format: int64
+             * @description When processing was suspended, or omitted when active.
+             */
+            processingSuspendedAt?: number | null;
+            /** @description Reason recorded for suspension, or omitted when active. */
+            processingSuspendedReason?: string | null;
+            /** @description Target account identifier. */
+            userId: string;
+        };
+        /** @description Shared organization membership summary shown in operator user search results. */
+        OperatorUserOrganization: {
+            /** @description Shared organization name. */
+            name: string;
+            /** @description Shared organization identifier. */
+            orgId: string;
+            /** @description Role in the shared organization. */
+            role: components["schemas"]["OrgRole"];
+        };
+        /** @description Request to search data subject accounts via `POST /api/v1/operator/users/search`. */
+        OperatorUserSearchRequest: {
+            /** @description Account identifier, username, email address, or display name substring (1-254 chars). */
+            query: string;
+            /** @description Mandatory operator reason recorded in `operator_audit_log` (1-500 chars). */
+            reason: string;
+        };
+        /** @description Response of `POST /api/v1/operator/users/search`. */
+        OperatorUserSearchResponse: {
+            /** @description Matching non-erased accounts with shared organization memberships only. */
+            users: components["schemas"]["OperatorUserSummary"][];
+        };
+        /**
+         * @description Account metadata summary returned by operator user search (never exposes personal
+         *     spaces, diaries, or customer workspace content).
+         */
+        OperatorUserSummary: {
+            /**
+             * Format: int64
+             * @description Account creation timestamp in milliseconds since the Unix epoch.
+             */
+            createdAt: number;
+            /**
+             * Format: int64
+             * @description When scheduled account deletion becomes eligible for erasure, if any.
+             */
+            deleteAfter?: number | null;
+            /**
+             * Format: int64
+             * @description When the account was deactivated or scheduled for deletion, if any.
+             */
+            deletedAt?: number | null;
+            /** @description Display name. */
+            displayName: string;
+            /** @description Email address. */
+            email: string;
+            /**
+             * Format: int64
+             * @description When the email address was verified, if verified.
+             */
+            emailVerifiedAt?: number | null;
+            /** @description Account identifier. */
+            id: string;
+            /** @description Whether the account administers the instance. */
+            isAdmin: boolean;
+            /** @description Accepted privacy policy version, if recorded. */
+            privacyVersion?: string | null;
+            /**
+             * Format: int64
+             * @description When processing was suspended under PIPA Article 37, if currently suspended.
+             */
+            processingSuspendedAt?: number | null;
+            /** @description Reason recorded when processing was suspended, if currently suspended. */
+            processingSuspendedReason?: string | null;
+            /** @description Shared organizations the account belongs to (excludes personal spaces). */
+            sharedOrganizations: components["schemas"]["OperatorUserOrganization"][];
+            /** @description Accepted terms of service version, if recorded. */
+            termsVersion?: string | null;
+            /** @description Login name. */
+            username: string;
+        };
         /** @description What an administrator sets of the organization's AI assistant. */
         OrgAiSettingsChange: {
             /**
@@ -10685,6 +13431,33 @@ export interface components {
              */
             source: components["schemas"]["AiKeySource"];
         };
+        /** @description Request payload for `PUT /api/v1/org/{orgId}/geo-settings`. */
+        OrgGeoSettingsChange: {
+            /** @description Optional new Google Maps API key to seal and store; omit to keep the current key. */
+            apiKey?: string;
+            /** @description Set to `true` to remove the stored organization key; cannot be paired with `apiKey`. */
+            clearApiKey?: boolean;
+            /** @description Whether external Google Maps API proxy calls are enabled for the organization. */
+            enabled: boolean;
+        };
+        /** @description Organization Google Maps geo proxy settings as administrators inspect them. */
+        OrgGeoSettingsView: {
+            /** @description Active key source used when a trip invokes the geo proxy. */
+            effectiveSource: components["schemas"]["GeoKeySource"];
+            /** @description Whether external Google Maps API proxy calls are enabled for this organization. */
+            enabled: boolean;
+            /** @description Whether the organization has stored its own sealed API key. */
+            hasOrgApiKey: boolean;
+            /** @description Masked trailing characters of the stored key (`…abcd`); empty when none is stored. */
+            keyHint: string;
+            /** @description Whether the server operator configured `FVOCI_GOOGLE_MAPS_API_KEY`. */
+            operatorKeyAvailable: boolean;
+            /**
+             * Format: int64
+             * @description Last modification timestamp in milliseconds since the Unix epoch; `0` if never set.
+             */
+            updatedAt: number;
+        };
         /**
          * @description What an organization is.
          * @enum {string}
@@ -10698,7 +13471,7 @@ export interface components {
             role: components["schemas"]["OrgRole"];
             /** @description The user's identifier. */
             userId: string;
-            /** @description The user's login name. */
+            /** @description The user's handle. */
             username: string;
         };
         /**
@@ -10824,11 +13597,11 @@ export interface components {
             /** @description Their identifier. */
             id: string;
             /**
-             * @description The name they are shown by: their display name, or the login name if they have
+             * @description The name they are shown by: their display name, or the handle if they have
              *     none.
              */
             name: string;
-            /** @description Their login name. */
+            /** @description Their handle. */
             username: string;
         };
         /** @description The workspace of an overview. */
@@ -11025,6 +13798,241 @@ export interface components {
             title: components["schemas"]["Title"] | null;
         };
         /**
+         * @description Account metadata inside a personal data disclosure/portability package (never includes
+         *     credentials, password hashes, or customer workspace content).
+         */
+        PersonalDataAccount: components["schemas"]["PersonName"] & {
+            /**
+             * Format: int64
+             * @description When 14+ age confirmation was recorded, if any.
+             */
+            ageConfirmedAt?: number | null;
+            /**
+             * Format: int64
+             * @description Account creation timestamp in milliseconds since the Unix epoch.
+             */
+            createdAt: number;
+            /**
+             * Format: int64
+             * @description When the grace period ends for scheduled deletion, if any.
+             */
+            deleteAfter?: number | null;
+            /**
+             * Format: int64
+             * @description When the account was deactivated or scheduled for deletion, if any.
+             */
+            deletedAt?: number | null;
+            /** @description Display name shown to others. */
+            displayName: string;
+            /** @description Email address; empty if none. */
+            email: string;
+            /**
+             * Format: int64
+             * @description When the email address was verified, in milliseconds since the Unix epoch.
+             */
+            emailVerifiedAt?: number | null;
+            /** @description Account identifier. */
+            id: string;
+            /** @description Whether the account administers the instance. */
+            isAdmin: boolean;
+            /**
+             * Format: int64
+             * @description When the privacy policy was accepted, if recorded.
+             */
+            privacyAcceptedAt?: number | null;
+            /** @description Version of privacy policy accepted, if recorded. */
+            privacyVersion?: string | null;
+            /**
+             * Format: int64
+             * @description When processing was suspended under PIPA Article 37, if currently suspended.
+             */
+            processingSuspendedAt?: number | null;
+            /**
+             * Format: int64
+             * @description When terms of service were accepted, if recorded.
+             */
+            termsAcceptedAt?: number | null;
+            /** @description Version of terms of service accepted, if recorded. */
+            termsVersion?: string | null;
+            /**
+             * Format: int64
+             * @description Last modification timestamp in milliseconds since the Unix epoch.
+             */
+            updatedAt: number;
+            /** @description Login name. */
+            username: string;
+        };
+        /** @description Personal API token metadata in a personal data package (excludes token hashes). */
+        PersonalDataApiToken: {
+            /**
+             * Format: int64
+             * @description When the token was created, in milliseconds since the Unix epoch.
+             */
+            createdAt: number;
+            /**
+             * Format: int64
+             * @description When the token expires, in milliseconds since the Unix epoch.
+             */
+            expiresAt: number;
+            /** @description Token identifier. */
+            id: string;
+            /**
+             * Format: int64
+             * @description When the token was last used, if ever.
+             */
+            lastUsedAt?: number | null;
+            /** @description Label chosen by the user. */
+            name: string;
+            /**
+             * Format: int64
+             * @description When the token was revoked, if revoked.
+             */
+            revokedAt?: number | null;
+            /** @description Token access scope. */
+            scope: components["schemas"]["ApiTokenScope"];
+            /** @description Non-secret prefix used to identify the token. */
+            tokenPrefix: string;
+        };
+        /** @description Connected OpenID Connect identity metadata in a personal data package. */
+        PersonalDataIdentity: {
+            /**
+             * Format: int64
+             * @description When the identity was linked, in milliseconds since the Unix epoch.
+             */
+            createdAt: number;
+            /** @description Email address associated with the identity. */
+            email: string;
+            /** @description Provider issuer URL. */
+            issuer: string;
+            /** @description Subject identifier from the provider. */
+            subject: string;
+        };
+        /** @description Shared organization membership in a personal data package (excludes personal spaces). */
+        PersonalDataOrganization: {
+            /** @description Shared organization identifier. */
+            id: string;
+            /**
+             * Format: int64
+             * @description When membership began, in milliseconds since the Unix epoch.
+             */
+            joinedAt: number;
+            /** @description Shared organization name. */
+            name: string;
+            /** @description Member role in the shared organization. */
+            role: components["schemas"]["OrgRole"];
+        };
+        /**
+         * @description Personal data disclosure and portability package (PIPA Article 35). Contains account
+         *     metadata, identities, session metadata, API token metadata, consent history, and shared
+         *     organization/workspace memberships only. Never exposes personal spaces, diaries, or
+         *     customer workspace content.
+         */
+        PersonalDataPackage: {
+            /** @description Account metadata and consent/suspension state. */
+            account: components["schemas"]["PersonalDataAccount"];
+            /** @description Personal API token metadata without secret hashes. */
+            apiTokens: components["schemas"]["PersonalDataApiToken"][];
+            /** @description Recorded consent and re-consent history, newest first. */
+            consents: components["schemas"]["ConsentRecord"][];
+            /**
+             * Format: int64
+             * @description Timestamp when this package was generated, in milliseconds since the Unix epoch.
+             */
+            exportedAt: number;
+            /** @description Linked OpenID Connect identities. */
+            identities: components["schemas"]["PersonalDataIdentity"][];
+            /** @description Shared organizations the account belongs to (excludes personal spaces). */
+            organizations: components["schemas"]["PersonalDataOrganization"][];
+            /** @description Active session metadata without secret hashes. */
+            sessions: components["schemas"]["PersonalDataSession"][];
+            /** @description Shared workspaces the account belongs to (excludes personal spaces). */
+            workspaces: components["schemas"]["PersonalDataWorkspace"][];
+        };
+        /** @description Active session metadata in a personal data package (excludes token hashes). */
+        PersonalDataSession: {
+            /**
+             * Format: int64
+             * @description When the session was created, in milliseconds since the Unix epoch.
+             */
+            createdAt: number;
+            /**
+             * Format: int64
+             * @description Absolute session expiration time, in milliseconds since the Unix epoch.
+             */
+            expiresAt: number;
+            /** @description Session identifier. */
+            id: string;
+            /**
+             * Format: int64
+             * @description When the session was last seen in use, in milliseconds since the Unix epoch.
+             */
+            lastUsedAt: number;
+            /** @description Issuer URL of the OIDC login provider, if any. */
+            loginIssuer?: string | null;
+            /** @description Organization identifier of the OIDC login provider, if any. */
+            loginOrgId?: string | null;
+            /** @description Client `User-Agent` recorded when the session was created. */
+            userAgent: string;
+        };
+        /**
+         * @description Shared workspace membership in a personal data package (excludes personal spaces and
+         *     diaries).
+         */
+        PersonalDataWorkspace: {
+            /** @description Workspace identifier. */
+            id: string;
+            /**
+             * Format: int64
+             * @description When membership began, in milliseconds since the Unix epoch.
+             */
+            joinedAt: number;
+            /** @description Workspace display name. */
+            name: string;
+            /** @description Owning shared organization identifier. */
+            orgId: string;
+            /** @description Role in the workspace. */
+            role: components["schemas"]["WorkspaceRole"];
+        };
+        /**
+         * @description Channel through which a personal data destruction event occurred.
+         * @enum {string}
+         */
+        PrivacyDestructionChannel: "housekeeping" | "web_admin" | "unix_socket";
+        /** @description Entry from the `privacy_destruction_log` legal register (3-year retention, 0% PII). */
+        PrivacyDestructionEntry: {
+            /** @description Channel through which destruction occurred. */
+            actorChannel: components["schemas"]["PrivacyDestructionChannel"];
+            /** @description Operator account identifier, if triggered via `web_admin`. */
+            actorUserId?: string | null;
+            /**
+             * Format: int64
+             * @description When destruction occurred, in milliseconds since the Unix epoch.
+             */
+            createdAt: number;
+            /** @description Counts and categories of destroyed items without personal data. */
+            destroyedItems: unknown;
+            /** @description Record identifier. */
+            id: string;
+            /** @description Destruction trigger kind. */
+            kind: components["schemas"]["PrivacyDestructionKind"];
+            /** @description Recorded reason for destruction. */
+            reason: string;
+            /** @description Irreversible reference digest (`sha256:<hex>`), never raw email, username, or user ID. */
+            subjectRef: string;
+        };
+        /**
+         * @description Kind of personal data destruction event recorded in `privacy_destruction_log`.
+         * @enum {string}
+         */
+        PrivacyDestructionKind: "account_erased_grace" | "account_erased_operator" | "expired_signup_purged";
+        /** @description One page of `privacy_destruction_log` entries, newest first. */
+        PrivacyDestructionPage: {
+            /** @description Entries in descending `(createdAt, id)` order. */
+            entries: components["schemas"]["PrivacyDestructionEntry"][];
+            /** @description Cursor identifier to pass as `before` for the next page, if more entries remain. */
+            nextBefore?: string | null;
+        };
+        /**
          * @description The JSON body the server sends with every error status of the API, as
          *     `application/problem+json` (RFC 9457).
          *
@@ -11112,6 +14120,44 @@ export interface components {
          */
         PropertyType: "text" | "number" | "select" | "multiSelect" | "date" | "person" | "multiPerson" | "file" | "checkbox" | "url" | "email" | "phone" | "createdTime" | "createdBy" | "updatedTime" | "updatedBy" | "relation";
         /**
+         * @description A form as whoever holds its address reads it: what it asks and says, and nothing of
+         *     the board, its organization or its people, nor what the form sets unasked.
+         */
+        PublicBoardForm: {
+            /** @description Whether it is not sent without agreeing to `consentText`. */
+            consentRequired: boolean;
+            /** @description What is agreed to. */
+            consentText: string;
+            /** @description What is shown under the title. */
+            description: string;
+            /** @description The fields, in order: of each, only what fills it in. */
+            fields: components["schemas"]["PublicFormField"][];
+            /** @description The label of the button that sends it; empty, the client's own. */
+            submitLabel: string;
+            /** @description What is shown once it was sent; empty, the client's own. */
+            thankYouMessage: string;
+            /** @description The form's title. */
+            title: string;
+            /** @description The label of the field that is the card's title; empty, the client's own. */
+            titleFieldLabel: string;
+        };
+        /** @description A field of a `PublicBoardForm`. */
+        PublicFormField: {
+            /** @description What is shown under it. */
+            helpText: string;
+            /** @description What the field is called. */
+            label: string;
+            /** @description The options of a `select` or `multiSelect` field; empty for any other. */
+            options: components["schemas"]["PropertyOption"][];
+            /** @description What the answer is sent under, in `values`. */
+            propertyId: string;
+            /** @description Whether the form is not sent without it while it is shown. */
+            required: boolean;
+            showWhen?: components["schemas"]["FieldCondition"] | null;
+            /** @description What kind of answer it takes. */
+            type: components["schemas"]["PropertyType"];
+        };
+        /**
          * @description The public link state of a board.
          *
          *     The JSON form is what is answered to those who may manage the board's public link:
@@ -11145,6 +14191,18 @@ export interface components {
              *     working.
              */
             regenerate?: boolean | null;
+        };
+        /**
+         * @description An option of a `select` property that the server draws for every card a form makes,
+         *     from a source of secrets: the group a respondent is put in, which they are not told.
+         */
+        RandomAssignment: {
+            /** @description The options drawn from, each once. */
+            optionIds: string[];
+            /** @description The `select` property the drawn option is set on. */
+            propertyId: string;
+            /** @description How they are drawn. Left out, `uniform`. */
+            strategy?: components["schemas"]["AssignmentStrategy"];
         };
         /** @description Who answered a block with one emoji. */
         Reaction: {
@@ -11186,13 +14244,30 @@ export interface components {
              */
             size: number;
         };
+        /** @description Request to record re-consent to the currently active terms of service and privacy policy. */
+        ReconsentRequest: {
+            /** @description Whether the user agrees to the currently active privacy policy. */
+            acceptedPrivacy?: boolean;
+            /** @description Whether the user agrees to the currently active terms of service. */
+            acceptedTerms?: boolean;
+            /** @description Whether the user confirms being at least 14 years old. */
+            confirmedAge?: boolean;
+        };
         /**
          * @description How a card repeats: every `every` days, weeks, months or years, counted from its due
-         *     date or from the day it was completed.
+         *     date or from the day it was completed, optionally constrained to weekdays (`byWeekday`)
+         *     and an inclusive end date (`until`), and either spawning a new card (`spawn_next`) or
+         *     advancing the card's own due date (`advance_due`) on completion.
          */
         Recurrence: {
             /** @description What the next due date is counted from. */
             anchor: components["schemas"]["RecurrenceAnchor"];
+            /**
+             * @description Specific days of the week for a weekly recurrence (`unit == "week"`), kept in
+             *     Monday-to-Sunday order without duplicates. Empty for any other unit or when the
+             *     card keeps its original weekday.
+             */
+            byWeekday?: components["schemas"]["RecurrenceWeekday"][];
             /**
              * Format: int32
              * @description How many units apart: from 1 to 365.
@@ -11207,8 +14282,21 @@ export interface components {
              *     counts for none.
              */
             from?: string;
+            /**
+             * @description What happens when the card is completed: spawn the next card (`spawn_next`, the
+             *     default) or advance the same card's due date and reset its completion state
+             *     (`advance_due`).
+             */
+            mode?: components["schemas"]["RecurrenceMode"];
             /** @description The unit. */
             unit: components["schemas"]["RecurrenceUnit"];
+            /**
+             * Format: date
+             * @description Optional inclusive calendar date (`YYYY-MM-DD`) after which no further occurrence
+             *     is scheduled: completing the last occurrence ends the recurrence instead of
+             *     spawning or advancing past `until`.
+             */
+            until?: string;
         };
         /**
          * @description What the next due date of a card that repeats is counted from.
@@ -11216,10 +14304,20 @@ export interface components {
          */
         RecurrenceAnchor: "due" | "done";
         /**
+         * @description How a repeating card handles completion.
+         * @enum {string}
+         */
+        RecurrenceMode: "spawn_next" | "advance_due";
+        /**
          * @description The unit a card repeats by.
          * @enum {string}
          */
         RecurrenceUnit: "day" | "week" | "month" | "year";
+        /**
+         * @description A day of the week in Monday-to-Sunday order for weekly recurrences (`byWeekday`).
+         * @enum {string}
+         */
+        RecurrenceWeekday: "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
         /**
          * @description Request body for manually redistributing a course's shared schedule or the caller's
          *     personal schedule.
@@ -11244,6 +14342,21 @@ export interface components {
         /** @description A request to register a new user. */
         RegisterRequest: {
             /**
+             * @description Whether the registrant agreed to the privacy policy (required when `privacyUrl`
+             *     or `privacyVersion` is configured).
+             */
+            acceptedPrivacy?: boolean;
+            /**
+             * @description Whether the registrant agreed to the terms of service (required when `termsUrl`
+             *     or `termsVersion` is configured).
+             */
+            acceptedTerms?: boolean;
+            /**
+             * @description Whether the registrant confirmed being at least 14 years old (required when policy
+             *     consent is configured).
+             */
+            confirmedAge?: boolean;
+            /**
              * @description The name to be shown by; may be left out or empty for none, not `null`. Checked
              *     as `patchMe` checks it: at most 64 UTF-16 code units without control characters.
              */
@@ -11264,13 +14377,24 @@ export interface components {
              */
             organizationName?: string;
             /**
-             * @description The password the account is to have: at least 8 characters, and at most 1024
-             *     bytes in UTF-8.
+             * @description The password the account is to have: at least 8 characters and at most 1024
+             *     UTF-8 bytes without control characters, combining at least 3 character types with
+             *     8+ characters or 2+ types with 10+ characters, with fewer than 4 identical
+             *     consecutive characters and distinct from the account's handle and email.
              */
             password: string;
-            /** @description The login name. */
-            username: string;
+            /**
+             * @description The handle the account is @mentioned by, read as `patchMe` reads it; left out or
+             *     blank, the server makes one of the email address: the part before the `@`
+             *     without a `+tag`, in lower case, numbered (`young-2`) where somebody has it.
+             */
+            username?: string;
         };
+        /**
+         * @description Dependency kind between a predecessor card and a successor card.
+         * @enum {string}
+         */
+        RelationKind: "fs" | "ss" | "ff" | "sf";
         RequestEmailChange: {
             /** @description The address the account is to have. White space around it is dropped. */
             email: string;
@@ -11284,22 +14408,14 @@ export interface components {
             password: string;
         };
         RequestEmailVerification: {
-            /**
-             * @description The address the registration was made with, used when no registration has the
-             *     given name.
-             */
-            email?: string;
+            /** @description The address the registration was made with, in any letter case. */
+            email: string;
             /**
              * @description The requester's language tag (`ko`, `en-GB`), used when the registration's own
              *     screen named no language the mail is written in (English, Korean); English if
              *     neither does.
              */
             language?: string;
-            /**
-             * @description The user name the registration was made with; or leave it empty and give the
-             *     address.
-             */
-            username?: string;
         };
         RequestPasswordReset: {
             /** @description The account's email address. */
@@ -11332,6 +14448,11 @@ export interface components {
             cards: components["schemas"]["Card"][];
             /** @description The next cards taken back, now in the trash. */
             deletedNextIds: string[];
+            /**
+             * @description The cards asked to have their task items back (`restoreTasks`) whose body was
+             *     written since the completion: it stays as it is, and so do its task items.
+             */
+            tasksNotRestored: string[];
         };
         /** @description What became of the address of an account a link was used for. */
         RevertedEmailChange: {
@@ -11420,23 +14541,26 @@ export interface components {
          * @description The kind of thing a search finds.
          * @enum {string}
          */
-        SearchKind: "card" | "page" | "entry" | "unit";
+        SearchKind: "card" | "page" | "entry" | "unit" | "trip";
         /** @description What `ping` reports about the server. */
         ServerMetadata: {
             /** @description The build date; empty unless set at build time. */
             buildDate: string;
             /** @description The commit the server was built from; empty unless set at build time. */
             commit: string;
-            /** @description The database kind: `sqlite` or `postgres`. */
-            dbType: string;
-            /** @description The database's version string. */
+            /** @description The version string of the PostgreSQL the server runs on. */
             dbVersion: string;
             /** @description The version of the server, the one the contract's `info.version` gives too. */
             version: string;
         };
         /** @description A request to give an account that has no password its first one. */
         SetPasswordRequest: {
-            /** @description The password to sign in with from now on. */
+            /**
+             * @description The password to sign in with from now on: checked against the Korean PIPA password
+             *     creation rules (8+ characters with 3+ character types or 10+ characters with 2+
+             *     types, at most 1024 UTF-8 bytes, no control characters, fewer than 4 identical
+             *     consecutive characters, and distinct from the account's handle and email).
+             */
             password: string;
         };
         /**
@@ -11471,6 +14595,37 @@ export interface components {
             timeZone?: string | null;
             weekStart?: components["schemas"]["WeekStart"] | null;
         };
+        /**
+         * @description Sanitized read-only 4-tab view returned over a public link (`GET /api/v1/shared/{containerId}/trip`).
+         *
+         *     Never triggers external Google Maps API calls, strips all fvoci user IDs, and honors
+         *     `shareHideExpenses` and `shareHideSensitiveNotes`.
+         */
+        SharedTripSnapshot: {
+            /** @description Bookings; confirmation numbers and policies redacted when configured. */
+            bookings: components["schemas"]["TripBooking"][];
+            /** @description Contacts; phone/email/address/notes redacted when `shareHideSensitiveNotes` is `true`. */
+            contacts: components["schemas"]["TripContact"][];
+            /** @description Sanitized container metadata (`createdBy`, `modifiedBy`, `workspaceId` cleared). */
+            container: components["schemas"]["Container"];
+            /** @description Computed per-day rollups and multi-stop Google Maps links using stored coordinates only. */
+            days: components["schemas"]["TripDaySummary"][];
+            /** @description Expenses; empty when `settings.shareHideExpenses` is `true`. */
+            expenses: components["schemas"]["TripExpense"][];
+            /** @description Packing checklist items; notes redacted when `shareHideSensitiveNotes` is `true`. */
+            packingItems: components["schemas"]["TripPackingItem"][];
+            /** @description Trip settings with dates, currencies, principles, and active share redaction flags. */
+            settings: components["schemas"]["TripSettings"];
+            settlement?: components["schemas"]["TripSettlementSummary"] | null;
+            /** @description Stops with stored coordinates and polylines; private notes redacted when configured. */
+            stops: components["schemas"]["TripStop"][];
+            /** @description Pre-departure tasks; notes redacted when `shareHideSensitiveNotes` is `true`. */
+            tasks: components["schemas"]["TripTask"][];
+            /** @description Travelers with `userId` always omitted. */
+            travelers: components["schemas"]["TripTraveler"][];
+            /** @description Plan B wishlist; private notes redacted when configured. */
+            wishlist: components["schemas"]["TripWishlistItem"][];
+        };
         /** @description A stretch of a snippet: text as it is in the body, never markup. */
         SnippetPart: {
             /** @description Whether the stretch is what the search matched. */
@@ -11478,6 +14633,168 @@ export interface components {
             /** @description The text of the stretch. */
             text: string;
         };
+        /** @description What an import of a spreadsheet as a new board made. */
+        SpreadsheetBoardImported: {
+            /** @description The new board as stored. */
+            board: components["schemas"]["Container"];
+            /** @description The new board. */
+            boardId: string;
+            /** @description The cards made, in the order of the rows. */
+            createdCardIds: string[];
+            /**
+             * Format: int32
+             * @description How many cards were made.
+             */
+            importedCount: number;
+            /**
+             * Format: int32
+             * @description How many rows below the header had nothing in what was imported.
+             */
+            skippedEmptyRows: number;
+            /** @description The view to open it at: its first. */
+            viewId: string;
+            /** @description What it says of the rows. */
+            warnings: components["schemas"]["SpreadsheetWarning"][];
+        };
+        /** @description What an import of a spreadsheet into a board made. */
+        SpreadsheetCardsImported: {
+            /** @description The properties the import added to the board. */
+            addedPropertyIds: string[];
+            /** @description The board as stored after the import, with any property or option it added. */
+            board: components["schemas"]["Container"];
+            /** @description The board. */
+            boardId: string;
+            /** @description The cards made, in the order of the rows, after the board's other cards. */
+            createdCardIds: string[];
+            /**
+             * Format: int32
+             * @description How many cards were made.
+             */
+            importedCount: number;
+            /**
+             * Format: int32
+             * @description How many rows below the header had nothing in what was imported.
+             */
+            skippedEmptyRows: number;
+            /** @description What it says of the rows. */
+            warnings: components["schemas"]["SpreadsheetWarning"][];
+        };
+        /**
+         * @description How the text of a `.csv` or `.tsv` file was decoded.
+         * @enum {string}
+         */
+        SpreadsheetEncoding: "utf8" | "utf16" | "euc-kr";
+        /**
+         * @description What kind of file a spreadsheet was read as.
+         * @enum {string}
+         */
+        SpreadsheetFormat: "csv" | "tsv" | "xlsx";
+        /** @description A multipart form uploading a spreadsheet to import as the cards of a board. */
+        SpreadsheetImportForm: {
+            /**
+             * Format: binary
+             * @description The `.csv`, `.tsv` or `.xlsx` file (with a file name), of at most 16 MiB.
+             */
+            file: string;
+            /**
+             * @description How the import reads the file, as JSON text; left out, every column as its
+             *     preview infers it.
+             */
+            options?: components["schemas"]["SpreadsheetImportOptions"];
+        };
+        /** @description How a spreadsheet is imported: the part `options` of an import's form. */
+        SpreadsheetImportOptions: {
+            /**
+             * @description The title of the new board; left out or blank, the file's name without its
+             *     extension. Not taken by an import into a board.
+             */
+            boardTitle?: string;
+            /**
+             * @description How each column is imported; a column it does not name is not imported. Left
+             *     out or empty, as the preview infers.
+             */
+            columns?: components["schemas"]["ColumnMapping"][];
+            /**
+             * @description The sheet of a workbook to read, by its name; left out, the first with something
+             *     in it.
+             */
+            sheet?: string;
+        };
+        /** @description What a spreadsheet's preview says: nothing is written to make it. */
+        SpreadsheetPreview: {
+            /** @description How its text was decoded. */
+            encoding: components["schemas"]["SpreadsheetEncoding"];
+            /** @description The name of the file, in NFC. */
+            fileName: string;
+            /** @description What it was read as. */
+            format: components["schemas"]["SpreadsheetFormat"];
+            /** @description The headers of its columns: its first row with something in it. */
+            headers: string[];
+            /** @description What each column is inferred to be. */
+            inferredColumns: components["schemas"]["InferredColumn"][];
+            /**
+             * @description Its first rows below the header (`SPREADSHEET_PREVIEW_ROWS`), each as wide
+             *     as `headers`.
+             */
+            sampleRows: string[][];
+            /** @description The sheet read: the one asked for, or the first with something in it. */
+            selectedSheet: string;
+            /**
+             * @description The names of the sheets of a workbook, in its order; one, the file's name
+             *     without its extension, for a `.csv` or a `.tsv`.
+             */
+            sheets: string[];
+            /**
+             * Format: int32
+             * @description How many rows with something in them are below the header.
+             */
+            totalRows: number;
+            /** @description What it says of its cells. */
+            warnings: components["schemas"]["SpreadsheetWarning"][];
+        };
+        /**
+         * @description A multipart form uploading a spreadsheet to preview before importing it as the cards
+         *     of a board.
+         */
+        SpreadsheetPreviewForm: {
+            /**
+             * @description The board the cards would be added to; left out for a new board. Checked as the
+             *     import into it is: 403 or 404 unless the caller may add cards to it.
+             */
+            boardId?: string;
+            /**
+             * Format: binary
+             * @description The `.csv`, `.tsv` or `.xlsx` file (with a file name), of at most 16 MiB.
+             */
+            file: string;
+            /**
+             * @description The name of the sheet of a workbook to preview; left out, its first visible sheet
+             *     with cells.
+             */
+            sheet?: string;
+        };
+        /** @description Something an import says of the rows it read. */
+        SpreadsheetWarning: {
+            /** @description What it is about. */
+            code: components["schemas"]["SpreadsheetWarningCode"];
+            /**
+             * Format: int32
+             * @description The column it is about, counted from 0.
+             */
+            column?: number;
+            /** @description What happened, in English. */
+            message: string;
+            /**
+             * Format: int32
+             * @description The row of the sheet it is about, counted from 1 with the header as row 1.
+             */
+            row?: number;
+        };
+        /**
+         * @description Why an import says something of the rows it read besides what it made.
+         * @enum {string}
+         */
+        SpreadsheetWarningCode: "controlCharacters" | "headerRenamed" | "titleCut" | "valueCut" | "valueDropped" | "optionLimit" | "formulaValue" | "bodyDropped" | "more" | "other";
         /** @description Request body for starting a live timer (`POST /users/me/time/start`). */
         StartTimeEntryRequest: {
             /** @description Optional card (non-template) or unit identifier to track time against. */
@@ -11556,7 +14873,7 @@ export interface components {
             displayName: string;
             /** @description The person's identifier. */
             userId: string;
-            /** @description Their login name. */
+            /** @description Their handle. */
             username: string;
         };
         /** @description The name when creating or renaming a team. */
@@ -11726,8 +15043,15 @@ export interface components {
              * @description Days relative to `today`: `> 0` overdue, `0` due today, `< 0` due tomorrow / soon.
              */
             overdueDays: number;
+            recurrence?: components["schemas"]["Recurrence"] | null;
             /** @description Card title. */
             title: string;
+            /**
+             * Format: int64
+             * @description When the card last changed (epoch milliseconds): the `readAt` of a change made
+             *     from this item, such as its completion.
+             */
+            updatedAt: number;
             /** @description Workspace metadata for cross-workspace navigation. */
             workspace: components["schemas"]["TodayWorkspaceMeta"];
         };
@@ -11803,6 +15127,78 @@ export interface components {
              */
             updatedAt: number;
         };
+        /** @description A booking whose `freeCancelUntil` deadline falls within the next 3 days (`today..=today+3`). */
+        TodayTripCancelWarning: {
+            /** @description Booking identifier. */
+            bookingId: string;
+            /** @description Kind of booking (`flight`, `rental_car`, `lodging`, `transit_or_pass`). */
+            bookingKind: string;
+            /** @description Trip container identifier. */
+            containerId: string;
+            /**
+             * Format: int32
+             * @description Remaining calendar days until the deadline (`0..=3`).
+             */
+            daysLeft: number;
+            /** @description Free-cancellation deadline date (`YYYY-MM-DD`). */
+            freeCancelUntil: string;
+            /** @description Booking provider name. */
+            provider: string;
+            /** @description Trip title. */
+            tripTitle: string;
+            /** @description Workspace metadata. */
+            workspace: components["schemas"]["TodayWorkspaceMeta"];
+        };
+        /** @description A booking starting today (flight departure, lodging check-in, rental pickup, etc.). */
+        TodayTripCheckinSummary: {
+            /** @description Booking identifier. */
+            bookingId: string;
+            /** @description Kind of booking (`flight`, `rental_car`, `lodging`, `transit_or_pass`). */
+            bookingKind: string;
+            /** @description Optional confirmation number. */
+            confirmationNo: string;
+            /** @description Provider or airline/hotel name. */
+            provider: string;
+            /** @description Start date/time text (`YYYY-MM-DD` or ISO timestamp). */
+            startAt: string;
+        };
+        /** @description An active or soon-starting trip (`D-7` through `endDate`) surfaced on `'Today'`. */
+        TodayTripItem: {
+            /** @description Trip container identifier. */
+            containerId: string;
+            /**
+             * Format: int32
+             * @description Days until departure (`<= 0` while the trip is in progress; `1..=7` when upcoming).
+             */
+            daysUntilStart: number;
+            /** @description Trip end date (`YYYY-MM-DD`). */
+            endDate: string;
+            /** @description Trip start date (`YYYY-MM-DD`). */
+            startDate: string;
+            /** @description Bookings starting on `today` (flights, lodging check-ins, rentals). */
+            todayCheckins: components["schemas"]["TodayTripCheckinSummary"][];
+            /** @description Stops scheduled on `today`. */
+            todayStops: components["schemas"]["TodayTripStopSummary"][];
+            /** @description Trip icon, if any. */
+            tripIcon: string;
+            /** @description Trip title. */
+            tripTitle: string;
+            /** @description Workspace metadata. */
+            workspace: components["schemas"]["TodayWorkspaceMeta"];
+        };
+        /** @description A stop scheduled for today inside an active trip. */
+        TodayTripStopSummary: {
+            /** @description Optional local arrival time (`HH:MM`). */
+            arriveTime?: string | null;
+            /** @description Optional local departure time (`HH:MM`). */
+            departTime?: string | null;
+            /** @description Optional place name. */
+            placeName: string;
+            /** @description Stop identifier. */
+            stopId: string;
+            /** @description Stop title. */
+            title: string;
+        };
         /** @description An enrolled course unit scheduled for today or overdue, paired with its workspace. */
         TodayUnitEntry: components["schemas"]["LearningTodayItem"] & {
             /** @description Workspace metadata. */
@@ -11820,6 +15216,1172 @@ export interface components {
             workspaceId: string;
             /** @description Workspace display name (empty for a personal space's unnamed workspace). */
             workspaceName: string;
+        };
+        /** @description One reservation or voucher ticket on Tab 2 (`trip_bookings`). */
+        TripBooking: {
+            /** @description Baggage allowance or pickup counter instructions. */
+            baggageNote: string;
+            /** @description Kind of reservation (`flight`, `rental_car`, `lodging`, `transit_or_pass`). */
+            bookingKind: components["schemas"]["TripBookingKind"];
+            /** @description Flight number, car class, or pass code. */
+            codeOrFlightNo: string;
+            /** @description Booking confirmation / PNR code. */
+            confirmationNo: string;
+            /** @description Owning trip container identifier. */
+            containerId: string;
+            /** @description Optional ISO 3166-1 alpha-2 country code. */
+            countryCode?: string | null;
+            /**
+             * Format: int64
+             * @description Creation time in milliseconds since the Unix epoch.
+             */
+            createdAt: number;
+            /** @description Currency code of `totalCostMinor` (e.g. `"USD"`, `"KRW"`). */
+            currency: string;
+            /** @description Arrival airport, dropoff branch, or hotel address. */
+            destinationOrAddress: string;
+            /** @description End date or ISO datetime text. */
+            endAt: string;
+            /** @description Attached voucher file IDs (`containers/{id}/files`). */
+            fileIds: string[];
+            /** @description Optional free-cancellation deadline (`YYYY-MM-DD`). */
+            freeCancelUntil?: string | null;
+            /** @description Optional Google Place ID. */
+            googlePlaceId?: string | null;
+            /** @description Listed guests or authorized drivers. */
+            guestsOrDrivers: string;
+            /** @description Booking identifier. */
+            id: string;
+            /**
+             * Format: double
+             * @description Optional WGS84 latitude.
+             */
+            lat?: number | null;
+            /**
+             * Format: double
+             * @description Optional WGS84 longitude.
+             */
+            lng?: number | null;
+            /** @description Departure airport, pickup branch, or region. */
+            originOrRegion: string;
+            /** @description Cancellation and change policy details. */
+            policyNote: string;
+            /** @description Airline, hotel, rental company, or pass provider. */
+            provider: string;
+            /**
+             * Format: int32
+             * @description Sort order (ascending).
+             */
+            sortOrder: number;
+            /** @description Start date or ISO datetime text (`YYYY-MM-DD` or `YYYY-MM-DDTHH:MM`). */
+            startAt: string;
+            /** @description Terminal, gate, room type, or seat note. */
+            terminalOrRoom: string;
+            /**
+             * Format: int64
+             * @description Optional total cost in minor currency units (e.g. cents for USD, won for KRW).
+             */
+            totalCostMinor?: number | null;
+            /**
+             * Format: int64
+             * @description Last modification time in milliseconds since the Unix epoch.
+             */
+            updatedAt: number;
+        };
+        /**
+         * @description Kind of reservation or voucher ticket stored on Tab 2.
+         * @enum {string}
+         */
+        TripBookingKind: "flight" | "rental_car" | "lodging" | "transit_or_pass";
+        /** @description Body for `PATCH .../bookings/{bookingId}`. */
+        TripBookingPatch: {
+            /** @description Updated baggage note. */
+            baggageNote?: string | null;
+            bookingKind?: components["schemas"]["TripBookingKind"] | null;
+            /** @description Updated code or flight number. */
+            codeOrFlightNo?: string | null;
+            /** @description Updated confirmation number. */
+            confirmationNo?: string | null;
+            /** @description Updated country code (`Some(None)` clears). */
+            countryCode?: string | null;
+            /** @description Updated currency code. */
+            currency?: string | null;
+            /** @description Updated destination or address. */
+            destinationOrAddress?: string | null;
+            /** @description Updated end date/time. */
+            endAt?: string | null;
+            /** @description Updated attached file IDs. */
+            fileIds?: string[] | null;
+            /** @description Updated free-cancellation deadline (`Some(None)` clears). */
+            freeCancelUntil?: string | null;
+            /** @description Updated Google Place ID (`Some(None)` clears). */
+            googlePlaceId?: string | null;
+            /** @description Updated guests or drivers. */
+            guestsOrDrivers?: string | null;
+            /**
+             * Format: double
+             * @description Updated latitude (`Some(None)` clears).
+             */
+            lat?: number | null;
+            /**
+             * Format: double
+             * @description Updated longitude (`Some(None)` clears).
+             */
+            lng?: number | null;
+            /** @description Updated origin or region. */
+            originOrRegion?: string | null;
+            /** @description Updated policy note. */
+            policyNote?: string | null;
+            /** @description Updated provider. */
+            provider?: string | null;
+            /**
+             * Format: int32
+             * @description Updated sort order.
+             */
+            sortOrder?: number | null;
+            /** @description Updated start date/time. */
+            startAt?: string | null;
+            /** @description Updated terminal or room. */
+            terminalOrRoom?: string | null;
+            /**
+             * Format: int64
+             * @description Updated total cost (`Some(None)` clears).
+             */
+            totalCostMinor?: number | null;
+        };
+        /** @description Spending total for one expense category in home currency minor units. */
+        TripCategoryTotal: {
+            /** @description Expense category. */
+            category: components["schemas"]["TripExpenseCategory"];
+            /**
+             * Format: int64
+             * @description Total spent in `homeCurrency` minor units.
+             */
+            homeMinor: number;
+        };
+        /** @description Request for `POST .../geo/compute-route`. */
+        TripComputeRouteRequest: {
+            /** @description Destination coordinate. */
+            destination: components["schemas"]["GeoPoint"];
+            /** @description Starting coordinate. */
+            origin: components["schemas"]["GeoPoint"];
+            /** @description Mode of travel (`drive`, `walk`, `transit`, `flight`, `ferry`, `none`). */
+            transitMode: components["schemas"]["TripTransitMode"];
+        };
+        /** @description Response of `computeTripRoute`. */
+        TripComputeRouteResponse: {
+            /**
+             * Format: double
+             * @description Estimated travel distance in kilometers (rounded to 1 decimal place).
+             */
+            distanceKm: number;
+            /** @description Optional encoded road polyline returned by Google Routes API. */
+            routePolyline?: string | null;
+            /** @description Whether Google Routes API or the offline Haversine fallback answered. */
+            source: components["schemas"]["TripRouteSource"];
+            /**
+             * Format: int32
+             * @description Estimated travel time in minutes.
+             */
+            transitMinutes: number;
+        };
+        /** @description One emergency or trip contact on Tab 4 (`trip_contacts`). */
+        TripContact: {
+            /** @description Street address or office location. */
+            address: string;
+            /** @description Owning trip container identifier. */
+            containerId: string;
+            /**
+             * Format: int64
+             * @description Creation time in milliseconds since the Unix epoch.
+             */
+            createdAt: number;
+            /** @description Email address text. */
+            email: string;
+            /** @description Contact identifier. */
+            id: string;
+            /** @description Contact or embassy / insurance / hotel desk name. */
+            name: string;
+            /** @description Flags contacts that still need to be filled in before departure. */
+            needsInput: boolean;
+            /** @description Additional notes. */
+            notes: string;
+            /** @description Phone number text. */
+            phone: string;
+            /** @description Role or category label (e.g. `"Embassy"`, `"Roadside Assistance"`). */
+            roleOrLabel: string;
+            /**
+             * Format: int32
+             * @description Sort order (ascending).
+             */
+            sortOrder: number;
+            /**
+             * Format: int64
+             * @description Last modification time in milliseconds since the Unix epoch.
+             */
+            updatedAt: number;
+        };
+        /** @description Body for `PATCH .../contacts/{contactId}`. */
+        TripContactPatch: {
+            /** @description Updated address. */
+            address?: string | null;
+            /** @description Updated email address. */
+            email?: string | null;
+            /** @description Updated name. */
+            name?: string | null;
+            /** @description Updated `needsInput` flag. */
+            needsInput?: boolean | null;
+            /** @description Updated notes. */
+            notes?: string | null;
+            /** @description Updated phone number. */
+            phone?: string | null;
+            /** @description Updated role or label. */
+            roleOrLabel?: string | null;
+            /**
+             * Format: int32
+             * @description Updated sort order.
+             */
+            sortOrder?: number | null;
+        };
+        /** @description Spending totals for one original currency. */
+        TripCurrencyTotal: {
+            /**
+             * Format: int64
+             * @description Total spent in this currency's minor units.
+             */
+            amountMinor: number;
+            /** @description ISO 4217 currency code. */
+            currency: string;
+            /**
+             * Format: int64
+             * @description Converted total in the trip's `homeCurrency` minor units.
+             */
+            homeMinor: number;
+        };
+        /** @description Spending total for one calendar day with its active headcount. */
+        TripDayExpenseTotal: {
+            /** @description Number of travelers active on `dayDate`. */
+            activeTravelerCount: number;
+            /** @description Calendar date (`YYYY-MM-DD`). */
+            dayDate: string;
+            /**
+             * Format: int64
+             * @description Total spent on this date in `homeCurrency` minor units.
+             */
+            homeMinor: number;
+        };
+        /** @description Request for `POST .../days/{dayDate}/shift`. */
+        TripDayShiftRequest: {
+            /**
+             * Format: int32
+             * @description Delta in minutes (positive to delay, negative to pull earlier; non-zero, `-720..=720`).
+             */
+            deltaMinutes: number;
+            /** @description First stop on the day to shift; it and all following stops on that day are shifted. */
+            fromStopId: string;
+        };
+        /** @description Result of `shiftTripDay`. */
+        TripDayShiftResult: {
+            /** @description Calendar day that was shifted. */
+            dayDate: string;
+            /** @description Number of stops updated in the transaction. */
+            shiftedCount: number;
+            /** @description Updated stops for `dayDate` in order. */
+            stops: components["schemas"]["TripStop"][];
+        };
+        /** @description Per-day itinerary rollup computed from a trip's stops and lodging bookings. */
+        TripDaySummary: {
+            /** @description Calendar date (`YYYY-MM-DD`). */
+            dayDate: string;
+            /**
+             * Format: int32
+             * @description 1-based day number relative to `settings.startDate` (or earliest stop date).
+             */
+            dayNumber: number;
+            /** @description Earliest arrival or departure clock time (`HH:MM`) on this day. */
+            firstStart?: string | null;
+            /** @description `true` when the next calendar day has `totalDistanceKm >= 400.0` (refuel tonight). */
+            fuelRecommended: boolean;
+            /** @description Latest departure or arrival clock time (`HH:MM`) on this day. */
+            lastEnd?: string | null;
+            /** @description Name of the lodging booking covering this night, if any. */
+            lodgingTitle?: string | null;
+            /** @description `true` when `totalDistanceKm >= 400.0`. */
+            longDriveDay: boolean;
+            /** @description Multi-waypoint Google Maps directions URL across this day's ordered stops. */
+            multiStopMapsUrl?: string | null;
+            /** @description Number of scheduled stops on this day. */
+            stopCount: number;
+            /** @description Time-zone offset delta badge vs prior stop/day (e.g. `"-1h"`, `"+1h"`, `"+30m"`). */
+            timezoneShiftLabel?: string | null;
+            /**
+             * Format: double
+             * @description Sum of incoming leg distances on this day (km, rounded to 1 decimal).
+             */
+            totalDistanceKm: number;
+            /**
+             * Format: int32
+             * @description Sum of pure place stay/activity durations on this day (minutes).
+             */
+            totalStayMinutes: number;
+            /**
+             * Format: int32
+             * @description Sum of incoming pure transit/driving durations on this day (minutes).
+             */
+            totalTransitMinutes: number;
+        };
+        /** @description One trip expense on Tab 3 (`trip_expenses`). */
+        TripExpense: {
+            /**
+             * Format: int64
+             * @description Expense total in minor currency units (`>= 0`).
+             */
+            amountMinor: number;
+            /** @description Spending category. */
+            category: components["schemas"]["TripExpenseCategory"];
+            /** @description Owning trip container identifier. */
+            containerId: string;
+            /**
+             * Format: int64
+             * @description Creation time in milliseconds since the Unix epoch.
+             */
+            createdAt: number;
+            /** @description ISO 4217 currency code (e.g. `"USD"`, `"KRW"`). */
+            currency: string;
+            /** @description Calendar date of the expense (`YYYY-MM-DD`). */
+            expenseDate: string;
+            /** @description Attached receipt file IDs (`containers/{id}/files`). */
+            fileIds: string[];
+            /** @description Expense identifier. */
+            id: string;
+            /** @description Additional expense note. */
+            notes: string;
+            /** @description Traveler who paid; `None` if unassigned or deleted. */
+            paidByTravelerId?: string | null;
+            /** @description How the expense is divided among travelers. */
+            splitMode: components["schemas"]["TripExpenseSplitMode"];
+            /** @description Explicit split entries (required for `equal_selected` and `exact_amounts`). */
+            splits: components["schemas"]["TripExpenseSplit"][];
+            /** @description Expense description. */
+            title: string;
+            /**
+             * Format: int64
+             * @description Last modification time in milliseconds since the Unix epoch.
+             */
+            updatedAt: number;
+        };
+        /**
+         * @description Spending category for a trip expense on Tab 3.
+         * @enum {string}
+         */
+        TripExpenseCategory: "lodging" | "transport" | "food" | "tickets" | "shopping" | "insurance" | "other";
+        /** @description Body for `PATCH .../expenses/{expenseId}`. */
+        TripExpensePatch: {
+            /**
+             * Format: int64
+             * @description Updated amount in minor currency units.
+             */
+            amountMinor?: number | null;
+            category?: components["schemas"]["TripExpenseCategory"] | null;
+            /** @description Updated currency code. */
+            currency?: string | null;
+            /** @description Updated date (`YYYY-MM-DD`). */
+            expenseDate?: string | null;
+            /** @description Updated receipt file IDs. */
+            fileIds?: string[] | null;
+            /** @description Updated notes. */
+            notes?: string | null;
+            /** @description Updated payer (`Some(None)` clears). */
+            paidByTravelerId?: string | null;
+            splitMode?: components["schemas"]["TripExpenseSplitMode"] | null;
+            /** @description Replacement split list. */
+            splits?: components["schemas"]["TripExpenseSplitInput"][] | null;
+            /** @description Updated title. */
+            title?: string | null;
+        };
+        /** @description One explicit split participant on an expense (`trip_expense_splits`). */
+        TripExpenseSplit: {
+            /**
+             * Format: int64
+             * @description Explicit share in the expense's minor units (used by `exact_amounts`).
+             */
+            shareMinor: number;
+            /** @description Traveler identifier. */
+            travelerId: string;
+            /**
+             * Format: int32
+             * @description Optional integer weight (defaults to 1).
+             */
+            weight: number;
+        };
+        /** @description Split input entry supplied on expense creation or patch. */
+        TripExpenseSplitInput: {
+            /**
+             * Format: int64
+             * @description Share in minor units (used for `exact_amounts`; ignored or `0` for `equal_selected`).
+             */
+            shareMinor?: number;
+            /** @description Traveler identifier. */
+            travelerId: string;
+            /**
+             * Format: int32
+             * @description Optional positive weight (defaults to 1).
+             */
+            weight?: number;
+        };
+        /**
+         * @description How an expense is divided across travelers.
+         * @enum {string}
+         */
+        TripExpenseSplitMode: "all_active_on_date" | "equal_selected" | "exact_amounts";
+        /** @description Effective geo proxy availability reported inside a trip snapshot. */
+        TripGeoStatus: {
+            /** @description Effective API key source for this trip's organization. */
+            effectiveSource: components["schemas"]["GeoKeySource"];
+            /** @description Whether this trip allows external Google Maps proxy requests. */
+            externalGeoAllowed: boolean;
+            /** @description Whether the server operator configured a fallback API key. */
+            operatorKeyAvailable: boolean;
+        };
+        /** @description Counts of rows imported into each tab from an `.xlsx` workbook. */
+        TripImportCounts: {
+            /** @description Bookings created. */
+            bookings: number;
+            /** @description Contacts created. */
+            contacts: number;
+            /** @description Expenses created. */
+            expenses: number;
+            /** @description Packing items created. */
+            packingItems: number;
+            /** @description Itinerary stops created. */
+            stops: number;
+            /** @description Tasks created. */
+            tasks: number;
+            /** @description Travelers created. */
+            travelers: number;
+            /** @description Wishlist items created. */
+            wishlist: number;
+        };
+        /** @description Response of `POST /api/v1/w/{workspaceId}/trips/import-xlsx`. */
+        TripImportResult: {
+            /** @description Newly created `ContainerKind::Trip` container. */
+            container: components["schemas"]["Container"];
+            /** @description Counts of imported records per section. */
+            counts: components["schemas"]["TripImportCounts"];
+            /** @description Non-fatal warnings (e.g. skipped rows or unrecognized sheets). */
+            warnings: string[];
+        };
+        /** @description Request for offline URL or coordinate parsing (`POST .../geo/parse-location`). */
+        TripLocationParseRequest: {
+            /** @description Google Maps URL, Apple Maps URL, decimal coordinates, or DMS coordinates. */
+            text: string;
+        };
+        /**
+         * @description How an offline coordinate parse extracted coordinates.
+         * @enum {string}
+         */
+        TripLocationSource: "google_maps_url" | "apple_maps_url" | "decimal_coords" | "dms_coords";
+        /** @description One packing checklist item on Tab 4 (`trip_packing_items`). */
+        TripPackingItem: {
+            /** @description Optional assigned traveler identifier. */
+            assigneeTravelerId?: string | null;
+            /** @description Category (e.g. `"electronics"`, `"clothing"`, `"medicine"`). */
+            category: string;
+            /** @description Owning trip container identifier. */
+            containerId: string;
+            /**
+             * Format: int64
+             * @description Creation time in milliseconds since the Unix epoch.
+             */
+            createdAt: number;
+            /** @description Packing item identifier. */
+            id: string;
+            /** @description Optional notes. */
+            notes: string;
+            /** @description Whether the item is packed. */
+            packed: boolean;
+            /**
+             * Format: int32
+             * @description Quantity to pack (`>= 1`).
+             */
+            quantity: number;
+            /** @description Shared group gear vs personal checklist item. */
+            scope: components["schemas"]["TripPackingScope"];
+            /**
+             * Format: int32
+             * @description Sort order (ascending).
+             */
+            sortOrder: number;
+            /** @description Item name (e.g. `"Universal power adapter"`). */
+            title: string;
+            /**
+             * Format: int64
+             * @description Last modification time in milliseconds since the Unix epoch.
+             */
+            updatedAt: number;
+        };
+        /** @description Body for `PATCH .../packing/{itemId}`. */
+        TripPackingItemPatch: {
+            /** @description Updated assignee (`Some(None)` clears). */
+            assigneeTravelerId?: string | null;
+            /** @description Updated category. */
+            category?: string | null;
+            /** @description Updated notes. */
+            notes?: string | null;
+            /** @description Updated packed flag. */
+            packed?: boolean | null;
+            /**
+             * Format: int32
+             * @description Updated quantity.
+             */
+            quantity?: number | null;
+            scope?: components["schemas"]["TripPackingScope"] | null;
+            /**
+             * Format: int32
+             * @description Updated sort order.
+             */
+            sortOrder?: number | null;
+            /** @description Updated title. */
+            title?: string | null;
+        };
+        /**
+         * @description Whether a packing checklist item is shared by the group or personal.
+         * @enum {string}
+         */
+        TripPackingScope: "shared" | "personal";
+        /** @description Extracted coordinates and optional human label from `TripLocationParseRequest`. */
+        TripParsedLocation: {
+            /** @description Optional place label extracted from the URL path or query. */
+            label?: string | null;
+            /**
+             * Format: double
+             * @description Latitude in WGS84 degrees (`-90.0..=90.0`).
+             */
+            lat: number;
+            /**
+             * Format: double
+             * @description Longitude in WGS84 degrees (`-180.0..=180.0`).
+             */
+            lng: number;
+            /** @description Which syntax matched. */
+            source: components["schemas"]["TripLocationSource"];
+        };
+        /** @description One candidate returned by `searchTripPlaces`. */
+        TripPlaceCandidate: {
+            /** @description ISO 3166-1 alpha-2 country code if available. */
+            countryCode?: string | null;
+            /** @description Full formatted postal address. */
+            formattedAddress: string;
+            /** @description Stable Google Place ID. */
+            googlePlaceId: string;
+            /** @description IANA time zone identifier if returned by Google Places. */
+            ianaTz?: string | null;
+            /**
+             * Format: double
+             * @description WGS84 latitude.
+             */
+            lat: number;
+            /**
+             * Format: double
+             * @description WGS84 longitude.
+             */
+            lng: number;
+            /** @description Regular opening hours summary text if available. */
+            openHours?: string | null;
+            /** @description Display name of the place. */
+            title: string;
+        };
+        /** @description Request for server-proxied Google Places Text Search (`POST .../geo/places-search`). */
+        TripPlacesSearchRequest: {
+            /**
+             * Format: double
+             * @description Optional latitude bias (`-90..=90`); must be paired with `biasLng`.
+             */
+            biasLat?: number | null;
+            /**
+             * Format: double
+             * @description Optional longitude bias (`-180..=180`); must be paired with `biasLat`.
+             */
+            biasLng?: number | null;
+            /** @description Optional BCP 47 language code (e.g. `"ko"`, `"en"`). */
+            languageCode?: string;
+            /** @description Free-text place query (e.g. `"Grand Canyon South Rim"`). */
+            query: string;
+            /** @description Optional ISO 3166-1 alpha-2 region code (e.g. `"US"`, `"KR"`). */
+            regionCode?: string;
+        };
+        /** @description Response of `searchTripPlaces`. */
+        TripPlacesSearchResponse: {
+            /** @description Matching places from Google Places API (New). */
+            places: components["schemas"]["TripPlaceCandidate"][];
+        };
+        /**
+         * @description Which backend computed a route estimate.
+         * @enum {string}
+         */
+        TripRouteSource: "google_routes" | "haversine_estimate";
+        /** @description Trip-wide settings (`trip_settings`), one row per Trip container. */
+        TripSettings: {
+            /**
+             * @description Whether external Google Maps API proxy calls are permitted for this trip.
+             *     Defaults to `false` in `OrgKind::Personal` and `true` in `OrgKind::Shared`.
+             */
+            allowExternalGeo: boolean;
+            /** @description Trip container identifier. */
+            containerId: string;
+            /** @description Default spending currency code for new expenses (e.g. `"USD"`). */
+            defaultTripCurrency: string;
+            /** @description Optional trip end date (`YYYY-MM-DD`). */
+            endDate?: string | null;
+            /** @description Map of currency code -> 1 unit of that currency in home major units (e.g. `{"USD": 1380.0}`). */
+            exchangeRates: {
+                [key: string]: number;
+            };
+            /** @description Home / settlement currency code (e.g. `"KRW"`). */
+            homeCurrency: string;
+            /** @description Ordered list of trip principles / ground rules shown at the top of the trip. */
+            principles: string[];
+            /** @description When `true`, public links omit Tab 3 expenses, settlement details, and bookings' costs. */
+            shareHideExpenses: boolean;
+            /**
+             * @description When `true` (the default), public links redact booking codes, confirmation numbers,
+             *     rooms, baggage and guest notes, private notes, and emergency contact details.
+             */
+            shareHideSensitiveNotes: boolean;
+            /** @description Optional trip start date (`YYYY-MM-DD`). */
+            startDate?: string | null;
+            /**
+             * Format: int64
+             * @description Last modification time in milliseconds since the Unix epoch.
+             */
+            updatedAt: number;
+        };
+        /**
+         * @description Body for `PUT /api/v1/w/{workspaceId}/trips/{tripId}/settings`.
+         *
+         *     Omitted fields preserve their current stored values; passing an empty string `""` for
+         *     `startDate` or `endDate` clears that date.
+         */
+        TripSettingsUpdate: {
+            /** @description Whether external Google Maps API proxy calls are allowed for this trip. */
+            allowExternalGeo?: boolean | null;
+            /** @description Default spending currency code (e.g. `"USD"`). */
+            defaultTripCurrency?: string | null;
+            /** @description Optional trip end date (`YYYY-MM-DD`, or `""` to clear). */
+            endDate?: string | null;
+            /** @description Exchange rates to home currency major units (`{"USD": 1380.0}`). */
+            exchangeRates?: {
+                [key: string]: number;
+            } | null;
+            /** @description Home settlement currency code (e.g. `"KRW"`). */
+            homeCurrency?: string | null;
+            /** @description Trip principles list. */
+            principles?: string[] | null;
+            /** @description Whether public share links hide expenses and settlement. */
+            shareHideExpenses?: boolean | null;
+            /** @description Whether public share links redact sensitive notes, confirmations, and contacts. */
+            shareHideSensitiveNotes?: boolean | null;
+            /** @description Optional trip start date (`YYYY-MM-DD`, or `""` to clear). */
+            startDate?: string | null;
+        };
+        /** @description Full multi-currency expense rollup and settlement plan for Tab 3. */
+        TripSettlementSummary: {
+            /** @description Trip settlement / home currency code (e.g. `"KRW"`). */
+            homeCurrency: string;
+            /**
+             * Format: int64
+             * @description Grand total across all convertible expenses in `homeCurrency` minor units.
+             */
+            totalHomeMinor: number;
+            /** @description Totals grouped by expense category. */
+            totalsByCategory: components["schemas"]["TripCategoryTotal"][];
+            /** @description Totals grouped by original currency code. */
+            totalsByCurrency: components["schemas"]["TripCurrencyTotal"][];
+            /** @description Totals grouped by date with active headcount per date. */
+            totalsByDay: components["schemas"]["TripDayExpenseTotal"][];
+            /** @description Minimized directed settlement transfers (`<= travelers.len() - 1`). */
+            transfers: components["schemas"]["TripSettlementTransfer"][];
+            /** @description Per-traveler paid, owed, and net balances ordered by `(sortOrder, id)`. */
+            travelerBalances: components["schemas"]["TripTravelerBalance"][];
+            /** @description Identifiers of the expenses counted in `unassignedHomeMinor`, in expense order. */
+            unassignedExpenseIds: string[];
+            /**
+             * Format: int64
+             * @description Total of the expenses no traveler balance carries (`homeCurrency` minor units): no
+             *     payer, or the payer or every sharer has been deleted from the trip.
+             */
+            unassignedHomeMinor: number;
+            /**
+             * @description Distinct currency codes of the expenses left out of every home-currency total: no
+             *     usable exchange rate, or an amount that converts to more than 10^15 minor units.
+             */
+            unmappedCurrencies: string[];
+        };
+        /** @description One directed transfer in the minimized settlement plan. */
+        TripSettlementTransfer: {
+            /**
+             * Format: int64
+             * @description Transfer amount in `homeCurrency` minor units (`> 0`).
+             */
+            amountHomeMinor: number;
+            /** @description Debtor traveler identifier. */
+            fromTravelerId: string;
+            /** @description Debtor traveler display name. */
+            fromTravelerName: string;
+            /** @description Creditor traveler identifier. */
+            toTravelerId: string;
+            /** @description Creditor traveler display name. */
+            toTravelerName: string;
+        };
+        /** @description Full 4-tab state of a Trip container returned by `GET /api/v1/w/{workspaceId}/trips/{tripId}`. */
+        TripSnapshot: {
+            /** @description Bookings ordered by `(startAt, sortOrder, id)`. */
+            bookings: components["schemas"]["TripBooking"][];
+            /** @description Emergency contacts ordered by `(needsInput DESC, sortOrder, id)`. */
+            contacts: components["schemas"]["TripContact"][];
+            /** @description Underlying `Container` metadata (`kind == "trip"`). */
+            container: components["schemas"]["Container"];
+            /** @description Computed per-day rollups (driving time, stay time, distance, fuel flag, TZ shift, Maps URL). */
+            days: components["schemas"]["TripDaySummary"][];
+            /** @description Expenses ordered by `(expenseDate, createdAt, id)`. */
+            expenses: components["schemas"]["TripExpense"][];
+            /** @description Effective external geo proxy status for this trip. */
+            geoStatus: components["schemas"]["TripGeoStatus"];
+            /** @description Packing checklist items ordered by `(scope, sortOrder, id)`. */
+            packingItems: components["schemas"]["TripPackingItem"][];
+            /** @description Trip settings (dates, currencies, rates, principles, privacy toggles). */
+            settings: components["schemas"]["TripSettings"];
+            /** @description Computed multi-currency totals, per-traveler balances, and minimal settlement transfers. */
+            settlement: components["schemas"]["TripSettlementSummary"];
+            /** @description Stops ordered by `(dayDate, sortOrder, id)` with computed conflict and stay fields. */
+            stops: components["schemas"]["TripStop"][];
+            /** @description Pre-departure tasks ordered by `(done, sortOrder, id)`. */
+            tasks: components["schemas"]["TripTask"][];
+            /** @description Travelers ordered by `(sortOrder, id)`. */
+            travelers: components["schemas"]["TripTraveler"][];
+            /** @description Plan B / candidate places ordered by `(sortOrder, id)`. */
+            wishlist: components["schemas"]["TripWishlistItem"][];
+        };
+        /** @description One itinerary stop on Tab 1 (`trip_stops`), separating place stay from incoming transit leg. */
+        TripStop: {
+            /** @description Local arrival time (`HH:MM`). */
+            arriveTime?: string | null;
+            /** @description Owning trip container identifier. */
+            containerId: string;
+            /** @description Optional ISO 3166-1 alpha-2 country code. */
+            countryCode?: string | null;
+            /**
+             * Format: int64
+             * @description Creation time in milliseconds since the Unix epoch.
+             */
+            createdAt: number;
+            /** @description Calendar day (`YYYY-MM-DD`). */
+            dayDate: string;
+            /** @description Local departure time (`HH:MM`). */
+            departTime?: string | null;
+            /**
+             * Format: double
+             * @description Incoming leg distance in kilometers.
+             */
+            distanceKm?: number | null;
+            /**
+             * Format: int32
+             * @description Optional elevation in meters.
+             */
+            elevationM?: number | null;
+            /** @description Attached container file IDs (`containers/{id}/files`). */
+            fileIds: string[];
+            /** @description Normalized address text. */
+            formattedAddress: string;
+            /** @description Fuel / charging station note. */
+            gasNote: string;
+            /** @description Optional Google Place ID. */
+            googlePlaceId?: string | null;
+            /** @description Computed warning when `arriveTime` misses `reservationTime` or falls outside `openHours`. */
+            hoursOrReservationWarning?: string | null;
+            /** @description Optional IANA time zone (e.g. `"America/Phoenix"`). */
+            ianaTz?: string | null;
+            /** @description Stop identifier. */
+            id: string;
+            /**
+             * Format: double
+             * @description WGS84 latitude (`-90..=90`).
+             */
+            lat?: number | null;
+            /**
+             * Format: double
+             * @description WGS84 longitude (`-180..=180`).
+             */
+            lng?: number | null;
+            /** @description Optional direct map URL (Google/Apple Maps). */
+            mapsUrl: string;
+            /** @description Meal / restaurant note. */
+            mealNote: string;
+            /** @description Venue opening hours note (e.g. `"09:00-18:00"`). */
+            openHours: string;
+            /** @description Parking details shown in the stop drawer. */
+            parking: string;
+            /** @description Place or venue name. */
+            placeName: string;
+            /** @description Optional reservation time (`HH:MM`). */
+            reservationTime?: string | null;
+            /** @description Optional encoded road polyline from Google Routes API. */
+            routePolyline?: string | null;
+            /** @description Short human-readable route label (e.g. `"I-40 W via Williams"`). */
+            routeText: string;
+            /**
+             * Format: int32
+             * @description Position within `dayDate` (ascending).
+             */
+            sortOrder: number;
+            /**
+             * Format: int32
+             * @description Stay duration in minutes (computed from `arriveTime`..`departTime` when both present).
+             */
+            stayMinutes?: number | null;
+            /** @description Tips / caution note. */
+            tipsNote: string;
+            /** @description Short card title. */
+            title: string;
+            /**
+             * Format: int32
+             * @description Computed shortfall in minutes when `prev.departTime + transitMinutes > arriveTime`.
+             */
+            transitConflictMinutes?: number | null;
+            /** @description Optional directions link for the incoming leg. */
+            transitMapsUrl: string;
+            /**
+             * Format: int32
+             * @description Pure transit duration in minutes for the incoming leg.
+             */
+            transitMinutes?: number | null;
+            /** @description Mode of travel for the leg into this stop. */
+            transitMode: components["schemas"]["TripTransitMode"];
+            /**
+             * Format: int64
+             * @description Last modification time in milliseconds since the Unix epoch.
+             */
+            updatedAt: number;
+            /** @description Weather expectation note. */
+            weatherNote: string;
+            /** @description Optional weather forecast URL. */
+            weatherUrl: string;
+        };
+        /** @description Optional body for `POST .../stops/{stopId}/demote`. */
+        TripStopDemoteRequest: {
+            /** @description Category to assign in the Plan B wishlist. */
+            category?: components["schemas"]["TripWishlistCategory"];
+            /** @description Optional region label. */
+            region?: string;
+        };
+        /** @description Body for `PATCH .../stops/{stopId}`. */
+        TripStopPatch: {
+            /** @description Updated arrival time (`Some(None)` clears). */
+            arriveTime?: string | null;
+            /** @description Updated country code (`Some(None)` clears). */
+            countryCode?: string | null;
+            /** @description Updated day (`YYYY-MM-DD`). */
+            dayDate?: string | null;
+            /** @description Updated departure time (`Some(None)` clears). */
+            departTime?: string | null;
+            /**
+             * Format: double
+             * @description Updated incoming leg distance (`Some(None)` clears).
+             */
+            distanceKm?: number | null;
+            /**
+             * Format: int32
+             * @description Updated elevation (`Some(None)` clears).
+             */
+            elevationM?: number | null;
+            /** @description Updated attached file IDs. */
+            fileIds?: string[] | null;
+            /** @description Updated formatted address. */
+            formattedAddress?: string | null;
+            /** @description Updated gas note. */
+            gasNote?: string | null;
+            /** @description Updated Google Place ID (`Some(None)` clears). */
+            googlePlaceId?: string | null;
+            /** @description Updated IANA time zone (`Some(None)` clears). */
+            ianaTz?: string | null;
+            /**
+             * Format: double
+             * @description Updated latitude (`Some(None)` clears).
+             */
+            lat?: number | null;
+            /**
+             * Format: double
+             * @description Updated longitude (`Some(None)` clears).
+             */
+            lng?: number | null;
+            /** @description Updated Maps URL. */
+            mapsUrl?: string | null;
+            /** @description Updated meal note. */
+            mealNote?: string | null;
+            /** @description Updated opening hours note. */
+            openHours?: string | null;
+            /** @description Updated parking note. */
+            parking?: string | null;
+            /** @description Updated place name. */
+            placeName?: string | null;
+            /** @description Updated reservation time (`Some(None)` clears). */
+            reservationTime?: string | null;
+            /** @description Updated encoded road polyline (`Some(None)` clears). */
+            routePolyline?: string | null;
+            /** @description Updated route description. */
+            routeText?: string | null;
+            /**
+             * Format: int32
+             * @description Updated sort order.
+             */
+            sortOrder?: number | null;
+            /** @description Updated tips note. */
+            tipsNote?: string | null;
+            /** @description Updated title. */
+            title?: string | null;
+            /** @description Updated directions URL. */
+            transitMapsUrl?: string | null;
+            /**
+             * Format: int32
+             * @description Updated incoming transit duration (`Some(None)` clears).
+             */
+            transitMinutes?: number | null;
+            transitMode?: components["schemas"]["TripTransitMode"] | null;
+            /** @description Updated weather note. */
+            weatherNote?: string | null;
+            /** @description Updated weather URL. */
+            weatherUrl?: string | null;
+        };
+        /** @description One pre-departure task on Tab 4 (`trip_tasks`). */
+        TripTask: {
+            /** @description Optional assigned traveler identifier. */
+            assigneeTravelerId?: string | null;
+            /** @description Grouping label (e.g. `"documents"`, `"booking"`, `"insurance"`). */
+            category: string;
+            /** @description Owning trip container identifier. */
+            containerId: string;
+            /**
+             * Format: int64
+             * @description Creation time in milliseconds since the Unix epoch.
+             */
+            createdAt: number;
+            /** @description Whether the task is completed. */
+            done: boolean;
+            /** @description Optional due date (`YYYY-MM-DD`). */
+            dueDate?: string | null;
+            /** @description Task identifier. */
+            id: string;
+            /** @description Optional notes. */
+            notes: string;
+            /**
+             * Format: int32
+             * @description Sort order (ascending).
+             */
+            sortOrder: number;
+            /** @description Task title (e.g. `"Apply for ESTA"`). */
+            title: string;
+            /**
+             * Format: int64
+             * @description Last modification time in milliseconds since the Unix epoch.
+             */
+            updatedAt: number;
+        };
+        /** @description Body for `PATCH .../tasks/{taskId}`. */
+        TripTaskPatch: {
+            /** @description Updated assignee (`Some(None)` clears). */
+            assigneeTravelerId?: string | null;
+            /** @description Updated category. */
+            category?: string | null;
+            /** @description Updated completion flag. */
+            done?: boolean | null;
+            /** @description Updated due date (`Some(None)` clears). */
+            dueDate?: string | null;
+            /** @description Updated notes. */
+            notes?: string | null;
+            /**
+             * Format: int32
+             * @description Updated sort order.
+             */
+            sortOrder?: number | null;
+            /** @description Updated title. */
+            title?: string | null;
+        };
+        /**
+         * @description Mode of transport for the leg leading into a trip stop.
+         * @enum {string}
+         */
+        TripTransitMode: "drive" | "walk" | "transit" | "flight" | "ferry" | "none";
+        /** @description One traveler participating in all or part of a trip (`trip_travelers`). */
+        TripTraveler: {
+            /** @description Optional first active date (`YYYY-MM-DD`) for mid-trip joiners. */
+            activeFrom?: string | null;
+            /** @description Optional last active date (`YYYY-MM-DD`) for early departures. */
+            activeUntil?: string | null;
+            /** @description Owning trip container identifier. */
+            containerId: string;
+            /**
+             * Format: int64
+             * @description Creation time in milliseconds since the Unix epoch.
+             */
+            createdAt: number;
+            /** @description Traveler identifier. */
+            id: string;
+            /** @description Display name (used in expenses, tasks, and packing assignments). */
+            name: string;
+            /** @description Optional role label (e.g. `"driver"`, `"organizer"`, `"companion"`). */
+            role: string;
+            /**
+             * Format: int32
+             * @description Display order (ascending).
+             */
+            sortOrder: number;
+            /**
+             * Format: int64
+             * @description Last modification time in milliseconds since the Unix epoch.
+             */
+            updatedAt: number;
+            /** @description Optional linked fvoci user identifier; omitted on public links. */
+            userId?: string | null;
+        };
+        /** @description One traveler's paid, owed, and net balance in `homeCurrency` minor units. */
+        TripTravelerBalance: {
+            /**
+             * Format: int64
+             * @description `paidHomeMinor - owedHomeMinor` (`> 0` receives money, `< 0` owes money).
+             */
+            netHomeMinor: number;
+            /**
+             * Format: int64
+             * @description Total owed by this traveler (home minor units).
+             */
+            owedHomeMinor: number;
+            /**
+             * Format: int64
+             * @description Total paid by this traveler (home minor units).
+             */
+            paidHomeMinor: number;
+            /** @description Traveler identifier. */
+            travelerId: string;
+            /** @description Traveler display name. */
+            travelerName: string;
+        };
+        /** @description Body for `PATCH .../travelers/{travelerId}`. */
+        TripTravelerPatch: {
+            /** @description Updated first active date (`Some(None)` clears). */
+            activeFrom?: string | null;
+            /** @description Updated last active date (`Some(None)` clears). */
+            activeUntil?: string | null;
+            /** @description Updated display name. */
+            name?: string | null;
+            /** @description Updated role label. */
+            role?: string | null;
+            /**
+             * Format: int32
+             * @description Updated sort order.
+             */
+            sortOrder?: number | null;
+            /** @description Updated linked user identifier (`Some(None)` clears). */
+            userId?: string | null;
+        };
+        /**
+         * @description Category of a Plan B / candidate place in the trip wishlist.
+         * @enum {string}
+         */
+        TripWishlistCategory: "restaurant" | "attraction" | "indoor_backup" | "cafe" | "other";
+        /** @description One candidate or Plan B place stored in the trip wishlist (`trip_wishlist`). */
+        TripWishlistItem: {
+            /** @description Candidate category (`restaurant`, `attraction`, `indoor_backup`, `cafe`, `other`). */
+            category: components["schemas"]["TripWishlistCategory"];
+            /** @description Owning trip container identifier. */
+            containerId: string;
+            /** @description Optional ISO 3166-1 alpha-2 country code. */
+            countryCode?: string | null;
+            /**
+             * Format: int64
+             * @description Creation time in milliseconds since the Unix epoch.
+             */
+            createdAt: number;
+            /** @description Optional formatted postal address. */
+            formattedAddress?: string | null;
+            /** @description Optional Google Place ID. */
+            googlePlaceId?: string | null;
+            /** @description Wishlist item identifier. */
+            id: string;
+            /**
+             * Format: double
+             * @description Optional WGS84 latitude.
+             */
+            lat?: number | null;
+            /**
+             * Format: double
+             * @description Optional WGS84 longitude.
+             */
+            lng?: number | null;
+            /** @description Optional Maps URL. */
+            mapsUrl: string;
+            /** @description Notes explaining why this backup option is useful. */
+            notes: string;
+            /** @description Region or city grouping label. */
+            region: string;
+            /**
+             * Format: int32
+             * @description Sort order (ascending).
+             */
+            sortOrder: number;
+            /** @description Place title. */
+            title: string;
+            /**
+             * Format: int64
+             * @description Last modification time in milliseconds since the Unix epoch.
+             */
+            updatedAt: number;
+        };
+        /** @description Body for `PATCH .../wishlist/{itemId}`. */
+        TripWishlistItemPatch: {
+            category?: components["schemas"]["TripWishlistCategory"] | null;
+            /** @description Updated country code (`Some(None)` clears). */
+            countryCode?: string | null;
+            /** @description Updated formatted address (`Some(None)` clears). */
+            formattedAddress?: string | null;
+            /** @description Updated Google Place ID (`Some(None)` clears). */
+            googlePlaceId?: string | null;
+            /**
+             * Format: double
+             * @description Updated latitude (`Some(None)` clears).
+             */
+            lat?: number | null;
+            /**
+             * Format: double
+             * @description Updated longitude (`Some(None)` clears).
+             */
+            lng?: number | null;
+            /** @description Updated Maps URL. */
+            mapsUrl?: string | null;
+            /** @description Updated notes. */
+            notes?: string | null;
+            /** @description Updated region. */
+            region?: string | null;
+            /**
+             * Format: int32
+             * @description Updated sort order.
+             */
+            sortOrder?: number | null;
+            /** @description Updated title. */
+            title?: string | null;
+        };
+        /** @description Body for `POST .../wishlist/{itemId}/promote`. */
+        TripWishlistPromoteRequest: {
+            /** @description Optional arrival time (`HH:MM`). */
+            arriveTime?: string | null;
+            /** @description Target calendar day (`YYYY-MM-DD`). */
+            dayDate: string;
+            /** @description Optional departure time (`HH:MM`). */
+            departTime?: string | null;
+            /**
+             * Format: int32
+             * @description Optional sort order within `dayDate`.
+             */
+            sortOrder?: number | null;
         };
         /** @description A unit or chapter of a course. */
         Unit: {
@@ -12218,7 +16780,7 @@ export interface components {
             deletedAt?: number;
             /**
              * @description The name the user is shown by, by the rule of `PersonName::shown`: empty when
-             *     that is the login name, which is shown then. Kept with the account and made anew
+             *     that is the handle, which is shown then. Kept with the account and made anew
              *     whenever its name changes; what a request says of it is not taken over. At most
              *     129 UTF-16 code units (a name's two parts and a space), not unique.
              */
@@ -12236,7 +16798,7 @@ export interface components {
              *     account.
              */
             updatedAt: number;
-            /** @description The login name. */
+            /** @description The handle. */
             username: string;
         };
         /** @description The identifiers of the users asked for: at least one, at most 200. */
@@ -12328,7 +16890,7 @@ export interface components {
          * @description Layout kind of a board view.
          * @enum {string}
          */
-        ViewType: "board" | "table" | "gallery" | "calendar" | "gantt";
+        ViewType: "board" | "table" | "gallery" | "calendar" | "gantt" | "canvas";
         /**
          * @description The day a week starts on.
          * @enum {string}
@@ -12358,6 +16920,36 @@ export interface components {
              * @description Last modification time in milliseconds since the Unix epoch.
              */
             updatedAt: number;
+        };
+        /**
+         * @description A workspace as its member enters it: what `getWorkspaceUsers` (without a search),
+         *     `getCategories` and the list of each kind of container answer, read together.
+         */
+        WorkspaceEntry: {
+            /**
+             * @description The member's categories with the containers filed in each, as `getCategories`
+             *     has them.
+             */
+            categories: components["schemas"]["CategoryContainers"][];
+            /**
+             * @description The boards, the wikis, the diaries, the courses and the trips the member lists,
+             *     in that order of kinds, and those of a kind as its own list orders them.
+             */
+            containers: components["schemas"]["Container"][];
+            /** @description The people the member sees there, as `getWorkspaceUsers` lists them. */
+            users: components["schemas"]["User"][];
+        };
+        /** @description The knowledge graph of a workspace as the reader is told of it. */
+        WorkspaceGraph: {
+            /** @description The edges between the nodes, each once. */
+            edges: components["schemas"]["GraphEdge"][];
+            /** @description The nodes: the most linked first. */
+            nodes: components["schemas"]["GraphNode"][];
+            /**
+             * @description Whether there was more to show than the limit let in: a narrower graph (a
+             *     container, fewer kinds) shows more of what is there.
+             */
+            truncated: boolean;
         };
         /** @description Caller's today and overdue incomplete units across enrolled courses in a workspace. */
         WorkspaceLearningToday: {
@@ -12392,7 +16984,7 @@ export interface components {
             role: components["schemas"]["WorkspaceRole"];
             /** @description The identifier of the user. */
             userId: string;
-            /** @description The user's login name. */
+            /** @description The user's handle. */
             username: string;
         };
         /** @description The name of a workspace: the body of making one and of renaming one. */
@@ -12432,6 +17024,10 @@ export interface components {
             hasMoreMeetings: boolean;
             /** @description Whether more than 100 reviews matched. */
             hasMoreReviews: boolean;
+            /** @description Whether more than 100 trip cancellation warnings matched. */
+            hasMoreTripCancelWarnings: boolean;
+            /** @description Whether more than 100 trips matched. */
+            hasMoreTrips: boolean;
             /** @description Whether more than 100 units matched. */
             hasMoreUnits: boolean;
             /** @description Upcoming course meetings starting soon or today (up to 100). */
@@ -12440,6 +17036,10 @@ export interface components {
             reviews: components["schemas"]["TodayReviewEntry"][];
             /** @description Caller's current calendar day (`YYYY-MM-DD`). */
             today: string;
+            /** @description Trip booking free-cancellation deadlines within the next 3 days (up to 100). */
+            tripCancelWarnings: components["schemas"]["TodayTripCancelWarning"][];
+            /** @description Active or upcoming (`D-7`..end) trips in this workspace (up to 100). */
+            trips: components["schemas"]["TodayTripItem"][];
             /** @description Enrolled course units scheduled for today or overdue (up to 100). */
             units: components["schemas"]["TodayUnitEntry"][];
             /** @description Metadata of the queried workspace. */
@@ -12489,7 +17089,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -12552,7 +17152,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -12620,7 +17220,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -12688,7 +17288,39 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getCalendarFeedIcs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The secret subscription token issued by `createCalendarFeed`. */
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description RFC 5545 iCalendar feed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/calendar; charset=utf-8": string;
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -12717,7 +17349,7 @@ export interface operations {
                     "application/json": components["schemas"]["ClientConfig"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -12768,7 +17400,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -12812,7 +17444,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -12850,7 +17482,7 @@ export interface operations {
                     "application/json": components["schemas"]["EmailVerified"];
                 };
             };
-            /** @description Too many requests from where this one comes from, or too many wrong passwords at the registration's user name. */
+            /** @description Too many requests from where this one comes from, or too many wrong passwords at the registration's address. */
             429: {
                 headers: {
                     /** @description How many seconds to wait before trying again. */
@@ -12861,7 +17493,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -12892,7 +17524,75 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getPublicForm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The token of the intake form, as `createBoardForm` and `rotateBoardFormToken` answer it. */
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The form. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicBoardForm"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    submitPublicForm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The token of the intake form, as `createBoardForm` and `rotateBoardFormToken` answer it. */
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FormSubmission"];
+            };
+        };
+        responses: {
+            /** @description The card is taken. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormSubmitted"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -12950,7 +17650,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -12994,7 +17694,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -13038,7 +17738,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -13070,7 +17770,7 @@ export interface operations {
                     "application/json": components["schemas"]["LoginOptions"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -13099,7 +17799,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -13156,7 +17856,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -13177,7 +17877,7 @@ export interface operations {
                 /** @description `true` lists only the notifications not read; `false`, or left out, every one. Anything else is 400. */
                 unread?: boolean;
                 /** @description Lists only the notifications of this kind (`mention`, `assignment`, ...), and of them only those whose `subject` the user reads now: one that says nothing says no kind either, and a page may hold fewer than `perPage` while more follow. Left out, every kind. Anything else is 400. */
-                kind?: "mention" | "assignment" | "comment" | "review_due" | "meeting_upcoming" | "due_soon" | "added_to_container";
+                kind?: "mention" | "assignment" | "comment" | "review_due" | "meeting_upcoming" | "due_soon" | "due_today" | "added_to_container";
                 /** @description `true` lists the notifications put away (`archiveNotification`) in place of those of the inbox; `false`, or left out, the inbox. Anything else is 400. */
                 archived?: boolean;
             };
@@ -13196,7 +17896,7 @@ export interface operations {
                     "application/json": components["schemas"]["Notification"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -13223,7 +17923,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -13253,7 +17953,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -13282,7 +17982,7 @@ export interface operations {
                     "application/json": components["schemas"]["UnreadNotifications"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -13312,7 +18012,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -13342,7 +18042,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -13372,7 +18072,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -13402,7 +18102,413 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    operatorReleaseOrgSso: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of a live shared organization. Personal spaces are 404. */
+                orgId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OperatorReasonRequest"];
+            };
+        };
+        responses: {
+            /** @description SSO enforcement was released. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    operatorOverview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Operator compliance overview. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperatorOverview"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    operatorUpdatePolicies: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OperatorPoliciesRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated active policy versions. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperatorPolicies"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    operatorListAuditRegister: {
+        parameters: {
+            query?: {
+                /** @description Maximum register entries per page (1-200, default 50). */
+                limit?: number;
+                /** @description Exclusive cursor entry identifier from `nextBefore` of the previous page. */
+                before?: string;
+                /** @description `true` lists only `operator_audit_log` entries awaiting monthly inspection (`inspectedAt` is absent). */
+                uninspectedOnly?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of operator audit log entries. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperatorAuditPage"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    operatorInspectAuditRegister: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OperatorAuditInspectRequest"];
+            };
+        };
+        responses: {
+            /** @description Monthly inspection sign-off result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperatorAuditInspectResult"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    operatorListDestructionRegister: {
+        parameters: {
+            query?: {
+                /** @description Maximum register entries per page (1-200, default 50). */
+                limit?: number;
+                /** @description Exclusive cursor entry identifier from `nextBefore` of the previous page. */
+                before?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of privacy destruction entries. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrivacyDestructionPage"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    operatorListPrivilegeRegister: {
+        parameters: {
+            query?: {
+                /** @description Maximum register entries per page (1-200, default 50). */
+                limit?: number;
+                /** @description Exclusive cursor entry identifier from `nextBefore` of the previous page. */
+                before?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of administrator privilege entries. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminPrivilegePage"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    operatorSearchUsers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OperatorUserSearchRequest"];
+            };
+        };
+        responses: {
+            /** @description Matching accounts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperatorUserSearchResponse"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    operatorEraseUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the target data subject account or pending registration. */
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OperatorReasonRequest"];
+            };
+        };
+        responses: {
+            /** @description The account was erased. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    operatorGetPersonalDataPackage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the target data subject account or pending registration. */
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OperatorReasonRequest"];
+            };
+        };
+        responses: {
+            /** @description Personal data package. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonalDataPackage"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    operatorSetUserSuspension: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the target data subject account or pending registration. */
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OperatorSuspensionRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated processing suspension state. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperatorSuspensionResult"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    operatorVerifyUserEmail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the target data subject account or pending registration. */
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OperatorReasonRequest"];
+            };
+        };
+        responses: {
+            /** @description The account's email address is verified. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -13451,7 +18557,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -13483,7 +18589,7 @@ export interface operations {
                     "application/json": components["schemas"]["Organization"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -13519,7 +18625,7 @@ export interface operations {
                     "application/json": components["schemas"]["Organization"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -13551,7 +18657,7 @@ export interface operations {
                     "application/json": components["schemas"]["OrgAiSettingsView"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -13587,7 +18693,7 @@ export interface operations {
                     "application/json": components["schemas"]["OrgAiSettingsView"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -13623,7 +18729,7 @@ export interface operations {
                     "application/json": components["schemas"]["OrgAiTestResult"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -13655,7 +18761,7 @@ export interface operations {
                     "application/json": components["schemas"]["MemberApiToken"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -13687,7 +18793,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -13724,7 +18830,107 @@ export interface operations {
                     "application/json": components["schemas"]["AuditRecord"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getOrgGeoSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the organization. 404 unless the user of the session administers it; and 404 for the user's own space, which nobody administers. */
+                orgId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Organization Google Maps settings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgGeoSettingsView"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    putOrgGeoSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the organization. 404 unless the user of the session administers it; and 404 for the user's own space, which nobody administers. */
+                orgId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrgGeoSettingsChange"];
+            };
+        };
+        responses: {
+            /** @description Updated organization Google Maps settings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgGeoSettingsView"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteOrgGeoSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the organization. 404 unless the user of the session administers it; and 404 for the user's own space, which nobody administers. */
+                orgId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Reset organization Google Maps settings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgGeoSettingsView"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -13754,7 +18960,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -13791,7 +18997,7 @@ export interface operations {
                     "application/json": components["schemas"]["OrgMember"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -13823,7 +19029,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -13859,7 +19065,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -13891,7 +19097,7 @@ export interface operations {
                     "application/json": components["schemas"]["OidcProvider"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -13927,7 +19133,7 @@ export interface operations {
                     "application/json": components["schemas"]["OidcProvider"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -13957,7 +19163,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -14000,7 +19206,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -14030,7 +19236,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -14084,7 +19290,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -14116,7 +19322,7 @@ export interface operations {
                     "application/json": components["schemas"]["OrgWorkspace"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -14152,7 +19358,7 @@ export interface operations {
                     "application/json": components["schemas"]["OrgWorkspace"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -14184,7 +19390,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -14222,7 +19428,7 @@ export interface operations {
                     "application/json": components["schemas"]["OrgWorkspace"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -14256,7 +19462,7 @@ export interface operations {
                     "application/json": components["schemas"]["OrgWorkspace"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -14290,7 +19496,7 @@ export interface operations {
                     "application/json": components["schemas"]["OrgWorkspace"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -14324,7 +19530,7 @@ export interface operations {
                     "application/json": components["schemas"]["OrgWorkspace"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -14355,7 +19561,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -14386,7 +19592,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -14415,7 +19621,7 @@ export interface operations {
                     "application/json": components["schemas"]["ServerMetadata"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -14453,7 +19659,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -14511,7 +19717,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -14546,7 +19752,7 @@ export interface operations {
                     "application/json": components["schemas"]["Container"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -14591,7 +19797,7 @@ export interface operations {
                     "application/json": components["schemas"]["Block"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -14626,7 +19832,7 @@ export interface operations {
                     "application/json": components["schemas"]["CardPreviewEntry"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -14667,7 +19873,7 @@ export interface operations {
                     "application/json": components["schemas"]["Card"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -14713,7 +19919,7 @@ export interface operations {
                     "application/octet-stream": string;
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -14750,7 +19956,7 @@ export interface operations {
                     "application/json": components["schemas"]["FileRecord"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -14785,7 +19991,7 @@ export interface operations {
                     "application/json": components["schemas"]["PageNode"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -14822,7 +20028,42 @@ export interface operations {
                     "application/json": components["schemas"]["Page"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getSharedTrip: {
+        parameters: {
+            query: {
+                /** @description The read token of the board, as `getPublicLink` answers it while the board's public link is enabled. */
+                readToken: string;
+            };
+            header?: never;
+            path: {
+                /** @description The identifier of the board, the wiki, the diary or the course. */
+                containerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Sanitized read-only 4-tab trip snapshot. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedTripSnapshot"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -14857,7 +20098,7 @@ export interface operations {
                     "application/json": components["schemas"]["UnitNode"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -14894,7 +20135,7 @@ export interface operations {
                     "application/json": components["schemas"]["Unit"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -14923,7 +20164,7 @@ export interface operations {
                     "application/json": components["schemas"]["Me"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -14956,7 +20197,7 @@ export interface operations {
                     "application/json": components["schemas"]["User"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -14985,7 +20226,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiToken"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -15018,7 +20259,7 @@ export interface operations {
                     "application/json": components["schemas"]["IssuedApiToken"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -15048,7 +20289,92 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getCalendarFeed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Calendar subscription status. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarFeedStatus"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createCalendarFeed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The newly issued calendar subscription URLs, shown once. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssuedCalendarFeed"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteCalendarFeed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The calendar subscription link was revoked. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -15079,7 +20405,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -15114,7 +20440,40 @@ export interface operations {
                     };
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    reconsent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReconsentRequest"];
+            };
+        };
+        responses: {
+            /** @description The updated user account. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Me"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -15143,7 +20502,7 @@ export interface operations {
                     "application/json": components["schemas"]["AccountDeletion"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -15189,7 +20548,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -15216,7 +20575,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -15258,7 +20617,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -15285,7 +20644,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -15316,7 +20675,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -15345,7 +20704,7 @@ export interface operations {
                     "application/json": components["schemas"]["LinkedIdentity"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -15387,7 +20746,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -15416,7 +20775,7 @@ export interface operations {
                     "application/json": components["schemas"]["ContainerMember"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -15445,7 +20804,7 @@ export interface operations {
                     "application/json": components["schemas"]["UserOrganization"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -15489,7 +20848,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -15533,7 +20892,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -15577,7 +20936,36 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getMyPersonalData: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller's personal data package. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonalDataPackage"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -15606,7 +20994,7 @@ export interface operations {
                     "application/json": components["schemas"]["UserSettings"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -15639,7 +21027,7 @@ export interface operations {
                     "application/json": components["schemas"]["UserSettings"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -15668,7 +21056,7 @@ export interface operations {
                     "application/json": components["schemas"]["ActiveTimeEntry"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -15712,7 +21100,7 @@ export interface operations {
                     "application/json": components["schemas"]["TimeEntryList"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -15745,7 +21133,7 @@ export interface operations {
                     "application/json": components["schemas"]["TimeEntry"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -15775,7 +21163,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -15811,7 +21199,7 @@ export interface operations {
                     "application/json": components["schemas"]["TimeEntry"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -15844,7 +21232,7 @@ export interface operations {
                     "application/json": components["schemas"]["StartedTimeEntry"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -15873,7 +21261,7 @@ export interface operations {
                     "application/json": components["schemas"]["TimeEntry"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -15905,7 +21293,7 @@ export interface operations {
                     "application/json": components["schemas"]["AccountToday"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -15934,7 +21322,7 @@ export interface operations {
                     "application/json": components["schemas"]["UserWorkspace"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -15970,7 +21358,7 @@ export interface operations {
                     "application/json": components["schemas"]["User"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -16002,7 +21390,7 @@ export interface operations {
                     "application/json": components["schemas"]["Workspace"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -16034,7 +21422,7 @@ export interface operations {
                     "application/json": components["schemas"]["AiStatus"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -16071,7 +21459,7 @@ export interface operations {
                     "text/event-stream": string;
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -16107,7 +21495,7 @@ export interface operations {
                     "application/octet-stream": string;
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -16143,7 +21531,7 @@ export interface operations {
                     "application/json": components["schemas"]["ImportSummary"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -16179,7 +21567,7 @@ export interface operations {
                     "application/json": components["schemas"]["UploadOpened"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -16216,7 +21604,7 @@ export interface operations {
                     "application/json": components["schemas"]["AuditRecord"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -16248,7 +21636,7 @@ export interface operations {
                     "application/json": components["schemas"]["Container"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -16287,7 +21675,109 @@ export interface operations {
                     "application/json": components["schemas"]["Container"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    importSpreadsheetBoard: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The languages the reader takes, as RFC 9110 writes them (`ko-KR, ko;q=0.9, en;q=0.8`). Read where the user's settings name no language the server writes in: the range of the highest `q` that names English or Korean decides, the first of them for equal `q`, and `*` is English. */
+                "Accept-Language"?: string;
+            };
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["SpreadsheetImportForm"];
+            };
+        };
+        responses: {
+            /** @description The board that was made. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpreadsheetBoardImported"];
+                };
+            };
+            /** @description The file cannot be read as a spreadsheet, as for `previewSpreadsheet`, or its rows' cards would hold more than 32 MiB together (`spreadsheet_too_large`). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The user runs an import already (`import_running`), or the server as many as it may (`server_imports_busy`). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    previewSpreadsheet: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["SpreadsheetPreviewForm"];
+            };
+        };
+        responses: {
+            /** @description The spreadsheet's preview. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpreadsheetPreview"];
+                };
+            };
+            /** @description The file cannot be read as a spreadsheet (`spreadsheet_unsupported`, `spreadsheet_encrypted`, `spreadsheet_unreadable`, `spreadsheet_too_large`, `spreadsheet_sheet_missing`, `spreadsheet_empty`). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -16324,7 +21814,7 @@ export interface operations {
                     "application/json": components["schemas"]["Container"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -16358,7 +21848,7 @@ export interface operations {
                     "application/json": components["schemas"]["CardPreviewEntry"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -16415,7 +21905,7 @@ export interface operations {
                     "application/json": components["schemas"]["CardsOfPage"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -16456,7 +21946,7 @@ export interface operations {
                     "application/json": components["schemas"]["Card"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -16495,7 +21985,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -16536,7 +22026,7 @@ export interface operations {
                     "application/json": components["schemas"]["Card"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -16574,7 +22064,7 @@ export interface operations {
                     "application/json": components["schemas"]["RestoredCards"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -16615,7 +22105,7 @@ export interface operations {
                     "application/json": components["schemas"]["RevertedCards"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -16651,7 +22141,7 @@ export interface operations {
                     "application/json": components["schemas"]["CardWithReactions"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -16687,7 +22177,7 @@ export interface operations {
                     "application/json": components["schemas"]["Block"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -16730,7 +22220,7 @@ export interface operations {
                     "application/json": components["schemas"]["Block"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -16769,7 +22259,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -16807,7 +22297,7 @@ export interface operations {
                     "application/json": components["schemas"]["Block"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -16843,7 +22333,7 @@ export interface operations {
                     "application/json": components["schemas"]["CommentWithReactions"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -16886,7 +22376,7 @@ export interface operations {
                     "application/json": components["schemas"]["Block"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -16925,7 +22415,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -16970,7 +22460,7 @@ export interface operations {
                     "application/json": components["schemas"]["Block"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -17008,7 +22498,7 @@ export interface operations {
                     "application/json": components["schemas"]["Block"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -17046,7 +22536,7 @@ export interface operations {
                     "application/json": components["schemas"]["CommentVersion"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -17085,7 +22575,7 @@ export interface operations {
                     "application/json": components["schemas"]["Card"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -17121,7 +22611,245 @@ export interface operations {
                     "application/json": components["schemas"]["ListedFile"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listBoardForms: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the board. */
+                boardId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The forms. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardForm"][];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createBoardForm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the board. */
+                boardId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewBoardForm"];
+            };
+        };
+        responses: {
+            /** @description The form, with its token. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardForm"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteBoardForm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the board. */
+                boardId: string;
+                /** @description The identifier of the intake form: a form of the board of the path. 404 for a form of another board. */
+                formId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The form is deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateBoardForm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the board. */
+                boardId: string;
+                /** @description The identifier of the intake form: a form of the board of the path. 404 for a form of another board. */
+                formId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BoardFormPatch"];
+            };
+        };
+        responses: {
+            /** @description The form as it is now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardForm"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    rotateBoardFormToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the board. */
+                boardId: string;
+                /** @description The identifier of the intake form: a form of the board of the path. 404 for a form of another board. */
+                formId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The form, with its new token. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardForm"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    importSpreadsheetCards: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the board. */
+                boardId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["SpreadsheetImportForm"];
+            };
+        };
+        responses: {
+            /** @description The cards that were added. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpreadsheetCardsImported"];
+                };
+            };
+            /** @description The file cannot be read as a spreadsheet, as for `previewSpreadsheet`, or its rows' cards would hold more than 32 MiB together (`spreadsheet_too_large`). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The user runs an import already (`import_running`), or the server as many as it may (`server_imports_busy`). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -17159,7 +22887,41 @@ export interface operations {
                     "application/json": string[];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBoardSnapshot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the board. */
+                boardId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The board, its views, cards and members, what the user may do there, and the people these name. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardSnapshot"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -17198,7 +22960,7 @@ export interface operations {
                     "application/json": components["schemas"]["DeletedItem"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -17232,7 +22994,7 @@ export interface operations {
                     "application/json": components["schemas"]["Block"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -17270,7 +23032,7 @@ export interface operations {
                     "application/json": components["schemas"]["BoardViewWrite"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -17306,7 +23068,7 @@ export interface operations {
                     "application/json": components["schemas"]["Block"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -17343,7 +23105,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -17386,7 +23148,7 @@ export interface operations {
                     "application/json": components["schemas"]["Block"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -17429,7 +23191,7 @@ export interface operations {
                     "application/json": components["schemas"]["CardMovesResult"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -17472,7 +23234,7 @@ export interface operations {
                     "application/json": components["schemas"]["BoardViewWrite"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -17512,7 +23274,7 @@ export interface operations {
                     "application/json": components["schemas"]["BoardViewWrite"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -17548,7 +23310,7 @@ export interface operations {
                     "application/json": components["schemas"]["Block"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -17585,7 +23347,7 @@ export interface operations {
                     "application/json": components["schemas"]["CardWithReactions"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -17626,7 +23388,7 @@ export interface operations {
                     "application/json": components["schemas"]["Card"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -17665,7 +23427,7 @@ export interface operations {
                     "application/json": components["schemas"]["CardEvent"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -17699,7 +23461,7 @@ export interface operations {
                     "application/json": components["schemas"]["BodyVersion"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -17733,7 +23495,7 @@ export interface operations {
                     "application/json": components["schemas"]["KeptBodyVersion"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -17769,7 +23531,7 @@ export interface operations {
                     "application/json": components["schemas"]["BodyVersionContent"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -17805,7 +23567,7 @@ export interface operations {
                     "application/json": components["schemas"]["Card"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -17843,7 +23605,7 @@ export interface operations {
                     "application/json": components["schemas"]["Card"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -17875,7 +23637,7 @@ export interface operations {
                     "application/json": components["schemas"]["CategoryContainers"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -17911,7 +23673,7 @@ export interface operations {
                     "application/json": components["schemas"]["Category"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -17949,7 +23711,7 @@ export interface operations {
                     "application/json": components["schemas"]["Category"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -17981,7 +23743,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -18019,7 +23781,7 @@ export interface operations {
                     "application/json": components["schemas"]["Category"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -18057,7 +23819,7 @@ export interface operations {
                     "application/json": string[];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -18095,7 +23857,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -18129,7 +23891,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -18163,7 +23925,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -18197,7 +23959,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -18233,7 +23995,7 @@ export interface operations {
                     "application/json": string[];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -18247,7 +24009,7 @@ export interface operations {
     listWorkspaceContainers: {
         parameters: {
             query?: {
-                /** @description Only the containers of this kind: `board`, `wiki`, `course` or `diary` (a personal API token reaches no diary). */
+                /** @description Only the containers of this kind: `board`, `wiki`, `course`, `trip` or `diary` (a personal API token reaches no diary). */
                 kind?: string;
                 /** @description Only the containers of this visibility: `open` or `private`. */
                 visibility?: string;
@@ -18274,7 +24036,7 @@ export interface operations {
                     "application/json": components["schemas"]["Container"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -18308,7 +24070,7 @@ export interface operations {
                     "application/json": components["schemas"]["Container"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -18340,7 +24102,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -18378,7 +24140,7 @@ export interface operations {
                     "application/json": components["schemas"]["Container"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -18416,7 +24178,7 @@ export interface operations {
                     "application/octet-stream": string;
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -18452,7 +24214,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -18488,7 +24250,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -18531,7 +24293,7 @@ export interface operations {
                     "application/json": components["schemas"]["CopiedContainerResult"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -18575,7 +24337,7 @@ export interface operations {
                     "application/json": components["schemas"]["ContainersAndBlocks"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -18609,7 +24371,7 @@ export interface operations {
                     "application/json": components["schemas"]["ListedFile"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -18647,7 +24409,7 @@ export interface operations {
                     "application/json": components["schemas"]["UploadedFile"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -18692,14 +24454,14 @@ export interface operations {
                     "application/octet-stream": string;
                 };
             };
-            /** @description Only for a request with `If-None-Match: *`, or with an `If-Modified-Since` that is not before the time of the answer. No body. */
+            /** @description The request's `If-None-Match` matches the file's `ETag` (or is `*`), or `If-None-Match` is absent and `If-Modified-Since` is not before `Last-Modified`. No body. */
             304: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description The request has an `If-Unmodified-Since` before the time of the answer. */
+            /** @description The request has an `If-Unmodified-Since` before `Last-Modified`. */
             412: {
                 headers: {
                     [name: string]: unknown;
@@ -18717,7 +24479,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -18753,7 +24515,7 @@ export interface operations {
                     "application/json": components["schemas"]["FileRecord"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -18789,7 +24551,7 @@ export interface operations {
                     "application/json": components["schemas"]["FileLease"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -18838,7 +24600,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -18874,7 +24636,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -18910,7 +24672,7 @@ export interface operations {
                     "application/json": components["schemas"]["FileVersion"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -18959,7 +24721,47 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getFileVersionDiff: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the board, the wiki, the diary or the course. */
+                containerId: string;
+                /** @description The identifier of the file, as the upload answered it. It is no UUID: an unguessable name that ends in the file's extension. */
+                fileId: string;
+                /** @description The base version number of the file to compare from, as `getFileVersions` lists it. */
+                fromVersion: number;
+                /** @description The target version number of the file to compare to, as `getFileVersions` lists it. */
+                toVersion: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Structured line diff between the two kept versions. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileVersionDiff"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -19031,7 +24833,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -19082,7 +24884,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -19116,7 +24918,7 @@ export interface operations {
                     "application/json": components["schemas"]["ContainerMember"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -19148,7 +24950,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -19186,7 +24988,7 @@ export interface operations {
                     "application/zip": string;
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -19220,7 +25022,7 @@ export interface operations {
                     "application/json": components["schemas"]["ContainerMember"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -19258,7 +25060,7 @@ export interface operations {
                     "application/json": components["schemas"]["ContainerMember"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -19298,7 +25100,7 @@ export interface operations {
                     "application/json": components["schemas"]["ContainerMember"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -19332,7 +25134,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -19366,7 +25168,7 @@ export interface operations {
                     "application/json": components["schemas"]["ContainerPermissions"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -19400,7 +25202,7 @@ export interface operations {
                     "application/json": components["schemas"]["PublicLink"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -19438,7 +25240,7 @@ export interface operations {
                     "application/json": components["schemas"]["PublicLink"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -19472,7 +25274,7 @@ export interface operations {
                     "application/json": components["schemas"]["Container"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -19506,7 +25308,7 @@ export interface operations {
                     "application/json": components["schemas"]["ContainerTeam"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -19544,7 +25346,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -19578,7 +25380,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -19616,7 +25418,7 @@ export interface operations {
                     "application/json": components["schemas"]["UploadOpened"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -19648,7 +25450,7 @@ export interface operations {
                     "application/json": components["schemas"]["Container"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -19684,7 +25486,7 @@ export interface operations {
                     "application/json": components["schemas"]["Container"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -19718,7 +25520,7 @@ export interface operations {
                     "application/json": components["schemas"]["CourseExam"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -19756,7 +25558,7 @@ export interface operations {
                     "application/json": components["schemas"]["CourseExam"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -19790,7 +25592,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -19830,7 +25632,7 @@ export interface operations {
                     "application/json": components["schemas"]["CourseExam"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -19870,7 +25672,7 @@ export interface operations {
                     "application/json": components["schemas"]["MyExamScore"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -19904,7 +25706,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -19940,7 +25742,7 @@ export interface operations {
                     "application/json": components["schemas"]["CourseExam"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -19976,7 +25778,7 @@ export interface operations {
                     "application/json": components["schemas"]["CourseExam"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -20010,7 +25812,7 @@ export interface operations {
                     "application/json": components["schemas"]["CourseMeeting"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -20048,7 +25850,7 @@ export interface operations {
                     "application/json": components["schemas"]["CourseMeeting"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -20082,7 +25884,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -20122,7 +25924,7 @@ export interface operations {
                     "application/json": components["schemas"]["CourseMeeting"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -20164,7 +25966,7 @@ export interface operations {
                     "application/json": components["schemas"]["MeetingAttendance"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -20205,7 +26007,7 @@ export interface operations {
                     "application/json": components["schemas"]["CourseScheduleView"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -20239,7 +26041,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -20279,7 +26081,7 @@ export interface operations {
                     "application/json": components["schemas"]["UnitNote"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -20313,7 +26115,7 @@ export interface operations {
                     "application/json": components["schemas"]["UnitProgress"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -20347,7 +26149,7 @@ export interface operations {
                     "application/json": components["schemas"]["CourseProgressSummary"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -20386,7 +26188,7 @@ export interface operations {
                     "application/json": components["schemas"]["UnitReview"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -20420,7 +26222,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -20463,7 +26265,7 @@ export interface operations {
                     "application/json": components["schemas"]["CompletedUnitReview"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -20500,7 +26302,7 @@ export interface operations {
                     "application/json": components["schemas"]["CourseScheduleView"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -20541,7 +26343,7 @@ export interface operations {
                     "application/json": components["schemas"]["CourseScheduleView"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -20573,7 +26375,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -20614,7 +26416,7 @@ export interface operations {
                     "application/json": components["schemas"]["CourseScheduleView"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -20653,7 +26455,7 @@ export interface operations {
                     "application/json": components["schemas"]["DeletedUnit"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -20687,7 +26489,7 @@ export interface operations {
                     "application/json": components["schemas"]["UnitNode"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -20725,7 +26527,7 @@ export interface operations {
                     "application/json": components["schemas"]["Unit"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -20764,7 +26566,7 @@ export interface operations {
                     "application/json": components["schemas"]["UnitWithReactions"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -20798,7 +26600,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -20838,7 +26640,7 @@ export interface operations {
                     "application/json": components["schemas"]["Unit"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -20874,7 +26676,7 @@ export interface operations {
                     "application/json": components["schemas"]["BodyVersion"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -20910,7 +26712,7 @@ export interface operations {
                     "application/json": components["schemas"]["KeptBodyVersion"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -20948,7 +26750,7 @@ export interface operations {
                     "application/json": components["schemas"]["BodyVersionContent"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -20986,7 +26788,7 @@ export interface operations {
                     "application/json": components["schemas"]["Unit"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -21022,7 +26824,7 @@ export interface operations {
                     "application/json": components["schemas"]["CommentWithReactions"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -21062,7 +26864,7 @@ export interface operations {
                     "application/json": components["schemas"]["Block"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -21098,7 +26900,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -21140,7 +26942,7 @@ export interface operations {
                     "application/json": components["schemas"]["Block"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -21178,7 +26980,7 @@ export interface operations {
                     "application/json": components["schemas"]["Block"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -21216,7 +27018,7 @@ export interface operations {
                     "application/json": components["schemas"]["CommentVersion"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -21256,7 +27058,7 @@ export interface operations {
                     "application/json": components["schemas"]["Unit"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -21295,7 +27097,7 @@ export interface operations {
                     "application/json": components["schemas"]["UnitNote"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -21335,7 +27137,7 @@ export interface operations {
                     "application/json": components["schemas"]["UnitNote"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -21375,7 +27177,7 @@ export interface operations {
                     "application/json": components["schemas"]["UnitProgress"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -21411,7 +27213,7 @@ export interface operations {
                     "application/json": components["schemas"]["Unit"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -21454,7 +27256,7 @@ export interface operations {
                     "application/json": components["schemas"]["UnitReview"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -21494,7 +27296,7 @@ export interface operations {
                     "application/json": components["schemas"]["UnitProgress"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -21526,7 +27328,7 @@ export interface operations {
                     "application/json": components["schemas"]["Container"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -21571,7 +27373,7 @@ export interface operations {
                     "application/json": components["schemas"]["Container"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -21610,7 +27412,7 @@ export interface operations {
                     "application/json": components["schemas"]["DiaryDay"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -21646,7 +27448,7 @@ export interface operations {
                     "application/json": components["schemas"]["DiaryEntry"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -21693,7 +27495,7 @@ export interface operations {
                     "application/json": components["schemas"]["DiaryEntry"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -21729,7 +27531,7 @@ export interface operations {
                     "application/json": components["schemas"]["DiaryEntry"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -21763,7 +27565,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -21803,7 +27605,7 @@ export interface operations {
                     "application/json": components["schemas"]["DiaryEntry"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -21839,7 +27641,7 @@ export interface operations {
                     "application/json": components["schemas"]["BodyVersion"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -21875,7 +27677,7 @@ export interface operations {
                     "application/json": components["schemas"]["KeptBodyVersion"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -21913,7 +27715,7 @@ export interface operations {
                     "application/json": components["schemas"]["BodyVersionContent"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -21951,7 +27753,7 @@ export interface operations {
                     "application/json": components["schemas"]["DiaryEntry"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -21987,7 +27789,7 @@ export interface operations {
                     "application/json": components["schemas"]["DiaryEntry"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -22021,7 +27823,7 @@ export interface operations {
                     "application/json": components["schemas"]["DiaryRun"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -22060,7 +27862,39 @@ export interface operations {
                     "application/json": components["schemas"]["DeletedDiaryEntry"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getWorkspaceEntry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The people, the sidebar and the containers. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceEntry"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -22094,7 +27928,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -22126,7 +27960,7 @@ export interface operations {
                     "application/json": components["schemas"]["Favorite"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -22158,7 +27992,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -22190,7 +28024,46 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getWorkspaceGraph: {
+        parameters: {
+            query?: {
+                /** @description The kinds of node the graph shows, separated by commas: `board`, `card`, `wiki`, `page`, `course` and `unit`. Left out or empty, every kind. Any other word is refused (400). */
+                kinds?: string;
+                /** @description Centers the graph on this board, wiki or course: what is on it, and what links with that. 404 unless it is one of the workspace the user reads, of the kinds asked for: a diary, a container in the trash or of another workspace, one the user does not read and an identifier of nothing are answered alike. */
+                containerId?: string;
+                /** @description The most nodes the graph has, from 1 to 500; left out, 250. Any other value is refused (400). */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The graph. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceGraph"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -22226,7 +28099,7 @@ export interface operations {
                     "application/json": components["schemas"]["Workspace"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -22258,7 +28131,7 @@ export interface operations {
                     "application/json": components["schemas"]["Invitation"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -22294,7 +28167,7 @@ export interface operations {
                     "application/json": components["schemas"]["Invitation"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -22328,7 +28201,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -22360,7 +28233,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -22395,7 +28268,7 @@ export interface operations {
                     "application/json": components["schemas"]["TodayReviewItem"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -22430,7 +28303,7 @@ export interface operations {
                     "application/json": components["schemas"]["WorkspaceLearningToday"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -22462,7 +28335,7 @@ export interface operations {
                     "application/json": components["schemas"]["WorkspaceMember"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -22500,7 +28373,7 @@ export interface operations {
                     "application/json": components["schemas"]["WorkspaceMember"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -22532,7 +28405,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -22569,7 +28442,7 @@ export interface operations {
                     "application/json": components["schemas"]["WelcomeBoard"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -22601,7 +28474,7 @@ export interface operations {
                     "application/json": components["schemas"]["WorkspaceOverview"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -22637,7 +28510,7 @@ export interface operations {
                     "application/json": components["schemas"]["LinkedBlock"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -22672,7 +28545,7 @@ export interface operations {
                     "application/json": components["schemas"]["LinkedBlock"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -22711,7 +28584,7 @@ export interface operations {
                     "application/json": components["schemas"]["LinkedBlock"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -22727,7 +28600,7 @@ export interface operations {
             query?: {
                 /** @description The words to find, or `#12` (`#00012` normalized to `12`) to match cards by their number across readable boards, at most 200 characters. Without it nothing is found. */
                 q?: string;
-                /** @description The kind of thing to find: `card`, `page`, `entry` or `unit`. Left out, every kind. Anything else is 400. */
+                /** @description The kind of thing to find: `card`, `page`, `entry`, `unit` or `trip`. Left out, every kind. Anything else is 400. */
                 kind?: string;
                 /** @description How many hits to answer with at most, from 1 to 50; 20 if left out. */
                 limit?: number;
@@ -22750,7 +28623,7 @@ export interface operations {
                     "application/json": components["schemas"]["SearchHit"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -22786,7 +28659,7 @@ export interface operations {
                     "application/json": components["schemas"]["Subscription"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -22820,7 +28693,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -22854,7 +28727,7 @@ export interface operations {
                     "application/json": components["schemas"]["Subscription"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -22886,7 +28759,7 @@ export interface operations {
                     "application/json": components["schemas"]["Team"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -22922,7 +28795,7 @@ export interface operations {
                     "application/json": components["schemas"]["Team"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -22956,7 +28829,7 @@ export interface operations {
                     "application/json": components["schemas"]["Team"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -22994,7 +28867,7 @@ export interface operations {
                     "application/json": components["schemas"]["Team"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -23026,7 +28899,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -23060,7 +28933,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -23094,7 +28967,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -23129,7 +29002,7 @@ export interface operations {
                     "application/json": components["schemas"]["Container"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -23164,7 +29037,7 @@ export interface operations {
                     "application/json": components["schemas"]["WorkspaceToday"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -23201,7 +29074,1762 @@ export interface operations {
                     "application/json": components["schemas"]["DeletedItem"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listTrips: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Trips in the workspace. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Container"][];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createTrip: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewTrip"];
+            };
+        };
+        responses: {
+            /** @description Created trip container. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Container"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    importTripXlsx: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["ImportTripXlsxForm"];
+            };
+        };
+        responses: {
+            /** @description Imported trip container and row counts. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripImportResult"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getTrip: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the trip: a container of the `kind` `trip`. A container of another kind is 404, as an identifier of nothing is. */
+                tripId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Full 4-tab trip snapshot. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripSnapshot"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listTripBookings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the trip: a container of the `kind` `trip`. A container of another kind is 404, as an identifier of nothing is. */
+                tripId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Trip bookings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripBooking"][];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createTripBooking: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the trip: a container of the `kind` `trip`. A container of another kind is 404, as an identifier of nothing is. */
+                tripId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewTripBooking"];
+            };
+        };
+        responses: {
+            /** @description Created booking. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripBooking"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteTripBooking: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the trip: a container of the `kind` `trip`. A container of another kind is 404, as an identifier of nothing is. */
+                tripId: string;
+                /** @description The identifier of the booking belonging to the trip of the path. */
+                bookingId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Booking deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    patchTripBooking: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the trip: a container of the `kind` `trip`. A container of another kind is 404, as an identifier of nothing is. */
+                tripId: string;
+                /** @description The identifier of the booking belonging to the trip of the path. */
+                bookingId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TripBookingPatch"];
+            };
+        };
+        responses: {
+            /** @description Updated booking. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripBooking"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listTripContacts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the trip: a container of the `kind` `trip`. A container of another kind is 404, as an identifier of nothing is. */
+                tripId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Emergency contacts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripContact"][];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createTripContact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the trip: a container of the `kind` `trip`. A container of another kind is 404, as an identifier of nothing is. */
+                tripId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewTripContact"];
+            };
+        };
+        responses: {
+            /** @description Created contact. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripContact"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteTripContact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the trip: a container of the `kind` `trip`. A container of another kind is 404, as an identifier of nothing is. */
+                tripId: string;
+                /** @description The identifier of the emergency contact belonging to the trip of the path. */
+                contactId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Contact deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    patchTripContact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the trip: a container of the `kind` `trip`. A container of another kind is 404, as an identifier of nothing is. */
+                tripId: string;
+                /** @description The identifier of the emergency contact belonging to the trip of the path. */
+                contactId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TripContactPatch"];
+            };
+        };
+        responses: {
+            /** @description Updated contact. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripContact"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    shiftTripDay: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the trip: a container of the `kind` `trip`. A container of another kind is 404, as an identifier of nothing is. */
+                tripId: string;
+                /** @description Calendar date (`YYYY-MM-DD`) whose stops will be ripple-shifted. */
+                dayDate: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TripDayShiftRequest"];
+            };
+        };
+        responses: {
+            /** @description Shifted stops. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripDayShiftResult"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listTripExpenses: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the trip: a container of the `kind` `trip`. A container of another kind is 404, as an identifier of nothing is. */
+                tripId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Trip expenses. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripExpense"][];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createTripExpense: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the trip: a container of the `kind` `trip`. A container of another kind is 404, as an identifier of nothing is. */
+                tripId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewTripExpense"];
+            };
+        };
+        responses: {
+            /** @description Created expense. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripExpense"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteTripExpense: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the trip: a container of the `kind` `trip`. A container of another kind is 404, as an identifier of nothing is. */
+                tripId: string;
+                /** @description The identifier of the expense belonging to the trip of the path. */
+                expenseId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Expense deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    patchTripExpense: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the trip: a container of the `kind` `trip`. A container of another kind is 404, as an identifier of nothing is. */
+                tripId: string;
+                /** @description The identifier of the expense belonging to the trip of the path. */
+                expenseId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TripExpensePatch"];
+            };
+        };
+        responses: {
+            /** @description Updated expense. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripExpense"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    exportTripGeoJson: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the trip: a container of the `kind` `trip`. A container of another kind is 404, as an identifier of nothing is. */
+                tripId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description RFC 7946 GeoJSON FeatureCollection. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/geo+json": string;
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    exportTripGpx: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the trip: a container of the `kind` `trip`. A container of another kind is 404, as an identifier of nothing is. */
+                tripId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description GPX 1.1 document. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/gpx+xml": string;
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    exportTripIcs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the trip: a container of the `kind` `trip`. A container of another kind is 404, as an identifier of nothing is. */
+                tripId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description RFC 5545 iCalendar document. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/calendar; charset=utf-8": string;
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    computeTripRoute: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the trip: a container of the `kind` `trip`. A container of another kind is 404, as an identifier of nothing is. */
+                tripId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TripComputeRouteRequest"];
+            };
+        };
+        responses: {
+            /** @description Computed or estimated travel leg. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripComputeRouteResponse"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    parseTripLocation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the trip: a container of the `kind` `trip`. A container of another kind is 404, as an identifier of nothing is. */
+                tripId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TripLocationParseRequest"];
+            };
+        };
+        responses: {
+            /** @description Extracted coordinates and source syntax. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripParsedLocation"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    searchTripPlaces: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the trip: a container of the `kind` `trip`. A container of another kind is 404, as an identifier of nothing is. */
+                tripId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TripPlacesSearchRequest"];
+            };
+        };
+        responses: {
+            /** @description Matching place candidates. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripPlacesSearchResponse"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getTripStaticMap: {
+        parameters: {
+            query?: {
+                /** @description Optional calendar date (`YYYY-MM-DD`) to restrict rendered markers and polylines to a single day. */
+                day?: string;
+                /** @description Image width in pixels (64-640, default 640). */
+                width?: number;
+                /** @description Image height in pixels (64-640, default 360). */
+                height?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the trip: a container of the `kind` `trip`. A container of another kind is 404, as an identifier of nothing is. */
+                tripId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Static map PNG image. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listTripPackingItems: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the trip: a container of the `kind` `trip`. A container of another kind is 404, as an identifier of nothing is. */
+                tripId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Packing checklist items. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripPackingItem"][];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createTripPackingItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the trip: a container of the `kind` `trip`. A container of another kind is 404, as an identifier of nothing is. */
+                tripId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewTripPackingItem"];
+            };
+        };
+        responses: {
+            /** @description Created packing item. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripPackingItem"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteTripPackingItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the trip: a container of the `kind` `trip`. A container of another kind is 404, as an identifier of nothing is. */
+                tripId: string;
+                /** @description The identifier of the packing item belonging to the trip of the path. */
+                itemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Packing item deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    patchTripPackingItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the trip: a container of the `kind` `trip`. A container of another kind is 404, as an identifier of nothing is. */
+                tripId: string;
+                /** @description The identifier of the packing item belonging to the trip of the path. */
+                itemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TripPackingItemPatch"];
+            };
+        };
+        responses: {
+            /** @description Updated packing item. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripPackingItem"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    putTripSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the trip: a container of the `kind` `trip`. A container of another kind is 404, as an identifier of nothing is. */
+                tripId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TripSettingsUpdate"];
+            };
+        };
+        responses: {
+            /** @description Updated trip settings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripSettings"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getTripSettlement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the trip: a container of the `kind` `trip`. A container of another kind is 404, as an identifier of nothing is. */
+                tripId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Computed settlement summary. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripSettlementSummary"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listTripStops: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the trip: a container of the `kind` `trip`. A container of another kind is 404, as an identifier of nothing is. */
+                tripId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Itinerary stops. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripStop"][];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createTripStop: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the trip: a container of the `kind` `trip`. A container of another kind is 404, as an identifier of nothing is. */
+                tripId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewTripStop"];
+            };
+        };
+        responses: {
+            /** @description Created itinerary stop. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripStop"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteTripStop: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the trip: a container of the `kind` `trip`. A container of another kind is 404, as an identifier of nothing is. */
+                tripId: string;
+                /** @description The identifier of the itinerary stop belonging to the trip of the path. */
+                stopId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Itinerary stop deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    patchTripStop: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the trip: a container of the `kind` `trip`. A container of another kind is 404, as an identifier of nothing is. */
+                tripId: string;
+                /** @description The identifier of the itinerary stop belonging to the trip of the path. */
+                stopId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TripStopPatch"];
+            };
+        };
+        responses: {
+            /** @description Updated itinerary stop. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripStop"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    demoteTripStop: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the trip: a container of the `kind` `trip`. A container of another kind is 404, as an identifier of nothing is. */
+                tripId: string;
+                /** @description The identifier of the itinerary stop belonging to the trip of the path. */
+                stopId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TripStopDemoteRequest"];
+            };
+        };
+        responses: {
+            /** @description Created wishlist item. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripWishlistItem"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listTripTasks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the trip: a container of the `kind` `trip`. A container of another kind is 404, as an identifier of nothing is. */
+                tripId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pre-departure tasks. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripTask"][];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createTripTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the trip: a container of the `kind` `trip`. A container of another kind is 404, as an identifier of nothing is. */
+                tripId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewTripTask"];
+            };
+        };
+        responses: {
+            /** @description Created task. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripTask"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteTripTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the trip: a container of the `kind` `trip`. A container of another kind is 404, as an identifier of nothing is. */
+                tripId: string;
+                /** @description The identifier of the pre-departure task belonging to the trip of the path. */
+                taskId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Task deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    patchTripTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the trip: a container of the `kind` `trip`. A container of another kind is 404, as an identifier of nothing is. */
+                tripId: string;
+                /** @description The identifier of the pre-departure task belonging to the trip of the path. */
+                taskId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TripTaskPatch"];
+            };
+        };
+        responses: {
+            /** @description Updated task. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripTask"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listTripTravelers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the trip: a container of the `kind` `trip`. A container of another kind is 404, as an identifier of nothing is. */
+                tripId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Trip travelers. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripTraveler"][];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createTripTraveler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the trip: a container of the `kind` `trip`. A container of another kind is 404, as an identifier of nothing is. */
+                tripId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewTripTraveler"];
+            };
+        };
+        responses: {
+            /** @description Created traveler. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripTraveler"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteTripTraveler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the trip: a container of the `kind` `trip`. A container of another kind is 404, as an identifier of nothing is. */
+                tripId: string;
+                /** @description The identifier of the traveler belonging to the trip of the path. */
+                travelerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Traveler removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    patchTripTraveler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the trip: a container of the `kind` `trip`. A container of another kind is 404, as an identifier of nothing is. */
+                tripId: string;
+                /** @description The identifier of the traveler belonging to the trip of the path. */
+                travelerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TripTravelerPatch"];
+            };
+        };
+        responses: {
+            /** @description Updated traveler. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripTraveler"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listTripWishlist: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the trip: a container of the `kind` `trip`. A container of another kind is 404, as an identifier of nothing is. */
+                tripId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Plan B wishlist items. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripWishlistItem"][];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createTripWishlistItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the trip: a container of the `kind` `trip`. A container of another kind is 404, as an identifier of nothing is. */
+                tripId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewTripWishlistItem"];
+            };
+        };
+        responses: {
+            /** @description Created wishlist item. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripWishlistItem"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteTripWishlistItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the trip: a container of the `kind` `trip`. A container of another kind is 404, as an identifier of nothing is. */
+                tripId: string;
+                /** @description The identifier of the Plan B wishlist item belonging to the trip of the path. */
+                itemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Wishlist item deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    patchTripWishlistItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the trip: a container of the `kind` `trip`. A container of another kind is 404, as an identifier of nothing is. */
+                tripId: string;
+                /** @description The identifier of the Plan B wishlist item belonging to the trip of the path. */
+                itemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TripWishlistItemPatch"];
+            };
+        };
+        responses: {
+            /** @description Updated wishlist item. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripWishlistItem"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    promoteTripWishlistItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the trip: a container of the `kind` `trip`. A container of another kind is 404, as an identifier of nothing is. */
+                tripId: string;
+                /** @description The identifier of the Plan B wishlist item belonging to the trip of the path. */
+                itemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TripWishlistPromoteRequest"];
+            };
+        };
+        responses: {
+            /** @description Promoted itinerary stop. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripStop"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -23235,7 +30863,7 @@ export interface operations {
                     "application/json": components["schemas"]["UploadState"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -23267,7 +30895,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -23301,7 +30929,7 @@ export interface operations {
                     "application/json": components["schemas"]["UploadedFile"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -23342,7 +30970,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -23377,7 +31005,7 @@ export interface operations {
                     "application/json": components["schemas"]["User"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -23413,7 +31041,7 @@ export interface operations {
                     "application/json": components["schemas"]["User"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -23447,7 +31075,7 @@ export interface operations {
                     "application/json": components["schemas"]["User"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -23479,7 +31107,7 @@ export interface operations {
                     "application/json": components["schemas"]["Container"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -23515,7 +31143,7 @@ export interface operations {
                     "application/json": components["schemas"]["Container"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -23549,7 +31177,7 @@ export interface operations {
                     "application/json": components["schemas"]["PageNode"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -23587,7 +31215,54 @@ export interface operations {
                     "application/json": components["schemas"]["Page"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    importPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the wiki: a board of the `kind` `wiki`. A board of another kind is 404, as an identifier of nothing is. */
+                wikiId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["ImportPageForm"];
+            };
+        };
+        responses: {
+            /** @description The page that was made from the document. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page"];
+                };
+            };
+            /** @description The uploaded document cannot be processed (`document_encrypted`, `document_unsupported`, or `document_unreadable`). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -23626,7 +31301,7 @@ export interface operations {
                     "application/json": components["schemas"]["PageWithReactions"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -23660,7 +31335,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -23700,7 +31375,7 @@ export interface operations {
                     "application/json": components["schemas"]["Page"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -23736,7 +31411,7 @@ export interface operations {
                     "application/json": components["schemas"]["BodyVersion"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -23772,7 +31447,7 @@ export interface operations {
                     "application/json": components["schemas"]["KeptBodyVersion"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -23810,7 +31485,7 @@ export interface operations {
                     "application/json": components["schemas"]["BodyVersionContent"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -23848,7 +31523,7 @@ export interface operations {
                     "application/json": components["schemas"]["Page"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -23884,7 +31559,7 @@ export interface operations {
                     "application/json": components["schemas"]["CommentWithReactions"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -23924,7 +31599,7 @@ export interface operations {
                     "application/json": components["schemas"]["Block"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -23960,7 +31635,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -24002,7 +31677,7 @@ export interface operations {
                     "application/json": components["schemas"]["Block"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -24040,7 +31715,7 @@ export interface operations {
                     "application/json": components["schemas"]["Block"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -24078,7 +31753,7 @@ export interface operations {
                     "application/json": components["schemas"]["CommentVersion"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -24118,7 +31793,7 @@ export interface operations {
                     "application/json": components["schemas"]["Page"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -24158,7 +31833,7 @@ export interface operations {
                     "application/json": components["schemas"]["Page"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -24194,7 +31869,7 @@ export interface operations {
                     "application/json": components["schemas"]["Page"];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -24233,7 +31908,7 @@ export interface operations {
                     "application/json": components["schemas"]["DeletedPage"][];
                 };
             };
-            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
                 headers: {
                     [name: string]: unknown;

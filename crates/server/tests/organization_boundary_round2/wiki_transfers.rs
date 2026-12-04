@@ -8,13 +8,12 @@ use fvoci_model::{
 };
 use fvoci_model::{DuplicateAs, PublicContainers};
 use fvoci_server::app::Device;
-use fvoci_store::{BlockFilter, DbType};
+use fvoci_store::BlockFilter;
 
 use serde_json::json;
 use tokio::io::AsyncReadExt as _;
 
 use super::common::{ROOT_WORKSPACE_ID, ROOT_WS};
-use super::db_type_of_the_tests;
 use super::media::Scene;
 use super::transfers::import_bytes;
 
@@ -48,9 +47,6 @@ pub(super) async fn b_wiki(scene: &Scene) -> (Container, String) {
 
 #[tokio::test]
 async fn a_wiki_is_copied_by_its_own_organization_and_into_none_other() {
-    if db_type_of_the_tests() != DbType::Postgres {
-        return;
-    }
     let scene = Scene::new(None).await;
     let (wiki, page) = b_wiki(&scene).await;
     let boards_now = async || {
@@ -128,9 +124,6 @@ async fn a_wiki_is_copied_by_its_own_organization_and_into_none_other() {
 
 #[tokio::test]
 async fn a_wiki_of_another_organization_is_imported_with_ids_of_its_own_naming_nothing_there() {
-    if db_type_of_the_tests() != DbType::Postgres {
-        return;
-    }
     let scene = Scene::new(None).await;
     let (wiki, page) = b_wiki(&scene).await;
     // B's page names B's card, which is no block of the archive.

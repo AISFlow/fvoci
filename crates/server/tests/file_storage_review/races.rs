@@ -23,12 +23,9 @@ async fn an_overlapping_worker_without_the_lock_of_the_server_does_not_run() {
 
     // The second process: its own pool, and no lock of the server.
     let settings = ts.app.settings().clone();
-    let independent = Store::connect(
-        ts.app.store().db_type(),
-        &settings.config().database_connection,
-    )
-    .await
-    .expect("an independent worker's pool");
+    let independent = Store::connect(&settings.config().database_connection)
+        .await
+        .expect("an independent worker's pool");
     let second = App::new(settings, independent.clone(), ts.app.files().clone())
         .expect("an independent application");
     assert!(!second.holds_server_lock());

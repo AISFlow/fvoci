@@ -14,8 +14,8 @@ export const LongName: Story = { args: { populated: true, long: true } };
 export const FieldErrors: Story = {
   args: { populated: true, invalid: true },
   play: async ({ canvasElement }) => {
-    await expect(canvasElement.querySelectorAll('[role="alert"]')).toHaveLength(4);
-    await expect(canvasElement.querySelectorAll('[aria-invalid="true"]')).toHaveLength(4);
+    await expect(canvasElement.querySelectorAll('[role="alert"]')).toHaveLength(3);
+    await expect(canvasElement.querySelectorAll('[aria-invalid="true"]')).toHaveLength(3);
   },
 };
 export const Submitting: Story = { args: { populated: true, busy: true } };

@@ -3,16 +3,16 @@
 use std::time::Duration;
 
 use fvoci_model::{Block, BlockPatch, BlockType, Body, BodyChange, FileRecord, new_id};
-use fvoci_store::DbType;
 use serde_json::json;
 use sqlx::PgConnection;
 
 use crate::common;
 
-/// A trigger in this test's schema pauses the purge after its statement's snapshot,
-/// while its row lock still lets a new image's FOR KEY SHARE through.
+/// A trigger in this test's database, which the owner of its tables puts there, pauses
+/// the purge after its statement's snapshot, while its row lock still lets a new
+/// image's FOR KEY SHARE through.
 async fn pause_marking(test: &common::TestStore) -> (PgConnection, i64) {
-    let mut gate = common::connect_past_the_store(&test.database_connection()).await;
+    let mut gate = common::connect_past_the_store(&test.owner_database_connection()).await;
     let key: i64 = sqlx::query_scalar("SELECT pg_backend_pid()::bigint")
         .fetch_one(&mut gate)
         .await
@@ -106,18 +106,8 @@ async fn a_new_image_survives_a_purge_that_saw_no_reference() {
         ..BlockPatch::default()
     };
     let system = test.system();
-    if common::db_type() == DbType::Postgres {
-        race_with_mark(&test, &live.id, &patch, &user).await;
-    } else {
-        // SQLite's single writer orders these transactions; it has no stale snapshot.
-        system
-            .purge_trash(i64::MAX)
-            .await
-            .expect("the purge commits");
-        test.patch_block(&live.id, &patch, &user)
-            .await
-            .expect("the image is shown");
-    }
+    race_with_mark(&test, &live.id, &patch, &user).await;
+
     assert_eq!(
         test.get_block(&live.id).await.expect("the live card").body,
         Some(body)

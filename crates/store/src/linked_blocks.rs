@@ -11,14 +11,14 @@ use fvoci_model::{Block, BlockType};
 
 use crate::Store;
 use crate::blocks::Paging;
-use crate::db::{Dialect, Id, Row, Scope, Sql};
+use crate::db::{Id, Row, Scope, Sql};
 use crate::error::StoreError;
 
 /// The columns of a block as a reference shows it ([`shown_block`]): without its body.
 const SHOWN_COLUMNS: &str = "id, container_id, parent_id, type, title, fields, updated_at, number";
 
 /// How many identifiers one statement is asked about: well under the parameters a
-/// statement of either database takes.
+/// statement of PostgreSQL takes.
 const ASKED_AT_ONCE: usize = 500;
 
 /// The block of a row read with [`SHOWN_COLUMNS`]: what it is, where it is and what it
@@ -39,7 +39,7 @@ fn shown_block(row: &Row) -> Result<Block, StoreError> {
 
 /// Starts the query for the cards, pages and units on the containers of `container_ids`,
 /// of which there is at least one, without their bodies. Uses literal `type IN (...)`
-/// so both databases can match the partial index `blocks_container_titled_updated_at_idx`.
+/// so the database can match the partial index `blocks_container_titled_updated_at_idx`.
 fn select_named_on(scope: &Scope<'_>, columns: &'static str, container_ids: &[&str]) -> Sql {
     let mut sql = scope.sql(["SELECT ", columns, " FROM blocks WHERE container_id IN ("]);
     sql.bind_list(container_ids.iter().map(|id| Id(id)))
@@ -54,15 +54,14 @@ fn push_not_template(sql: &mut Sql, scope: &Scope<'_>) {
         .push(&scope.json_is_not_true("fields", fvoci_model::TEMPLATE_FIELD));
 }
 
-/// Appends an ASCII case-insensitive literal substring filter (`instr`/`strpos`, never
-/// `LIKE`, so `%` and `_` are ordinary characters) on `title`.
-fn push_ascii_title_holds(sql: &mut Sql, dialect: Dialect, word: &str) {
-    let prefix = match dialect {
-        Dialect::Sqlite => " AND instr(lower(title), ",
-        Dialect::Postgres => " AND strpos(lower(title COLLATE \"C\"), ",
-    };
-    sql.push_bind(prefix, word.to_ascii_lowercase())
-        .push(") > 0");
+/// Appends an ASCII case-insensitive literal substring filter (`strpos`, never `LIKE`,
+/// so `%` and `_` are ordinary characters) on `title`.
+fn push_ascii_title_holds(sql: &mut Sql, word: &str) {
+    sql.push_bind(
+        " AND strpos(lower(title COLLATE \"C\"), ",
+        word.to_ascii_lowercase(),
+    )
+    .push(") > 0");
 }
 
 /// Whether the title has every word of `words` in it, which are in lower case, whatever
@@ -217,12 +216,11 @@ impl Store {
         }
         let sql_limit = i64::try_from(limit).unwrap_or(i64::MAX);
         self.with_conn(async |scope| {
-            let dialect = scope.dialect();
             if unicode_words.is_empty() {
                 let mut sql = select_named_on(scope, SHOWN_COLUMNS, container_ids);
                 push_not_template(&mut sql, scope);
                 for word in &sql_words {
-                    push_ascii_title_holds(&mut sql, dialect, word);
+                    push_ascii_title_holds(&mut sql, word);
                 }
                 sql.push(" ORDER BY updated_at DESC, id")
                     .push_bind(" LIMIT ", sql_limit);
@@ -234,14 +232,14 @@ impl Store {
                     .collect();
             }
 
-            // Fallback when the query includes non-ASCII cased letters (which SQLite's
-            // built-in `lower()` does not fold): still push `isTemplate` and ASCII/caseless
+            // Fallback when the query includes non-ASCII cased letters (which `lower()`
+            // under the collation `C` does not fold): still push `isTemplate` and ASCII/caseless
             // words into SQL and scan only `(id, title)` without deserializing 64 KB
             // `fields` on non-matching rows, then load `SHOWN_COLUMNS` for matched IDs.
             let mut candidates = select_named_on(scope, "id, title", container_ids);
             push_not_template(&mut candidates, scope);
             for word in &sql_words {
-                push_ascii_title_holds(&mut candidates, dialect, word);
+                push_ascii_title_holds(&mut candidates, word);
             }
             candidates.push(" ORDER BY updated_at DESC, id");
             let mut matched_ids = Vec::with_capacity(limit);

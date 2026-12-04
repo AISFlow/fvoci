@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use fvoci_model::{AuditAction, Session, WorkspaceRole, new_id};
 use fvoci_store::{
-    AuditPlace, CarriedOver, CarryOver, CarryOverRefusal, DbType, FlowPurpose, HeldSignIn,
-    Identity, LoginFlow, Paging, Store, StoredProvider, Tenant,
+    AuditPlace, CarriedOver, CarryOver, CarryOverRefusal, FlowPurpose, HeldSignIn, Identity,
+    LoginFlow, Paging, Store, StoredProvider, Tenant,
 };
 
 use crate::common;
@@ -370,9 +370,6 @@ async fn a_held_sign_in_is_carried_over_to_a_guests_account() {
 /// use): nothing is carried over. PostgreSQL alone holds two organizations.
 #[tokio::test]
 async fn a_guest_of_another_organization_carries_nothing_over() {
-    if common::db_type() != DbType::Postgres {
-        return;
-    }
     let test = common::setup().await;
     let (new, _) = moved(&test).await;
     let nobodys = test.scoped(Tenant::Unset);
@@ -616,7 +613,7 @@ async fn an_identity_that_is_the_accounts_already_is_left_as_it_is() {
 }
 
 /// A sign-in to carry over starts only for a held sign-in that is there, the held
-/// sign-ins that ended go with the sign-ins that ended, and on PostgreSQL another
+/// sign-ins that ended go with the sign-ins that ended, and another
 /// organization neither reads nor takes what is held for this one.
 #[tokio::test]
 async fn a_held_sign_in_is_its_organizations_and_goes_when_it_ended() {
@@ -642,15 +639,14 @@ async fn a_held_sign_in_is_its_organizations_and_goes_when_it_ended() {
     test.create_oidc_login_flow(&flow(&asked.held_hash))
         .await
         .expect("a sign-in to carry over is stored");
-    if common::db_type() == DbType::Postgres {
-        let (other_org, _) = common::organization(&test.scoped(Tenant::Unset), "other").await;
-        let theirs = test.for_org(&other_org).expect("an identifier");
-        let soon = asked.created_at + SOON;
-        let read = theirs.oidc_held_sign_in(&asked.held_hash, soon).await;
-        let taken = theirs.take_oidc_held_sign_in(&asked.held_hash, soon).await;
-        assert_eq!(read.expect("asked"), None, "not another organization's");
-        assert_eq!(taken.expect("asked"), None, "nor theirs to take");
-    }
+    let (other_org, _) = common::organization(&test.scoped(Tenant::Unset), "other").await;
+    let theirs = test.for_org(&other_org).expect("an identifier");
+    let soon = asked.created_at + SOON;
+    let read = theirs.oidc_held_sign_in(&asked.held_hash, soon).await;
+    let taken = theirs.take_oidc_held_sign_in(&asked.held_hash, soon).await;
+    assert_eq!(read.expect("asked"), None, "not another organization's");
+    assert_eq!(taken.expect("asked"), None, "nor theirs to take");
+
     let still = test
         .count_rows("oidc_held_sign_ins")
         .await

@@ -12,6 +12,8 @@
   that does not let cards repeat yet, holds the board's settings that do.
 -->
 <script lang="ts">
+  import RepeatIcon from '@lucide/svelte/icons/repeat';
+
   import ActionMenu from '$lib/components/menu/ActionMenu.svelte';
   import type { MenuAction } from '$lib/components/menu/actions.ts';
   import { PropertyValue, type PropertyUser } from '$lib/components/properties/index.ts';
@@ -19,11 +21,13 @@
   import ReverseRelations from '$lib/components/properties/kinds/ReverseRelations.svelte';
   import { m } from '$lib/i18n/paraglide/messages.js';
   import RecurrenceFields from '$lib/components/recurrence/RecurrenceFields.svelte';
+  import { recurrenceText } from '$lib/components/recurrence/recurrence-text.ts';
   import BoardDueRules from '$lib/components/board-rules/BoardDueRules.svelte';
   import { overlayPresentation } from '$lib/layout/presentation.ts';
   import { page } from '$lib/layout/room.svelte.ts';
   import { orderingRelations } from '$lib/logic/gantt.ts';
   import { SELECTABLE_PROPERTY_TYPES } from '$lib/logic/properties.ts';
+  import { dueDateOf } from '$lib/logic/recurrence-dates.ts';
   import { boardLetsCardsRepeat, duePropertyOf, type Recurrence } from '$lib/logic/recurrence.ts';
   import {
     cardRecurrence,
@@ -70,6 +74,10 @@
   const presentation = $derived(overlayPresentation(page.stage));
   /** The property the card is due by, whose picker says how it repeats. */
   const dueId = $derived(board.board ? duePropertyOf(board.board)?.id : undefined);
+  const dueDate = $derived(
+    dueId ? dueDateOf(card.fields.properties[dueId], workspace.regional.timeZone) : undefined,
+  );
+  const repeats = $derived(cardRecurrence(card));
   const repeatable = $derived(board.board ? boardLetsCardsRepeat(board.board) : false);
 
   function setRecurrence(recurrence: Recurrence | undefined): void {
@@ -99,11 +107,7 @@
 </script>
 
 {#snippet repeatFields()}
-  <RecurrenceFields
-    recurrence={cardRecurrence(card)}
-    allowed={repeatable}
-    onChange={setRecurrence}
-  />
+  <RecurrenceFields recurrence={repeats} allowed={repeatable} {dueDate} onChange={setRecurrence} />
   {#if !repeatable && board.canManageProperties && board.board && !board.board.isTemplate}
     <!-- The board's settings that let it, for who may set them. -->
     <BoardDueRules
@@ -165,6 +169,15 @@
             onDeleteOption={options.onDeleteOption}
             dateExtra={template.id === dueId ? repeatFields : undefined}
           />
+          {#if template.id === dueId && repeats}
+            <p
+              class="flex items-center gap-1 px-2 pb-1 text-xs text-muted-foreground"
+              data-testid="card-recurrence-summary"
+            >
+              <RepeatIcon class="size-3 shrink-0" aria-hidden="true" />
+              <span>{recurrenceText(repeats, dueDate)}</span>
+            </p>
+          {/if}
           {#if template.type === 'relation'}
             <ReverseRelations
               referrers={referrersOf(board.cardsById.values(), template.id, card.id)}

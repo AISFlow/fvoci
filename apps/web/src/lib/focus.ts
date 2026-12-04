@@ -48,10 +48,24 @@ initDialogPointerTracking();
  * the focus would be sent.
  */
 export function focusAdrift(home: Element | null | undefined): boolean {
-  const active = document.activeElement;
+  return adrift(document.activeElement, home);
+}
+
+function adrift(active: Element | null, home: Element | null | undefined): boolean {
   if (!active || active === document.body) return true;
   if (!home || active === home || !(active instanceof HTMLElement)) return false;
   return active.tabIndex < 0 && active.contains(home);
+}
+
+/**
+ * Where the focus goes back to once a form that was sent and refused is open again: `from`,
+ * what had it as the form was sent (a browser takes it from a control that is off meanwhile),
+ * or `home` where `from` was adrift or is gone. None where the focus has gone on elsewhere
+ * since: whoever went on is not pulled back.
+ */
+export function focusBack(from: Element | null, home: HTMLElement | null): HTMLElement | null {
+  if (document.activeElement !== from && !focusAdrift(home)) return null;
+  return from instanceof HTMLElement && from.isConnected && !adrift(from, home) ? from : home;
 }
 
 /**

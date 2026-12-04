@@ -152,8 +152,8 @@ const USERS: usize = 10;
 const WRITING: Duration = Duration::from_secs(10);
 /// How often each connection writes: someone typing steadily, as the web app gathers
 /// what is typed into frames (at most 33 a second). Twenty of them are forty updates a
-/// second for the room, which takes them one after another: a debug build on SQLite
-/// took some sixty a second, in turn, on the four cores of the machine it was first
+/// second for the room, which takes them one after another: a debug build took some
+/// sixty a second, in turn, on the four cores of the machine it was first
 /// measured on, and eight a second each (160 for the room) fell behind there.
 const EVERY: Duration = Duration::from_millis(500);
 

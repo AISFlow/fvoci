@@ -3,7 +3,7 @@
 
 use super::{A_SCHEMA_TABLE, MIGRATIONS_TABLE, Step, migrator};
 use crate::Store;
-use crate::db::{Dialect, Scope};
+use crate::db::Scope;
 use crate::error::StoreError;
 
 /// Where a database's schema stands against this build's migrations.
@@ -36,7 +36,7 @@ struct Recorded {
 /// Returns [`StoreError::Schema`] if the record is there but the role may not read it
 /// (it was not granted the tables), and [`StoreError::Database`] if it cannot be read.
 pub(crate) async fn state(store: &Store, steps: &[Step]) -> Result<SchemaState, StoreError> {
-    let migrator = migrator(store.dialect(), steps);
+    let migrator = migrator(steps);
     let known: Vec<(i64, &[u8])> = migrator
         .iter()
         .map(|migration| (migration.version, migration.checksum.as_ref()))
@@ -95,16 +95,10 @@ async fn record(scope: &mut Scope<'_>) -> Result<Vec<Recorded>, StoreError> {
         .collect()
 }
 
-/// Whether the record of the migrations is in the schema the role works in. On
-/// PostgreSQL it is found whatever the role was granted, and a record the role may not
-/// read is an error that says what to grant.
+/// Whether the record of the migrations is in the schema the role works in. It is
+/// found whatever the role was granted, and a record the role may not read is an error
+/// that says what to grant.
 async fn has_record(scope: &mut Scope<'_>) -> Result<bool, StoreError> {
-    if scope.dialect() == Dialect::Sqlite {
-        return Ok(table_names(scope)
-            .await?
-            .iter()
-            .any(|table| table == MIGRATIONS_TABLE));
-    }
     let sql = scope.sql(
         "SELECT record IS NOT NULL, COALESCE(has_table_privilege(record, 'SELECT'), false), \
            current_user::text, COALESCE(current_schema()::text, '') \
@@ -127,19 +121,15 @@ async fn has_record(scope: &mut Scope<'_>) -> Result<bool, StoreError> {
     Ok(found)
 }
 
-/// Whether the role the store connects as may change the schema: on PostgreSQL, the
-/// role that owns the record of the migrations (and so the tables the migrations made),
-/// a superuser, or, on an empty schema, a role that may make tables in it. A member of
-/// the owner's role is not taken for it: what it made would be its own. SQLite has no
-/// roles.
+/// Whether the role the store connects as may change the schema: the role that owns
+/// the record of the migrations (and so the tables the migrations made), a superuser,
+/// or, on an empty schema, a role that may make tables in it. A member of the owner's
+/// role is not taken for it: what it made would be its own.
 ///
 /// # Errors
 ///
 /// Returns [`StoreError::Database`] if the catalog cannot be read.
 pub(crate) async fn may_change(store: &Store) -> Result<bool, StoreError> {
-    if store.dialect() == Dialect::Sqlite {
-        return Ok(true);
-    }
     store
         .with_conn(async |scope| {
             let sql = scope.sql(
@@ -157,12 +147,8 @@ pub(crate) async fn may_change(store: &Store) -> Result<bool, StoreError> {
         .await
 }
 
-/// The role and the schema the store works as and in, for what it says: on SQLite,
-/// none.
+/// The role and the schema the store works as and in, for what it says.
 pub(crate) async fn whereabouts(store: &Store) -> Result<(String, String), StoreError> {
-    if store.dialect() == Dialect::Sqlite {
-        return Ok((String::new(), String::new()));
-    }
     store
         .with_conn(async |scope| {
             let sql =
@@ -181,9 +167,6 @@ pub(crate) async fn whereabouts(store: &Store) -> Result<(String, String), Store
 ///
 /// Returns [`StoreError::Database`] if the catalog cannot be read.
 pub(crate) async fn ungranted_tables(store: &Store) -> Result<Vec<String>, StoreError> {
-    if store.dialect() == Dialect::Sqlite {
-        return Ok(Vec::new());
-    }
     store
         .with_conn(async |scope| {
             let sql = scope.sql(
@@ -217,14 +200,11 @@ pub(crate) async fn refuse_unrecorded_schemas(scope: &mut Scope<'_>) -> Result<(
     Ok(())
 }
 
-/// The names of the tables in the database (on PostgreSQL: in the current schema).
+/// The names of the tables in the current schema.
 async fn table_names(scope: &mut Scope<'_>) -> Result<Vec<String>, StoreError> {
-    let sql = match scope.dialect() {
-        Dialect::Sqlite => scope.sql("SELECT name FROM sqlite_master WHERE type = 'table'"),
-        Dialect::Postgres => scope.sql(
-            "SELECT table_name::text FROM information_schema.tables \
-             WHERE table_schema = current_schema()",
-        ),
-    };
+    let sql = scope.sql(
+        "SELECT table_name::text FROM information_schema.tables \
+         WHERE table_schema = current_schema()",
+    );
     scope.all(sql).await
 }

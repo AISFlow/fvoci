@@ -1214,9 +1214,7 @@ async fn own_space_and_sso_wall_protect_course_schedule_routes() {
         .trusting_oidc_provider(&fake.certificate_der)
         .configure(|cfg| {
             with_key_and_private_addresses(cfg);
-            if fvoci_store::testing::db_type_of_the_tests() == fvoci_store::DbType::Postgres {
-                "open".clone_into(&mut cfg.org_creation);
-            }
+            "open".clone_into(&mut cfg.org_creation);
         })
         .start()
         .await

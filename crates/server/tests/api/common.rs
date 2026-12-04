@@ -74,7 +74,7 @@ pub(crate) async fn carried_out(hub: &Hub, socket: &mut WebSocket) -> Vec<Messag
 
 pub(crate) const USER1_USERNAME: &str = "user1";
 pub(crate) const USER2_USERNAME: &str = "user2";
-pub(crate) const PASSWORD: &str = "Pa$$word";
+pub(crate) const PASSWORD: &str = "Pa$$word1";
 /// The name of the organization the first user of a test server starts.
 pub(crate) const ORG_NAME: &str = "The Firm";
 /// The root workspace of every test server: the oldest workspace, the one the server would have
@@ -147,13 +147,13 @@ enum Database {
 }
 
 /// The database of a test server, as `role` connects to it.
-async fn test_database(role: DatabaseRole, directory: &Path) -> TestDatabase {
+async fn test_database(role: DatabaseRole) -> TestDatabase {
     match role {
-        DatabaseRole::HeldByTheWall => TestDatabase::create(directory).await,
-        DatabaseRole::Superuser => TestDatabase::create_as_superuser(directory).await,
+        DatabaseRole::HeldByTheWall => TestDatabase::create().await,
+        DatabaseRole::Superuser => TestDatabase::create_as_superuser().await,
         DatabaseRole::NotTheOwner(owner) => {
-            let database = TestDatabase::create_owned_apart(directory, owner).await;
-            Store::connect(database.db_type(), database.owner_database_connection())
+            let database = TestDatabase::create_owned_apart(owner).await;
+            Store::connect(database.owner_database_connection())
                 .await
                 .expect("the owner brings the schema up to date")
                 .close()
@@ -176,6 +176,8 @@ pub(crate) struct Setup {
     mail: Option<fvoci_server::config::mail::MailSettings>,
     search: Option<fvoci_server::config::search::SearchSettings>,
     ai: Option<fvoci_server::config::ai::AiSettings>,
+    geo: Option<fvoci_server::config::geo::GeoSettings>,
+    s3: Option<fvoci_server::config::S3Config>,
     tls_files: Option<TlsFiles>,
     database_role: DatabaseRole,
     database: Database,
@@ -299,6 +301,18 @@ impl Setup {
         self
     }
 
+    /// Gives the server these Google Maps geo proxy settings.
+    pub(crate) fn geo(mut self, settings: fvoci_server::config::geo::GeoSettings) -> Self {
+        self.geo = Some(settings);
+        self
+    }
+
+    /// Points the server at an S3-compatible file store.
+    pub(crate) fn s3(mut self, settings: fvoci_server::config::S3Config) -> Self {
+        self.s3 = Some(settings);
+        self
+    }
+
     /// Opens the administration socket at `path` (`serve_admin_socket`).
     pub(crate) fn admin_socket(mut self, path: &Path) -> Self {
         self.admin_socket = Some(path.to_owned());
@@ -315,23 +329,22 @@ impl Setup {
 
     /// Starts the test server and waits until it is listening.
     pub(crate) async fn start(self) -> TestServer {
-        self.try_start().await.expect("the test server starts")
+        Box::pin(self.try_start())
+            .await
+            .expect("the test server starts")
     }
 
-    /// Starts the server, or returns why it would not start.
-    pub(crate) async fn try_start(self) -> anyhow::Result<TestServer> {
-        let directory = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
-            .join("api-tests")
-            .join(new_id());
-        let web_app_path = directory.join("web");
-        write_test_web_app(&web_app_path);
-
-        let database = test_database(self.database_role, &directory).await;
+    /// Builds the server [`Configuration`] from this setup.
+    fn build_config(
+        &mut self,
+        directory: &Path,
+        database: &TestDatabase,
+        web_app_path: &Path,
+    ) -> Configuration {
         let mut config = Configuration {
-            database_kind: database.db_type().as_str().to_owned(),
             database_connection: database.database_connection().to_owned(),
             web_app_path: web_app_path.display().to_string(),
-            file_storage: "local".to_owned(),
+            file_storage: if self.s3.is_some() { "s3" } else { "local" }.to_owned(),
             file_storage_path: directory.join("uploads").display().to_string(),
             allow_public_links: self.allow_public_links,
             // Pings are tested on their own; elsewhere they would only be noise.
@@ -370,19 +383,36 @@ impl Setup {
         config
             .oidc_extra_root_certificates
             .clone_from(&self.oidc_roots);
-        if let Some(smtp) = self.smtp {
+        if let Some(smtp) = self.smtp.take() {
             config.smtp = smtp;
         }
-        if let Some(mail) = self.mail {
+        if let Some(mail) = self.mail.take() {
             config.mail = mail;
         }
-        if let Some(search) = self.search {
+        if let Some(search) = self.search.take() {
             config.search = search;
         }
-        config.ai = self.ai.unwrap_or_default();
+        config.ai = self.ai.take().unwrap_or_default();
+        config.geo = self.geo.take().unwrap_or_default();
+        if let Some(s3) = self.s3.take() {
+            config.file_storage_s3 = s3;
+        }
         for change in &self.configure {
             change(&mut config);
         }
+        config
+    }
+
+    /// Starts the server, or returns why it would not start.
+    pub(crate) async fn try_start(mut self) -> anyhow::Result<TestServer> {
+        let directory = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+            .join("api-tests")
+            .join(new_id());
+        let web_app_path = directory.join("web");
+        write_test_web_app(&web_app_path);
+
+        let database = test_database(self.database_role).await;
+        let config = self.build_config(&directory, &database, &web_app_path);
 
         let seeded = if self.database == Database::Seeded {
             Some(seed_workspaces(&config).await)
@@ -454,11 +484,7 @@ fn write_test_web_app(web_app_path: &std::path::Path) {
 
 /// Stores the organization of a test server and its two workspaces, the root workspace first.
 async fn seed_workspaces(config: &Configuration) -> String {
-    let db_type = config
-        .database_kind
-        .parse()
-        .expect("the test database type is one the store knows");
-    let store = Store::connect(db_type, &config.database_connection)
+    let store = Store::connect(&config.database_connection)
         .await
         .expect("the test database takes the schema");
     let workspace = |workspace_id: &str| Workspace {
@@ -600,13 +626,16 @@ impl TestServer {
                 display_name: String::new(),
                 organization_name: ORG_NAME.to_owned(),
                 language: String::new(),
+                accepted_terms: false,
+                accepted_privacy: false,
+                confirmed_age: false,
             };
             self.anonymous()
                 .post("/register", &request)
                 .await
                 .check_created();
         }
-        let client = self.login(username, password).await;
+        let client = self.login(email, password).await;
         self.let_into_the_second_workspace(&client.me().await.id)
             .await;
         client
@@ -690,11 +719,27 @@ impl TestServer {
         user
     }
 
-    /// `Login`: returns a client signed in as an existing user.
-    pub(crate) async fn login(&self, username: &str, password: &str) -> Client {
+    /// `Login`: returns a client signed in as an existing user, named by its email
+    /// address or by its handle, whose address is looked up: a login is by the address.
+    pub(crate) async fn login(&self, who: &str, password: &str) -> Client {
+        let email = self.email_of(who).await;
         let mut client = self.anonymous();
-        client.login(username, password).await.check_no_content();
+        client.login(&email, password).await.check_no_content();
         client
+    }
+
+    /// The email address of the account `who` names: an address as it is, a handle by
+    /// the account that has it.
+    pub(crate) async fn email_of(&self, who: &str) -> String {
+        if who.contains('@') {
+            return who.to_owned();
+        }
+        self.app
+            .store()
+            .account_by_username(who)
+            .await
+            .unwrap_or_else(|error| panic!("an account has the handle {who:?}: {error}"))
+            .email
     }
 
     /// Makes one more account, which a link for members lets in, and signs it in.
@@ -795,6 +840,19 @@ impl TestServer {
             database: self.database,
             directory: self.directory,
         }
+    }
+
+    /// Runs `statement` on the server's database as the owner of its tables, past the
+    /// server: what the server's role may not, such as renaming or dropping a table, for
+    /// the tests of a database that fails.
+    pub(crate) async fn execute_as_owner(&self, statement: &str) {
+        let owner = Store::open(self.database.owner_database_connection())
+            .await
+            .expect("the owner of the tables connects");
+        // The owner, a superuser, is held by no policy: the statement needs no tenant.
+        let done = owner.execute_unchecked(statement).await;
+        owner.close().await;
+        done.unwrap_or_else(|error| panic!("{statement}: {error}"));
     }
 
     /// Stops the server and removes its temporary database and files.
@@ -1083,11 +1141,10 @@ impl Client {
         Self::send(self.request(method, path).body(body.to_owned())).await
     }
 
-    /// `Login`: signs in and keeps the session token.
-    pub(crate) async fn login(&mut self, username: &str, password: &str) -> ApiResponse {
+    /// `Login`: signs in by the account's email address and keeps the session token.
+    pub(crate) async fn login(&mut self, email: &str, password: &str) -> ApiResponse {
         let request = LoginRequest {
-            username: username.to_owned(),
-            email: String::new(),
+            email: email.to_owned(),
             password: password.to_owned(),
         };
         let response = self.post("/login", &request).await;
@@ -1301,6 +1358,7 @@ impl ApiResponse {
             412 => "precondition-failed",
             413 => "payload-too-large",
             416 => "range-not-satisfiable",
+            422 => "unprocessable-entity",
             429 => "rate-limited",
             500 => "internal",
             503 => "service-unavailable",

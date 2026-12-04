@@ -1,6 +1,7 @@
 /**
- * The menu of a board, a wiki or a diary of the sidebar: a diary's has no
- * copy and no template (a board's alone has that), and says what it is.
+ * The menu of a board, a wiki, a diary, a course or a trip of the sidebar: a
+ * diary's has no copy and no template (a board's alone has that), and says
+ * what it is.
  */
 import { describe, expect, it } from 'vitest';
 
@@ -93,5 +94,17 @@ describe('the menu of a container of the sidebar', () => {
     expect(shownTitle({ kind: 'course', title: 'Onboarding' })).toBe('Onboarding');
     expect(namedAs('course', 'Onboarding')).toBe('Onboarding, course');
     expect(menuNamed('course', 'Onboarding')).toBe('Menu of the course Onboarding');
+  });
+
+  it('names a trip as its kind, also without a title, and its menu has what a trip has', () => {
+    expect(shownTitle({ kind: 'trip', title: '' })).toBe('(Untitled trip)');
+    expect(shownTitle({ kind: 'trip', title: 'Coast' })).toBe('Coast');
+    expect(namedAs('trip', 'Coast')).toBe('Coast, trip');
+    expect(menuNamed('trip', 'Coast')).toBe('Menu of the trip Coast');
+    expect(menuOf('trip')).toEqual([
+      'duplicate: Duplicate trip',
+      'hide: Hide trip',
+      'delete: Delete trip',
+    ]);
   });
 });

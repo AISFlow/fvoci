@@ -34,7 +34,7 @@ pub(super) async fn overview_of(ws: &InWorkspace) -> Result<WorkspaceOverview, A
 /// A workspace in one answer
 ///
 /// The workspace (its name, its organization, what that organization is and what the
-/// caller is in the workspace), the caller (their login name and the name they are
+/// caller is in the workspace), the caller (their handle and the name they are
 /// shown by, not their email), and every container of the workspace the caller reads:
 /// those they are a member of, by a role of their own or of a group they are in, and its open ones
 /// unless they are a guest of it. Oldest first. An administrator is not given the

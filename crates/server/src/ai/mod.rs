@@ -9,7 +9,7 @@ mod prompt;
 
 pub(crate) use anthropic::{Answering, Anthropic, CUT_SHORT, Failure, Finished, Piece};
 pub(crate) use limits::HourlyLimits;
-pub(crate) use prompt::Ask;
+pub(crate) use prompt::{Ask, Attachment, check_context_length};
 
 use crate::config::ai::AiService;
 

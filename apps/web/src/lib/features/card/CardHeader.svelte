@@ -11,12 +11,14 @@
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import AppWindowIcon from '@lucide/svelte/icons/app-window';
   import ArrowLeftIcon from '@lucide/svelte/icons/arrow-left';
   import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
   import CopyIcon from '@lucide/svelte/icons/copy';
   import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
   import HistoryIcon from '@lucide/svelte/icons/history';
   import LinkIcon from '@lucide/svelte/icons/link';
+  import PanelRightIcon from '@lucide/svelte/icons/panel-right';
   import Redo2Icon from '@lucide/svelte/icons/redo-2';
   import Trash2Icon from '@lucide/svelte/icons/trash-2';
   import Undo2Icon from '@lucide/svelte/icons/undo-2';
@@ -29,8 +31,11 @@
   import ActionMenu from '$lib/components/menu/ActionMenu.svelte';
   import type { MenuAction } from '$lib/components/menu/actions.ts';
   import { markdownActions } from '$lib/components/markdown/markdown-actions.ts';
+  import WideContentToggle from '$lib/components/wide-content-toggle/WideContentToggle.svelte';
   import { m } from '$lib/i18n/paraglide/messages.js';
+  import { paneWidths } from '$lib/layout/pane-widths.svelte.ts';
   import type { CardFrame } from '$lib/layout/presentation.ts';
+  import { page } from '$lib/layout/room.svelte.ts';
   import type { BoardView } from '$lib/logic/wire.ts';
   import { workspaceFavorites, type BoardStore, type CardStore } from '$lib/state/index.ts';
   import { markdownReader } from '$lib/state/markdown-types.ts';
@@ -250,6 +255,23 @@
         </IconButton>
       {/snippet}
     </ActionMenu>
+  {/if}
+  <WideContentToggle />
+  {#if page.stage === 'expanded'}
+    <IconButton
+      label={frame === 'panel' ? m.card_frame_dialog() : m.card_frame_panel()}
+      data-testid="card-frame-toggle"
+      class="text-muted-foreground"
+      onclick={() => {
+        paneWidths.setCardPreferredFrame(frame === 'panel' ? 'dialog' : 'panel');
+      }}
+    >
+      {#if frame === 'panel'}
+        <AppWindowIcon aria-hidden="true" />
+      {:else}
+        <PanelRightIcon aria-hidden="true" />
+      {/if}
+    </IconButton>
   {/if}
   {#if frame !== 'full'}
     <IconButton label={m.ui_close()} data-testid="card-close" onclick={onClose}>

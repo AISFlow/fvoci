@@ -139,25 +139,32 @@ fn identify(mut response: Response, request_id: &str, base_path: &str) -> Respon
     response
 }
 
-/// The part of an address that names the page of an invitation, under whatever path
-/// the server is served at. What follows it is the token of the invitation.
-const INVITATION_PAGE: &[u8] = b"invite";
+/// The parts of an address followed by a path-embedded secret token, under whatever base
+/// path the server is served at (`invite` for invitations, `calendar` for live `.ics`
+/// subscription feeds). What follows either segment is a credential and is left out of
+/// request logs.
+const SECRET_PATH_SEGMENTS: [&[u8]; 2] = [b"invite", b"calendar"];
 
-/// The path of a request as the log has it: the address of the page of an invitation
-/// carries the invitation's token, a credential, which the log leaves out. No other
-/// address of the server has that part.
+/// The path of a request as the log has it: addresses whose next segment carries a
+/// credential (`/invite/<token>`, `/api/v1/calendar/<token>.ics`) have what follows left
+/// out of the log.
 ///
-/// The page is told as the app tells it, by the part of the path as it reads once its
-/// escapes are undone (`/%69nvite/…` is the page as `/invite/…` is), in any letter
-/// case: an address that is taken for the page once too often loses what follows it
-/// in the log, and no more.
+/// Each segment is read once its percent-escapes are undone (`/%69nvite/…` is `/invite/…`),
+/// in any letter case: an address redacted once too often loses what follows in the log,
+/// and no more.
 fn logged_path(path: &str) -> String {
     let mut start = 0;
     for part in path.split('/') {
         let end = start + part.len();
-        if end < path.len() && unescaped(part).eq_ignore_ascii_case(INVITATION_PAGE) {
-            let page = path.get(..end).unwrap_or(path);
-            return format!("{page}/<token>");
+        if end < path.len() {
+            let decoded = unescaped(part);
+            if SECRET_PATH_SEGMENTS
+                .iter()
+                .any(|segment| decoded.eq_ignore_ascii_case(segment))
+            {
+                let page = path.get(..end).unwrap_or(path);
+                return format!("{page}/<token>");
+            }
         }
         start = end + 1;
     }
@@ -460,5 +467,21 @@ mod tests {
         assert!(log.contains("panic=\"boom\""), "{log}");
         assert!(log.contains("status=500"), "{log}");
         assert!(!log.contains("SECRET"), "the query is not logged: {log}");
+    }
+
+    #[test]
+    fn calendar_feed_secret_is_redacted_in_logged_path() {
+        assert_eq!(
+            logged_path("/api/v1/calendar/super-secret-feed-token.ics"),
+            "/api/v1/calendar/<token>"
+        );
+        assert_eq!(
+            logged_path("/base/api/v1/%63alendar/super-secret-feed-token.ics"),
+            "/base/api/v1/%63alendar/<token>"
+        );
+        assert_eq!(
+            logged_path("/api/v1/users/me/calendar-feed"),
+            "/api/v1/users/me/calendar-feed"
+        );
     }
 }

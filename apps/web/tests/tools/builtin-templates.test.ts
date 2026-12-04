@@ -453,7 +453,9 @@ describe('the built-in templates', () => {
  * fails these tests until a template shows it or it is listed here.
  */
 const NOT_SHOWN: Record<'views' | 'properties' | 'nodes' | 'marks', Record<string, string>> = {
-  views: {},
+  views: {
+    canvas: 'places cards by hand: a copied board has no places of its own to show yet',
+  },
   properties: {
     file: 'has no editor and no value of its own yet: it is shown as an unknown kind',
     // A person property is there, without a value: see the test of the people.

@@ -3,13 +3,13 @@
 
 use std::time::Duration;
 
-use fvoci_store::{Access, Call, DbType, Observer, Outcome, Store};
+use fvoci_store::{Access, Call, Observer, Outcome, Store};
 
 use crate::config::Configuration;
-use crate::metrics::{Database, DbAccess, DbOutcome, Metrics};
+use crate::metrics::{DbAccess, DbOutcome, Metrics};
 
 /// The metrics the configuration asks for, which do nothing without `metrics_address`;
-/// kept ones are told the store's database and count its calls.
+/// kept ones count the calls of the store.
 ///
 /// # Errors
 ///
@@ -21,7 +21,7 @@ pub(super) fn set_up(config: &Configuration, store: &Store) -> anyhow::Result<Me
         Metrics::none()
     };
     if metrics.is_kept() {
-        metrics.db_known(database(store.db_type()));
+        metrics.db_known();
         if !store.observe(Box::new(StoreMetrics(metrics.clone()))) {
             tracing::warn!("the store has an observer already; its calls are not measured");
         }
@@ -44,20 +44,11 @@ impl Observer for StoreMetrics {
             Outcome::Failed => DbOutcome::Failed,
             Outcome::Abandoned => DbOutcome::Abandoned,
         };
-        self.0
-            .db_called(database(call.db), access, outcome, call.took);
+        self.0.db_called(access, outcome, call.took);
     }
 
-    fn waited_for_connection(&self, db: DbType, waited: Duration) {
-        self.0.db_waited(database(db), waited);
-    }
-}
-
-/// The kind of database, as the metrics name it.
-fn database(db: DbType) -> Database {
-    match db {
-        DbType::Sqlite => Database::Sqlite,
-        DbType::Postgres => Database::Postgres,
+    fn waited_for_connection(&self, waited: Duration) {
+        self.0.db_waited(waited);
     }
 }
 
@@ -78,7 +69,6 @@ mod tests {
         let metrics = Metrics::kept().expect("the metrics register");
         let observer = StoreMetrics(metrics.clone());
         let call = |access, outcome| Call {
-            db: DbType::Postgres,
             access,
             outcome,
             took: Duration::from_millis(3),
@@ -87,13 +77,13 @@ mod tests {
         observer.called(call(Access::Read, Outcome::Refused));
         observer.called(call(Access::Write, Outcome::Failed));
         observer.called(call(Access::Write, Outcome::Abandoned));
-        observer.waited_for_connection(DbType::Postgres, Duration::from_micros(50));
+        observer.waited_for_connection(Duration::from_micros(50));
         let text = rendered(&metrics);
         for line in [
-            "fvoci_db_call_duration_seconds_count{access=\"read\",db=\"postgres\"} 2",
-            "fvoci_db_call_duration_seconds_count{access=\"write\",db=\"postgres\"} 2",
-            "fvoci_db_call_failures_total{access=\"write\",db=\"postgres\"} 1",
-            "fvoci_db_pool_wait_seconds_count{db=\"postgres\"} 1",
+            "fvoci_db_call_duration_seconds_count{access=\"read\"} 2",
+            "fvoci_db_call_duration_seconds_count{access=\"write\"} 2",
+            "fvoci_db_call_failures_total{access=\"write\"} 1",
+            "fvoci_db_pool_wait_seconds_count 1",
         ] {
             assert!(text.contains(line), "{line}: {text}");
         }

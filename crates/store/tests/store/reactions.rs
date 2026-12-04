@@ -9,9 +9,9 @@ use std::collections::HashMap;
 use fvoci_model::{
     Block, BlockType, Emoji, REACTION_KINDS_PER_BLOCK, Reaction, WorkspaceRole, new_id,
 };
-use fvoci_store::{DbType, Departure, MembershipChange, Reacted, Store, StoreError, Tenant};
+use fvoci_store::{Departure, MembershipChange, Reacted, Store, StoreError, Tenant};
 
-use crate::common::{self, TestStore, db_type};
+use crate::common::{self, TestStore};
 use crate::lock_gate::{Gate, ended};
 use fvoci_store::testing::time_sql;
 
@@ -343,12 +343,8 @@ async fn whoever_leaves_the_organization_takes_their_reactions_along() {
 
 /// A reaction added while its block is going into the trash waits for it and then finds
 /// no block; the trash keeps what was there, and nothing is lost on the way back.
-/// PostgreSQL only: SQLite takes one write at a time.
 #[tokio::test]
 async fn a_reaction_added_as_the_block_goes_into_the_trash_is_not_lost() {
-    if db_type() != DbType::Postgres {
-        return;
-    }
     let test = common::setup().await;
     let ann = common::user(&test, "ann").await;
     let bob = common::user(&test, "bob").await;
@@ -385,7 +381,7 @@ async fn a_reaction_added_as_the_block_goes_into_the_trash_is_not_lost() {
 }
 
 /// The reaction of an account that is asked to be deleted does not come back with its
-/// block, as such an account adds none; and on PostgreSQL neither does that of one who
+/// block, as such an account adds none; and neither does that of one who
 /// is no longer in the organization of the block.
 #[tokio::test]
 async fn reactions_come_back_of_those_still_here_alone() {
@@ -406,24 +402,17 @@ async fn reactions_come_back_of_those_still_here_alone() {
     ))
     .await
     .expect("the account is asked to go");
-    let postgres = db_type() == DbType::Postgres;
-    if postgres {
-        // Out of the organization and its workspaces, as a leaving takes them.
-        for table in ["workspace_members", "organization_members"] {
-            test.execute_unchecked(&format!("DELETE FROM {table} WHERE user_id = '{gone}'"))
-                .await
-                .expect("out of the organization");
-        }
+    // Out of the organization and its workspaces, as a leaving takes them.
+    for table in ["workspace_members", "organization_members"] {
+        test.execute_unchecked(&format!("DELETE FROM {table} WHERE user_id = '{gone}'"))
+            .await
+            .expect("out of the organization");
     }
+
     test.undelete_block(&card.id, &ann)
         .await
         .expect("out of the trash");
-    let back: Vec<&str> = if postgres {
-        vec![&ann]
-    } else {
-        vec![&ann, &gone]
-    };
-    assert_eq!(reactions(&test, &card.id).await, [reaction("👍", &back)]);
+    assert_eq!(reactions(&test, &card.id).await, [reaction("👍", &[&ann])]);
     test.teardown().await;
 }
 

@@ -17,6 +17,7 @@
   import { untrack, type Snippet } from 'svelte';
 
   import { m } from '$lib/i18n/paraglide/messages.js';
+  import { paneWidths } from '$lib/layout/pane-widths.svelte.ts';
   import type { CardFrame } from '$lib/layout/presentation.ts';
   import { ancestorsOf, directChildrenOf } from '$lib/logic/card-hierarchy.ts';
   import type { BoardView } from '$lib/logic/wire.ts';
@@ -61,6 +62,10 @@
     headerActions?: Snippet<[CardStore]> | undefined;
     /** The editor of the body was made (for each document). */
     onBodyEditor?: ((cardId: string, editor: TiptapEditor) => void) | undefined;
+    /** Opens the academic studio for the body's editor. */
+    academic?: ((editor: TiptapEditor) => void) | undefined;
+    /** Opens the filing comparison studio for the body's editor. */
+    filing?: ((editor: TiptapEditor) => void) | undefined;
   }
 
   let {
@@ -73,6 +78,8 @@
     onOpenCard,
     headerActions,
     onBodyEditor,
+    academic,
+    filing,
   }: Props = $props();
 
   const references = $derived(bodyReferences(board, card.cardId));
@@ -200,7 +207,12 @@
     {@attach keepScroll}
   >
     <article
-      class="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 pt-2 pb-8 @card-roomy/card:px-8"
+      data-testid="card-article"
+      data-wide={paneWidths.wideContent ? '' : undefined}
+      class={[
+        'mx-auto flex w-full flex-col gap-6 px-4 pt-2 pb-8 @card-roomy/card:px-8',
+        paneWidths.wideContent ? 'max-w-none' : 'max-w-3xl',
+      ]}
     >
       {#if summary.fields.isTemplate}
         <p class="rounded-md bg-muted px-3 py-2 text-muted-foreground">
@@ -223,6 +235,8 @@
           {card}
           {references}
           {boardViews}
+          {academic}
+          {filing}
           keep={() => keepVersion(cardVersions(board, card))}
           onEditor={(editor: TiptapEditor) => onBodyEditor?.(card.cardId, editor)}
         />

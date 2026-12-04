@@ -26,5 +26,5 @@ pub(super) fn routes() -> OpenApiRouter<App> {
     responses((status = 200, description = "The configuration.", body = ClientConfig)),
 )]
 async fn get_client_config(State(app): State<App>) -> ApiResult {
-    Ok(json_response(&app.client_config()))
+    Ok(json_response(&app.current_client_config().await?))
 }

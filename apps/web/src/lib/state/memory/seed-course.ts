@@ -202,7 +202,7 @@ function seedBuiltinCourseTemplate(world: World, reader: User): void {
     isBuiltin: true,
     title: 'Two-Week Study Plan',
     description:
-      'A built-in course template structured over two weeks, from core concepts and worked examples to practice problems and final review.',
+      'A two-week study course covering core concepts, worked examples, timed practice problems, and mistake review.',
     icon: '🎓',
     cardProperties: [],
     properties: {

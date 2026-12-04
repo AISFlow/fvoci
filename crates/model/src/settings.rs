@@ -368,7 +368,7 @@ impl UserSettings {
             crate::NotificationKind::Mention => self.notify_mentions,
             crate::NotificationKind::Assignment => self.notify_assignments,
             crate::NotificationKind::Comment => self.notify_comments,
-            crate::NotificationKind::DueSoon => self.notify_due,
+            crate::NotificationKind::DueSoon | crate::NotificationKind::DueToday => self.notify_due,
             crate::NotificationKind::ReviewDue
             | crate::NotificationKind::MeetingUpcoming
             | crate::NotificationKind::AddedToContainer => true,

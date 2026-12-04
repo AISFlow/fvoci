@@ -22,6 +22,15 @@
   import { holdSaveKey } from '$lib/editor/save-key.ts';
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { cardFrame } from '$lib/layout/presentation.ts';
+  import {
+    CARD_DIALOG_WIDTH,
+    CARD_PANEL_WIDTH,
+    clampWidth,
+    maxCardDialogWidth,
+    maxCardPanelWidth,
+    paneWidths,
+  } from '$lib/layout/pane-widths.svelte.ts';
+  import PaneResizer from '$lib/layout/PaneResizer.svelte';
   import { page } from '$lib/layout/room.svelte.ts';
   import type { BoardView } from '$lib/logic/wire.ts';
   import { whileHere, type BoardStore, type CardStore } from '$lib/state/index.ts';
@@ -45,10 +54,24 @@
     headerActions?: Snippet<[CardStore]> | undefined;
     /** The editor of the open card's body was made (for each document). */
     onBodyEditor?: ((cardId: string, editor: TiptapEditor) => void) | undefined;
+    /** Opens the academic studio for the open card's body editor. */
+    academic?: ((editor: TiptapEditor) => void) | undefined;
+    /** Opens the filing comparison studio for the open card's body editor. */
+    filing?: ((editor: TiptapEditor) => void) | undefined;
   }
 
-  let { board, view, cardId, cardHref, onClose, onOpenCard, headerActions, onBodyEditor }: Props =
-    $props();
+  let {
+    board,
+    view,
+    cardId,
+    cardHref,
+    onClose,
+    onOpenCard,
+    headerActions,
+    onBodyEditor,
+    academic,
+    filing,
+  }: Props = $props();
 
   // The store's open card follows the address. A card that is left sends
   // what was written in its body as it leaves the body's room.
@@ -71,7 +94,27 @@
   }
 
   const card = $derived(board.openCard?.cardId === cardId ? board.openCard : undefined);
-  const frame = $derived(cardFrame(page.stage, display.resolved.cardOpen));
+  const frame = $derived(
+    cardFrame(page.stage, display.resolved.cardOpen, paneWidths.cardPreferredFrame),
+  );
+  const viewportWidth = $derived(
+    page.width || (typeof window === 'undefined' ? 1280 : window.innerWidth),
+  );
+  const dialogMax = $derived(maxCardDialogWidth(viewportWidth));
+  const panelMax = $derived(maxCardPanelWidth(viewportWidth));
+  const dialogWidth = $derived(
+    clampWidth(paneWidths.cardDialogWidth, CARD_DIALOG_WIDTH.min, dialogMax),
+  );
+  const panelWidth = $derived(
+    clampWidth(paneWidths.cardPanelWidth, CARD_PANEL_WIDTH.min, panelMax),
+  );
+  const frameStyle = $derived(
+    frame === 'dialog'
+      ? `--card-dialog-width: ${dialogWidth}px`
+      : page.stage === 'expanded' && frame === 'panel'
+        ? `--card-panel-width: ${panelWidth}px`
+        : undefined,
+  );
   const title = $derived(card?.summary?.title || m['KanbanCard.untitled']());
   const hasVisibleTitle = $derived(
     card !== undefined && !card.missing && card.summary !== undefined && !board.canEdit,
@@ -213,7 +256,8 @@
     data-testid="card-dialog"
     data-card-dialog
     data-frame={frame}
-    class={['@container/card flex flex-col gap-0 overflow-hidden p-0', FRAME_CLASS[frame]]}
+    style={frameStyle}
+    class={['@container/card flex flex-col gap-0 p-0 transition-none', FRAME_CLASS[frame]]}
     onOpenAutoFocus={focusOnOpen}
     onCloseAutoFocus={focusOnClose}
     onInteractOutside={keepOverNotice}
@@ -224,21 +268,83 @@
     <Dialog.Description class="sr-only">
       {m.card_location({ board: board.board?.title ?? '', view: view?.title ?? '' })}
     </Dialog.Description>
-    {#if card}
-      {#key card}
-        <CardContent
-          {board}
-          {view}
-          {card}
-          {frame}
-          {cardHref}
-          onClose={close}
-          onOpenCard={(otherId: string, options?: { replace?: boolean }) =>
-            void openOther(otherId, options)}
-          {headerActions}
-          {onBodyEditor}
-        />
-      {/key}
+    <!-- The corners of the frame clip what is in it; the dialog's handles lie outside its edges, clear of the scrollbar. -->
+    <div
+      data-card-clip
+      class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[inherit] print:overflow-visible"
+    >
+      {#if card}
+        {#key card}
+          <CardContent
+            {board}
+            {view}
+            {card}
+            {frame}
+            {cardHref}
+            onClose={close}
+            onOpenCard={(otherId: string, options?: { replace?: boolean }) =>
+              void openOther(otherId, options)}
+            {headerActions}
+            {onBodyEditor}
+            {academic}
+            {filing}
+          />
+        {/key}
+      {/if}
+    </div>
+    {#if page.stage === 'expanded' && frame === 'dialog'}
+      <PaneResizer
+        testId="card-resizer-left"
+        placement="overlay"
+        lineAlign="end"
+        class="inset-y-0 right-full z-20"
+        label={m.card_resize_left()}
+        value={dialogWidth}
+        min={CARD_DIALOG_WIDTH.min}
+        max={dialogMax}
+        dragFactor={-2}
+        onChange={(px: number) => {
+          paneWidths.setCardDialogWidth(px, viewportWidth);
+        }}
+        onReset={() => {
+          paneWidths.resetCardDialogWidth();
+        }}
+      />
+      <PaneResizer
+        testId="card-resizer-right"
+        placement="overlay"
+        lineAlign="start"
+        class="inset-y-0 left-full z-20"
+        label={m.card_resize_right()}
+        value={dialogWidth}
+        min={CARD_DIALOG_WIDTH.min}
+        max={dialogMax}
+        dragFactor={2}
+        onChange={(px: number) => {
+          paneWidths.setCardDialogWidth(px, viewportWidth);
+        }}
+        onReset={() => {
+          paneWidths.resetCardDialogWidth();
+        }}
+      />
+    {:else if page.stage === 'expanded' && frame === 'panel'}
+      <PaneResizer
+        testId="card-panel-resizer"
+        placement="overlay"
+        lineAlign="start"
+        class="inset-y-0 left-0 z-20"
+        label={m.card_resize_frame()}
+        value={panelWidth}
+        min={CARD_PANEL_WIDTH.min}
+        max={panelMax}
+        dragFactor={-1}
+        onChange={(px: number) => {
+          paneWidths.setCardPanelWidth(px, viewportWidth);
+        }}
+        onReset={() => {
+          paneWidths.resetCardPanelWidth();
+        }}
+      />
     {/if}
   </Dialog.Content>
 </Dialog.Root>

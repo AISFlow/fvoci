@@ -35,6 +35,12 @@ export function setPasswordProblemOf(error: unknown): SetPasswordProblem {
   if (refused?.reason === 'too_long') {
     return problem(m.account_new_password_too_long(), { field: true });
   }
+  if (refused?.reason === 'invalid_characters') {
+    return problem(m.account_password_invalid_characters(), { field: true });
+  }
+  if (refused?.reason === 'invalid_format') {
+    return problem(m.account_password_invalid_format(), { field: true });
+  }
   if (refused) return problem(m.account_new_password_too_short(), { field: true });
   return problem(m.account_failed());
 }

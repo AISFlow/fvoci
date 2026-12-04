@@ -30,7 +30,7 @@ import { CodeBlockView } from './code-block-view.ts';
 import { codeHighlight } from './code-highlight.ts';
 import type { DiagramResult } from './diagram.ts';
 import { diagramKind } from './diagram-kind.ts';
-import { DIAGRAM_REDRAW_DELAY, diagramProblem, onLookChange } from './embeds.ts';
+import { DIAGRAM_REDRAW_DELAY, diagramProblem, onLookChange, pageLook } from './embeds.ts';
 import {
   closePlace,
   closesPlace,
@@ -69,7 +69,8 @@ const sameFailure = (one: DiagramFailed | undefined, other: DiagramFailed | unde
 interface KeptDiagram {
   picture: SVGSVGElement;
   source: string;
-  look: string | null;
+  look: string;
+  dark: boolean;
 }
 const keptPictures = new WeakMap<object, KeptDiagram>();
 
@@ -88,7 +89,8 @@ class DiagramView implements NodeView {
   #shown: Shown = 'pending';
   #picture: SVGSVGElement | undefined;
   #drawnSource: string | undefined;
-  #drawnLook: string | null | undefined;
+  #drawnLook: string | undefined;
+  #drawnDark = false;
   #failure: DiagramFailed | undefined;
   #timer: ReturnType<typeof setTimeout> | undefined;
   /** The source being drawn now, if a drawing is under way. */
@@ -123,6 +125,7 @@ class DiagramView implements NodeView {
       this.#picture = kept.picture;
       this.#drawnSource = kept.source;
       this.#drawnLook = kept.look;
+      this.#drawnDark = kept.dark;
       this.#shown = this.#source.trim() === '' ? 'empty' : 'drawn';
     }
     const page = this.#page;
@@ -166,7 +169,7 @@ class DiagramView implements NodeView {
       this.#schedule(0);
     });
     this.refresh();
-    const look = page.documentElement.getAttribute('class');
+    const look = pageLook(page);
     if (kept?.look !== look) this.#schedule(0);
     else if (kept.source !== this.#source) this.#schedule(DIAGRAM_REDRAW_DELAY);
   }
@@ -188,6 +191,7 @@ class DiagramView implements NodeView {
         picture: this.#picture,
         source: this.#drawnSource,
         look: this.#drawnLook,
+        dark: this.#drawnDark,
       });
     }
   }
@@ -247,7 +251,7 @@ class DiagramView implements NodeView {
       return;
     }
     const source = this.#source;
-    const look = this.#page.documentElement.getAttribute('class');
+    const look = pageLook(this.#page);
     this.#drawing = source;
     this.#again = false;
     let result: DiagramResult;
@@ -269,6 +273,7 @@ class DiagramView implements NodeView {
       this.#picture = result.picture;
       this.#drawnSource = source;
       this.#drawnLook = look;
+      this.#drawnDark = result.dark === true;
       this.#failure = undefined;
       this.#shown = 'drawn';
       this.#rememberPicture();
@@ -297,6 +302,7 @@ class DiagramView implements NodeView {
     const stale = this.#open && shown === 'error' && this.#picture !== undefined;
     figure.toggleAttribute('data-stale', stale);
     const pictured = shown === 'drawn' || stale;
+    figure.toggleAttribute('data-diagram-dark', pictured && this.#drawnDark);
     const failure = shown === 'error' ? this.#failure : undefined;
 
     if (pictured) {

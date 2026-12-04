@@ -14,13 +14,14 @@ use serde_json::{Map, Value, json};
 use utoipa::PartialSchema;
 
 use super::arguments::{
-    FindPeopleArguments, GetItemArguments, GetOutlineArguments, ListActivityArguments,
-    ListCardsArguments, ListCommentsArguments, ListFilesArguments, NoArguments,
-    PostCommentArguments, SaveCardArguments, SaveCardsArguments, SavePageOrUnitArguments,
-    SearchArguments, WorkspaceArguments,
+    DeleteTimeEntryArguments, FindPeopleArguments, GetFileTextArguments, GetItemArguments,
+    GetOutlineArguments, ListActivityArguments, ListCardsArguments, ListCommentsArguments,
+    ListFilesArguments, ListTimeEntriesArguments, ListUnitReviewsArguments, NoArguments,
+    PostCommentArguments, RecordUnitReviewArguments, SaveCardArguments, SaveCardsArguments,
+    SavePageOrUnitArguments, SaveTimeEntryArguments, SearchArguments, WorkspaceArguments,
 };
 use super::rpc::{INTERNAL_ERROR, RpcError};
-use super::{reads, writes};
+use super::{reads, reviews, time, writes};
 use crate::api::workspace::InWorkspace;
 use crate::app::{App, Caller};
 use crate::error::{AppError, ErrorKind};
@@ -38,15 +39,21 @@ pub(super) enum Tool {
     ListComments,
     ListActivity,
     ListFiles,
+    GetFileText,
     GetToday,
+    ListTimeEntries,
+    ListUnitReviews,
     SaveCard,
     SaveCards,
     SavePageOrUnit,
     PostComment,
+    SaveTimeEntry,
+    DeleteTimeEntry,
+    RecordUnitReview,
 }
 
 /// Every tool, in the order they are listed: those that read, then those that write.
-pub(super) const TOOLS: [Tool; 15] = [
+pub(super) const TOOLS: [Tool; 21] = [
     Tool::ListWorkspaces,
     Tool::GetWorkspaceOverview,
     Tool::FindPeople,
@@ -57,11 +64,17 @@ pub(super) const TOOLS: [Tool; 15] = [
     Tool::ListComments,
     Tool::ListActivity,
     Tool::ListFiles,
+    Tool::GetFileText,
     Tool::GetToday,
+    Tool::ListTimeEntries,
+    Tool::ListUnitReviews,
     Tool::SaveCard,
     Tool::SaveCards,
     Tool::SavePageOrUnit,
     Tool::PostComment,
+    Tool::SaveTimeEntry,
+    Tool::DeleteTimeEntry,
+    Tool::RecordUnitReview,
 ];
 
 impl Tool {
@@ -83,20 +96,30 @@ impl Tool {
             Self::ListComments => "list_comments",
             Self::ListActivity => "list_activity",
             Self::ListFiles => "list_files",
+            Self::GetFileText => "get_file_text",
             Self::GetToday => "get_today",
+            Self::ListTimeEntries => "list_time_entries",
+            Self::ListUnitReviews => "list_unit_reviews",
             Self::SaveCard => "save_card",
             Self::SaveCards => "save_cards",
             Self::SavePageOrUnit => "save_page_or_unit",
             Self::PostComment => "post_comment",
+            Self::SaveTimeEntry => "save_time_entry",
+            Self::DeleteTimeEntry => "delete_time_entry",
+            Self::RecordUnitReview => "record_unit_review",
         }
     }
 
     /// The scope of the token it needs.
     pub(super) fn scope(self) -> ApiTokenScope {
         match self {
-            Self::SaveCard | Self::SaveCards | Self::SavePageOrUnit | Self::PostComment => {
-                ApiTokenScope::Write
-            }
+            Self::SaveCard
+            | Self::SaveCards
+            | Self::SavePageOrUnit
+            | Self::PostComment
+            | Self::SaveTimeEntry
+            | Self::DeleteTimeEntry
+            | Self::RecordUnitReview => ApiTokenScope::Write,
             _ => ApiTokenScope::Read,
         }
     }
@@ -114,11 +137,17 @@ impl Tool {
             Self::ListComments => "List comments",
             Self::ListActivity => "Activity of a card",
             Self::ListFiles => "List files",
+            Self::GetFileText => "Read extracted file text",
             Self::GetToday => "Today",
+            Self::ListTimeEntries => "List time entries",
+            Self::ListUnitReviews => "List unit reviews",
             Self::SaveCard => "Save a card",
             Self::SaveCards => "Change cards alike",
             Self::SavePageOrUnit => "Save a page or unit",
             Self::PostComment => "Post a comment",
+            Self::SaveTimeEntry => "Save a time entry",
+            Self::DeleteTimeEntry => "Delete a time entry",
+            Self::RecordUnitReview => "Record a unit review",
         }
     }
 
@@ -137,7 +166,7 @@ impl Tool {
                  list_cards or save_card."
             }
             Self::FindPeople => {
-                "Up to ten people of the workspace whose login name or name holds q, as the caller \
+                "Up to ten people of the workspace whose handle or name holds q, as the caller \
                  sees them (no email): the ids to give a card's people property or mention in \
                  Markdown as @[name](fvoci-user://<id>)."
             }
@@ -180,10 +209,33 @@ impl Tool {
                 "The files uploaded to a board or wiki, or those one card shows: their ids \
                  (fvoci-file://<fileId> in Markdown), names, types and sizes."
             }
+            Self::GetFileText => {
+                "Read the original filename and extracted searchable text (up to 32 KiB, cut at a \
+                 UTF-8 character boundary) of an attachment in a readable board, wiki or course, \
+                 by containerId and fileId from list_files or get_item."
+            }
             Self::GetToday => {
                 "The caller's day in the workspace: their cards due or overdue, units scheduled, \
                  reviews due and meetings coming."
             }
+            Self::ListTimeEntries => {
+                "One page of the caller's own work and study time entries in the workspace, newest \
+                 first, with aggregate duration totals (summary), optionally filtered by time \
+                 window (from, to), activity kind, containerId or blockId."
+            }
+            Self::ListUnitReviews => {
+                "The caller's own spaced-repetition reviews for a course (optionally filtered by \
+                 unitId and status: all, pending or completed; empty for an unjoined open course), \
+                 or, when courseId is left out, pending reviews due today or overdue across every \
+                 enrolled course of the workspace."
+            }
+            other => other.write_description(),
+        }
+    }
+
+    /// What a write tool does, as the agent is told.
+    fn write_description(self) -> &'static str {
+        match self {
             Self::SaveCard => {
                 "Make a card on boardId, or change cardId: title, icon, parent, property values, and \
                  the body, whole (bodyMarkdown, with readAt; refused while people type in it) or \
@@ -206,6 +258,22 @@ impl Tool {
                 "Comment on a card, page or unit, in Markdown, as the caller by this token: the \
                  comment names the token, and whoever follows the item is told."
             }
+            Self::SaveTimeEntry => {
+                "Log a completed personal time entry in the workspace (optionally linked to a \
+                 readable board, course, non-template card or unit), or edit an existing entry of \
+                 the caller in this workspace by entryId (kind, startedAt, endedAt, note)."
+            }
+            Self::DeleteTimeEntry => {
+                "Permanently delete one of the caller's own time entries in the workspace by \
+                 entryId."
+            }
+            Self::RecordUnitReview => {
+                "Record a personal spaced-repetition review in an enrolled course: complete an \
+                 existing review by reviewId (optionally scheduling the follow-up with \
+                 scheduleNextIntervalDays and returning suggestedNextIntervalDays), or schedule a \
+                 new review on a live unit by unitId with intervalDays and/or scheduledDate."
+            }
+            _ => unreachable!("only write tools reach write_description"),
         }
     }
 
@@ -222,10 +290,16 @@ impl Tool {
             Self::ListComments => ListCommentsArguments::schema(),
             Self::ListActivity => ListActivityArguments::schema(),
             Self::ListFiles => ListFilesArguments::schema(),
+            Self::GetFileText => GetFileTextArguments::schema(),
+            Self::ListTimeEntries => ListTimeEntriesArguments::schema(),
+            Self::ListUnitReviews => ListUnitReviewsArguments::schema(),
             Self::SaveCard => SaveCardArguments::schema(),
             Self::SaveCards => SaveCardsArguments::schema(),
             Self::SavePageOrUnit => SavePageOrUnitArguments::schema(),
             Self::PostComment => PostCommentArguments::schema(),
+            Self::SaveTimeEntry => SaveTimeEntryArguments::schema(),
+            Self::DeleteTimeEntry => DeleteTimeEntryArguments::schema(),
+            Self::RecordUnitReview => RecordUnitReviewArguments::schema(),
         };
         serde_json::to_value(schema).expect("a schema is JSON")
     }
@@ -238,7 +312,11 @@ impl Tool {
             "readOnlyHint": reads,
             "destructiveHint": matches!(
                 self,
-                Self::SaveCard | Self::SaveCards | Self::SavePageOrUnit
+                Self::SaveCard
+                    | Self::SaveCards
+                    | Self::SavePageOrUnit
+                    | Self::SaveTimeEntry
+                    | Self::DeleteTimeEntry
             ),
             "idempotentHint": reads,
             "openWorldHint": false,
@@ -441,11 +519,19 @@ async fn run(tool: Tool, app: &App, caller: &Caller, arguments: Value) -> Result
         Tool::ListComments => reads::list_comments(app, caller, decode(arguments)?).await,
         Tool::ListActivity => reads::list_activity(app, caller, decode(arguments)?).await,
         Tool::ListFiles => reads::list_files(app, caller, decode(arguments)?).await,
+        Tool::GetFileText => reads::get_file_text(app, caller, decode(arguments)?).await,
         Tool::GetToday => reads::today(app, caller, decode(arguments)?).await,
+        Tool::ListTimeEntries => time::list_time_entries(app, caller, decode(arguments)?).await,
+        Tool::ListUnitReviews => reviews::list_unit_reviews(app, caller, decode(arguments)?).await,
         Tool::SaveCard => writes::save_card(app, caller, decode(arguments)?).await,
         Tool::SaveCards => writes::save_cards(app, caller, decode(arguments)?).await,
         Tool::SavePageOrUnit => writes::save_page_or_unit(app, caller, decode(arguments)?).await,
         Tool::PostComment => writes::post_comment(app, caller, decode(arguments)?).await,
+        Tool::SaveTimeEntry => time::save_time_entry(app, caller, decode(arguments)?).await,
+        Tool::DeleteTimeEntry => time::delete_time_entry(app, caller, decode(arguments)?).await,
+        Tool::RecordUnitReview => {
+            reviews::record_unit_review(app, caller, decode(arguments)?).await
+        }
     }
 }
 

@@ -10,10 +10,10 @@ use fvoci_model::{
     PropertyOption, PropertyType, Recurrence, TakeBackNext, card_order_of, is_order, new_id,
     order_between, sort_placed,
 };
-use fvoci_store::{DbType, StoreError};
+use fvoci_store::StoreError;
 use serde_json::json;
 
-use crate::common::{self, TestStore, db_type};
+use crate::common::{self, TestStore};
 
 const STATUS: &str = "status";
 const DUE: &str = "due";
@@ -91,29 +91,15 @@ fn too_many<T: std::fmt::Debug>(result: Result<T, StoreError>) {
 /// as fast as the database copies rows.
 async fn clone_cards(test: &TestStore, seed: &Block, count: u32) {
     let system = test.system();
-    let query = match db_type() {
-        DbType::Sqlite => "SELECT name FROM pragma_table_info('blocks') ORDER BY cid",
-        DbType::Postgres => {
-            "SELECT column_name::text FROM information_schema.columns \
+    let query = "SELECT column_name::text FROM information_schema.columns \
              WHERE table_schema = current_schema() AND table_name = 'blocks' \
-             ORDER BY ordinal_position"
-        }
-    };
+             ORDER BY ordinal_position";
     let columns = system.texts_unchecked(query).await.expect("columns");
-    let (numbers, id, fields) = match db_type() {
-        DbType::Sqlite => (
-            format!(
-                "(WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {count}) SELECT i FROM n) AS n"
-            ),
-            "printf('c1000000-0000-4000-8000-%012x', n.i)".to_owned(),
-            "json_object('order', printf('W%06x1', n.i))".to_owned(),
-        ),
-        DbType::Postgres => (
-            format!("generate_series(1, {count}) AS n(i)"),
-            "('c1000000-0000-4000-8000-' || lpad(to_hex(n.i), 12, '0'))::uuid".to_owned(),
-            "json_build_object('order', 'W' || lpad(to_hex(n.i), 6, '0') || '1')".to_owned(),
-        ),
-    };
+    let (numbers, id, fields) = (
+        format!("generate_series(1, {count}) AS n(i)"),
+        "('c1000000-0000-4000-8000-' || lpad(to_hex(n.i), 12, '0'))::uuid".to_owned(),
+        "json_build_object('order', 'W' || lpad(to_hex(n.i), 6, '0') || '1')".to_owned(),
+    );
     let values: Vec<String> = columns
         .iter()
         .map(|column| match column.as_str() {
@@ -598,12 +584,7 @@ async fn a_place_longer_than_a_card_may_be_stored_with_is_refused_or_let_go() {
     // One stored before (as a database of before the bound may hold) is no place: a
     // change of the card lets it go, and a new card is placed as on a board of cards
     // without places.
-    let set_old_place = match db_type() {
-        DbType::Sqlite => format!("json_set(fields, '$.order', '{too_long}')"),
-        DbType::Postgres => {
-            format!("jsonb_set(fields, '{{order}}', '\"{too_long}\"')")
-        }
-    };
+    let set_old_place = format!("jsonb_set(fields, '{{order}}', '\"{too_long}\"')");
     test.execute_unchecked(&format!(
         "UPDATE blocks SET fields = {set_old_place} WHERE id = '{}'",
         kept.id

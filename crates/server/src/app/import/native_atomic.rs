@@ -20,7 +20,7 @@ use fvoci_model::{Container, ContainerKind, ContainerMember, FileRecord, Validat
 use fvoci_store::{NewContainers, StreamBatch, StreamCreateError};
 
 use super::archive::{Archive, entry_name, unpack_entry};
-use super::files::StagedFiles;
+use super::files::{StagedFiles, StoredStagedFile};
 use super::native_stream::{BoardWritePlan, StreamPlan, too_many_archive_items};
 use super::native_stream_write::{
     ArchiveStreamShared, BlockIdCollection, IMPORT_STREAM_TIMEOUT, StreamedBoardHandle,
@@ -338,10 +338,16 @@ impl App {
         for (index, dir, filename, container_id) in entries {
             let upload_name = name_in(files, &dir, &filename);
             let place = FilePlace::new(org_id, &container_id, upload_name);
-            let size = match stage_native_file(&mut written, zip, index, largest_file, &place.path)
-                .await
+            let stored = match stage_native_file(
+                &mut written,
+                zip,
+                index,
+                largest_file,
+                &place.path,
+            )
+            .await
             {
-                Ok(size) => size,
+                Ok(stored) => stored,
                 Err(error) => {
                     written.give_up().await;
                     return Err(error.context(format_args!(
@@ -349,7 +355,8 @@ impl App {
                     )));
                 }
             };
-            let record = file_record(&container_id, place, size, "");
+            let mut record = file_record(&container_id, place, stored.size, "");
+            crate::app::files::apply_text_extraction(&mut record, stored.extraction);
             file_map
                 .entry(container_id)
                 .or_default()
@@ -402,7 +409,7 @@ async fn stage_native_file(
     index: usize,
     largest_file: u64,
     path: &str,
-) -> Result<u64, AppError> {
+) -> Result<StoredStagedFile, AppError> {
     let unpacked = written.unpacked().await?;
     unpack_entry(zip, index, largest_file, &unpacked).await?;
     written.store(path).await

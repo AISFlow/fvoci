@@ -89,8 +89,11 @@ test('a board is shared from its dialog, and every change is kept on the server'
   await expect(dialog.getByLabel(`Role of ${owner.username}`)).toBeDisabled();
   await expect(dialog.getByRole('button', { name: `Remove ${owner.username}` })).toBeDisabled();
 
-  // Taken off.
+  // Taken off, after asking.
   await dialog.getByRole('button', { name: `Remove ${guest.username}` }).click();
+  const asked = ownerPage.getByRole('alertdialog');
+  await expect(asked).toContainText(`Remove ${guest.username} from the members?`);
+  await asked.getByRole('button', { name: 'Remove' }).click();
   await expect(dialog.getByTestId('share-members').locator('li')).toHaveCount(1);
   await expect
     .poll(async () => (await members(api, board)).map((one) => one.userId))

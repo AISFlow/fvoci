@@ -2,6 +2,8 @@
 
 #[path = "routes/extra.rs"]
 mod extra;
+#[path = "routes/inventory.rs"]
+mod inventory;
 #[path = "routes/reach.rs"]
 mod reach;
 
@@ -11,720 +13,17 @@ use fvoci_model::{
     Block, BlockType, CategoryContainers, Container, ContainerMember, ContainerVisibility,
     UserWorkspace, Workspace, WorkspaceRole, new_id,
 };
-use fvoci_store::DbType;
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 
+use super::answer;
 use super::common::ROOT_WS;
 use super::common::{
     Client, HIDDEN_WORKSPACE_ID, ROOT_WORKSPACE_ID, Setup, TEST_WORKSPACE_ID, UNKNOWN_ID,
 };
-use super::{answer, db_type_of_the_tests};
 use reach::{REACHED_BY_ITEM, REFUSED_IN_REACH};
 
-// Method, path suffix, operation ID: every operation under `/w/{workspaceId}`, also
-// compared against the published contract. A parameter of the path is filled in with an
-// identifier of nothing; `{partNumber}` with 1, `{emoji}` with 👍.
-pub(super) const WORKSPACE_ROUTES: &[(&str, &str, &str)] = &[
-    ("GET", "", "getWorkspace"),
-    (
-        "GET",
-        "/containers/{containerId}/teams",
-        "getContainerTeams",
-    ),
-    (
-        "PUT",
-        "/containers/{containerId}/teams/{teamId}",
-        "setContainerTeam",
-    ),
-    (
-        "DELETE",
-        "/containers/{containerId}/teams/{teamId}",
-        "removeContainerTeam",
-    ),
-    ("GET", "/teams", "getTeams"),
-    ("POST", "/teams", "createTeam"),
-    ("GET", "/teams/{teamId}", "getTeam"),
-    ("PUT", "/teams/{teamId}", "renameTeam"),
-    ("DELETE", "/teams/{teamId}", "deleteTeam"),
-    ("PUT", "/teams/{teamId}/members/{userId}", "addTeamMember"),
-    (
-        "DELETE",
-        "/teams/{teamId}/members/{userId}",
-        "removeTeamMember",
-    ),
-    ("GET", "/archive/export", "exportWorkspaceArchive"),
-    ("POST", "/archive/import", "importArchive"),
-    ("POST", "/archive/uploads", "createImportUpload"),
-    ("GET", "/audit", "getWorkspaceAudit"),
-    ("POST", "/boards", "createBoard"),
-    ("GET", "/boards", "getWorkspaceBoards"),
-    ("GET", "/containers", "listWorkspaceContainers"),
-    ("GET", "/overview", "getWorkspaceOverview"),
-    ("GET", "/ai", "getAiStatus"),
-    ("POST", "/ai/assist", "aiAssist"),
-    (
-        "GET",
-        "/containers/{containerId}/files",
-        "listContainerFiles",
-    ),
-    (
-        "POST",
-        "/cards/{cardId}/body/markdown",
-        "appendCardMarkdown",
-    ),
-    (
-        "GET",
-        "/boards/{boardId}/cards/{cardId}/files",
-        "listCardFiles",
-    ),
-    ("GET", "/boards/search?q=secret", "searchWorkspaceBoards"),
-    ("GET", "/search?q=secret", "searchWorkspaceContent"),
-    ("DELETE", "/containers/{containerId}", "deleteContainer"),
-    ("GET", "/containers/{containerId}", "getContainer"),
-    ("PATCH", "/containers/{containerId}", "patchContainer"),
-    (
-        "GET",
-        "/containers/{containerId}/archive/export",
-        "exportContainerArchive",
-    ),
-    (
-        "GET",
-        "/containers/{containerId}/markdown/export",
-        "exportContainerMarkdown",
-    ),
-    ("POST", "/boards/{boardId}/cards", "createCard"),
-    ("GET", "/boards/{boardId}/cards", "getCards"),
-    (
-        "GET",
-        "/boards/{boardId}/cards/by-number/{number}",
-        "getCardByNumber",
-    ),
-    (
-        "POST",
-        "/containers/{containerId}/duplicate",
-        "duplicateContainer",
-    ),
-    (
-        "PUT",
-        "/containers/{containerId}/blocks/{blockId}/reactions/{emoji}",
-        "addReaction",
-    ),
-    (
-        "DELETE",
-        "/containers/{containerId}/blocks/{blockId}/reactions/{emoji}",
-        "removeReaction",
-    ),
-    ("POST", "/containers/{containerId}/files", "uploadFile"),
-    ("GET", "/containers/{containerId}/files/{fileId}", "getFile"),
-    (
-        "GET",
-        "/containers/{containerId}/files/{fileId}/info",
-        "getFileRecord",
-    ),
-    (
-        "GET",
-        "/containers/{containerId}/files/{fileId}/versions",
-        "getFileVersions",
-    ),
-    (
-        "POST",
-        "/containers/{containerId}/files/{fileId}/versions",
-        "addFileVersion",
-    ),
-    (
-        "GET",
-        "/containers/{containerId}/files/{fileId}/versions/{version}",
-        "getFileVersion",
-    ),
-    (
-        "POST",
-        "/containers/{containerId}/files/{fileId}/versions/{version}/restore",
-        "restoreFileVersion",
-    ),
-    (
-        "GET",
-        "/containers/{containerId}/files/{fileId}/lease",
-        "getFileLease",
-    ),
-    (
-        "PUT",
-        "/containers/{containerId}/files/{fileId}/lease",
-        "holdFileLease",
-    ),
-    (
-        "DELETE",
-        "/containers/{containerId}/files/{fileId}/lease/{leaseId}",
-        "releaseFileLease",
-    ),
-    ("POST", "/containers/{containerId}/join", "joinContainer"),
-    ("POST", "/containers/{containerId}/leave", "leaveContainer"),
-    ("POST", "/containers/{containerId}/members", "addMember"),
-    ("GET", "/containers/{containerId}/members", "getMembers"),
-    (
-        "DELETE",
-        "/containers/{containerId}/members/{userId}",
-        "removeMember",
-    ),
-    (
-        "PUT",
-        "/containers/{containerId}/members/{userId}",
-        "updateMember",
-    ),
-    (
-        "PUT",
-        "/boards/{boardId}/property-order",
-        "reorderCardProperties",
-    ),
-    (
-        "GET",
-        "/containers/{containerId}/public-link",
-        "getPublicLink",
-    ),
-    (
-        "POST",
-        "/containers/{containerId}/public-link",
-        "setPublicLink",
-    ),
-    ("GET", "/boards/{boardId}/trash/cards", "getDeletedCards"),
-    (
-        "POST",
-        "/containers/{containerId}/restore",
-        "restoreContainer",
-    ),
-    ("POST", "/containers/{containerId}/uploads", "createUpload"),
-    ("GET", "/cards/{cardId}", "getCard"),
-    ("PATCH", "/cards/{cardId}", "patchCard"),
-    ("GET", "/cards/{cardId}/activity", "getCardActivity"),
-    (
-        "GET",
-        "/cards/{cardId}/body-versions",
-        "getCardBodyVersions",
-    ),
-    (
-        "POST",
-        "/cards/{cardId}/body-versions",
-        "keepCardBodyVersion",
-    ),
-    (
-        "GET",
-        "/cards/{cardId}/body-versions/{version}",
-        "getCardBodyVersion",
-    ),
-    (
-        "POST",
-        "/cards/{cardId}/body-versions/{version}/restore",
-        "restoreCardBodyVersion",
-    ),
-    // A person's stars in the workspace: theirs alone, of what they read there.
-    ("GET", "/favorites", "getFavorites"),
-    ("PUT", "/favorites/{targetId}", "putFavorite"),
-    ("DELETE", "/favorites/{targetId}", "deleteFavorite"),
-    ("PUT", "/favorite-order", "reorderFavorites"),
-    ("POST", "/categories", "createCategory"),
-    ("GET", "/categories", "getCategories"),
-    ("DELETE", "/categories/{categoryId}", "deleteCategory"),
-    ("PUT", "/categories/{categoryId}", "updateCategory"),
-    (
-        "PUT",
-        "/categories/{categoryId}/container-order",
-        "reorderCategoryContainers",
-    ),
-    (
-        "POST",
-        "/categories/{categoryId}/containers/{containerId}",
-        "setContainerCategory",
-    ),
-    (
-        "PUT",
-        "/categories/{categoryId}/containers/{containerId}/hide",
-        "hideContainer",
-    ),
-    (
-        "PUT",
-        "/categories/{categoryId}/containers/{containerId}/unhide",
-        "unhideContainer",
-    ),
-    ("PUT", "/category-order", "reorderCategories"),
-    ("GET", "/members", "getWorkspaceMembers"),
-    ("PUT", "/members/{user}", "setWorkspaceRole"),
-    ("DELETE", "/members/{user}", "removeWorkspaceMember"),
-    ("POST", "/onboard", "onboard"),
-    ("POST", "/references/resolve", "resolveReferences"),
-    ("GET", "/references/search?q=secret", "searchReferences"),
-    ("GET", "/references/to/{blockId}", "getReferencesTo"),
-    ("PUT", "/guest-invitations", "setGuestInvitations"),
-    ("GET", "/invitations", "getInvitations"),
-    ("POST", "/invitations", "createInvitation"),
-    ("POST", "/invitations/mail", "emailInvitation"),
-    ("DELETE", "/invitations/{invitation}", "revokeInvitation"),
-    ("POST", "/subscriptions", "createSubscription"),
-    (
-        "DELETE",
-        "/subscriptions/{blockId}/{userId}",
-        "deleteSubscription",
-    ),
-    ("GET", "/subscriptions/{userId}", "getSubscriptions"),
-    ("GET", "/templates", "getTemplates"),
-    ("GET", "/trash/containers", "getDeletedContainers"),
-    ("DELETE", "/uploads/{uploadId}", "deleteUpload"),
-    ("GET", "/uploads/{uploadId}", "getUpload"),
-    ("POST", "/uploads/{uploadId}/complete", "completeUpload"),
-    (
-        "PUT",
-        "/uploads/{uploadId}/parts/{partNumber}",
-        "putUploadPart",
-    ),
-    ("GET", "/users", "getWorkspaceUsers"),
-    ("POST", "/users", "getWorkspaceUsersById"),
-    ("GET", "/users/{userId}", "getWorkspaceUser"),
-    ("GET", "/wikis", "getWikis"),
-    ("POST", "/wikis", "createWiki"),
-    ("GET", "/wikis/{wikiId}/pages", "getPageTree"),
-    ("POST", "/wikis/{wikiId}/pages", "createPage"),
-    ("GET", "/wikis/{wikiId}/pages/{pageId}", "getPage"),
-    ("PATCH", "/wikis/{wikiId}/pages/{pageId}", "patchPage"),
-    ("DELETE", "/wikis/{wikiId}/pages/{pageId}", "deletePage"),
-    (
-        "GET",
-        "/wikis/{wikiId}/pages/{pageId}/comments",
-        "getPageComments",
-    ),
-    (
-        "POST",
-        "/wikis/{wikiId}/pages/{pageId}/comments",
-        "createPageComment",
-    ),
-    (
-        "PATCH",
-        "/wikis/{wikiId}/pages/{pageId}/comments/{commentId}",
-        "patchPageComment",
-    ),
-    (
-        "DELETE",
-        "/wikis/{wikiId}/pages/{pageId}/comments/{commentId}",
-        "deletePageComment",
-    ),
-    (
-        "GET",
-        "/wikis/{wikiId}/pages/{pageId}/comments/{commentId}/versions",
-        "getPageCommentVersions",
-    ),
-    (
-        "GET",
-        "/wikis/{wikiId}/pages/{pageId}/body-versions",
-        "getPageBodyVersions",
-    ),
-    (
-        "POST",
-        "/wikis/{wikiId}/pages/{pageId}/body-versions",
-        "keepPageBodyVersion",
-    ),
-    (
-        "GET",
-        "/wikis/{wikiId}/pages/{pageId}/body-versions/{version}",
-        "getPageBodyVersion",
-    ),
-    (
-        "POST",
-        "/wikis/{wikiId}/pages/{pageId}/body-versions/{version}/restore",
-        "restorePageBodyVersion",
-    ),
-    ("POST", "/wikis/{wikiId}/pages/{pageId}/move", "movePage"),
-    (
-        "POST",
-        "/wikis/{wikiId}/pages/{pageId}/duplicate",
-        "duplicatePage",
-    ),
-    ("GET", "/wikis/{wikiId}/trash/pages", "getDeletedPages"),
-    (
-        "POST",
-        "/wikis/{wikiId}/pages/{pageId}/restore",
-        "restorePage",
-    ),
-    (
-        "POST",
-        "/wikis/{wikiId}/pages/{pageId}/comments/{commentId}/restore",
-        "restorePageComment",
-    ),
-    ("GET", "/diaries", "getDiaries"),
-    ("POST", "/diaries", "createDiary"),
-    ("GET", "/diaries/{diaryId}/days", "getDiaryDays"),
-    ("GET", "/diaries/{diaryId}/runs", "getDiaryRuns"),
-    (
-        "GET",
-        "/diaries/{diaryId}/days/{monthDay}",
-        "getDiaryEntriesOn",
-    ),
-    ("POST", "/diaries/{diaryId}/entries", "createDiaryEntry"),
-    (
-        "GET",
-        "/diaries/{diaryId}/entries/{entryId}",
-        "getDiaryEntry",
-    ),
-    (
-        "PATCH",
-        "/diaries/{diaryId}/entries/{entryId}",
-        "patchDiaryEntry",
-    ),
-    (
-        "DELETE",
-        "/diaries/{diaryId}/entries/{entryId}",
-        "deleteDiaryEntry",
-    ),
-    (
-        "GET",
-        "/diaries/{diaryId}/trash/entries",
-        "getDeletedDiaryEntries",
-    ),
-    (
-        "POST",
-        "/diaries/{diaryId}/entries/{entryId}/restore",
-        "restoreDiaryEntry",
-    ),
-    (
-        "GET",
-        "/diaries/{diaryId}/entries/{entryId}/body-versions",
-        "getDiaryEntryBodyVersions",
-    ),
-    (
-        "POST",
-        "/diaries/{diaryId}/entries/{entryId}/body-versions",
-        "keepDiaryEntryBodyVersion",
-    ),
-    (
-        "GET",
-        "/diaries/{diaryId}/entries/{entryId}/body-versions/{version}",
-        "getDiaryEntryBodyVersion",
-    ),
-    (
-        "POST",
-        "/diaries/{diaryId}/entries/{entryId}/body-versions/{version}/restore",
-        "restoreDiaryEntryBodyVersion",
-    ),
-    ("GET", "/courses", "getCourses"),
-    ("POST", "/courses", "createCourse"),
-    ("GET", "/courses/{courseId}/units", "getUnitTree"),
-    ("POST", "/courses/{courseId}/units", "createUnit"),
-    ("GET", "/courses/{courseId}/units/{unitId}", "getUnit"),
-    ("PATCH", "/courses/{courseId}/units/{unitId}", "patchUnit"),
-    ("DELETE", "/courses/{courseId}/units/{unitId}", "deleteUnit"),
-    (
-        "GET",
-        "/courses/{courseId}/units/{unitId}/comments",
-        "getUnitComments",
-    ),
-    (
-        "POST",
-        "/courses/{courseId}/units/{unitId}/comments",
-        "createUnitComment",
-    ),
-    (
-        "PATCH",
-        "/courses/{courseId}/units/{unitId}/comments/{commentId}",
-        "patchUnitComment",
-    ),
-    (
-        "DELETE",
-        "/courses/{courseId}/units/{unitId}/comments/{commentId}",
-        "deleteUnitComment",
-    ),
-    (
-        "GET",
-        "/courses/{courseId}/units/{unitId}/comments/{commentId}/versions",
-        "getUnitCommentVersions",
-    ),
-    (
-        "POST",
-        "/courses/{courseId}/units/{unitId}/comments/{commentId}/restore",
-        "restoreUnitComment",
-    ),
-    (
-        "GET",
-        "/courses/{courseId}/units/{unitId}/body-versions",
-        "getUnitBodyVersions",
-    ),
-    (
-        "POST",
-        "/courses/{courseId}/units/{unitId}/body-versions",
-        "keepUnitBodyVersion",
-    ),
-    (
-        "GET",
-        "/courses/{courseId}/units/{unitId}/body-versions/{version}",
-        "getUnitBodyVersion",
-    ),
-    (
-        "POST",
-        "/courses/{courseId}/units/{unitId}/body-versions/{version}/restore",
-        "restoreUnitBodyVersion",
-    ),
-    (
-        "POST",
-        "/courses/{courseId}/units/{unitId}/move",
-        "moveUnit",
-    ),
-    ("GET", "/courses/{courseId}/trash/units", "getDeletedUnits"),
-    (
-        "POST",
-        "/courses/{courseId}/units/{unitId}/restore",
-        "restoreUnit",
-    ),
-    ("GET", "/courses/{courseId}/progress", "getMyCourseProgress"),
-    (
-        "PUT",
-        "/courses/{courseId}/units/{unitId}/progress",
-        "putUnitProgress",
-    ),
-    (
-        "GET",
-        "/courses/{courseId}/progress/summary",
-        "getCourseProgressSummary",
-    ),
-    ("GET", "/courses/{courseId}/meetings", "listCourseMeetings"),
-    (
-        "POST",
-        "/courses/{courseId}/meetings",
-        "createCourseMeeting",
-    ),
-    (
-        "PATCH",
-        "/courses/{courseId}/meetings/{meetingId}",
-        "patchCourseMeeting",
-    ),
-    (
-        "DELETE",
-        "/courses/{courseId}/meetings/{meetingId}",
-        "deleteCourseMeeting",
-    ),
-    (
-        "PUT",
-        "/courses/{courseId}/meetings/{meetingId}/attendance/{userId}",
-        "putMeetingAttendance",
-    ),
-    ("GET", "/courses/{courseId}/exams", "listCourseExams"),
-    ("POST", "/courses/{courseId}/exams", "createCourseExam"),
-    (
-        "PATCH",
-        "/courses/{courseId}/exams/{examId}",
-        "patchCourseExam",
-    ),
-    (
-        "DELETE",
-        "/courses/{courseId}/exams/{examId}",
-        "deleteCourseExam",
-    ),
-    (
-        "PUT",
-        "/courses/{courseId}/exams/{examId}/my-score",
-        "putMyExamScore",
-    ),
-    (
-        "DELETE",
-        "/courses/{courseId}/exams/{examId}/my-score",
-        "deleteMyExamScore",
-    ),
-    (
-        "POST",
-        "/courses/{courseId}/exams/{examId}/results-publication",
-        "publishCourseExamResults",
-    ),
-    (
-        "DELETE",
-        "/courses/{courseId}/exams/{examId}/results-publication",
-        "unpublishCourseExamResults",
-    ),
-    ("GET", "/courses/{courseId}/reviews", "listMyCourseReviews"),
-    (
-        "POST",
-        "/courses/{courseId}/units/{unitId}/reviews",
-        "scheduleUnitReview",
-    ),
-    (
-        "POST",
-        "/courses/{courseId}/reviews/{reviewId}/complete",
-        "completeUnitReview",
-    ),
-    (
-        "DELETE",
-        "/courses/{courseId}/reviews/{reviewId}",
-        "deleteUnitReview",
-    ),
-    (
-        "GET",
-        "/courses/{courseId}/units/{unitId}/notes",
-        "listMyUnitNotes",
-    ),
-    (
-        "POST",
-        "/courses/{courseId}/units/{unitId}/notes",
-        "createUnitNote",
-    ),
-    (
-        "PATCH",
-        "/courses/{courseId}/notes/{noteId}",
-        "patchUnitNote",
-    ),
-    (
-        "DELETE",
-        "/courses/{courseId}/notes/{noteId}",
-        "deleteUnitNote",
-    ),
-    ("GET", "/learning/reviews/today", "getWorkspaceTodayReviews"),
-    ("GET", "/courses/{courseId}/schedule", "getCourseSchedule"),
-    ("PUT", "/courses/{courseId}/schedule", "putCourseSchedule"),
-    (
-        "DELETE",
-        "/courses/{courseId}/schedule",
-        "deleteCourseSchedule",
-    ),
-    (
-        "POST",
-        "/courses/{courseId}/schedule/redistribute",
-        "redistributeCourseSchedule",
-    ),
-    (
-        "POST",
-        "/courses/{courseId}/my-schedule/redistribute",
-        "redistributeMyCourseSchedule",
-    ),
-    (
-        "PUT",
-        "/courses/{courseId}/units/{unitId}/schedule",
-        "putUnitSchedule",
-    ),
-    ("GET", "/learning/today", "getWorkspaceLearningToday"),
-    ("GET", "/today", "getWorkspaceToday"),
-    (
-        "GET",
-        "/containers/{containerId}/my-permissions",
-        "getMyContainerPermissions",
-    ),
-    (
-        "POST",
-        "/containers/{containerId}/copy-to-workspace",
-        "copyContainerToWorkspace",
-    ),
-    (
-        "POST",
-        "/boards/{boardId}/cards/{cardId}/duplicate",
-        "duplicateCard",
-    ),
-    (
-        "POST",
-        "/boards/{boardId}/cards/batch-delete",
-        "batchDeleteCards",
-    ),
-    (
-        "POST",
-        "/boards/{boardId}/cards/batch-restore",
-        "batchRestoreCards",
-    ),
-    ("POST", "/boards/{boardId}/views", "createBoardView"),
-    (
-        "POST",
-        "/boards/{boardId}/views/{viewId}/move",
-        "moveBoardView",
-    ),
-    (
-        "POST",
-        "/boards/{boardId}/views/{viewId}/duplicate",
-        "duplicateBoardView",
-    ),
-    (
-        "POST",
-        "/boards/{boardId}/views/{viewId}/card-moves",
-        "moveViewCards",
-    ),
-    (
-        "GET",
-        "/boards/{boardId}/cards/{cardId}/comments",
-        "getCardComments",
-    ),
-    (
-        "POST",
-        "/boards/{boardId}/cards/{cardId}/comments",
-        "createCardComment",
-    ),
-    (
-        "PATCH",
-        "/boards/{boardId}/cards/{cardId}/comments/{commentId}",
-        "patchCardComment",
-    ),
-    (
-        "DELETE",
-        "/boards/{boardId}/cards/{cardId}/comments/{commentId}",
-        "deleteCardComment",
-    ),
-    (
-        "POST",
-        "/boards/{boardId}/cards/{cardId}/comments/{commentId}/restore",
-        "restoreCardComment",
-    ),
-    (
-        "GET",
-        "/boards/{boardId}/cards/{cardId}/comments/{commentId}/versions",
-        "getCardCommentVersions",
-    ),
-    (
-        "POST",
-        "/boards/{boardId}/cards/{cardId}/attachments",
-        "createCardAttachment",
-    ),
-    (
-        "GET",
-        "/boards/{boardId}/cards/{cardId}/attachments",
-        "getCardAttachments",
-    ),
-    (
-        "DELETE",
-        "/boards/{boardId}/cards/{cardId}/attachments/{attachmentId}",
-        "deleteCardAttachment",
-    ),
-    (
-        "POST",
-        "/boards/{boardId}/cards/{cardId}/attachments/{attachmentId}/restore",
-        "restoreCardAttachment",
-    ),
-    (
-        "POST",
-        "/boards/{boardId}/cards/batch-patch",
-        "batchPatchCards",
-    ),
-    (
-        "POST",
-        "/boards/{boardId}/cards/batch-revert",
-        "revertCards",
-    ),
-    (
-        "GET",
-        "/boards/{boardId}/card-previews",
-        "getBoardCardPreviews",
-    ),
-    ("GET", "/boards/{boardId}/views", "getBoardViews"),
-    ("GET", "/boards/{boardId}/views/{viewId}", "getBoardView"),
-    (
-        "PATCH",
-        "/boards/{boardId}/views/{viewId}",
-        "patchBoardView",
-    ),
-    (
-        "DELETE",
-        "/boards/{boardId}/views/{viewId}",
-        "deleteBoardView",
-    ),
-    (
-        "POST",
-        "/boards/{boardId}/views/{viewId}/restore",
-        "restoreBoardView",
-    ),
-    ("PATCH", "/categories/{categoryId}", "patchCategory"),
-    (
-        "PUT",
-        "/categories/{categoryId}/containers/{containerId}",
-        "putCategoryContainer",
-    ),
-];
+pub(super) use inventory::WORKSPACE_ROUTES;
 
 #[test]
 fn the_workspace_route_inventory_covers_every_operation_in_the_contract() {
@@ -759,6 +58,7 @@ pub(super) const THUMBS_UP: &str = "%F0%9F%91%8D";
 pub(super) fn fill_with_nothing(suffix: &str) -> String {
     let mut filled = suffix
         .replace("{partNumber}", "1")
+        .replace("{dayDate}", "2026-07-10")
         .replace("{emoji}", THUMBS_UP);
     while let Some(start) = filled.find('{') {
         let end = filled[start..].find('}').expect("a parameter ends") + start;
@@ -837,6 +137,7 @@ const EMPTY_FOR_A_GUEST: &[&str] = &[
     "listWorkspaceContainers",
     "getWikis",
     "getCourses",
+    "listTrips",
     "getWorkspaceTodayReviews",
     "resolveReferences",
     "searchReferences",
@@ -879,6 +180,21 @@ async fn compare_workspaces_in_a_body(
     violations
 }
 
+/// Whether what a guest enters a workspace with that has nothing for them is theirs
+/// alone: the one person is the guest, every category of their sidebar (the default one
+/// at least) lists no container there, and no container is listed.
+fn is_a_guests_own_entry(entry: &Value, user_id: &str) -> bool {
+    entry["users"].as_array().map(Vec::len) == Some(1)
+        && entry["users"][0]["id"] == user_id
+        && entry["categories"].as_array().is_some_and(|categories| {
+            !categories.is_empty()
+                && categories
+                    .iter()
+                    .all(|category| category["containerMetadata"] == json!([]))
+        })
+        && entry["containers"] == json!([])
+}
+
 /// Asks every route of the inventory, as `user_id`, about the workspace `hidden_id`
 /// and about one that is not there, and answers where the two differ or the hidden
 /// one is no 404 (but what a guest of it is let see).
@@ -912,6 +228,11 @@ pub(super) async fn compare_workspace_routes(
             hidden.status == StatusCode::OK
                 && answer(&hidden).1 == json!([])
                 && absent.status == StatusCode::NOT_FOUND
+        } else if *operation == "getWorkspaceGraph" && asker == Asker::Guest {
+            // The graph of what the guest reads here: nothing.
+            hidden.status == StatusCode::OK
+                && answer(&hidden).1 == json!({"nodes": [], "edges": [], "truncated": false})
+                && absent.status == StatusCode::NOT_FOUND
         } else if *operation == "getCategories" && asker == Asker::Guest {
             // The guest's own sidebar: the default category, with no board here.
             hidden.status == StatusCode::OK
@@ -922,6 +243,11 @@ pub(super) async fn compare_workspace_routes(
             hidden.status == StatusCode::OK
                 && answer(&hidden).1["containers"] == json!([])
                 && answer(&hidden).1["workspace"]["myWorkspaceRole"] == "guest"
+                && absent.status == StatusCode::NOT_FOUND
+        } else if *operation == "getWorkspaceEntry" && asker == Asker::Guest {
+            // What the guest enters it with: itself, its own sidebar, no container here.
+            hidden.status == StatusCode::OK
+                && is_a_guests_own_entry(&answer(&hidden).1, user_id)
                 && absent.status == StatusCode::NOT_FOUND
         } else if *operation == "getWorkspaceLearningToday" && asker == Asker::Guest {
             // A guest not enrolled in any course sees empty today/overdue lists.
@@ -987,8 +313,8 @@ pub(super) async fn compare_workspace_routes(
 /// Every route under `/w/{workspaceId}` answers for a workspace the asker is not in, a
 /// workspace of another organization, and a workspace the asker is a guest of as for one
 /// that does not exist; but `getWorkspaceBoards`, `getCategories`, `exportWorkspaceArchive`,
-/// the overview and the users of the workspace, which let a guest see, file and export the
-/// boards it is on and their people.
+/// the overview, the entry and the users of the workspace, which let a guest see, file and
+/// export the boards it is on and their people.
 #[tokio::test]
 async fn every_workspace_route_hides_the_workspace_from_nonmembers_guests_and_other_org_users() {
     const HIDDEN: &str = HIDDEN_WORKSPACE_ID;
@@ -1008,35 +334,34 @@ async fn every_workspace_route_hides_the_workspace_from_nonmembers_guests_and_ot
     )
     .await;
     violations.extend(compare_workspace_routes(&guest, &guest_id, Asker::Guest, HIDDEN).await);
-    if db_type_of_the_tests() == DbType::Postgres {
-        let user_id = ts.client2.me().await.id;
-        for table in ["workspace_members", "organization_members"] {
-            ts.app
-                .store()
-                .execute_unchecked(&format!("DELETE FROM {table} WHERE user_id = '{user_id}'"))
-                .await
-                .expect("the other user leaves the first org");
-        }
-        let workspace = Workspace {
-            id: new_id(),
-            ..Workspace::default()
-        };
-        let org = ts
-            .app
-            .store()
-            .create_organization("Other", &workspace)
-            .await
-            .expect("another organization");
+    let user_id = ts.client2.me().await.id;
+    for table in ["workspace_members", "organization_members"] {
         ts.app
             .store()
-            .for_org(&org)
-            .expect("an org ID")
-            .add_workspace_member(&workspace.id, &user_id, WorkspaceRole::Member)
+            .execute_unchecked(&format!("DELETE FROM {table} WHERE user_id = '{user_id}'"))
             .await
-            .expect("the user works elsewhere");
-        violations
-            .extend(compare_workspace_routes(&ts.client2, &user_id, Asker::Outsider, HIDDEN).await);
+            .expect("the other user leaves the first org");
     }
+    let workspace = Workspace {
+        id: new_id(),
+        ..Workspace::default()
+    };
+    let org = ts
+        .app
+        .store()
+        .create_organization("Other", &workspace)
+        .await
+        .expect("another organization");
+    ts.app
+        .store()
+        .for_org(&org)
+        .expect("an org ID")
+        .add_workspace_member(&workspace.id, &user_id, WorkspaceRole::Member)
+        .await
+        .expect("the user works elsewhere");
+    violations
+        .extend(compare_workspace_routes(&ts.client2, &user_id, Asker::Outsider, HIDDEN).await);
+
     ts.teardown().await;
     assert!(
         violations.is_empty(),
@@ -1385,6 +710,7 @@ impl Items<'_> {
             .replace("{containerId}", &pick(&self.board.id, UNKNOWN_ID))
             .replace("{boardId}", &pick(&self.board.id, UNKNOWN_ID))
             .replace("{viewId}", &pick(&self.card.id, UNKNOWN_ID))
+            .replace("{formId}", &pick(&self.card.id, UNKNOWN_ID))
             .replace("{cardId}", &pick(&self.card.id, UNKNOWN_ID))
             .replace("{attachmentId}", &pick(&self.card.id, UNKNOWN_ID))
             .replace("{blockId}", &pick(&self.card.id, UNKNOWN_ID))
@@ -1409,6 +735,15 @@ impl Items<'_> {
             .replace("{examId}", &pick(&self.unit.id, UNKNOWN_ID))
             .replace("{reviewId}", UNKNOWN_ID)
             .replace("{noteId}", UNKNOWN_ID)
+            .replace("{tripId}", &pick(&self.board.id, UNKNOWN_ID))
+            .replace("{travelerId}", UNKNOWN_ID)
+            .replace("{stopId}", UNKNOWN_ID)
+            .replace("{dayDate}", "2026-07-10")
+            .replace("{itemId}", UNKNOWN_ID)
+            .replace("{bookingId}", UNKNOWN_ID)
+            .replace("{expenseId}", UNKNOWN_ID)
+            .replace("{taskId}", UNKNOWN_ID)
+            .replace("{contactId}", UNKNOWN_ID)
             .replace("{monthDay}", "02-29")
             .replace("{fileId}", &pick(self.file, "missing-file"))
             .replace("{uploadId}", &pick(self.upload_id, "missing-upload"))
@@ -1424,6 +759,8 @@ impl Items<'_> {
             .replace("{teamId}", &pick(self.team, UNKNOWN_ID))
             .replace("{partNumber}", "1")
             .replace("{version}", "1")
+            .replace("{fromVersion}", "1")
+            .replace("{toVersion}", "1")
             // The card's number on its board; of nothing, one that no card has.
             .replace("{number}", &pick(&number, "999999"))
             .replace("{leaseId}", UNKNOWN_ID)
@@ -1779,10 +1116,9 @@ async fn identifier_only_inventory_hides_resources_of_an_unjoined_workspace() {
     let mut violations = compare_resource_routes(&ts.client, ROOT_WORKSPACE_ID, &items).await;
     violations.extend(compare_resource_routes(&guest, ROOT_WORKSPACE_ID, &items).await);
     // A role in another organization must not change the answer of any ID route.
-    if db_type_of_the_tests() == DbType::Postgres {
-        move_to_another_organization(&ts).await;
-        violations.extend(compare_resource_routes(&ts.client2, ROOT_WORKSPACE_ID, &items).await);
-    }
+    move_to_another_organization(&ts).await;
+    violations.extend(compare_resource_routes(&ts.client2, ROOT_WORKSPACE_ID, &items).await);
+
     ts.teardown().await;
     assert!(
         violations.is_empty(),

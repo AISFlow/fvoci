@@ -9,17 +9,18 @@
   the data until the drop: while a board is on its way it stays in the
   document out of sight, and a gap shows where it would land.
 
-  While a search narrows the list nothing can be dragged: the places on
-  screen are not the places in the category.
-
   The order of the categories is changed from their menus ("Move up", "Move
   down"), not by dragging.
 
   At the foot, folded (`SidebarFold`): the boards hidden from it, and the open
   ones of the workspace the reader has neither made nor joined, which come up
-  into the list once they are joined (by the first write on them).
+  into the list once they are joined (by the first write on them). The search
+  of the workspace finds those too. Under them what the sidebar puts there
+  (`footer`): in a phone's drawer, the tools of the workspace.
 -->
 <script lang="ts">
+  import type { Snippet } from 'svelte';
+
   import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
   import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
   import EyeIcon from '@lucide/svelte/icons/eye';
@@ -40,7 +41,7 @@
     workspaceFavorites,
   } from '$lib/state/index.ts';
 
-  import { namedAs, shownTitle } from './shown-title.ts';
+  import { shownTitle } from './shown-title.ts';
   import ContainerIcon from './ContainerIcon.svelte';
   import { containerDragMessages } from './drag-messages.ts';
   import {
@@ -49,13 +50,7 @@
     categoryLabel,
     type SidebarMenus,
   } from './sidebar-actions.ts';
-  import {
-    containerMoveOf,
-    dragOrder,
-    dragZones,
-    filterSidebar,
-    titleHas,
-  } from './sidebar-logic.ts';
+  import { containerMoveOf, dragOrder, dragZones } from './sidebar-logic.ts';
   import SidebarContainer from './SidebarContainer.svelte';
   import type { FavoritePlaces } from './favorite-places.ts';
   import SidebarFavorites from './SidebarFavorites.svelte';
@@ -68,12 +63,6 @@
     containerHref: (container: Container) => string;
     /** Where the reader's stars lead (`SidebarFavorites`); none, no stars. */
     favoritePlaces?: FavoritePlaces | undefined;
-    /** What the reader typed into the search of the sidebar. */
-    query: string;
-    /** What the backend found for the query; those the list shows already are left out. */
-    found: readonly Container[];
-    /** The backend has not answered the query yet. */
-    searching: boolean;
     /** Whether the reader may delete the board or wiki on the page. Of the others the sidebar does not know. */
     canDeleteOpenContainer: boolean;
     openContainerJoinable?: boolean | undefined;
@@ -87,6 +76,8 @@
     /** Copies the board or wiki whole, to be opened. */
     onDuplicateContainer: (containerId: string) => void;
     onCopyToWorkspace?: ((container: Container) => void) | undefined;
+    /** What ends the list, under the button that makes a category. */
+    footer?: Snippet | undefined;
   }
 
   let {
@@ -94,9 +85,6 @@
     containerId,
     containerHref,
     favoritePlaces,
-    query,
-    found,
-    searching,
     canDeleteOpenContainer,
     openContainerJoinable,
     onOpenContainer,
@@ -107,44 +95,18 @@
     onTemplateFromBoard,
     onDuplicateContainer,
     onCopyToWorkspace,
+    footer,
   }: Props = $props();
 
   const uid = $props.id();
   const instructionsId = `${uid}-drag`;
 
-  const filtering = $derived(query.trim() !== '');
-  const shown = $derived(filterSidebar(workspace.sidebar, query));
-  /**
-   * Found by the backend and not in the list as it is narrowed: hidden, the words in another
-   * order, or of another workspace (the server searches them all), linked at its own. One of
-   * this workspace is as the workspace has it: deleted or renamed since the server answered.
-   */
-  const more = $derived(
-    filtering
-      ? [
-          ...found.flatMap((board) => {
-            if (board.workspaceId !== workspace.info?.id) return [board];
-            const known = workspace.containers.find((one) => one.id === board.id);
-            const listed = shown.some((entry) =>
-              entry.containers.some((one) => one.id === board.id),
-            );
-            return known && !listed ? [known] : [];
-          }),
-          // The backend searches boards only: a hidden wiki or diary is found here.
-          ...workspace.hiddenContainers.filter(
-            (container) => container.kind !== 'board' && titleHas(container.title, query),
-          ),
-        ]
-      : [],
-  );
-  const isHidden = (containerId: string): boolean =>
-    workspace.categories.some((category) => category.hiddenContainerIds.includes(containerId));
-
-  const titleOf = shownTitle;
   /** The open ones the reader has neither made nor joined: at the foot, folded. None to a guest. */
   const openToJoin = $derived(
     openToJoinOf(workspace.categories, workspace.containers, workspace.locale, readerOf(workspace)),
   );
+
+  const titleOf = shownTitle;
   const listedContainer = (id: string): Container | undefined =>
     workspace.containers.find((container) => container.id === id);
   const categoryName = (id: string): string => {
@@ -172,8 +134,8 @@
   });
 
   const sortable = new Sortable({
-    order: () => (filtering || guest ? [] : dragOrder(workspace.sidebar)),
-    zones: () => (filtering || guest ? [] : dragZones(workspace.sidebar)),
+    order: () => (guest ? [] : dragOrder(workspace.sidebar)),
+    zones: () => (guest ? [] : dragZones(workspace.sidebar)),
     onDrop: ({ itemId, to }) => {
       const move = containerMoveOf(to, itemId, workspace.sidebar);
       if (move) void workspace.moveContainer(move.containerId, move.categoryId, move.index);
@@ -221,7 +183,7 @@
 >
   <p id={instructionsId} class="sr-only">{m.shell_drag_instructions()}</p>
 
-  {#if favoritePlaces && !filtering}
+  {#if favoritePlaces}
     <SidebarFavorites
       {workspace}
       {containerId}
@@ -230,9 +192,9 @@
     />
   {/if}
 
-  {#each shown as entry (entry.category.id)}
+  {#each workspace.sidebar as entry (entry.category.id)}
     {@const category = entry.category}
-    {@const open = filtering || !category.collapsed}
+    {@const open = !category.collapsed}
     {@const over = drag?.to?.kind === 'zone' && drag.to.zoneId === category.id}
     <div class="pt-2" data-category={category.id}>
       <div
@@ -243,7 +205,7 @@
           type="button"
           data-category-toggle
           aria-expanded={open}
-          disabled={filtering || guest}
+          disabled={guest}
           class="flex min-h-8 w-full items-center gap-1 rounded-md py-1 pr-9 pl-1 text-left text-xs font-medium text-muted-foreground hover:bg-sidebar-accent disabled:hover:bg-transparent roomy:min-h-touch roomy:pr-12"
           onclick={() => void workspace.setCategoryCollapsed(category.id, !category.collapsed)}
         >
@@ -272,7 +234,7 @@
         {@const rows = rowsOf(entry)}
         <ul
           class="min-h-8 roomy:min-h-touch"
-          data-drag-list={filtering ? undefined : category.id}
+          data-drag-list={category.id}
           aria-label={categoryLabel(category)}
         >
           {#each rows as row (row.kind === 'gap' ? ' gap' : row.container.id)}
@@ -285,7 +247,6 @@
                 href={containerHref(row.container)}
                 current={row.container.id === containerId}
                 locale={workspace.locale}
-                draggable={!filtering}
                 lifted={drag?.itemIds.includes(row.container.id) ?? false}
                 describedBy={instructionsId}
                 actions={containerActions(menus, row.container, category)}
@@ -330,65 +291,7 @@
     </div>
   {/each}
 
-  {#if more.length > 0}
-    <div class="pt-2" data-testid="search-more">
-      <p class="px-1 py-1 text-xs font-medium text-muted-foreground">{m.shell_search_more()}</p>
-      <ul aria-label={m.shell_search_more()}>
-        {#each more as container (container.id)}
-          {@const hidden = isHidden(container.id)}
-          <li class="flex items-center gap-1">
-            <a
-              href={containerHref(container)}
-              aria-current={container.id === containerId ? 'page' : undefined}
-              aria-label={namedAs(container.kind, titleOf(container))}
-              class="flex min-h-8 min-w-0 flex-1 items-center gap-2 rounded-md py-1 pl-2 hover:bg-sidebar-accent roomy:min-h-touch"
-              onclick={(event: MouseEvent) => {
-                if (
-                  event.button !== 0 ||
-                  event.metaKey ||
-                  event.ctrlKey ||
-                  event.shiftKey ||
-                  event.altKey
-                ) {
-                  return;
-                }
-                event.preventDefault();
-                onOpenContainer(container);
-              }}
-            >
-              <ContainerIcon
-                icon={container.icon}
-                kind={container.kind}
-                title={titleOf(container)}
-                locale={workspace.locale}
-              />
-              <span class="min-w-0 flex-1 truncate">{titleOf(container)}</span>
-              {#if hidden}
-                <span class="shrink-0 pr-1 text-xs text-muted-foreground">
-                  {m.shell_search_hidden()}
-                </span>
-              {/if}
-            </a>
-            {#if hidden}
-              <IconButton
-                label={m.shell_board_unhide({ name: titleOf(container) })}
-                class="text-muted-foreground"
-                onclick={() => void workspace.unhideContainer(container.id)}
-              >
-                <EyeIcon />
-              </IconButton>
-            {/if}
-          </li>
-        {/each}
-      </ul>
-    </div>
-  {/if}
-
-  {#if filtering && shown.length === 0 && more.length === 0 && !searching}
-    <p class="px-2 py-3 text-muted-foreground" role="status">{m.shell_no_boards_found()}</p>
-  {/if}
-
-  {#if !filtering && workspace.hiddenContainers.length > 0}
+  {#if workspace.hiddenContainers.length > 0}
     <SidebarFold
       testId="hidden-boards"
       label={m.shell_hidden_boards({ count: workspace.hiddenContainers.length })}
@@ -410,7 +313,7 @@
     </SidebarFold>
   {/if}
 
-  {#if !filtering && openToJoin.length > 0}
+  {#if openToJoin.length > 0}
     <SidebarFold
       testId="open-to-join"
       label={m.shell_open_to_join({ count: openToJoin.length })}
@@ -424,7 +327,7 @@
   {/if}
 
   <!-- No category of a workspace that is not shown, as one closed to this session. -->
-  {#if !filtering && !guest && workspace.info}
+  {#if !guest && workspace.info}
     <button
       type="button"
       data-testid="new-category"
@@ -435,6 +338,8 @@
       <span class="min-w-0 flex-1 truncate">{m['SidebarCategories.CategoryMenu.CreateNew']()}</span>
     </button>
   {/if}
+
+  {@render footer?.()}
 
   {#if sortable.notice}
     <p class="sticky bottom-0 mt-2 rounded-md bg-popover px-2 py-1.5 text-xs shadow-md">

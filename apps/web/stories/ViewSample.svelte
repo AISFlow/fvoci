@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import Calendar from '$lib/features/views/calendar/Calendar.svelte';
   import Gantt from '$lib/features/views/gantt/Gantt.svelte';
+  import CanvasView from '$lib/features/canvas/CanvasView.svelte';
   import Table from '$lib/features/views/table/Table.svelte';
   import Kanban from '$lib/features/views/kanban/Kanban.svelte';
   import Gallery from '$lib/features/views/gallery/Gallery.svelte';
@@ -40,7 +41,14 @@
   let opened = $state('');
   const cards = $derived(board && view ? board.cardsOf(view, search) : []);
   const Component = $derived(
-    { calendar: Calendar, gantt: Gantt, table: Table, board: Kanban, gallery: Gallery }[kind],
+    {
+      calendar: Calendar,
+      gantt: Gantt,
+      table: Table,
+      board: Kanban,
+      gallery: Gallery,
+      canvas: CanvasView,
+    }[kind],
   );
 </script>
 

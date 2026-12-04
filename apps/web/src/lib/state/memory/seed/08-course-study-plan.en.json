@@ -7,7 +7,7 @@
     "id": "c8000000-0000-4000-8000-000000000001",
     "kind": "course",
     "title": "Two-Week Study Plan",
-    "description": "A built-in course template structured over two weeks, from core concepts and worked examples to practice problems and final review.",
+    "description": "A two-week study course covering core concepts, worked examples, timed practice problems, and mistake review.",
     "icon": "🎓",
     "showDescription": true,
     "cardProperties": []
@@ -123,7 +123,7 @@
                     "content": [
                       {
                         "type": "text",
-                        "text": "Check that the shared study days fit your weekly routine"
+                        "text": "Confirm that the scheduled study days fit your weekly routine"
                       }
                     ]
                   }

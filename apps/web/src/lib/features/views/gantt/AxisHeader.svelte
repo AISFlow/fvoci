@@ -39,7 +39,7 @@
     data-gantt-corner
     class="sticky left-0 z-10 flex w-(--gantt-title) shrink-0 items-end border-r bg-background px-3 pb-1.5 font-medium"
   >
-    {m['TableComponent.name']()}
+    <span class="min-w-0 truncate">{m['TableComponent.name']()}</span>
   </div>
   <div class="relative w-(--gantt-width) shrink-0">
     {#each scale.upper as tick (tick.date)}

@@ -9,7 +9,7 @@ use fvoci_store::{SIGNUP_LIFETIME_MILLIS, SignupLookup};
 use reqwest::StatusCode;
 use serde_json::json;
 
-use crate::common::{PASSWORD, ROOT_WORKSPACE_ID, Setup, TestServer, USER1_USERNAME};
+use crate::common::{PASSWORD, ROOT_WORKSPACE_ID, Setup, TestServer};
 use crate::email_verification::{
     COMPLETE, SIGNUP_PASSWORD, complete_elsewhere, complete_with_marker, link_token, marker_of,
     registration, verifying,
@@ -50,7 +50,10 @@ async fn a_new_link_ends_the_one_before_and_an_address_gets_three_an_hour() {
     let first = link_token(&smtp.received(1).await[0]);
 
     th.anonymous()
-        .post(RESEND, &json!({"username": "KIM", "language": "ko"}))
+        .post(
+            RESEND,
+            &json!({"email": "KIM@example.test", "language": "ko"}),
+        )
         .await
         .check_no_content();
     let messages = smtp.received(2).await;
@@ -67,22 +70,24 @@ async fn a_new_link_ends_the_one_before_and_an_address_gets_three_an_hour() {
     ended.check_status(StatusCode::BAD_REQUEST);
     assert_eq!(ended.refused_at(), "/token", "the first link ended");
 
-    // By the address; then once more than the hour takes, answered the same.
+    // Then once more than the hour takes, answered the same.
     for _ in 0..2 {
         th.anonymous()
             .post(RESEND, &json!({"email": "Kim@Example.test"}))
             .await
             .check_no_content();
     }
-    // Nobody's name, and nothing named: the one answer, and a refusal of the form.
+    // Nobody's address, and none: the one answer, and a refusal of the form. A
+    // registration's handle is no address.
     th.anonymous()
-        .post(RESEND, &json!({"username": "nobody"}))
+        .post(RESEND, &json!({"email": "nobody@example.test"}))
         .await
         .check_no_content();
-    th.anonymous()
-        .post(RESEND, &json!({}))
-        .await
-        .check_status(StatusCode::BAD_REQUEST);
+    for nothing in [json!({}), json!({"username": "kim"})] {
+        let refused = th.anonymous().post(RESEND, &nothing).await;
+        refused.check_status(StatusCode::BAD_REQUEST);
+        assert_eq!(refused.refused_at(), "/email", "{nothing}");
+    }
     let messages = settled(&th, &smtp).await;
     assert_eq!(messages.len(), 3, "three an hour, the first counted");
     let third = link_token(&messages[2]);
@@ -97,7 +102,7 @@ async fn a_new_link_ends_the_one_before_and_an_address_gets_three_an_hour() {
 
     // Confirmed, it is an account: no link is sent for it any more.
     th.anonymous()
-        .post(RESEND, &json!({"username": "kim"}))
+        .post(RESEND, &json!({"email": "kim@example.test"}))
         .await
         .check_no_content();
     assert_eq!(settled(&th, &smtp).await.len(), 3, "nothing for an account");
@@ -147,7 +152,7 @@ async fn a_registration_not_confirmed_in_seven_days_goes_and_frees_its_names() {
         .await
         .check_status(StatusCode::BAD_REQUEST);
     th.anonymous()
-        .login("lena", "Pa$$word-1")
+        .login("lena@example.test", "Pa$$word-1")
         .await
         .check_status(StatusCode::UNAUTHORIZED);
     // The name and the address are free again.
@@ -173,14 +178,14 @@ async fn a_registration_from_before_the_switch_went_off_still_gets_its_link() {
     let mut th = th;
     th.config.mail.email_verification = false;
     let th = th.killed_and_started_again(async |_| {}).await;
-    let refused = th.anonymous().login("kai", "Pa$$word-1").await;
+    let refused = th.anonymous().login("kai@example.test", "Pa$$word-1").await;
     assert_eq!(
         refused.error_reason(),
         "email_unverified",
         "still no account"
     );
     th.anonymous()
-        .post(RESEND, &json!({"username": "kai"}))
+        .post(RESEND, &json!({"email": "kai@example.test"}))
         .await
         .check_no_content();
     let token = link_token(&smtp.received(2).await[1]);
@@ -192,7 +197,7 @@ async fn a_registration_from_before_the_switch_went_off_still_gets_its_link() {
     let without_mail = Setup::native().start().await;
     without_mail
         .anonymous()
-        .post(RESEND, &json!({"username": "kai"}))
+        .post(RESEND, &json!({"email": "kai@example.test"}))
         .await
         .check_status(StatusCode::NOT_FOUND);
     without_mail.teardown().await;
@@ -205,7 +210,7 @@ async fn the_hourly_clean_up_removes_the_registrations_that_ended() {
     let smtp = FakeSmtp::start_on(0).await;
     let th = verifying(&smtp).await;
     let long_ago = fvoci_server::auth::now_millis() - SIGNUP_LIFETIME_MILLIS - 1;
-    let ended = fvoci_store::Signup {
+    let mut ended = fvoci_store::Signup {
         id: fvoci_model::new_id(),
         username: "old".to_owned(),
         email: "old@example.test".to_owned(),
@@ -214,12 +219,16 @@ async fn the_hourly_clean_up_removes_the_registrations_that_ended() {
         language: String::new(),
         start: fvoci_store::SignupStart::Organization("Old".to_owned()),
         browser_hash: String::new(),
+        terms_version: None,
+        privacy_version: None,
+        consented_at: None,
+        age_confirmed: false,
         created_at: long_ago - 1,
         expires_at: long_ago,
     };
     let store = th.app.store();
     store
-        .create_signup(&ended, None, long_ago - 1)
+        .create_signup(&mut ended, None, long_ago - 1, None)
         .await
         .expect("stored as it was");
     // Not counted here: the clean-up the server runs as it starts may have come first.
@@ -256,7 +265,7 @@ async fn accounts_from_before_and_through_a_provider_need_no_confirmation() {
     );
 
     th.anonymous()
-        .login(USER1_USERNAME, PASSWORD)
+        .login("user1@sample.com", PASSWORD)
         .await
         .check_no_content();
     th.client.me().await;
@@ -291,7 +300,7 @@ async fn accounts_from_before_and_through_a_provider_need_no_confirmation() {
         .await
         .check_no_content();
     th.anonymous()
-        .login(USER1_USERNAME, "New-password-1")
+        .login("user1@sample.com", "New-password-1")
         .await
         .check_no_content();
     assert_eq!(
@@ -391,7 +400,7 @@ async fn a_new_account_at_the_address_its_guest_link_was_mailed_to_needs_no_conf
         "onto its board"
     );
     th.anonymous()
-        .login("olga", "Pa$$word-1")
+        .login("olga@example.test", "Pa$$word-1")
         .await
         .check_no_content();
     assert_eq!(settled(&th, &smtp).await.len(), 1, "the invitation alone");

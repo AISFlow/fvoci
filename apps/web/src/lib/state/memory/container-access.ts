@@ -1,15 +1,15 @@
 /**
  * Content belongs to members: open boards ask others to join; private ones are
  * missing. An open wiki is read by whoever works in the workspace, as a viewer
- * reads it, without joining it: only joined do they write in it. This world has
- * no guests: everybody in it works there.
+ * reads it, without joining it: only joined do they write in it. A guest of the
+ * workspace (`World.workspaceGuests`) reads only what it was added to.
  */
 import type { ContainerKind } from '../../logic/wire.ts';
 import { permissionsOfRole, type ContainerPermissions } from '../authority-types.ts';
 
 import { roleOn, type Role } from './comments.ts';
 import { fail } from './refuse.ts';
-import { workspacesOf, workersOf } from './spaces.ts';
+import { readsOpenOnes, workspacesOf } from './spaces.ts';
 import type { World } from './world.ts';
 
 /**
@@ -26,7 +26,7 @@ export function memberRole(
   if (!container || (kind !== 'any' && container.kind !== kind)) fail(404, 'no such board');
   const role = roleOn(world.members.get(containerId) ?? [], userId);
   if (role !== '') return role;
-  const works = workersOf(world, container.workspaceId).has(userId);
+  const works = readsOpenOnes(world, container.workspaceId, userId);
   if (
     (isOpenToRead(container) || (container.isTemplate && container.visibility === 'open')) &&
     works
@@ -38,8 +38,8 @@ export function memberRole(
 }
 
 /**
- * Whether the user reads the board, wiki, or course: has a role on it, or works in the
- * workspace of an open non-diary container.
+ * Whether the user reads the board, wiki, course, or trip: has a role on it, or works in
+ * the workspace of an open non-diary container and is no guest of it.
  */
 export function reads(world: World, userId: string, containerId: string): boolean {
   const container = world.containers.get(containerId);
@@ -48,7 +48,7 @@ export function reads(world: World, userId: string, containerId: string): boolea
   if (container.isBuiltin) return true;
   return (
     (isOpenToRead(container) || (container.isTemplate && container.visibility === 'open')) &&
-    workersOf(world, container.workspaceId).has(userId)
+    readsOpenOnes(world, container.workspaceId, userId)
   );
 }
 
@@ -73,7 +73,7 @@ export function memoryPermissionsOf(
   });
 }
 
-/** An open board, wiki, or course: read by whoever works in its workspace (`OpenToRead`). */
+/** An open board, wiki, course, or trip: read by whoever works in its workspace (`OpenToRead`). */
 export function isOpenToRead(container: {
   visibility: string;
   kind?: string;
@@ -81,7 +81,7 @@ export function isOpenToRead(container: {
 }): boolean {
   if (container.visibility !== 'open' || container.isTemplate) return false;
   const kind = container.kind ?? 'board';
-  return kind === 'board' || kind === 'wiki' || kind === 'course';
+  return kind === 'board' || kind === 'wiki' || kind === 'course' || kind === 'trip';
 }
 
 /** Alias kept for existing callers: open wikis and courses are read without joining. */

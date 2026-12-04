@@ -40,6 +40,25 @@ pub struct Me {
     /// becomes `email` by the link mailed to it; left out when it waits for none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pending_email: Option<String>,
+    /// Version of the terms of service the account accepted; omitted when none is recorded.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub terms_version: Option<String>,
+    /// When the account accepted the terms of service, in milliseconds since the Unix epoch.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub terms_accepted_at: Option<i64>,
+    /// Version of the privacy policy the account accepted; omitted when none is recorded.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub privacy_version: Option<String>,
+    /// When the account accepted the privacy policy, in milliseconds since the Unix epoch.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub privacy_accepted_at: Option<i64>,
+    /// When the account confirmed being at least 14 years old, in milliseconds since the Unix epoch.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub age_confirmed_at: Option<i64>,
+    /// When processing of the account's personal data was suspended under PIPA Article 37,
+    /// in milliseconds since the Unix epoch; omitted while active.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub processing_suspended_at: Option<i64>,
 }
 
 impl Me {
@@ -51,11 +70,23 @@ impl Me {
         let has_password = user.has_password();
         user.password_hash.clear();
         let email = user.email.clone();
+        let terms_version = user.terms_version.clone();
+        let terms_accepted_at = user.terms_accepted_at;
+        let privacy_version = user.privacy_version.clone();
+        let privacy_accepted_at = user.privacy_accepted_at;
+        let age_confirmed_at = user.age_confirmed_at;
+        let processing_suspended_at = user.processing_suspended_at;
         Self {
             user,
             has_password,
             email,
             pending_email,
+            terms_version,
+            terms_accepted_at,
+            privacy_version,
+            privacy_accepted_at,
+            age_confirmed_at,
+            processing_suspended_at,
         }
     }
 }
@@ -69,10 +100,10 @@ impl Me {
 pub struct User {
     /// The user's identifier.
     pub id: String,
-    /// The login name.
+    /// The handle.
     pub username: String,
     /// The name the user is shown by, by the rule of [`PersonName::shown`]: empty when
-    /// that is the login name, which is shown then. Kept with the account and made anew
+    /// that is the handle, which is shown then. Kept with the account and made anew
     /// whenever its name changes; what a request says of it is not taken over. At most
     /// 129 UTF-16 code units (a name's two parts and a space), not unique.
     pub display_name: String,
@@ -116,6 +147,30 @@ pub struct User {
     /// Whether the user is an administrator of the instance. Decided by the server;
     /// nothing a request says about it is taken over.
     pub is_admin: bool,
+    /// Version of the terms of service accepted by this account. Never serialized on
+    /// public `User`; exposed only on `Me` and personal-data packages.
+    #[serde(skip)]
+    pub terms_version: Option<String>,
+    /// When the terms of service were accepted, in milliseconds since the Unix epoch.
+    #[serde(skip)]
+    pub terms_accepted_at: Option<i64>,
+    /// Version of the privacy policy accepted by this account. Never serialized on
+    /// public `User`; exposed only on `Me` and personal-data packages.
+    #[serde(skip)]
+    pub privacy_version: Option<String>,
+    /// When the privacy policy was accepted, in milliseconds since the Unix epoch.
+    #[serde(skip)]
+    pub privacy_accepted_at: Option<i64>,
+    /// When 14+ age confirmation was recorded, in milliseconds since the Unix epoch.
+    #[serde(skip)]
+    pub age_confirmed_at: Option<i64>,
+    /// When processing of the account's personal data was suspended under PIPA Article 37,
+    /// in milliseconds since the Unix epoch.
+    #[serde(skip)]
+    pub processing_suspended_at: Option<i64>,
+    /// Reason recorded when processing was suspended; `None` while active.
+    #[serde(skip)]
+    pub processing_suspended_reason: Option<String>,
 }
 
 impl User {
@@ -153,6 +208,9 @@ impl fmt::Debug for User {
             .field("updated_at", &self.updated_at)
             .field("deleted_at", &self.deleted_at)
             .field("is_admin", &self.is_admin)
+            .field("terms_version", &self.terms_version)
+            .field("privacy_version", &self.privacy_version)
+            .field("processing_suspended_at", &self.processing_suspended_at)
             .finish_non_exhaustive()
     }
 }
@@ -259,6 +317,9 @@ pub struct Session {
     /// Unix epoch; `None` for one that has not. It stays for as long as the session
     /// does.
     pub password_confirmed_at: Option<i64>,
+    /// When processing of the session's account was suspended under PIPA Article 37,
+    /// in milliseconds since the Unix epoch; `None` while active.
+    pub processing_suspended_at: Option<i64>,
 }
 
 impl Session {

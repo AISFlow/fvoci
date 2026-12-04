@@ -30,8 +30,8 @@ async fn refusal(peer: &mut Peer, card_id: &str) -> Value {
 /// A card on a private board must not turn a refused `joinDoc` into an existence
 /// oracle by what its body costs to read: who is refused has nothing of the body read
 /// for them. The review measured it as time (a body of 18,001 nodes made the refusal
-/// of the hidden card fifteen times as long as that of a missing one on SQLite, five
-/// times on PostgreSQL), which a busy machine blurs; here the column of the bodies is
+/// of the hidden card five times as long as that of a missing one), which a busy
+/// machine blurs; here the column of the bodies is
 /// taken away for the length of the refusals, so that any read of a body fails, and
 /// the hidden card is refused as the missing one all the same. Who may read the card
 /// is not let in meanwhile: its body is read for them.
@@ -42,11 +42,8 @@ async fn a_hidden_cards_body_does_not_make_its_refusal_distinguishable_from_a_mi
     let mut outside = Peer::connect(&th.client2, 301).await;
     let mut member = Peer::connect(&th.client, 302).await;
     let rename = async |from: &str, to: &str| {
-        th.app
-            .store()
-            .execute_unchecked(&format!("ALTER TABLE blocks RENAME COLUMN {from} TO {to}"))
-            .await
-            .expect("the column of the bodies is renamed");
+        th.execute_as_owner(&format!("ALTER TABLE blocks RENAME COLUMN {from} TO {to}"))
+            .await;
     };
     rename("body", "body_not_read").await;
     refusal(&mut outside, &t.card_id).await;

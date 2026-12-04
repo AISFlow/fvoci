@@ -238,6 +238,7 @@ pub async fn tend(app: &App) {
     if !pause.is_over(Instant::now()) {
         return;
     }
+    #[expect(clippy::disallowed_methods, reason = "cross-org search indexing")]
     let app = app.housekeeping();
     if let Err(error) = app.require_server_lock() {
         tracing::warn!(%error, "the search is not looked after");
@@ -280,6 +281,7 @@ pub async fn reindex(app: &App) -> Result<u64, AppError> {
         return Err(index_refused());
     }
     let mut pause = engine.upkeep.lock().await;
+    #[expect(clippy::disallowed_methods, reason = "cross-org search rebuild")]
     let app = app.housekeeping();
     app.require_server_lock()?;
     app.store().forget_search_index().await?;
@@ -319,7 +321,9 @@ pub(crate) async fn settle_at_start(app: &App) -> anyhow::Result<()> {
     if app.search().configured() {
         return Ok(());
     }
-    app.housekeeping()
+    #[expect(clippy::disallowed_methods, reason = "cross-org outbox cleanup")]
+    let outbox_app = app.housekeeping();
+    outbox_app
         .store()
         .drop_search_outbox()
         .await

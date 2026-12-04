@@ -48,6 +48,7 @@ pub(super) fn layout<'a>(
         ContainerKind::Wiki => tree(root, blocks, &[BlockType::Page]),
         ContainerKind::Course => tree(root, blocks, &[BlockType::Chapter, BlockType::Unit]),
         ContainerKind::Diary => entries(root, blocks),
+        ContainerKind::Trip => Vec::new(),
     }
 }
 

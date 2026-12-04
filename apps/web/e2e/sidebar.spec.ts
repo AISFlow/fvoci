@@ -2,7 +2,7 @@
  * The sidebar, end to end, on the in-memory backend: its three shapes and
  * what happens between them, going to a board, the drawer and the back
  * button, categories, moving boards (menu, mouse, finger, keyboard),
- * deleting and undo, the search, and "Add board".
+ * deleting and undo, the button of the search, and "Add board".
  *
  * Every test runs at the three stages (the three projects) unless it says
  * that it is about one of them.
@@ -31,6 +31,7 @@ import {
   shell,
   showSidebar,
   sidebar,
+  sidebarState,
   stageOf,
   strip,
   topBar,
@@ -317,27 +318,33 @@ test.describe('boards in the sidebar', () => {
     await expect(boardLink(page, FIRST_BOARD)).not.toHaveAttribute('aria-current');
   });
 
-  test('the search narrows the boards down by title', async ({ page }) => {
+  test('its button opens the search of the workspace, which goes to a board by its title', async ({
+    page,
+  }) => {
     await openApp(page);
     await showSidebar(page);
-    const search = sidebar(page).getByTestId('sidebar-search');
-    await expect(sidebar(page).getByRole('link')).toHaveCount(8);
+    const drawer = (await sidebarState(page)) === 'drawer';
+    const button = sidebar(page).getByTestId('sidebar-open-search');
+    await expect(button).toHaveAttribute('aria-haspopup', 'dialog');
+    await button.click();
+    const dialog = page.getByTestId('search-dialog');
+    await expect(page.getByTestId('search-field')).toBeFocused();
+    // From a drawer, the drawer has gone first: nothing of it is left under the search.
+    await expect(shell(page)).toHaveAttribute('data-sidebar', drawer ? 'closed' : 'fixed');
 
-    await search.fill('NOTES');
-    await expect(sidebar(page).getByRole('link')).toHaveCount(2);
-    await expect(boardLink(page, 'Meeting notes')).toBeVisible();
-    await expect(boardLink(page, 'Study notes')).toBeVisible();
-    expect(await categories(page)).toEqual(['Projects', 'Personal']);
+    // A board of a folded category, a hidden one: the titles of every container are found.
+    await page.getByTestId('search-field').fill('NOTES');
+    const jumps = dialog.getByTestId('search-jumps').locator('[data-place-title]');
+    await expect(jumps).toHaveText(['Meeting notes', 'Study notes']);
+    await page.getByTestId('search-field').fill('no such board');
+    await expect(page.getByTestId('search-said')).toHaveText('Nothing found.');
 
-    await search.fill('no such board');
-    await expect(sidebar(page).getByRole('link')).toHaveCount(0);
-    await expect(sidebar(page).getByText('No board or wiki has that in its title.')).toBeVisible();
-
-    // The first Escape empties the field and leaves the drawer, if it is one, open.
-    await search.press('Escape');
-    await expect(search).toHaveValue('');
-    await expect(sidebar(page).getByRole('link')).toHaveCount(8);
-    await expect(shell(page)).not.toHaveAttribute('data-sidebar', 'closed');
+    await page.getByTestId('search-field').fill('meeting');
+    await page.keyboard.press('Enter');
+    await expect(dialog).toHaveCount(0);
+    await expect(page).toHaveURL(ON_A_VIEW);
+    await expect(topBar(page).getByTestId('board-title')).toHaveValue('Meeting notes');
+    await expect(shell(page)).toHaveAttribute('data-sidebar', drawer ? 'closed' : 'fixed');
   });
 
   test('a board moves to another category from its menu', async ({ page }) => {
@@ -495,12 +502,12 @@ test.describe('boards in the sidebar', () => {
     const menu = boardMenu(page, 'Issue tracker');
     const canHover = await page.evaluate(() => matchMedia('(hover: hover)').matches);
     if (canHover) {
-      await sidebar(page).getByTestId('sidebar-search').hover();
+      await sidebar(page).getByTestId('sidebar-brand').hover();
       await expect(menu).toHaveCSS('opacity', '0');
       await boardLink(page, 'Issue tracker').hover();
       await expect(menu).toHaveCSS('opacity', '1');
       // And for the keyboard: it shows when the row holds the focus.
-      await sidebar(page).getByTestId('sidebar-search').hover();
+      await sidebar(page).getByTestId('sidebar-brand').hover();
       await boardLink(page, 'Issue tracker').focus();
       await expect(menu).toHaveCSS('opacity', '1');
     } else {
@@ -577,10 +584,17 @@ test.describe('categories', () => {
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
     await expect(boardLink(page, 'Content calendar')).toHaveCount(0);
     await expect(sidebar(page).getByRole('link')).toHaveCount(6);
-    // The search still finds a board of a folded category.
-    await sidebar(page).getByTestId('sidebar-search').fill('calendar');
-    await expect(boardLink(page, 'Content calendar')).toBeVisible();
-    await sidebar(page).getByTestId('sidebar-search').fill('');
+    // The search of the workspace still finds a board of a folded category.
+    await sidebar(page).getByTestId('sidebar-open-search').click();
+    await page.getByTestId('search-field').fill('calendar');
+    await expect(
+      page
+        .getByTestId('search-jumps')
+        .locator('[data-search-place]', { hasText: 'Content calendar' }),
+    ).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('search-dialog')).toHaveCount(0);
+    await showSidebar(page);
 
     await toggle.click();
     await expect(toggle).toHaveAttribute('aria-expanded', 'true');

@@ -10,18 +10,67 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+use futures_util::StreamExt as _;
 use fvoci_model::{
     Block, BlockError, BlockFields, BlockPatch, BlockPatchBatch, Body, Container, FileKey,
     FileRecord, JsonMap, ListedFile, OLD_ATTACHMENT_FILE_FIELD, Upload, new_id,
 };
 use tokio::io::AsyncRead;
+use unicode_normalization::UnicodeNormalization as _;
 
 use super::App;
 use super::loose_objects::WrittenPlace;
 use crate::auth::now_millis;
 use crate::auth::secret::new_secret;
 use crate::error::{AppError, OrMissing, Reason};
-use crate::storage::StorageError;
+use crate::file_text::{
+    CaptureReader, CapturedUpload, ExtractedText, ExtractionClass, MAGIC_PREFIX_LEN,
+    MAX_EXTRACT_INPUT_BYTES, extract_file_text_async_with_status, extraction_class,
+    may_have_extractable_text,
+};
+use crate::storage::{FileStream, StorageError};
+
+/// Outcome of reading and extracting plain text from a stored object.
+pub(super) enum StoredTextExtraction {
+    /// Extraction ran cleanly (including confirmed empty, encrypted, corrupt, or over-limit files).
+    Completed(ExtractedText),
+    /// Transient storage I/O or blocking-worker failure: fail open without caching `''`.
+    TransientFailure,
+}
+
+/// Extracts searchable plain text and truncation state from a streaming upload capture.
+pub(super) async fn extract_captured_upload(captured: CapturedUpload) -> StoredTextExtraction {
+    match captured {
+        CapturedUpload::Bytes(bytes) => match extract_file_text_async_with_status(bytes).await {
+            Ok(extracted) => StoredTextExtraction::Completed(extracted),
+            Err(error) => {
+                tracing::warn!(%error, "attachment text extraction task failed; leaving unextracted");
+                StoredTextExtraction::TransientFailure
+            }
+        },
+        CapturedUpload::TooLarge => StoredTextExtraction::Completed(ExtractedText {
+            text: String::new(),
+            truncated: true,
+        }),
+        CapturedUpload::NotCandidate => StoredTextExtraction::Completed(ExtractedText::EMPTY),
+    }
+}
+
+/// Applies a [`StoredTextExtraction`] outcome onto a new [`FileRecord`].
+pub(super) fn apply_text_extraction(record: &mut FileRecord, outcome: StoredTextExtraction) {
+    match outcome {
+        StoredTextExtraction::Completed(extracted) => {
+            record.search_text = extracted.text;
+            record.search_text_extracted = true;
+            record.search_text_truncated = extracted.truncated;
+        }
+        StoredTextExtraction::TransientFailure => {
+            record.search_text.clear();
+            record.search_text_extracted = false;
+            record.search_text_truncated = false;
+        }
+    }
+}
 
 /// What a request misses that asks for a file that is not there.
 pub(crate) const FILE: &str = "file";
@@ -58,13 +107,13 @@ impl FilePlace {
     /// The place chosen with [`FilePlace::new`] at `path`, for the file the client calls
     /// `filename`.
     pub(crate) fn at(path: &str, filename: &str) -> Self {
-        let name = base_name(filename);
-        let extension = stored_extension(name);
+        let name: String = base_name(filename).nfc().collect();
+        let extension = stored_extension(&name);
         let secret = path.rsplit('/').next().unwrap_or(path);
         Self {
             path: path.to_owned(),
             stored_name: format!("{secret}{extension}"),
-            name: name.to_owned(),
+            name,
             extension,
         }
     }
@@ -86,7 +135,10 @@ impl App {
             .get_files_of_container(container_id)
             .await?
             .into_iter()
-            .map(ListedFile::from)
+            .map(|mut record| {
+                record.name = record.name.nfc().collect();
+                ListedFile::from(record)
+            })
             .collect())
     }
 
@@ -150,13 +202,20 @@ impl App {
     ) -> Result<String, AppError> {
         self.check_org_storage_room(0).await?;
         let place = self.new_file_place(container_id, filename).await?;
-        let written = self.mark_place(&place.path).await?.write(reader).await?;
+        let mut capture = CaptureReader::new(reader);
+        let written = self
+            .mark_place(&place.path)
+            .await?
+            .write(&mut capture)
+            .await?;
         let size = written.size();
         if let Err(error) = self.check_org_storage_room(size).await {
             written.give_up().await;
             return Err(error);
         }
-        let record = file_record(container_id, place, size, user_id);
+        let extraction = extract_captured_upload(capture.into_captured()).await;
+        let mut record = file_record(container_id, place, size, user_id);
+        apply_text_extraction(&mut record, extraction);
         written.record(&record).await?;
         Ok(record.stored_name)
     }
@@ -215,7 +274,9 @@ impl App {
                 container_id: target_container_id.to_owned(),
                 stored_name: format!("{secret}{}", source.extension),
                 path: key.to_string(),
+                name: source.name.nfc().collect(),
                 created_at: now,
+                updated_at: None,
                 version: 1,
                 created_by: created_by.to_owned(),
                 ..source.clone()
@@ -312,9 +373,75 @@ impl App {
         place: FilePlace,
         size: u64,
     ) -> Result<String, AppError> {
-        let record = file_record(&upload.container_id, place, size, &upload.user_id);
+        let extraction = self
+            .extract_stored_file_text(&place.path, &place.extension, size)
+            .await;
+        let mut record = file_record(&upload.container_id, place, size, &upload.user_id);
+        apply_text_extraction(&mut record, extraction);
         self.store().save_file_record(&record).await?;
         Ok(record.stored_name)
+    }
+
+    /// Extracts searchable plain text from a stored object at `path` within
+    /// [`MAX_EXTRACT_INPUT_BYTES`], reading as little of it as its [`ExtractionClass`]
+    /// allows: nothing of a file without text (`.mp4`, `.png`, `.zip`), one whole read
+    /// of a document (`.docx`, `.hwp`), and of any other file (`.pdf`, `.txt`, no
+    /// extension) the first [`MAGIC_PREFIX_LEN`] bytes, then the whole only if they begin
+    /// a ZIP or OLE2 container. A file too large to read is truncated only if it is a
+    /// document by its extension or its header: a large `.pdf` has nothing left out.
+    pub(super) async fn extract_stored_file_text(
+        &self,
+        path: &str,
+        extension: &str,
+        size: u64,
+    ) -> StoredTextExtraction {
+        let max_bytes = u64::try_from(MAX_EXTRACT_INPUT_BYTES).unwrap_or(u64::MAX);
+        let prefix_len = u64::try_from(MAGIC_PREFIX_LEN).unwrap_or(8);
+        if size < prefix_len {
+            return StoredTextExtraction::Completed(ExtractedText::EMPTY);
+        }
+        match extraction_class(extension) {
+            ExtractionClass::NoText => {
+                return StoredTextExtraction::Completed(ExtractedText::EMPTY);
+            }
+            ExtractionClass::Document => {}
+            ExtractionClass::Sniffed => {
+                let Ok(head_stream) = self.files().read(path, Some(0..prefix_len)).await else {
+                    return StoredTextExtraction::TransientFailure;
+                };
+                let ReadBounded::Bytes(head) =
+                    read_stream_bounded(head_stream, MAGIC_PREFIX_LEN).await
+                else {
+                    return StoredTextExtraction::TransientFailure;
+                };
+                if !may_have_extractable_text(&head) {
+                    return StoredTextExtraction::Completed(ExtractedText::EMPTY);
+                }
+            }
+        }
+        if size > max_bytes {
+            return StoredTextExtraction::Completed(ExtractedText {
+                text: String::new(),
+                truncated: true,
+            });
+        }
+        let Ok(full_stream) = self.files().read(path, None).await else {
+            return StoredTextExtraction::TransientFailure;
+        };
+        match read_stream_bounded(full_stream, MAX_EXTRACT_INPUT_BYTES).await {
+            ReadBounded::Bytes(bytes) => match extract_file_text_async_with_status(bytes).await {
+                Ok(extracted) => StoredTextExtraction::Completed(extracted),
+                Err(error) => {
+                    tracing::warn!(%error, "stored file text extraction task failed");
+                    StoredTextExtraction::TransientFailure
+                }
+            },
+            ReadBounded::TooLarge => StoredTextExtraction::Completed(ExtractedText {
+                text: String::new(),
+                truncated: true,
+            }),
+            ReadBounded::IoError => StoredTextExtraction::TransientFailure,
+        }
     }
 
     /// Stores the bytes of `upload`, read from `reader`, as [`App::save_file_by`] stores
@@ -351,10 +478,15 @@ impl App {
         if stored_name.is_empty() {
             return Ok(None);
         }
-        self.store()
+        let record = self
+            .store()
             .get_file_record(container_id, stored_name)
             .await
-            .found()
+            .found()?;
+        Ok(record.map(|mut rec| {
+            rec.name = rec.name.nfc().collect();
+            rec
+        }))
     }
 
     /// Checks that every image and file block of a body names a file of the board. The write
@@ -413,10 +545,14 @@ impl App {
         let Some(record) = self.file_record(container_id, stored_name).await? else {
             return Ok(None);
         };
-        if !self.files().exists(&record.path).await? {
+        if !fvoci_model::is_storage_path(&record.path) {
             return Ok(None);
         }
-        Ok(Some(self.files().read(&record.path, None).await?))
+        match self.files().read(&record.path, None).await {
+            Ok(stream) => Ok(Some(stream)),
+            Err(StorageError::NotFound(_) | StorageError::InvalidPath(_)) => Ok(None),
+            Err(error) => Err(error.into()),
+        }
     }
 
     /// Copies the files that duplicated blocks show or attach, and points each block at
@@ -669,12 +805,15 @@ impl App {
             container_id,
             secret: &secret,
         };
+        let now = now_millis();
         let copy = FileRecord {
             id: new_id(),
             container_id: container_id.to_owned(),
             stored_name: format!("{secret}{}", source.extension),
             path: key.to_string(),
-            created_at: now_millis(),
+            name: source.name.nfc().collect(),
+            created_at: now,
+            updated_at: None,
             // A file of its own, with the newest bytes of the one it copies as its
             // only version, by nobody.
             version: 1,
@@ -717,6 +856,7 @@ pub(super) fn file_record(
     size: u64,
     user_id: &str,
 ) -> FileRecord {
+    let now = now_millis();
     FileRecord {
         id: new_id(),
         container_id: container_id.to_owned(),
@@ -725,10 +865,34 @@ pub(super) fn file_record(
         size: size_to_i64(size),
         name: place.name,
         extension: place.extension,
-        created_at: now_millis(),
+        created_at: now,
+        updated_at: None,
         version: 1,
         created_by: user_id.to_owned(),
+        search_text: String::new(),
+        search_text_extracted: false,
+        search_text_truncated: false,
     }
+}
+
+enum ReadBounded {
+    Bytes(Vec<u8>),
+    TooLarge,
+    IoError,
+}
+
+async fn read_stream_bounded(mut stream: FileStream, limit: usize) -> ReadBounded {
+    let mut buf = Vec::new();
+    while let Some(chunk) = stream.next().await {
+        let Ok(bytes) = chunk else {
+            return ReadBounded::IoError;
+        };
+        if buf.len().saturating_add(bytes.len()) > limit {
+            return ReadBounded::TooLarge;
+        }
+        buf.extend_from_slice(&bytes);
+    }
+    ReadBounded::Bytes(buf)
 }
 
 /// Points the images and file blocks of a copied body at the copies of their files. One
@@ -787,76 +951,4 @@ impl From<StorageError> for AppError {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn stored_extension_takes_the_last_dot_lower_cased() {
-        assert_eq!(stored_extension("a.tar.GZ"), ".gz", "the last extension");
-        assert_eq!(stored_extension("noext"), "", "no extension");
-        assert_eq!(stored_extension("secret.JPEG"), ".jpg", "jpeg becomes jpg");
-        assert_eq!(stored_extension("photo.png"), ".png", "others are kept");
-    }
-
-    #[test]
-    fn an_extension_that_is_not_plain_stays_out_of_the_stored_name() {
-        for name in [
-            "x.p/ng",
-            "x.png ",
-            "x.a b",
-            "x.%2e",
-            "x.ä",
-            "x.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        ] {
-            assert_eq!(stored_extension(name), "", "name {name:?}");
-        }
-    }
-
-    #[test]
-    fn a_new_place_is_a_key_of_its_organization_and_board() {
-        let org = "01890000-0000-7000-8000-00000000000a";
-        let board = "01890000-0000-7000-8000-000000000001";
-        let place = FilePlace::new(org, board, "../My Photo.JPEG");
-        let key = FileKey::parse(&place.path).expect("a key of the server's making");
-        assert_eq!(
-            (key.org_id, key.container_id),
-            (org, board),
-            "{}",
-            place.path
-        );
-        assert!(!place.path.contains("Photo"), "no name in {}", place.path);
-        assert!(!place.path.contains('.'), "no extension in {}", place.path);
-        assert_eq!(place.stored_name, format!("{}.jpg", key.secret));
-        assert_eq!(place.name, "My Photo.JPEG");
-        assert_eq!(
-            FilePlace::at(&place.path, "../My Photo.JPEG"),
-            place,
-            "read back"
-        );
-        let plain = FilePlace::new(org, board, "noext");
-        assert_eq!(
-            plain.stored_name,
-            plain.path.rsplit('/').next().unwrap_or_default()
-        );
-        assert_ne!(
-            FilePlace::new(org, board, "noext").path,
-            plain.path,
-            "a new secret"
-        );
-    }
-
-    #[test]
-    fn base_name_keeps_only_the_last_segment() {
-        assert_eq!(
-            base_name("../../evil.sh"),
-            "evil.sh",
-            "traversal is stripped"
-        );
-        assert_eq!(base_name("plain.png"), "plain.png", "a plain name is kept");
-        assert_eq!(
-            base_name(r"c:\dir\x.png"),
-            r"c:\dir\x.png",
-            "backslashes stay"
-        );
-    }
-}
+mod tests;

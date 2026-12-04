@@ -335,6 +335,20 @@ impl App {
     /// Returns 404 for an organization that is not there, not in use, or the
     /// system's, and the store's error.
     pub async fn release_sso_as_operator(&self, org_id: &str) -> Result<(), AppError> {
+        self.release_sso_as_operator_with_audit(org_id, None).await
+    }
+
+    /// As [`App::release_sso_as_operator`], optionally committing `operator_audit` into
+    /// `operator_audit_log` in the same transaction as the SSO release.
+    ///
+    /// # Errors
+    ///
+    /// As [`App::release_sso_as_operator`].
+    pub(crate) async fn release_sso_as_operator_with_audit(
+        &self,
+        org_id: &str,
+        operator_audit: Option<&fvoci_store::NewOperatorAudit<'_>>,
+    ) -> Result<(), AppError> {
         let not_found = || AppError::not_found("organization");
         if !fvoci_model::is_id(org_id)
             || self
@@ -346,7 +360,11 @@ impl App {
             return Err(not_found());
         }
         let org = self.enter_org_for_sign_in(org_id).ok_or_else(not_found)?;
-        if let Some(provider) = org.store().release_sso_by_operator().await? {
+        if let Some(provider) = org
+            .store()
+            .release_sso_by_operator_with_audit(operator_audit)
+            .await?
+        {
             record(&provider, SsoChange::ReleasedByOperator, None);
         }
         Ok(())

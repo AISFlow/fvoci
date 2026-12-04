@@ -10,8 +10,7 @@ use std::collections::HashMap;
 
 use fvoci_model::{Block, BlockPatch, BodyChange, Container, ContainerVisibility, Notification};
 use fvoci_server::app::tend_notifications;
-use fvoci_store::testing::db_type_of_the_tests;
-use fvoci_store::{DbType, Making, NotificationReader, Paging, Store};
+use fvoci_store::{Making, NotificationReader, Paging, Store};
 use serde_json::{Value, json};
 
 use crate::blocks::delete;
@@ -164,7 +163,7 @@ async fn only_who_reads_a_card_is_told_of_being_named_on_it() {
     let elsewhere = th.stranger_in(HIDDEN_WORKSPACE_ID).await;
     // Another organization, where the database holds more than one: its board, and
     // the user of its own who made it.
-    let another = if db_type_of_the_tests() == DbType::Postgres {
+    let another = {
         let (theirs, their_workspace, their_board) = another_organization(&th).await;
         let owner = theirs
             .get_container(&their_board)
@@ -172,8 +171,6 @@ async fn only_who_reads_a_card_is_told_of_being_named_on_it() {
             .expect("their board")
             .created_by;
         Some((theirs, their_workspace, owner))
-    } else {
-        None
     };
     let of_another_org = another
         .as_ref()
@@ -548,10 +545,6 @@ async fn only_what_the_organization_behind_its_provider_told_is_kept_back() {
         ADMIN_SUBJECT, Passwords, Two, require_sso, through_provider, tie, two_organizations,
     };
 
-    if db_type_of_the_tests() != DbType::Postgres {
-        // An SQLite database holds one organization.
-        return;
-    }
     let fake = FakeProvider::start().await;
     let Two {
         ts: th,

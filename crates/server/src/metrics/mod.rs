@@ -36,7 +36,7 @@ pub(crate) use accounts::{LoginOutcome, ResetMailDrop};
 pub(crate) use background::{Job, JobOutcome, LoginLimit};
 pub(crate) use collab::{WorkerExit, WorkerStart};
 pub(crate) use courses::{CourseSource, ScheduleRedistributionScope, UnitCompletionAction};
-pub(crate) use database::{Database, DbAccess, DbOutcome};
+pub(crate) use database::{DbAccess, DbOutcome};
 pub(crate) use files::{FilesBackend, FilesOperation, FilesOutcome};
 pub(crate) use mail::{MailFailure, MailKind};
 pub(crate) use notifications::NotificationSettled;

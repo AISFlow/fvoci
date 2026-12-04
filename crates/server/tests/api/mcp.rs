@@ -2,8 +2,9 @@
 //! a request, a personal API token and nothing else, the tools its scope covers and no
 //! other, and the workspaces it was given and never a diary.
 
+mod expansion;
+
 use fvoci_model::{ContainerVisibility, IssuedApiToken, OrgRole, WorkspaceRole};
-use fvoci_store::DbType;
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 
@@ -19,11 +20,14 @@ use crate::workspaces::another_organization;
 const MCP: &str = "/mcp";
 
 /// The tools that write.
-const WRITES: [&str; 4] = [
+const WRITES: [&str; 7] = [
     "save_card",
     "save_cards",
     "save_page_or_unit",
     "post_comment",
+    "save_time_entry",
+    "delete_time_entry",
+    "record_unit_review",
 ];
 
 /// Sends one JSON-RPC message to the server as `client`.
@@ -268,7 +272,7 @@ async fn a_token_that_reads_is_told_of_no_tool_that_writes_and_is_refused_one_it
     let writer = agent_of(&ts, &ts.client, "write", &[TEST_WORKSPACE_ID]).await;
 
     let read = tool_names(&reader).await;
-    assert_eq!(read.len(), 11, "{read:?}");
+    assert_eq!(read.len(), 14, "{read:?}");
     assert!(
         WRITES
             .iter()
@@ -276,11 +280,12 @@ async fn a_token_that_reads_is_told_of_no_tool_that_writes_and_is_refused_one_it
         "{read:?}"
     );
     let written = tool_names(&writer).await;
-    assert_eq!(written.len(), 15, "{written:?}");
+    assert_eq!(written.len(), 21, "{written:?}");
     assert!(
         WRITES
             .iter()
-            .all(|name| written.iter().any(|tool| tool == name))
+            .all(|name| written.iter().any(|tool| tool == name)),
+        "write token must see every write tool: {written:?}"
     );
 
     let card = json!({"workspaceId": TEST_WORKSPACE_ID, "boardId": board.id, "title": "forced"});
@@ -303,6 +308,23 @@ async fn a_token_that_reads_is_told_of_no_tool_that_writes_and_is_refused_one_it
             json!({"workspaceId": TEST_WORKSPACE_ID, "boardId": board.id,
                    "cardIds": [board.id], "properties": {}}),
         ),
+        (
+            "save_time_entry",
+            json!({"workspaceId": TEST_WORKSPACE_ID, "kind": "work",
+                   "startedAt": 1000, "endedAt": 2000}),
+        ),
+        ("save_time_entry", json!({})),
+        (
+            "delete_time_entry",
+            json!({"workspaceId": TEST_WORKSPACE_ID, "entryId": UNKNOWN_ID}),
+        ),
+        ("delete_time_entry", json!({})),
+        (
+            "record_unit_review",
+            json!({"workspaceId": TEST_WORKSPACE_ID, "courseId": board.id,
+                   "unitId": UNKNOWN_ID, "intervalDays": 1}),
+        ),
+        ("record_unit_review", json!({})),
     ] {
         let problem = refused(&reader, tool, &arguments).await;
         assert_eq!(problem["status"], 403, "{tool}: {problem}");
@@ -453,15 +475,22 @@ async fn a_token_lists_the_workspaces_it_was_given_and_reaches_no_diary() {
     )
     .await;
     assert!(!files.to_string().contains(&file_id), "{files}");
+    for time_args in [
+        json!({"workspaceId": own}),
+        json!({"workspaceId": own, "containerId": diary_id}),
+        json!({"workspaceId": own, "blockId": entry_id}),
+    ] {
+        let listed = called(&agent, "list_time_entries", &time_args).await;
+        assert_eq!(listed["entries"], json!([]), "{time_args}: {listed}");
+        assert_eq!(listed["summary"]["count"], 0, "{time_args}: {listed}");
+    }
     for (tool, arguments) in calls_on_a_diary(&own, &diary_id, &entry_id, &file_id) {
         let problem = refused(&agent, tool, &arguments).await;
         assert_eq!(problem["status"], 404, "{tool} {arguments}: {problem}");
     }
 
     // A workspace of another organization its owner is let into is not the token's.
-    if fvoci_store::testing::db_type_of_the_tests() == DbType::Postgres {
-        check_another_organization_is_not_reached(&th, &agent, &both, &own).await;
-    }
+    check_another_organization_is_not_reached(&th, &agent, &both, &own).await;
 
     th.teardown().await;
 }
@@ -665,6 +694,33 @@ fn calls_on_a_diary(
         (
             "list_files",
             json!({"workspaceId": own, "containerId": diary_id}),
+        ),
+        (
+            "get_file_text",
+            json!({"workspaceId": own, "containerId": diary_id, "fileId": file_id}),
+        ),
+        (
+            "get_file_text",
+            json!({"workspaceId": own, "containerId": diary_id, "fileId": UNKNOWN_ID}),
+        ),
+        (
+            "save_time_entry",
+            json!({"workspaceId": own, "containerId": diary_id, "kind": "study",
+                   "startedAt": 1000, "endedAt": 2000}),
+        ),
+        (
+            "save_time_entry",
+            json!({"workspaceId": own, "blockId": entry_id, "kind": "study",
+                   "startedAt": 1000, "endedAt": 2000}),
+        ),
+        (
+            "list_unit_reviews",
+            json!({"workspaceId": own, "courseId": diary_id}),
+        ),
+        (
+            "record_unit_review",
+            json!({"workspaceId": own, "courseId": diary_id, "unitId": entry_id,
+                   "intervalDays": 1}),
         ),
         (
             "list_cards",

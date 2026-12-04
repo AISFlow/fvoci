@@ -7,7 +7,13 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { hasLegalLinks, legalHref, legalLinksOf } from '$lib/logic/legal-links.ts';
+import {
+  hasLegalLinks,
+  legalHref,
+  legalLinksOf,
+  legalPolicyOf,
+  reconsentStatusOf,
+} from '$lib/logic/legal-links.ts';
 
 describe('the addresses of the pages of the terms', () => {
   it('takes an https URL or a path of the origin as it is written', () => {
@@ -64,5 +70,50 @@ describe('the addresses of the pages of the terms', () => {
     ).toEqual({ terms: 'https://fvoci.com/terms', privacy: 'https://fvoci.com/p' });
     expect(hasLegalLinks({})).toBe(false);
     expect(hasLegalLinks({ privacy: '/p' })).toBe(true);
+  });
+
+  it('computes active legal policy versions and whether re-consent is required', () => {
+    const policy = legalPolicyOf({
+      termsUrl: '/terms',
+      privacyUrl: 'https://fvoci.com/privacy',
+      termsVersion: ' 2026-04-01 ',
+      privacyVersion: '2026-04-01',
+    });
+    expect(policy).toEqual({
+      terms: '/terms',
+      privacy: 'https://fvoci.com/privacy',
+      termsVersion: '2026-04-01',
+      privacyVersion: '2026-04-01',
+    });
+
+    // Matching versions require no re-consent.
+    expect(
+      reconsentStatusOf(policy, { termsVersion: '2026-04-01', privacyVersion: '2026-04-01' }),
+    ).toEqual({ required: false, termsChanged: false, privacyChanged: false });
+
+    // Differing terms or privacy versions trigger re-consent.
+    expect(
+      reconsentStatusOf(policy, { termsVersion: '2026-01-01', privacyVersion: '2026-04-01' }),
+    ).toEqual({ required: true, termsChanged: true, privacyChanged: false });
+    expect(
+      reconsentStatusOf(policy, { termsVersion: '2026-01-01', privacyVersion: undefined }),
+    ).toEqual({ required: true, termsChanged: true, privacyChanged: true });
+
+    // Without configured legal URLs or non-empty active versions, no banner is required.
+    expect(
+      reconsentStatusOf(
+        legalPolicyOf({ termsVersion: '2026-04-01', privacyVersion: '2026-04-01' }),
+        { termsVersion: '2026-01-01', privacyVersion: '2026-01-01' },
+      ),
+    ).toEqual({ required: false, termsChanged: false, privacyChanged: false });
+    expect(
+      reconsentStatusOf(
+        legalPolicyOf({ termsUrl: '/terms', termsVersion: '', privacyVersion: '' }),
+        {
+          termsVersion: '',
+          privacyVersion: '',
+        },
+      ),
+    ).toEqual({ required: false, termsChanged: false, privacyChanged: false });
   });
 });

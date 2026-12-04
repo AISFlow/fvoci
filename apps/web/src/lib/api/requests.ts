@@ -1,6 +1,7 @@
 /**
  * The workspace-scoped HTTP requests of the server backend: boards, wikis,
- * diaries, courses, files, trash, references, versions, and notifications.
+ * diaries, courses, the list of trips, files, trash, references, versions, and
+ * notifications.
  * Pure account/auth calls live in `account-requests.ts`, and `ServerBackend`
  * (`backend.ts`) adds live changes and the remaining board writes.
  */
@@ -13,31 +14,38 @@ import {
   type Paging,
   type TrashReads,
   type User,
+  type WorkspaceEntry,
 } from '../state/backend.ts';
 import type { ApiTokens } from '../state/api-tokens.ts';
+import type { CalendarFeed } from '../state/calendar-feed.ts';
 import type { CardActivity } from '../state/activity-types.ts';
 import type { BodyVersions } from '../state/body-versions.ts';
 import type { EmailChange } from '../state/email-change.ts';
 import type { FileVersions } from '../state/file-versions.ts';
 import type { People } from '../state/people-types.ts';
 import type { References } from '../state/references.ts';
+import type { Trips } from '../state/trip-types.ts';
+import type { BoardForms } from '../state/board-form-types.ts';
 
 import { AccountRequests } from './account-requests.ts';
 import { ServerApiTokens } from './api-tokens.ts';
 import { ServerBodyVersions } from './body-versions.ts';
+import { ServerCalendarFeed } from './calendar-feed.ts';
 import { ServerCardActivity } from './card-activity.ts';
-import { containerOf, userOf, type Schemas } from './convert.ts';
+import { categoryOf, containerOf, userOf, type Schemas } from './convert.ts';
 import { ServerCourses } from './courses.ts';
 import { ServerDiaries } from './diaries.ts';
 import { downloadWithProgress } from './download.ts';
 import { ServerEmailChange } from './email-change.ts';
 import { ServerFavorites } from './favorites.ts';
+import { ServerGraph } from './graph.ts';
 import { ServerFileVersions } from './file-versions.ts';
 import type { ApiPath, Http, RequestOptions } from './http.ts';
 import { ServerMarkdowns } from './markdowns.ts';
 import { ServerNotifications } from './notifications.ts';
 import { ServerPeople } from './people.ts';
 import { ServerReferences } from './references.ts';
+import { ServerSpreadsheetImports } from './spreadsheet-import.ts';
 import { ServerTime } from './time.ts';
 import { ServerAssistant } from './ai.ts';
 import { ServerReactions } from './reactions.ts';
@@ -77,6 +85,8 @@ export class ServerRequests extends AccountRequests implements TrashReads {
   readonly diary: ServerDiaries;
   /** The courses and their chapters and units, under the workspace of each course. */
   readonly course: ServerCourses;
+  /** Spreadsheets read as the cards of a new board or of one there is. */
+  readonly spreadsheets: ServerSpreadsheetImports;
   /** The versions kept of the bodies of cards. */
   readonly bodyVersions: BodyVersions;
   readonly cardActivity: CardActivity;
@@ -85,12 +95,15 @@ export class ServerRequests extends AccountRequests implements TrashReads {
   readonly references: References;
   readonly emailChange: EmailChange;
   readonly apiTokens: ApiTokens;
+  readonly calendarFeed: CalendarFeed;
   /** What the reader was told, of every workspace. */
   readonly notifications: ServerNotifications;
   /** What the reader watches, the cards, pages and units they are told of. */
   readonly watches: ServerWatches;
   /** The reader's stars, at the head of the sidebar and of the search. */
   readonly favorites: ServerFavorites;
+  /** The knowledge graph of a workspace: what the reader reads of it, and what links it. */
+  readonly graph: ServerGraph;
   /** Bodies in Markdown, and containers as ZIPs of Markdown files. */
   readonly markdown: ServerMarkdowns;
   /** The emoji the reader answers comments, cards, pages and units with. */
@@ -99,6 +112,30 @@ export class ServerRequests extends AccountRequests implements TrashReads {
   readonly time: ServerTime;
   /** The AI assistant of the organizations the reader works in. */
   readonly assistant: ServerAssistant;
+  /** The trips' calls, fetched as their own chunk the first time a trip is opened (`trips.ts`). */
+  readonly trips = (): Promise<Trips> =>
+    (this.#trips ??= import('./trips.ts').then(
+      ({ ServerTrips }) =>
+        new ServerTrips(this.#http, (made) => {
+          this.learnPlaces(made);
+        }),
+      (error: unknown) => {
+        // Not kept: the next trip opened asks for the chunk again.
+        this.#trips = undefined;
+        throw error;
+      },
+    ));
+  #trips: Promise<Trips> | undefined;
+  /** The intake forms of boards, fetched as their own chunk the first time (`board-forms.ts`). */
+  readonly boardForms = (): Promise<BoardForms> =>
+    (this.#boardForms ??= import('./board-forms.ts').then(
+      ({ ServerBoardForms }) => new ServerBoardForms(this.#http),
+      (error: unknown) => {
+        this.#boardForms = undefined;
+        throw error;
+      },
+    ));
+  #boardForms: Promise<BoardForms> | undefined;
   /** The workspace the reader is in (`enter`): the paths of its boards are under it. */
   #workspaceId: string | undefined;
   /**
@@ -114,6 +151,7 @@ export class ServerRequests extends AccountRequests implements TrashReads {
     this.people = new ServerPeople(http);
     this.emailChange = new ServerEmailChange(http);
     this.apiTokens = new ServerApiTokens(http);
+    this.calendarFeed = new ServerCalendarFeed(http);
     this.notifications = new ServerNotifications(http);
     this.time = new ServerTime(http);
     this.assistant = new ServerAssistant(http);
@@ -134,6 +172,9 @@ export class ServerRequests extends AccountRequests implements TrashReads {
       this.inWorkspace(path, params, options, workspaceId),
     );
     this.favorites = new ServerFavorites((path, params, options, workspaceId) =>
+      this.inWorkspace(path, params, options, workspaceId),
+    );
+    this.graph = new ServerGraph((path, params, options, workspaceId) =>
       this.inWorkspace(path, params, options, workspaceId),
     );
     this.markdown = new ServerMarkdowns(
@@ -157,6 +198,10 @@ export class ServerRequests extends AccountRequests implements TrashReads {
     this.wiki = new ServerWikis(request, learn);
     this.diary = new ServerDiaries(request, learn);
     this.course = new ServerCourses(request, learn);
+    this.spreadsheets = new ServerSpreadsheetImports(
+      (path, params, options, workspaceId) => this.inWorkspace(path, params, options, workspaceId),
+      learn,
+    );
   }
 
   /** A request under the workspace of the container `wikiId`, `diaryId`, or `courseId` names. */
@@ -246,6 +291,31 @@ export class ServerRequests extends AccountRequests implements TrashReads {
     });
     this.learnPlaces(boards);
     return boards.map(containerOf);
+  }
+
+  /**
+   * The people, the sidebar and the containers of the lists of a workspace in
+   * one request, read in one snapshot (`getWorkspaceEntry`).
+   */
+  async workspaceEntry(workspaceId: string): Promise<WorkspaceEntry> {
+    const entry = await this.#http.request<Schemas['WorkspaceEntry']>(underWorkspace('/entry'), {
+      workspaceId,
+    });
+    this.learnPlaces(entry.containers);
+    return {
+      users: entry.users.map(userOf),
+      categories: entry.categories.map(categoryOf),
+      containers: entry.containers.map(containerOf),
+    };
+  }
+
+  /** The trips of the workspace (`listTrips`), without the code of a trip (`trips.ts`). */
+  async tripList(workspaceId: string): Promise<Container[]> {
+    const trips = await this.#http.request<Schemas['Container'][]>(underWorkspace('/trips'), {
+      workspaceId,
+    });
+    this.learnPlaces(trips);
+    return trips.map(containerOf);
   }
 
   async container(containerId: string): Promise<Container> {

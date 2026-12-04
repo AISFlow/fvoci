@@ -18,7 +18,9 @@ export const cellsOf = (body: Locator): Promise<string[][]> =>
 export async function slash(page: Page, word: string, chosen: string): Promise<void> {
   await page.keyboard.type(`/${word}`);
   const options = slashMenu(page).getByRole('option');
-  await expect(options.filter({ hasText: chosen })).toHaveCount(1);
+  // The whole label: "Table" is also a word of "Academic table or citation".
+  const whole = new RegExp(`^${chosen.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`);
+  await expect(options.filter({ hasText: whole })).toHaveCount(1);
   const labels = await options.allTextContents();
   for (let at = 0; at < labels.indexOf(chosen); at += 1) await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');

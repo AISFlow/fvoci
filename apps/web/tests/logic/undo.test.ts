@@ -187,3 +187,99 @@ test('Grouped undo/redo', async () => {
   expect(undoManager.undoDescription).toBe(undefined);
   expect(undoManager.redoDescription).toBe(undefined);
 });
+
+test('dropGroup immediately removes empty entries during pending async rollback and withoutHistory tracks step outcomes', async () => {
+  const undoManager = new UndoManager();
+  const state: string[] = [];
+
+  await undoManager.perform(
+    async () => {
+      state.push('editP');
+    },
+    async () => {
+      const idx = state.indexOf('editP');
+      if (idx !== -1) state.splice(idx, 1);
+    },
+    'editP',
+  );
+  expect(undoManager.canUndo).toBe(true);
+  expect(undoManager.undoDescription).toBe('editP');
+
+  let releaseRollback = (): void => undefined;
+  const rollbackGate = new Promise<void>((resolve) => {
+    releaseRollback = resolve;
+  });
+  let droppedReady = (): void => undefined;
+  const dropped = new Promise<void>((resolve) => {
+    droppedReady = resolve;
+  });
+
+  const gesturePromise = undoManager.group(async (groupId) => {
+    await undoManager.perform(
+      async () => {
+        state.push('tempA');
+      },
+      async () => {
+        const idx = state.indexOf('tempA');
+        if (idx !== -1) state.splice(idx, 1);
+      },
+      'tempA',
+      groupId,
+    );
+    expect(undoManager.undoDescription).toBe('tempA');
+
+    // Drop the group while async rollback is still pending inside `group(...)`.
+    undoManager.dropGroup(groupId);
+    expect(undoManager.canUndo).toBe(true);
+    expect(undoManager.undoDescription).toBe('editP');
+    droppedReady();
+
+    await undoManager.withoutHistory(async (rollbackGroupId) => {
+      const prev1 = undoManager.latestGroupStep(rollbackGroupId);
+      const okWrite = undoManager.perform(
+        async () => {
+          await rollbackGate;
+          const idx = state.indexOf('tempA');
+          if (idx !== -1) state.splice(idx, 1);
+        },
+        async () => undefined,
+        'revertTempA',
+        rollbackGroupId,
+      );
+      const step1 = undoManager.latestGroupStep(rollbackGroupId);
+      expect(step1).toBeDefined();
+      expect(step1).not.toBe(prev1);
+      await okWrite;
+      expect(step1 && undoManager.hasGroupStep(rollbackGroupId, step1)).toBe(true);
+
+      const prev2 = undoManager.latestGroupStep(rollbackGroupId);
+      const failWrite = undoManager.perform(
+        async () => {
+          throw new Error('network failed');
+        },
+        async () => undefined,
+        'revertFail',
+        rollbackGroupId,
+      );
+      const step2 = undoManager.latestGroupStep(rollbackGroupId);
+      expect(step2).toBeDefined();
+      expect(step2).not.toBe(prev2);
+      await expect(failWrite).rejects.toThrow('network failed');
+      expect(step2 && undoManager.hasGroupStep(rollbackGroupId, step2)).toBe(false);
+    });
+  });
+
+  await dropped;
+  // Pressing Ctrl+Z (`undo()`) WHILE async rollback is still suspended immediately undoes `editP`!
+  await undoManager.undo();
+  expect(state).toEqual(['tempA']);
+  expect(undoManager.canUndo).toBe(false);
+  expect(undoManager.canRedo).toBe(true);
+  expect(undoManager.redoDescription).toBe('editP');
+
+  releaseRollback();
+  await gesturePromise;
+  expect(state).toEqual([]);
+  expect(undoManager.canUndo).toBe(false);
+  expect(undoManager.canRedo).toBe(true);
+});

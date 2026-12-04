@@ -2,7 +2,7 @@
  * Account, authentication, invitation and workspace-list requests of the server
  * backend (`requests.ts`): pure HTTP calls that do not depend on a workspace path.
  */
-import type { NameChange } from '../logic/person-names.ts';
+import type { AccountPatch } from '../logic/person-names.ts';
 import type { Registered } from '../state/account-types.ts';
 import type {
   AcceptedInvitation,
@@ -11,6 +11,8 @@ import type {
   LinkedIdentity,
   LoginOptions,
   NewAccount,
+  PersonalDataPackage,
+  ReconsentRequest,
   Registration,
   User,
   UserOrganization,
@@ -22,13 +24,43 @@ import { safeOidcAuthorizationUrl } from '../state/oidc.ts';
 import { userOf, workspacesOf, type Schemas } from './convert.ts';
 import type { Http } from './http.ts';
 
-/** The account as the server takes it: a display name that is empty is left out. */
+/**
+ * The account as the server takes it: a handle or a display name that is empty is left
+ * out, the handle for the server to make of the address.
+ */
 function accountOf(account: NewAccount): Schemas['NewAccount'] {
   return {
-    username: account.username,
+    ...(account.username?.trim() ? { username: account.username } : {}),
     email: account.email,
     password: account.password,
     ...(account.displayName ? { displayName: account.displayName } : {}),
+  };
+}
+
+/** Converts a `Me` wire payload into the domain `User` with self-only compliance fields. */
+function meOf(me: Schemas['Me']): User {
+  const {
+    email,
+    pendingEmail,
+    hasPassword,
+    termsVersion,
+    termsAcceptedAt,
+    privacyVersion,
+    privacyAcceptedAt,
+    ageConfirmedAt,
+    processingSuspendedAt,
+  } = me;
+  return {
+    ...userOf(me),
+    email,
+    pendingEmail: pendingEmail ?? undefined,
+    hasPassword,
+    termsVersion: termsVersion ?? undefined,
+    termsAcceptedAt: termsAcceptedAt ?? undefined,
+    privacyVersion: privacyVersion ?? undefined,
+    privacyAcceptedAt: privacyAcceptedAt ?? undefined,
+    ageConfirmedAt: ageConfirmedAt ?? undefined,
+    processingSuspendedAt: processingSuspendedAt ?? undefined,
   };
 }
 
@@ -208,8 +240,28 @@ export class AccountRequests {
   async me(): Promise<User> {
     const me = await this.#http.request<Schemas['Me']>('/api/v1/users/me');
     this.#userId = me.id;
-    const { email, pendingEmail, hasPassword } = me;
-    return { ...userOf(me), email, pendingEmail: pendingEmail ?? undefined, hasPassword };
+    return meOf(me);
+  }
+
+  /** Exports the caller's PIPA Article 35 personal data package. */
+  personalData(): Promise<PersonalDataPackage> {
+    return this.#http.request<Schemas['PersonalDataPackage']>('/api/v1/users/me/personal-data');
+  }
+
+  /** Records explicit re-consent to active policies and returns the updated `Me`. */
+  async reconsent(request: ReconsentRequest): Promise<User> {
+    const json: Schemas['ReconsentRequest'] = {
+      acceptedTerms: request.acceptedTerms,
+      acceptedPrivacy: request.acceptedPrivacy,
+      confirmedAge: request.confirmedAge,
+    };
+    const me = await this.#http.request<Schemas['Me']>(
+      '/api/v1/users/me/consent',
+      {},
+      { method: 'POST', json },
+    );
+    this.#userId = me.id;
+    return meOf(me);
   }
 
   /**
@@ -247,7 +299,7 @@ export class AccountRequests {
     await this.#http.request(path, {}, { method: 'POST', json: request, rotates: true });
   }
 
-  async patchMe(patch: NameChange): Promise<User> {
+  async patchMe(patch: AccountPatch): Promise<User> {
     const change: Schemas['AccountChange'] = patch;
     return userOf(
       await this.#http.request<Schemas['User']>(

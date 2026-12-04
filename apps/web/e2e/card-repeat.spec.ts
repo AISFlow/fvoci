@@ -169,6 +169,48 @@ test('a card set to repeat tells of its next card when it is done, and the undo 
   await expect.poll(() => recurrenceOf(page, place)).toEqual(WEEKLY);
 });
 
+test('a card supports weekday rules, advance_due completion, summary display, and clearing', async ({
+  page,
+}, info) => {
+  const place = await openCard(page, info);
+  await ruleTheBoard(page, place, true);
+
+  await property(page, 'Period').locator('[data-slot="property-date"]').click();
+  const repeat = page.locator('[data-slot="recurrence"] select').first();
+  await repeat.selectOption('weekly');
+  await page.locator('[data-slot="recurrence-weekdays"] button[data-weekday="mon"]').click();
+  await page.locator('[data-slot="recurrence-mode"]').selectOption('advance_due');
+  await expect(page.locator('[data-slot="recurrence-summary"]')).toContainText('Every Monday');
+  await expect
+    .poll(() => recurrenceOf(page, place))
+    .toEqual({
+      every: 1,
+      unit: 'week',
+      anchor: 'due',
+      byWeekday: ['mon'],
+      mode: 'advance_due',
+    });
+  await closePicker(page);
+
+  // Summary badge is visible right on the card's due-date property row.
+  await expect(dialog(page).getByTestId('card-recurrence-summary')).toContainText('Every Monday');
+
+  // Marking done under advance_due reopens the same card without spawning a second card.
+  const status = property(page, 'Status');
+  await status.locator('[data-slot="property-select"]').click();
+  await page.getByRole('option', { name: 'Done' }).click();
+  await expect(page.getByTestId('next-card-toast')).toHaveCount(0);
+  await expect(status.locator('dd')).not.toContainText('Done');
+  await expect.poll(() => namesakes(page, place)).toBe(1);
+
+  // Clear recurrence via the clear button inside the due-date picker.
+  await property(page, 'Period').locator('[data-slot="property-date"]').click();
+  await page.locator('[data-slot="recurrence-clear"]').click();
+  await expect.poll(() => recurrenceOf(page, place)).toBeNull();
+  await closePicker(page);
+  await expect(dialog(page).getByTestId('card-recurrence-summary')).toHaveCount(0);
+});
+
 test('a board that names no due date says why its cards do not repeat, and names it there', async ({
   page,
 }, info) => {

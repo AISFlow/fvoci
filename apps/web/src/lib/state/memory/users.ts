@@ -19,7 +19,7 @@ export function seedUsers(world: World, users: readonly User[]): void {
 
 /**
  * Whether a search for `wanted`, in small letters, finds the user, as the
- * server finds them: in the login name or the name (`nameContains`).
+ * server finds them: in the handle or the name (`nameContains`).
  */
 export function userFound(user: User, wanted: string): boolean {
   return (

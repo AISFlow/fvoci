@@ -436,7 +436,10 @@ pub(crate) async fn keep_held(
 }
 
 /// A card whose body has a room, read with its board held; `None` if it is not there.
-async fn held_card(scope: &mut Scope<'_>, card_id: &str) -> Result<Option<Block>, StoreError> {
+pub(crate) async fn held_card(
+    scope: &mut Scope<'_>,
+    card_id: &str,
+) -> Result<Option<Block>, StoreError> {
     let Some(found) = blocks::find_block(scope, card_id).await? else {
         return Ok(None);
     };
@@ -637,7 +640,7 @@ async fn keep(scope: &mut Scope<'_>, body: &BodyToKeep<'_>) -> Result<Kept, Stor
         .push_bind(", ", Param::OptJsonb(body_json))
         .push_bind(", ", body_bytes)
         .push_bind(", ", Param::Bytes(digest))
-        .push_bind(", ", to_json_text(&files)?)
+        .push_bind(", ", Param::jsonb(&files)?)
         .push_bind(", ", Time(kept_at))
         .push_bind(", ", cause.as_str())
         .push_bind(", ", OptId(agent.map_or("", |agent| agent.token_id)))
@@ -838,9 +841,9 @@ pub(crate) async fn files_of(
     sql.bind(Id(block_id));
     let mut names = Vec::new();
     for row in scope.fetch_all(sql).await? {
-        let files: Vec<String> =
-            serde_json::from_str(&row.text(0)?).map_err(|error| StoreError::Corrupt {
-                column: "files",
+        let files: Vec<String> = serde_json::from_value(row.json(0, "body_versions.files")?)
+            .map_err(|error| StoreError::Corrupt {
+                column: "body_versions.files",
                 reason: error.to_string(),
             })?;
         names.extend(files);

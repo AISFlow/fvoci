@@ -9,6 +9,7 @@
 //! the latest of it.
 
 use fvoci_model::{NotificationKind, new_id};
+use serde_json::{Value, json};
 
 use crate::Store;
 use crate::db::{FromRow, Id, OptId, Param, Row, RowLock, Scope, Sql, Time};
@@ -167,11 +168,11 @@ impl Store {
                 .push(" ORDER BY created_at DESC, id DESC LIMIT 1");
             if let Some(row) = scope.fetch_optional(sql).await? {
                 let (org_id, id) = (row.id(0)?, row.id(1)?);
-                let Some(counted) = with_counted(&row.text(3)?, &event.source_id, &event.actor_id)
-                else {
+                let counted = row.json(3, "notifications.counted")?;
+                let Some(counted) = with_counted(counted, &event.source_id, &event.actor_id) else {
                     return Ok(Told::Counted(id));
                 };
-                let doers = with_doer(&row.text(2)?, &event.actor_id);
+                let doers = with_doer(row.json(2, "notifications.doers")?, &event.actor_id);
                 let mut sql = scope.sql("UPDATE notifications SET updated_at = ");
                 sql.push(&scope.greatest_open())
                     .bind(Time(now))
@@ -185,8 +186,8 @@ impl Store {
                     )
                     .push_bind(", source_id = ", Id(&event.source_id))
                     .push_bind(", container_id = ", Id(&event.container_id))
-                    .push_bind(", doers = ", doers)
-                    .push_bind(", counted = ", counted)
+                    .push_bind(", doers = ", Param::jsonb(&doers)?)
+                    .push_bind(", counted = ", Param::jsonb(&counted)?)
                     .push_bind(" WHERE org_id = ", Id(&org_id))
                     .push_bind(" AND id = ", Id(&id));
                 scope.execute(sql).await?;
@@ -212,8 +213,14 @@ impl Store {
                 .push_bind(", ", OptId(&event.actor_id))
                 .push_bind(", ", Time(now))
                 .push_bind(", ", Time(now))
-                .push_bind(", 1, ", with_doer("[]", &event.actor_id))
-                .push_bind(", ", first_counted(&event.source_id, &event.actor_id))
+                .push_bind(
+                    ", 1, ",
+                    Param::jsonb(&with_doer(json!([]), &event.actor_id))?,
+                )
+                .push_bind(
+                    ", ",
+                    Param::jsonb(&first_counted(&event.source_id, &event.actor_id))?,
+                )
                 .push_bind(", NULL, ", Param::OptText(event.actor_token_name.clone()))
                 .push(")");
             scope.execute(sql).await?;
@@ -300,12 +307,12 @@ async fn made_by_one(
 /// The doers of a line as it stores them (`doers`, a JSON list), with `doer` after
 /// them where it is not among them yet and they are fewer than [`MOST_DOERS`]. A list
 /// that does not read is taken for none: it counts people, and holds nothing else.
-fn with_doer(doers: &str, doer: &str) -> String {
-    let mut doers: Vec<String> = serde_json::from_str(doers).unwrap_or_default();
+fn with_doer(doers: Value, doer: &str) -> Vec<String> {
+    let mut doers: Vec<String> = serde_json::from_value(doers).unwrap_or_default();
     if !doer.is_empty() && doers.len() < MOST_DOERS && !doers.iter().any(|known| known == doer) {
         doers.push(doer.to_owned());
     }
-    serde_json::to_string(&doers).expect("string lists serialize to JSON")
+    doers
 }
 
 /// What a line counted (`counted`, a JSON list of [source, doer] pairs) with the
@@ -313,8 +320,8 @@ fn with_doer(doers: &str, doer: &str) -> String {
 /// same person doing the same in the same place again. A doing of nobody known is
 /// counted without being kept, and so is any past [`MOST_DOERS`] pairs. A list that
 /// does not read is taken for none.
-fn with_counted(counted: &str, source: &str, doer: &str) -> Option<String> {
-    let mut counted: Vec<(String, String)> = serde_json::from_str(counted).unwrap_or_default();
+fn with_counted(counted: Value, source: &str, doer: &str) -> Option<Vec<(String, String)>> {
+    let mut counted: Vec<(String, String)> = serde_json::from_value(counted).unwrap_or_default();
     if counted
         .iter()
         .any(|(was_in, by)| was_in == source && by == doer)
@@ -324,17 +331,16 @@ fn with_counted(counted: &str, source: &str, doer: &str) -> Option<String> {
     if !doer.is_empty() && counted.len() < MOST_DOERS {
         counted.push((source.to_owned(), doer.to_owned()));
     }
-    Some(serde_json::to_string(&counted).expect("string lists serialize to JSON"))
+    Some(counted)
 }
 
 /// What a new line counted: the doing of `doer` in `source`, where somebody known did it.
-fn first_counted(source: &str, doer: &str) -> String {
-    let counted: &[(&str, &str)] = if doer.is_empty() {
-        &[]
+fn first_counted<'a>(source: &'a str, doer: &'a str) -> Vec<(&'a str, &'a str)> {
+    if doer.is_empty() {
+        Vec::new()
     } else {
-        &[(source, doer)]
-    };
-    serde_json::to_string(counted).expect("string lists serialize to JSON")
+        vec![(source, doer)]
+    }
 }
 
 /// Takes the row of `event` off the list, if it is as it was read.
@@ -411,50 +417,62 @@ impl FromRow for NotificationEvent {
 mod tests {
     use super::*;
 
+    /// What a list of the stored text reads as in `jsonb`.
+    fn stored(text: &str) -> Value {
+        serde_json::from_str(text).expect("JSON")
+    }
+
+    /// What a list is stored as.
+    fn kept(list: &impl serde::Serialize) -> String {
+        serde_json::to_string(list).expect("JSON")
+    }
+
     #[test]
     fn a_line_names_each_doer_once_in_the_order_they_came_and_a_hundred_at_most() {
-        assert_eq!(with_doer("[]", "a"), r#"["a"]"#);
-        assert_eq!(with_doer(r#"["a"]"#, "b"), r#"["a","b"]"#);
-        assert_eq!(with_doer(r#"["a","b"]"#, "a"), r#"["a","b"]"#);
-        assert_eq!(with_doer(r#"["a"]"#, ""), r#"["a"]"#, "nobody known");
-        assert_eq!(with_doer("not a list", "a"), r#"["a"]"#);
+        assert_eq!(with_doer(json!([]), "a"), ["a"]);
+        assert_eq!(with_doer(json!(["a"]), "b"), ["a", "b"]);
+        assert_eq!(with_doer(json!(["a", "b"]), "a"), ["a", "b"]);
+        assert_eq!(with_doer(json!(["a"]), ""), ["a"], "nobody known");
+        assert_eq!(with_doer(json!("not a list"), "a"), ["a"]);
+        assert_eq!(with_doer(json!({"a": 1}), "a"), ["a"], "nor an object");
         let full: Vec<String> = (0..MOST_DOERS).map(|n| n.to_string()).collect();
-        let full = serde_json::to_string(&full).expect("JSON");
-        assert_eq!(with_doer(&full, "x"), full);
+        assert_eq!(with_doer(json!(full), "x"), full);
     }
 
     #[test]
     fn a_line_counts_a_doing_once_and_keeps_a_hundred_at_most() {
-        let one = first_counted("s", "a");
+        let one = kept(&first_counted("s", "a"));
         assert_eq!(one, r#"[["s","a"]]"#);
-        assert_eq!(first_counted("s", ""), "[]", "nobody known");
-        assert_eq!(with_counted(&one, "s", "a"), None, "the same again");
+        assert_eq!(kept(&first_counted("s", "")), "[]", "nobody known");
+        let again = |source, doer| with_counted(stored(&one), source, doer).map(|list| kept(&list));
+        assert_eq!(again("s", "a"), None, "the same again");
         assert_eq!(
-            with_counted(&one, "s", "b").as_deref(),
+            again("s", "b").as_deref(),
             Some(r#"[["s","a"],["s","b"]]"#),
             "somebody else"
         );
         assert_eq!(
-            with_counted(&one, "t", "a").as_deref(),
+            again("t", "a").as_deref(),
             Some(r#"[["s","a"],["t","a"]]"#),
             "somewhere else"
         );
         assert_eq!(
-            with_counted(&one, "s", "").as_deref(),
+            again("s", "").as_deref(),
             Some(one.as_str()),
             "nobody known is counted each time"
         );
         assert_eq!(
-            with_counted("not a list", "s", "a").as_deref(),
+            with_counted(json!("not a list"), "s", "a")
+                .map(|list| kept(&list))
+                .as_deref(),
             Some(r#"[["s","a"]]"#)
         );
         let full: Vec<(String, String)> = (0..MOST_DOERS)
             .map(|n| (n.to_string(), "a".to_owned()))
             .collect();
-        let full = serde_json::to_string(&full).expect("JSON");
         assert_eq!(
-            with_counted(&full, "x", "a").as_deref(),
-            Some(full.as_str()),
+            with_counted(json!(full), "x", "a"),
+            Some(full),
             "counted, not kept"
         );
     }

@@ -11,8 +11,7 @@ use fvoci_model::{
     Block, BlockType, Container, ContainerMember, ContainerVisibility, Credential, OrgRole,
     PersonName, Title, User, UserWorkspace, Workspace, WorkspaceRole, new_id,
 };
-use fvoci_store::testing::db_type_of_the_tests;
-use fvoci_store::{DbType, Store, Tenant};
+use fvoci_store::{Store, Tenant};
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 use tokio_tungstenite::tungstenite::Message;
@@ -102,9 +101,6 @@ async fn move_second_user(ts: &TestServer, store: &Store, workspace: &Workspace)
 
 #[tokio::test]
 async fn another_organizations_user_cannot_discover_the_oldest_workspace() {
-    if db_type_of_the_tests() != DbType::Postgres {
-        return;
-    }
     let ts = Setup::native()
         .configure(open)
         .start()
@@ -138,9 +134,6 @@ async fn another_organizations_user_cannot_discover_the_oldest_workspace() {
 
 #[tokio::test]
 async fn another_organizations_user_cannot_join_and_edit_an_open_board() {
-    if db_type_of_the_tests() != DbType::Postgres {
-        return;
-    }
     let ts = Setup::native()
         .configure(open)
         .start()
@@ -230,9 +223,6 @@ async fn a_workspace_guest_cannot_gain_editor_access_through_the_legacy_join_rou
 
 #[tokio::test]
 async fn a_workspace_user_search_and_profile_lookup_do_not_expose_another_organizations_users() {
-    if db_type_of_the_tests() != DbType::Postgres {
-        return;
-    }
     let ts = Setup::native()
         .configure(open)
         .start()
@@ -241,7 +231,7 @@ async fn a_workspace_user_search_and_profile_lookup_do_not_expose_another_organi
         .await;
     let (_, _, owner, _) = other_organization(&ts).await;
     let mut found: Vec<User> = Vec::new();
-    // By the login name, and by every part of the name.
+    // By the handle, and by every part of the name.
     for query in [
         "confidential.other",
         "Confidential-First",
@@ -289,9 +279,6 @@ async fn a_workspace_user_search_and_profile_lookup_do_not_expose_another_organi
 
 #[tokio::test]
 async fn a_valid_shared_link_reads_the_board_in_its_own_organization() {
-    if db_type_of_the_tests() != DbType::Postgres {
-        return;
-    }
     let ts = Setup::local_mode()
         .configure(open)
         .start()
@@ -331,20 +318,7 @@ async fn a_valid_shared_link_reads_the_board_in_its_own_organization() {
 }
 
 async fn websocket_organization(ts: &TestServer) -> (Store, Workspace, User, Container) {
-    if db_type_of_the_tests() == DbType::Postgres {
-        other_organization(ts).await
-    } else {
-        (
-            ts.app.store().clone(),
-            Workspace {
-                id: ROOT_WORKSPACE_ID.to_owned(),
-                ..Workspace::default()
-            },
-            ts.client.me().await,
-            ts.create_board(ROOT_WORKSPACE_ID, ContainerVisibility::Private)
-                .await,
-        )
-    }
+    other_organization(ts).await
 }
 
 async fn admit_workspace_member(store: &Store, workspace_id: &str, user_id: &str) {
@@ -364,11 +338,7 @@ async fn admit_workspace_member(store: &Store, workspace_id: &str, user_id: &str
 #[tokio::test]
 async fn removing_workspace_membership_stops_websocket_content_from_that_organization() {
     let setup = Setup::native();
-    let setup = if db_type_of_the_tests() == DbType::Postgres {
-        setup.configure(open)
-    } else {
-        setup
-    };
+    let setup = setup.configure(open);
     let ts = setup.start().await.init_basic().await;
     let (store, workspace, owner, board) = websocket_organization(&ts).await;
     let user_id = ts.client2.me().await.id;

@@ -30,8 +30,9 @@ fn pairs(expected: &[(&str, &str)]) -> Vec<(String, String)> {
         .collect()
 }
 
-/// A registration whose name, email address, password and organization name are all wrong is
-/// told of all four in one answer, and of a fifth with them; nothing is registered.
+/// A registration whose chosen handle, email address, password and organization name are all
+/// wrong is told of all four in one answer, and of a fifth with them; nothing is registered.
+/// (A blank handle is none chosen: the address makes one.)
 #[tokio::test]
 async fn a_registration_is_told_of_every_member_that_is_wrong_at_once() {
     let th = Setup::native().start().await;
@@ -40,7 +41,7 @@ async fn a_registration_is_told_of_every_member_that_is_wrong_at_once() {
     let response = anonymous
         .post(
             "/register",
-            &json!({"username": " ", "email": "not-an-address", "password": "short"}),
+            &json!({"username": "a@b", "email": "not-an-address", "password": "short"}),
         )
         .await;
     response.check_error(
@@ -50,7 +51,11 @@ async fn a_registration_is_told_of_every_member_that_is_wrong_at_once() {
     assert_eq!(
         response.value()["errors"],
         json!([
-            {"pointer": "/username", "detail": "username is required", "reason": "required"},
+            {
+                "pointer": "/username",
+                "detail": "username must not contain '@' or control characters",
+                "reason": "invalid_characters",
+            },
             {"pointer": "/email", "detail": "invalid email format", "reason": "invalid_format"},
             {
                 "pointer": "/password",
@@ -62,6 +67,7 @@ async fn a_registration_is_told_of_every_member_that_is_wrong_at_once() {
         "each member with its own words and cause, in the order of the members"
     );
 
+    // A blank handle is none chosen, and no refusal.
     let response = anonymous
         .post(
             "/register",
@@ -74,7 +80,6 @@ async fn a_registration_is_told_of_every_member_that_is_wrong_at_once() {
     assert_eq!(
         refused(&response),
         pairs(&[
-            ("/username", "required"),
             ("/email", "required"),
             ("/displayName", "invalid_characters"),
             ("/password", "required"),
@@ -88,7 +93,7 @@ async fn a_registration_is_told_of_every_member_that_is_wrong_at_once() {
             "/register",
             &json!({
                 "username": "pam", "email": format!("{}@sample.com", "a".repeat(250)),
-                "password": "Pa$$word", "organizationName": "\u{202e}ours",
+                "password": "Pa$$word1", "organizationName": "\u{202e}ours",
             }),
         )
         .await;
@@ -126,7 +131,7 @@ async fn a_registration_is_told_of_every_member_that_is_wrong_at_once() {
         .post(
             "/register",
             &json!({
-                "username": "pam", "email": "pam@sample.com", "password": "Pa$$word",
+                "username": "pam", "email": "pam@sample.com", "password": "Pa$$word1",
                 "organizationName": "Ours",
             }),
         )
@@ -159,7 +164,7 @@ async fn the_requests_of_a_user_list_everything_they_refuse() {
         .client
         .patch(
             "/users/me",
-            &json!({"customName": 7, "username": "other", "email": "x"}),
+            &json!({"customName": 7, "username": 7, "email": "x"}),
         )
         .await;
     response.check_bad_request();
@@ -168,7 +173,7 @@ async fn the_requests_of_a_user_list_everything_they_refuse() {
         pairs(&[
             ("/customName", "invalid"),
             ("/email", "unknown"),
-            ("/username", "unknown"),
+            ("/username", "invalid"),
         ]),
         "in the order of the names"
     );

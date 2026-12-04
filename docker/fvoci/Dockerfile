@@ -8,9 +8,11 @@
 #       --build-arg FVOCI_BUILD_DATE=$(git log -1 --format=%cI) .
 #   (without the two, ping's commit and buildDate are empty)
 #   docker run --init -p 127.0.0.1:8080:8000 -e FVOCI_SERVER_URL=http://localhost:8080 \
+#       -e FVOCI_DATABASE_CONNECTION=postgres://fvoci:<password>@<host>:5432/fvoci \
 #       -v fvoci-data:/data fvoci-server
 #
-# Alone it serves SQLite under /data. Settings are FVOCI_* variables or a file mounted
+# It runs on a PostgreSQL 17 to 19 that FVOCI_DATABASE_CONNECTION names, and keeps the
+# files under /data. Settings are FVOCI_* variables or a file mounted
 # over /opt/fvoci/config.json; --init lets a stop end a server that is still starting.
 # With the argument --migrate it brings a database's schema up to date as the role of
 # FVOCI_DATABASE_CONNECTION, the owner of the tables, and exits. docker/compose.yaml runs it with
@@ -89,6 +91,11 @@ COPY Cargo.toml Cargo.lock clippy.toml ./
 COPY crates ./crates
 # A member of the workspace; cargo needs its manifest even though it is not built here.
 COPY xtask ./xtask
+# What the store's checked reads (`sqlx::query_as!`) are compiled from: no database is
+# reached while the image builds. .cargo/config.toml, which says the same on a
+# developer's machine, is not in the context.
+COPY .sqlx ./.sqlx
+ENV SQLX_OFFLINE=true
 # cargo takes a source for unchanged when it is older than what the cache built from it,
 # and a copied file keeps the time it had in the context: a checkout or an archive older
 # than the cache's last build (another commit's, another worktree's) would get that
@@ -100,7 +107,7 @@ COPY xtask ./xtask
 # context in place keeping its files' times.
 RUN --mount=type=cache,id=fvoci-cargo-registry,target=/usr/local/cargo/registry \
     --mount=type=cache,id=${FVOCI_CARGO_TARGET_CACHE}-${TARGETARCH},target=/src/target,sharing=locked \
-    find Cargo.toml Cargo.lock clippy.toml crates xtask -exec touch -c -d @4102444800 {} + \
+    find Cargo.toml Cargo.lock clippy.toml crates xtask .sqlx -exec touch -c -d @4102444800 {} + \
     && cargo build --release --locked -p fvoci-server \
     && cp target/release/fvoci-server /fvoci-server
 

@@ -8,11 +8,11 @@
  * administrator of the organization makes. `invitation()` makes that first account
  * if nobody has, and a link with it.
  */
+import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 
 import {
   expect,
@@ -174,7 +174,7 @@ export async function putAwayWelcomeBoard(api: APIRequestContext): Promise<void>
 export async function signedIn(baseURL: string, who: Person): Promise<APIRequestContext> {
   const api = await apiClient(baseURL);
   await ok(
-    await api.post('/api/v1/login', { data: { username: who.username, password: who.password } }),
+    await api.post('/api/v1/login', { data: { email: who.email, password: who.password } }),
     `login ${who.username}`,
   );
   return api;
@@ -184,7 +184,7 @@ export async function signedIn(baseURL: string, who: Person): Promise<APIRequest
 export async function signInOnPage(page: Page, who: Person): Promise<void> {
   const form = page.getByTestId('sign-in-form');
   await expect(form).toBeVisible();
-  await form.getByLabel(/user name or email/i).fill(who.username);
+  await form.getByLabel(/^email address$/i).fill(who.email);
   await form.getByLabel(/^password$/i).fill(who.password);
   await form.getByRole('button', { name: /^sign in$/i }).click();
   await expect(page.getByTestId('app-shell')).toBeVisible();
@@ -389,10 +389,23 @@ export function serverPlaces(baseURL: string): {
   return JSON.parse(readFileSync(pointer, 'utf8')) as ReturnType<typeof serverPlaces>;
 }
 
-/** The database of the live server on the port of `baseURL` (`tools/live-server.ts`). */
-function serverDatabase(baseURL: string): DatabaseSync {
+/** What runs a statement on a live server's database (`crates/server/examples/live_sql.rs`). */
+const LIVE_SQL = path.resolve(import.meta.dirname, '../../../target/debug/examples/live_sql');
+
+/**
+ * Runs `statement` on the database of the live server on the port of `baseURL`
+ * (`tools/live-server.ts` says where that is), past the wall between organizations,
+ * as the server would, and answers how many rows it changed.
+ */
+function writeOnServerDatabase(baseURL: string, statement: string): number {
   const { data } = serverPlaces(baseURL);
-  return new DatabaseSync(path.join(data, 'fvoci.db'), { timeout: 10_000 });
+  const answer = execFileSync(LIVE_SQL, [data, statement], { encoding: 'utf8', timeout: 30_000 });
+  return Number(answer.trim());
+}
+
+/** `text` as a literal of SQL. */
+function literal(text: string): string {
+  return `'${text.replaceAll("'", "''")}'`;
 }
 
 /**
@@ -426,36 +439,23 @@ export async function operator(baseURL: string, command: string): Promise<number
  * is its own.
  */
 export function addWorkspace(baseURL: string, who: Person, name: string): string {
-  const database = serverDatabase(baseURL);
-  try {
-    const user = database.prepare('SELECT id FROM users WHERE username = ?').get(who.username) as
-      { id: string } | undefined;
-    if (!user) throw new Error(`no user ${who.username}`);
-    const home = database
-      .prepare(
-        'SELECT w.org_id, w.settings FROM workspaces AS w JOIN workspace_members AS m ' +
-          'ON m.workspace_id = w.id JOIN organizations AS o ON o.id = w.org_id ' +
-          'WHERE m.user_id = ? AND NOT w.is_system AND o.owner_id IS NULL LIMIT 1',
-      )
-      .get(user.id) as { org_id: string; settings: string } | undefined;
-    if (!home) throw new Error(`${who.username} works in no workspace`);
-    const id = newId();
-    const now = Date.now();
-    database
-      .prepare(
-        'INSERT INTO workspaces (id, settings, modified_by, created_at, updated_at, org_id, name) ' +
-          'VALUES (?, ?, ?, ?, ?, ?, ?)',
-      )
-      .run(id, home.settings, user.id, now, now, home.org_id, uniqueName(name));
-    database
-      .prepare(
-        'INSERT INTO workspace_members (workspace_id, user_id, role, created_at) VALUES (?, ?, ?, ?)',
-      )
-      .run(id, user.id, 'admin', now);
-    return id;
-  } finally {
-    database.close();
-  }
+  const id = newId();
+  const user = `(SELECT id FROM users WHERE username = ${literal(who.username)})`;
+  const made = writeOnServerDatabase(
+    baseURL,
+    'INSERT INTO workspaces (id, settings, modified_by, created_at, updated_at, org_id, name) ' +
+      `SELECT CAST(${literal(id)} AS uuid), w.settings, m.user_id, now(), now(), w.org_id, ` +
+      `${literal(uniqueName(name))} FROM workspaces AS w JOIN workspace_members AS m ` +
+      'ON m.workspace_id = w.id JOIN organizations AS o ON o.id = w.org_id ' +
+      `WHERE m.user_id = ${user} AND NOT w.is_system AND o.owner_id IS NULL LIMIT 1`,
+  );
+  if (made !== 1) throw new Error(`${who.username} works in no workspace`);
+  writeOnServerDatabase(
+    baseURL,
+    'INSERT INTO workspace_members (workspace_id, user_id, role, created_at, org_id) ' +
+      `SELECT id, ${user}, 'admin', now(), org_id FROM workspaces WHERE id = ${literal(id)}`,
+  );
+  return id;
 }
 
 /**
@@ -463,32 +463,28 @@ export function addWorkspace(baseURL: string, who: Person, name: string): string
  * server's database as `addWorkspace` does.
  */
 export function joinWorkspace(baseURL: string, who: Person, workspaceId: string): void {
-  const database = serverDatabase(baseURL);
-  try {
-    database
-      .prepare(
-        'INSERT INTO workspace_members (workspace_id, user_id, role, created_at) ' +
-          'SELECT ?, id, ?, ? FROM users WHERE username = ?',
-      )
-      .run(workspaceId, 'member', Date.now(), who.username);
-  } finally {
-    database.close();
-  }
+  const joined = writeOnServerDatabase(
+    baseURL,
+    'INSERT INTO workspace_members (workspace_id, user_id, role, created_at, org_id) ' +
+      "SELECT w.id, u.id, 'member', now(), w.org_id FROM workspaces AS w, users AS u " +
+      `WHERE w.id = ${literal(workspaceId)} AND u.username = ${literal(who.username)}`,
+  );
+  if (joined !== 1) throw new Error(`${who.username} did not join ${workspaceId}`);
 }
 
 /**
  * Makes every session of the live server one that was made `minutes` earlier than
  * it was, in its database: for what the server allows only a session made a moment
  * ago (an administrator connecting an identity at another provider), which no
- * request can make old.
+ * request can make old. Written past the server, it is seen at once by a request that
+ * changes something; a page's reads may be answered from the session the server read
+ * before, for up to five seconds.
  */
 export function ageSessions(baseURL: string, minutes: number): void {
-  const database = serverDatabase(baseURL);
-  try {
-    database.prepare('UPDATE sessions SET created_at = created_at - ?').run(minutes * 60 * 1000);
-  } finally {
-    database.close();
-  }
+  writeOnServerDatabase(
+    baseURL,
+    `UPDATE sessions SET created_at = created_at - make_interval(mins => ${String(Math.trunc(minutes))})`,
+  );
 }
 
 /** A message the server's fake SMTP received. */

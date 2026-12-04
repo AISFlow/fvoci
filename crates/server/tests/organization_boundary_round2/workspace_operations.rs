@@ -10,20 +10,22 @@ mod identity;
 mod service;
 #[path = "workspace_operations/shared.rs"]
 mod shared;
+#[path = "workspace_operations/trips.rs"]
+mod trips;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
 
 use fvoci_model::{OrgKind, User, UserWorkspace, new_id};
-use fvoci_store::DbType;
 use reqwest::{Method, RequestBuilder};
 use serde_json::{Value, json};
 
 use super::common::{ApiResponse, Client, PASSWORD, Setup, TestServer};
 use super::fake_anthropic::FakeAnthropic;
+use super::fake_geo::FakeGeo;
 use super::fake_search::{FakeSearch, document};
+use super::open;
 use super::routes::WORKSPACE_ROUTES;
-use super::{db_type_of_the_tests, open};
 
 type Parameters<'a> = &'a [(&'a str, &'a str)];
 
@@ -64,7 +66,7 @@ impl Case {
         let confirmed = service::confirm(server, smtp, &email, &forbidden, 1).await;
         let logged_in = server
             .anonymous()
-            .post("/login", &json!({"username": name, "password": PASSWORD}))
+            .post("/login", &json!({"email": email, "password": PASSWORD}))
             .await;
         assert_eq!(logged_in.status.as_u16(), 204, "login succeeds");
         let client = Client::new(
@@ -201,12 +203,19 @@ impl Case {
         }
         self.assert_is_ours(operation, &response.body);
         // Instance authority is intentionally different from organization ownership.
-        if operation == "setUserAdmin" {
+        if operation == "setUserAdmin" || operation.starts_with("operator") {
             return;
         }
         let body = serde_json::from_slice(&response.body).unwrap_or_else(|_| {
             if response.body.starts_with(b"PK") {
                 json!("<archive>")
+            } else if response.body.starts_with(b"\x89PNG") {
+                json!("<png>")
+            } else if response.body.starts_with(b"BEGIN:VCALENDAR\r\n") {
+                json!({
+                    "calendar": true,
+                    "events": response.text().matches("BEGIN:VEVENT\r\n").count(),
+                })
             } else {
                 json!(response.text())
             }
@@ -279,18 +288,17 @@ impl Case {
 
 #[tokio::test]
 async fn every_contract_operation_is_exercised_by_both_founders() {
-    if db_type_of_the_tests() != DbType::Postgres {
-        return;
-    }
     let fake = super::fake_oidc::FakeProvider::start().await;
     let smtp = super::fake_smtp::FakeSmtp::start_on(0).await;
     let index = FakeSearch::start().await;
     let anthropic = FakeAnthropic::start().await;
+    let geo = FakeGeo::start().await;
     let server = Setup::local_mode()
         .trusting_oidc_provider(&fake.certificate_der)
         .smtp(smtp.settings())
         .search(index.settings())
         .ai(anthropic.settings())
+        .geo(geo.settings())
         .configure(open)
         .configure(identity::configure)
         .configure(|config| config.mail.email_verification = true)
@@ -304,6 +312,7 @@ async fn every_contract_operation_is_exercised_by_both_founders() {
     search_content(&mut first, &index).await;
     ask_the_assistant(&mut first).await;
     keep_a_diary(&mut first).await;
+    trips::exercise(&mut first).await;
     service::exercise(&mut first, &server, &fake, &smtp).await;
     first.assert_complete();
     let mut second = Case::founder(&server, &smtp, "parity-other", first.identifiers).await;
@@ -313,6 +322,7 @@ async fn every_contract_operation_is_exercised_by_both_founders() {
     search_content(&mut second, &index).await;
     ask_the_assistant(&mut second).await;
     keep_a_diary(&mut second).await;
+    trips::exercise(&mut second).await;
     service::exercise(&mut second, &server, &fake, &smtp).await;
     second.assert_complete();
     assert_eq!(
@@ -325,6 +335,31 @@ async fn every_contract_operation_is_exercised_by_both_founders() {
         Some(403),
         "later founder has only organization authority"
     );
+    for (op, expected_ok) in [
+        ("operatorOverview", 200),
+        ("operatorUpdatePolicies", 200),
+        ("operatorSearchUsers", 200),
+        ("operatorGetPersonalDataPackage", 200),
+        ("operatorSetUserSuspension", 200),
+        ("operatorVerifyUserEmail", 204),
+        ("operatorEraseUser", 204),
+        ("operatorReleaseOrgSso", 204),
+        ("operatorListAuditRegister", 200),
+        ("operatorInspectAuditRegister", 200),
+        ("operatorListPrivilegeRegister", 200),
+        ("operatorListDestructionRegister", 200),
+    ] {
+        assert_eq!(
+            first.seen.remove(op),
+            Some(expected_ok),
+            "first founder has SaaS operator authority for {op}"
+        );
+        assert_eq!(
+            second.seen.remove(op),
+            Some(403),
+            "later founder has only organization authority for {op}"
+        );
+    }
     assert_eq!(
         first.seen, second.seen,
         "all operations return the same successful status in each organization"
@@ -486,6 +521,8 @@ fn comparable_response(value: &Value, field: &str, founder: &str) -> Value {
                         | "etag"
                         | "authorizationUrl"
                         | "redirectUri"
+                        | "httpsUrl"
+                        | "webcalUrl"
                 ) =>
         {
             json!("<generated>")

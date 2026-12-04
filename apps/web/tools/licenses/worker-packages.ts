@@ -15,6 +15,8 @@ import { readPackageLicenseAt, type PackageLicense } from './packages.ts';
 
 /** The directories of the packages the workers bundled, in this build. */
 const found = new Set<string>();
+/** All module IDs bundled inside workers of this build (including virtual WASM modules). */
+const workerModules = new Set<string>();
 
 const NODE_MODULES = '/node_modules/';
 
@@ -38,6 +40,7 @@ export function workerPackages(): Plugin {
       for (const item of Object.values(bundle)) {
         if (item.type !== 'chunk') continue;
         for (const id of item.moduleIds) {
+          workerModules.add(id);
           const directory = packageDirectoryOf(id);
           if (directory) found.add(directory);
         }
@@ -49,4 +52,9 @@ export function workerPackages(): Plugin {
 /** The licences of the packages the workers of this build bundled. */
 export function bundledWorkerPackages(): PackageLicense[] {
   return [...found].map((directory) => readPackageLicenseAt(directory));
+}
+
+/** The module IDs bundled into the workers of this build. */
+export function bundledWorkerModules(): string[] {
+  return [...workerModules];
 }

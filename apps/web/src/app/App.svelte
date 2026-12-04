@@ -7,6 +7,7 @@
   import { LazyChunk } from '$lib/chunk-reload.svelte.ts';
 
   const orgHostChunk = new LazyChunk(() => import('./OrgHost.svelte'));
+  const operatorAdminChunk = new LazyChunk(() => import('./OperatorAdminHost.svelte'));
   const invitePageChunk = new LazyChunk(() => import('$lib/features/account/InvitePage.svelte'));
   const accountLeavingChunk = new LazyChunk(
     () => import('$lib/features/account/AccountLeaving.svelte'),
@@ -32,6 +33,7 @@
     type AcceptedInvitation,
     type Account,
     type NewAccount,
+    type OperatorAdminApi,
     type Registration,
   } from '$lib/state/index.ts';
   import type { Organizations } from '$lib/state/organization.ts';
@@ -43,7 +45,7 @@
   import { Administered } from './administered.svelte.ts';
   import { resendLink, startBackend } from './backend.ts';
   import { earlyChunksForRoute } from './early-chunks.ts';
-  import { forgetUnscoped, lastWorkspace } from './last-workspace.ts';
+  import { forgetStudioDrafts, forgetUnscoped, lastWorkspace } from './last-workspace.ts';
   import LazyView from './LazyView.svelte';
   import { currentLocale, followAccountLanguage } from './locale.ts';
   import { boardPageChunk } from './page-chunks.ts';
@@ -58,16 +60,19 @@
   let workspace = $state.raw<Workspace | undefined>(undefined);
   let account = $state.raw<Account | undefined>(undefined);
   let organizations = $state.raw<Organizations | undefined>(undefined);
+  let loadOperatorAdmin = $state.raw<(() => Promise<OperatorAdminApi>) | undefined>(undefined);
+  let onPoliciesUpdated = $state.raw<(() => void) | undefined>(undefined);
+  let policyRevision = $state(0);
   /** The organization the reader administers, once asked; the sidebar then leads to it. */
   const administered = new Administered(
     () => workspace,
     () => organizations,
   );
   /**
-   * The names of the account just made on this page: its first sign-in
+   * The address of the account just made on this page: its first sign-in
    * copies the welcome board. Another account signed in here gets none.
    */
-  let registered: { username: string; email: string } | undefined;
+  let registered: { email: string } | undefined;
 
   /** What the address says of a sign-in through a provider that just came back. */
   const initialSearch = location.search;
@@ -115,6 +120,8 @@
       const { backend } = started;
       account = started.account;
       organizations = started.organizations;
+      loadOperatorAdmin = started.loadOperatorAdmin;
+      onPoliciesUpdated = started.onPoliciesUpdated;
       const goneUserName = (): string => m.people_deleted_user();
       const made = new Workspace({ backend, locale: currentLocale, lastWorkspace, goneUserName });
       if (started.people) {
@@ -146,11 +153,18 @@
   });
 
   // A session that is over (401) forgets unscoped state and open files, as signing out does.
+  // The studio's drafts stay: they name their reader, and are offered back once they sign in.
   $effect(() => {
     if (workspace?.status === 'signedOut') {
       forgetUnscoped();
       viewing.forget();
     }
+  });
+
+  // Signed in, the studio's drafts of anyone else (left by a session that ended here) go.
+  $effect(() => {
+    const me = workspace?.me?.id;
+    if (me) forgetStudioDrafts(me);
   });
 
   // Leaving a board screen for any non-board route parks the open board immediately (§1.4.1).
@@ -185,6 +199,7 @@
    */
   function leaveAccount(): void {
     forgetUnscoped();
+    forgetStudioDrafts();
     viewing.forget();
     workspace?.close();
     takeReturn();
@@ -216,6 +231,7 @@
     const plan = earlyChunksForRoute({
       status: workspace?.status,
       hasMe: workspace?.me !== undefined,
+      isAdmin: workspace?.me?.isAdmin === true,
       hasAccount: account !== undefined,
       hasInvitation: invitation !== undefined,
       routeKind: router.route.kind,
@@ -224,6 +240,10 @@
     untrack(() => {
       if (plan === 'org') {
         orgHostChunk.ensure();
+        return;
+      }
+      if (plan === 'operator-admin') {
+        operatorAdminChunk.ensure();
         return;
       }
       workspaceShellChunk.ensure();
@@ -317,7 +337,7 @@
     {#snippet children(SignInPage)}
       <SignInPage
         leavingDays={Number(cameBack.get('account_leaving')) || undefined}
-        onSignIn={(login: string, password: string) =>
+        onSignIn={(email: string, password: string) =>
           completePasswordSignIn(
             {
               account: accounts,
@@ -330,13 +350,12 @@
               leaveAccount,
               followsLanguage,
             },
-            login,
+            email,
             password,
           )}
         onRegister={async (registration: Registration) => {
           const made = await accounts.register(registration, currentLocale());
-          if (made === 'made')
-            registered = { username: registration.username, email: registration.email };
+          if (made === 'made') registered = { email: registration.email };
           return made;
         }}
         onResend={resendLink}
@@ -354,6 +373,23 @@
       </Button>
     </div>
   </main>
+{:else if router.route.kind === 'operatorAdmin' && workspace.me?.isAdmin === true && loadOperatorAdmin}
+  {@const shownWorkspace = workspace}
+  {@const loadApi = loadOperatorAdmin}
+  <LazyView chunk={operatorAdminChunk} fullPage>
+    {#snippet children(OperatorAdminHost)}
+      <OperatorAdminHost
+        workspace={shownWorkspace}
+        {loadApi}
+        {router}
+        onPoliciesUpdated={() => {
+          onPoliciesUpdated?.();
+          policyRevision += 1;
+        }}
+      />
+    {/snippet}
+  </LazyView>
+  <Problems {workspace} />
 {:else if router.route.kind === 'org'}
   {@const orgId = router.route.orgId}
   {@const shownWorkspace = workspace}
@@ -402,6 +438,7 @@
         onProvider={toProvider}
         onSignOut={() => void signOut()}
         onLeaveAccount={leaveAccount}
+        {policyRevision}
       />
     {/snippet}
   </LazyView>

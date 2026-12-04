@@ -233,26 +233,8 @@ impl Store {
         filter: &BlockFilter,
         previews: Previews,
     ) -> Result<Vec<ListedBlock>, StoreError> {
-        self.with_conn(async |scope| {
-            let columns: &[&str] = match previews {
-                Previews::Without => &[LISTED_BLOCK_COLUMNS, ", ", LAST_COMMENT_AT_COLUMN],
-                Previews::With => &[
-                    LISTED_BLOCK_COLUMNS,
-                    ", ",
-                    LAST_COMMENT_AT_COLUMN,
-                    ", ",
-                    PREVIEW_COLUMNS,
-                ],
-            };
-            let sql = filtered_blocks(scope, filter, columns);
-            scope
-                .fetch_all(sql)
-                .await?
-                .iter()
-                .map(|row| listed_block_from_row(row, previews))
-                .collect()
-        })
-        .await
+        self.with_conn(async |scope| listed_blocks(scope, filter, previews).await)
+            .await
     }
 
     /// Returns when the last comment on a block was posted (its `created_at`); zero if
@@ -609,6 +591,36 @@ impl FromRow for BodyPreview {
     }
 }
 
+/// The blocks `filter` matches, read in `scope` as [`Store::get_listed_blocks`] lists
+/// them.
+///
+/// # Errors
+///
+/// Returns what [`Store::get_listed_blocks`] returns.
+pub(crate) async fn listed_blocks(
+    scope: &mut Scope<'_>,
+    filter: &BlockFilter,
+    previews: Previews,
+) -> Result<Vec<ListedBlock>, StoreError> {
+    let columns: &[&str] = match previews {
+        Previews::Without => &[LISTED_BLOCK_COLUMNS, ", ", LAST_COMMENT_AT_COLUMN],
+        Previews::With => &[
+            LISTED_BLOCK_COLUMNS,
+            ", ",
+            LAST_COMMENT_AT_COLUMN,
+            ", ",
+            PREVIEW_COLUMNS,
+        ],
+    };
+    let sql = filtered_blocks(scope, filter, columns);
+    scope
+        .fetch_all(sql)
+        .await?
+        .iter()
+        .map(|row| listed_block_from_row(row, previews))
+        .collect()
+}
+
 pub(crate) async fn get_blocks(
     scope: &mut Scope<'_>,
     filter: &BlockFilter,
@@ -899,9 +911,11 @@ async fn insert_block_inner(
 
 mod last_comments;
 mod listed;
+mod new_cards;
 mod previews;
 mod renumbering;
 mod write;
+pub(crate) use new_cards::insert_new_cards;
 use write::{BodyColumns, push_body};
 pub(crate) use write::{
     insert_block_row, insert_blocks, parents_first, patch_block, patch_block_naming,

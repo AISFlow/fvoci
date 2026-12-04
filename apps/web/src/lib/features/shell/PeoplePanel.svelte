@@ -63,10 +63,15 @@
    * what is so again, not what was asked.
    */
   let version = $state(0);
-  /** What is asked before it is done: taking somebody out, or making them a guest, which a change of role does not undo. */
-  let asked = $state.raw<{ kind: 'remove' | 'guest'; member: WorkspaceMember } | undefined>(
-    undefined,
-  );
+  /**
+   * What is asked before it is done: taking somebody out, or making them a
+   * guest, which a change of role does not undo, or revoking a link.
+   */
+  let asked = $state.raw<
+    | { kind: 'remove' | 'guest'; member: WorkspaceMember }
+    | { kind: 'revoke'; link: Invitation }
+    | undefined
+  >(undefined);
   let askOpen = $state(false);
 
   /** A member's name as the workspace holds it now, which follows a change of it. */
@@ -202,7 +207,10 @@
       size="sm"
       class="roomy:min-h-touch"
       disabled={working}
-      onclick={() => void revoke(link)}
+      onclick={() => {
+        asked = { kind: 'revoke', link };
+        askOpen = true;
+      }}
     >
       {m.people_link_revoke()}
     </Button>
@@ -300,7 +308,7 @@
             <!-- Their own role is changed by another admin, as on a board. -->
             {#key version}
               <select
-                class="h-8 rounded-md border border-input-border bg-background px-2 text-base md:text-sm roomy:h-touch"
+                class="h-8 max-w-full min-w-0 rounded-lg border border-input-border bg-transparent pr-8 pl-2 text-base text-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none dark:bg-input/30 fine:md:text-sm roomy:min-h-touch"
                 aria-label={m.people_role_of({ name })}
                 value={member.role}
                 disabled={working || self || member.role === 'guest'}
@@ -385,19 +393,28 @@
 
 <ConfirmDialog
   bind:open={askOpen}
-  title={asked?.kind === 'guest'
-    ? m.people_guest_title({ name: nameNow(asked.member) })
-    : m.people_remove_title({
-        name: asked ? nameNow(asked.member) : '',
-        workspace: workspaceName,
-      })}
-  description={asked?.kind === 'guest'
-    ? m.people_guest_description()
-    : m.people_remove_description()}
-  confirmLabel={asked?.kind === 'guest' ? m.people_guest_confirm() : m.people_remove()}
+  title={asked?.kind === 'revoke'
+    ? m.people_link_revoke_title()
+    : asked?.kind === 'guest'
+      ? m.people_guest_title({ name: nameNow(asked.member) })
+      : m.people_remove_title({
+          name: asked ? nameNow(asked.member) : '',
+          workspace: workspaceName,
+        })}
+  description={asked?.kind === 'revoke'
+    ? m.people_link_revoke_description()
+    : asked?.kind === 'guest'
+      ? m.people_guest_description()
+      : m.people_remove_description()}
+  confirmLabel={asked?.kind === 'revoke'
+    ? m.people_link_revoke()
+    : asked?.kind === 'guest'
+      ? m.people_guest_confirm()
+      : m.people_remove()}
   destructive
   onConfirm={() => {
-    if (asked?.kind === 'guest') void setRole(asked.member, 'guest');
+    if (asked?.kind === 'revoke') void revoke(asked.link);
+    else if (asked?.kind === 'guest') void setRole(asked.member, 'guest');
     else if (asked) void remove(asked.member);
   }}
 />

@@ -102,11 +102,11 @@ test('what one person does shows on the other’s page, and a dropped connection
   await expect(column(second, 'Doing').getByText('Missed while away')).toHaveCount(0);
 
   // Back (only now: no new connection could hear the card's message): the
-  // board is read again, and the card that was missed is there,
+  // board is read again (its snapshot), and the card that was missed is there,
   // brought by the reading: no message of the server named it.
   const readAgain = second.waitForRequest(
     (request) =>
-      request.method() === 'GET' && request.url().includes(`/boards/${board.boardId}/cards`),
+      request.method() === 'GET' && request.url().includes(`/boards/${board.boardId}/snapshot`),
     // The tries while away made the wait longer (0.5, 1, 2, 5 seconds…).
     { timeout: 20_000 },
   );

@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use anyhow::{Context as _, bail};
-use fvoci_store::{DbType, SchemaCheck, Store, StoreError};
+use fvoci_store::{SchemaCheck, Store, StoreError};
 
 use crate::config::{Configuration, Settings};
 
@@ -18,7 +18,7 @@ use crate::config::{Configuration, Settings};
 /// connects as is one the wall between organizations does not hold while the
 /// configuration takes in several organizations.
 pub(crate) async fn open_store(settings: &Settings) -> anyhow::Result<Store> {
-    let store = connect(settings.database_kind(), settings.config()).await?;
+    let store = connect(settings.config()).await?;
     check_the_wall_holds(&store, settings).await?;
     Ok(store)
 }
@@ -54,7 +54,7 @@ pub(crate) async fn prepare_store(store: Store) -> anyhow::Result<Store> {
 /// Returns an error if the database cannot be reached, another process serves it for
 /// longer than `server_lock_wait_seconds`, or the schema cannot be brought up to date.
 pub async fn migrate_database(config: &Configuration) -> anyhow::Result<()> {
-    let store = connect(config.database_kind.parse()?, config).await?;
+    let store = connect(config).await?;
     let migrated = migrate_under_the_lock(&store, config).await;
     store.close().await;
     let done = migrated?;
@@ -77,7 +77,7 @@ pub async fn migrate_database(config: &Configuration) -> anyhow::Result<()> {
 /// Returns an error if the database cannot be reached, or the migration would be
 /// refused: why, as the migration would say it.
 pub async fn check_database(config: &Configuration) -> anyhow::Result<()> {
-    let store = connect(config.database_kind.parse()?, config).await?;
+    let store = connect(config).await?;
     let checked = store.check_schema().await;
     let whereabouts = store.role_and_schema().await;
     store.close().await;
@@ -131,15 +131,15 @@ async fn migrate_under_the_lock(store: &Store, config: &Configuration) -> anyhow
     })
 }
 
-/// Connects to the database of kind `db_type`, trying up to `database_connect_attempts`
-/// times a second apart, so that a server started together with its database waits for
-/// it.
-async fn connect(db_type: DbType, config: &Configuration) -> anyhow::Result<Store> {
+/// Connects to the database, trying up to `database_connect_attempts` times a second
+/// apart, so that a server started together with its database waits for it. A
+/// `database_kind` it does not run on is refused first, with nothing opened.
+async fn connect(config: &Configuration) -> anyhow::Result<Store> {
+    config.check_database_kind()?;
     let attempts = config.database_connect_attempts.max(1);
     let mut attempt = 1;
     loop {
         match Store::open_with_max_connections(
-            db_type,
             &config.database_connection,
             config.database_max_connections,
         )

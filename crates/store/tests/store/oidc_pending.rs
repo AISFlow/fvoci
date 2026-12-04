@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use fvoci_model::{AuditAction, LoginOrigin, OrgRole, Session, User, new_id};
 use fvoci_store::{
-    AuditPlace, DbType, Identity, Issuance, OidcRefusal, Paging, PendingProvider, PendingSettings,
+    AuditPlace, Identity, Issuance, OidcRefusal, Paging, PendingProvider, PendingSettings,
     ProviderPut, Store, StoredProvider, Trial, Tried,
 };
 
@@ -383,15 +383,10 @@ async fn a_trial_does_not_end_in_an_account_that_waits_to_be_deleted() {
 /// meanwhile by a session of the same account made through the provider: the token
 /// waits for the provider, which the trial holds before the account, and is refused
 /// once the trial has made the settings the provider's. Held the other way round, each
-/// would wait for the other until PostgreSQL ended one. PostgreSQL only: on SQLite
-/// writers take turns.
+/// would wait for the other until PostgreSQL ended one.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_token_made_during_a_trial_waits_for_the_provider() {
     let test = common::setup().await;
-    if common::db_type() != DbType::Postgres {
-        test.teardown().await;
-        return;
-    }
     let user = person(&test).await;
     let workspace = common::workspace_of(&test, &[&user]).await;
     let ProviderPut {

@@ -1,20 +1,24 @@
 <!--
-  The fields of a new account: the name to sign in with, the name to be shown
-  by, the email address and the password. The page that starts an organization and the
-  page of an invitation both make an account with them.
+  The fields of a new account: the email address it signs in at, the name to
+  be shown by (optional) and the password. The handle others @mention it by is
+  made by the server of the address, and changed in the settings. The page that
+  starts an organization and the page of an invitation both make an account
+  with them. What is typed as a name or an address is left as typed: no capital
+  first letter, no correction, no spelling marks.
 
   The length of a password is the server's to check (it counts characters, a
   browser's `minlength` counts UTF-16 units).
 -->
 <script lang="ts">
+  import NewPasswordFields from '$lib/components/password/NewPasswordFields.svelte';
   import { m } from '$lib/i18n/paraglide/messages.js';
+  import { deriveHandleBase, type PasswordConfirmHandle } from '$lib/logic/password-policy.ts';
   import { Input } from '$lib/ui/input/index.js';
   import { Label } from '$lib/ui/label/index.js';
 
   import type { FieldProblems } from './problems.ts';
 
   interface Props {
-    username: string;
     displayName: string;
     email: string;
     password: string;
@@ -23,15 +27,26 @@
   }
 
   let {
-    username = $bindable(),
     displayName = $bindable(),
     email = $bindable(),
     password = $bindable(),
     problems,
   }: Props = $props();
+
+  let passwordFields: PasswordConfirmHandle | null = null;
+  /** The handle the account is given, chose it none: a password may not be it either. */
+  const madeHandle = $derived(deriveHandleBase(email));
+
+  export function resetConfirm(): void {
+    passwordFields?.resetConfirm();
+  }
+
+  export async function checkConfirm(): Promise<boolean> {
+    return (await passwordFields?.checkConfirm()) ?? true;
+  }
 </script>
 
-{#snippet problemOf(field: 'username' | 'displayName' | 'email' | 'password')}
+{#snippet problemOf(field: 'displayName' | 'email')}
   {#if problems[field]}
     <p
       id="account-{field}-problem"
@@ -45,18 +60,22 @@
 {/snippet}
 
 <div class="grid gap-1.5">
-  <Label for="account-username">{m.account_username()}</Label>
+  <Label for="account-email">{m.account_email()}</Label>
   <Input
-    id="account-username"
-    name="username"
-    bind:value={username}
-    autocomplete="username"
+    id="account-email"
+    name="email"
+    type="email"
+    bind:value={email}
+    autocomplete="email"
+    autocapitalize="none"
+    autocorrect="off"
+    spellcheck={false}
     required
-    aria-invalid={problems.username ? 'true' : undefined}
-    aria-describedby={problems.username ? 'account-username-problem' : undefined}
+    aria-invalid={problems.email ? 'true' : undefined}
+    aria-describedby={problems.email ? 'account-email-problem' : undefined}
     class="roomy:h-touch roomy:text-base"
   />
-  {@render problemOf('username')}
+  {@render problemOf('email')}
 </div>
 <div class="grid gap-1.5">
   <Label for="account-displayName">{m.account_display_name()}</Label>
@@ -76,39 +95,15 @@
     {m.account_display_name_hint()}
   </p>
 </div>
-<div class="grid gap-1.5">
-  <Label for="account-email">{m.account_email()}</Label>
-  <Input
-    id="account-email"
-    name="email"
-    type="email"
-    bind:value={email}
-    autocomplete="email"
-    required
-    aria-invalid={problems.email ? 'true' : undefined}
-    aria-describedby={problems.email ? 'account-email-problem' : undefined}
-    class="roomy:h-touch roomy:text-base"
-  />
-  {@render problemOf('email')}
-</div>
-<div class="grid gap-1.5">
-  <Label for="account-password">{m.account_password()}</Label>
-  <Input
-    id="account-password"
-    name="password"
-    type="password"
-    bind:value={password}
-    autocomplete="new-password"
-    required
-    aria-invalid={problems.password ? 'true' : undefined}
-    aria-describedby={problems.password ? 'account-password-problem' : 'account-password-hint'}
-    class="roomy:h-touch roomy:text-base"
-  />
-  {@render problemOf('password')}
-  <!-- What is wrong with the password says what the hint would say again. -->
-  {#if !problems.password}
-    <p id="account-password-hint" class="text-xs text-muted-foreground">
-      {m.account_password_hint()}
-    </p>
-  {/if}
-</div>
+<NewPasswordFields
+  bind:this={passwordFields}
+  id="account-password"
+  name="password"
+  confirmName="confirmPassword"
+  label={m.account_password()}
+  bind:value={password}
+  username={madeHandle}
+  {email}
+  problem={problems.password}
+  problemTestid="problem-password"
+/>

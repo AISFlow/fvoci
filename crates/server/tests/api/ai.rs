@@ -25,9 +25,10 @@ use crate::oidc::{org_of, secret_key};
 /// The organization's own key.
 pub(crate) const ORG_KEY: &str = "sk-ant-org-key-fedcba9876543210wxyz";
 
-/// What the card and the page say.
+/// What the card, the page, and the course unit say.
 const CARD_TEXT: &str = "배포 전에 문서를 정리한다";
 const PAGE_TEXT: &str = "회의에서 정한 일을 적는다";
+const UNIT_TEXT: &str = "소유권과 빌림의 핵심 규칙을 익힌다";
 
 /// The answer the fake streams, whole.
 fn the_answer() -> String {
@@ -124,6 +125,55 @@ pub(crate) async fn a_page(client: &Client, ws: &str) -> Place {
         container,
         block,
     }
+}
+
+/// A private course of the workspace at `ws` made by `client`, with a chapter and a unit
+/// that says [`UNIT_TEXT`]. Returns `(unit, chapter)`.
+async fn a_course_unit(client: &Client, ws: &str) -> (Place, Place) {
+    let course: Value = client
+        .post(
+            &format!("{ws}/courses"),
+            &json!({"title": "러스트 입문", "visibility": "private"}),
+        )
+        .await
+        .created_json();
+    let container = id_of(&course);
+    let units = format!("{ws}/courses/{container}/units");
+    let chapter: Value = client
+        .post(
+            &units,
+            &json!({"kind": "chapter", "parentId": "", "title": "1주차"}),
+        )
+        .await
+        .created_json();
+    let chapter_id = id_of(&chapter);
+    let unit: Value = client
+        .post(
+            &units,
+            &json!({"kind": "unit", "parentId": chapter_id, "title": "소유권"}),
+        )
+        .await
+        .created_json();
+    let unit_id = id_of(&unit);
+    client
+        .patch(
+            &format!("{units}/{unit_id}"),
+            &json!({"body": body_of(UNIT_TEXT), "readAt": unit["updatedAt"]}),
+        )
+        .await
+        .check_ok();
+    (
+        Place {
+            ws: ws.to_owned(),
+            container: container.clone(),
+            block: unit_id,
+        },
+        Place {
+            ws: ws.to_owned(),
+            container,
+            block: chapter_id,
+        },
+    )
 }
 
 /// What a request about `place` asks, with `action`.
@@ -765,7 +815,7 @@ async fn nothing_of_a_diary_is_ever_sent() {
     ];
     for ws in [own_ws.clone(), ROOT_WS.to_owned()] {
         for (container, block) in &named {
-            for action in ["summarize", "improve", "checklist"] {
+            for action in ["summarize", "improve", "checklist", "quiz"] {
                 let place = Place {
                     ws: ws.clone(),
                     container: container.clone(),
@@ -872,6 +922,192 @@ async fn an_improve_of_a_card_too_long_to_hold_is_refused_without_taking_a_turn(
     limited.check_status(StatusCode::TOO_MANY_REQUESTS);
     assert_eq!(limited.error_reason(), "ai_rate_limited");
     assert_eq!(fake.count(), 2);
+
+    ts.stop().await.expect("the server stops");
+    fake.stop();
+}
+
+/// A course unit is answered symmetrically with cards and wiki pages (JSON and SSE),
+/// while chapters, unauthorized courses, mismatched containers, personal-space courses,
+/// and diaries (`InShared` wall + `BlockType` guard) are blocked with zero provider calls.
+#[tokio::test]
+async fn a_course_unit_is_answered_while_chapters_unauthorized_courses_and_diaries_are_blocked() {
+    let fake = FakeAnthropic::start().await;
+    let (ts, org_id) = server_with(fake.settings()).await;
+    let (admin, member) = (&ts.client, &ts.client2);
+    set(admin, &org_id, &json!({"enabled": true})).await;
+
+    let (unit, chapter) = a_course_unit(admin, ROOT_WS).await;
+
+    // Authorized course editor/admin gets JSON and streamed SSE answers with unit title + body.
+    let answered: AiAssistResult = assist(admin, &unit, "summarize").await.ok_json();
+    assert_eq!(answered.result, the_answer());
+    assert_eq!(answered.model, ANSWERING_MODEL);
+    let sent = fake.last();
+    let message = sent.body["messages"][0]["content"]
+        .as_str()
+        .expect("prompt content");
+    assert!(
+        message.contains(UNIT_TEXT) && message.contains("소유권"),
+        "expected unit title and text in prompt: {message}"
+    );
+
+    let streamed = assist_streamed(admin, &unit, "checklist").await;
+    streamed.check_ok();
+    let events = events_of(&streamed);
+    let names: Vec<&str> = events.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(names, ["delta", "delta", "done"]);
+    assert_eq!(events[2].1["result"], the_answer());
+    assert_eq!(fake.count(), 2);
+
+    // Chapters have no body and are rejected by `BlockType` match (404, zero calls).
+    for answer in [
+        assist(admin, &chapter, "summarize").await,
+        assist_streamed(admin, &chapter, "improve").await,
+    ] {
+        answer.check_not_found();
+    }
+
+    // Mismatched container/block pairing is rejected (404, zero calls).
+    let other_card = a_card(admin, ROOT_WS).await;
+    let mismatched = Place {
+        container: other_card.container.clone(),
+        ..unit.clone()
+    };
+    assist(admin, &mismatched, "summarize")
+        .await
+        .check_not_found();
+
+    // Non-member of a private course cannot ask about its unit (404, zero calls).
+    assist(member, &unit, "summarize").await.check_not_found();
+    assert_eq!(
+        fake.count(),
+        2,
+        "blocked requests must never reach provider"
+    );
+
+    // Non-editor (`viewer`) of the course can read-only ask AI, but still cannot mutate the unit.
+    let member_id = member.me().await.id;
+    admin
+        .post(
+            &format!("{ROOT_WS}/containers/{}/members", unit.container),
+            &json!({"userId": member_id, "role": "viewer"}),
+        )
+        .await
+        .check_ok();
+    let viewer_answer: AiAssistResult = assist(member, &unit, "summarize").await.ok_json();
+    assert_eq!(viewer_answer.result, the_answer(), "viewer can summarize");
+    let viewer_edit = member
+        .patch(
+            &format!("{ROOT_WS}/courses/{}/units/{}", unit.container, unit.block),
+            &json!({"title": "무단 수정"}),
+        )
+        .await;
+    viewer_edit.check_status(StatusCode::FORBIDDEN);
+    assert_eq!(fake.count(), 3);
+
+    // Personal diary entries remain 100% blocked even when cross-paired with a course container,
+    // and courses in the personal own space remain disabled (`ai_disabled`).
+    let own = crate::own_space::own_workspace(admin).await;
+    let own_ws = format!("/w/{}", own.id);
+    let diary = crate::diaries::a_diary(admin, &own_ws).await;
+    let diary_id = crate::diaries::last_of(&diary).to_owned();
+    let made = crate::diaries::written(admin, &diary, &json!({"date": "2024-03-01"})).await;
+    let entry_id = id_of(&made);
+    let entry = format!("{diary}/entries/{entry_id}");
+    crate::diaries::write_body(admin, &entry, &made, "단원 테스트 일기 비밀").await;
+
+    let (own_unit, _) = a_course_unit(admin, &own_ws).await;
+    let own_unit_refused = assist(admin, &own_unit, "summarize").await;
+    own_unit_refused.check_status(StatusCode::FORBIDDEN);
+    assert_eq!(own_unit_refused.error_reason(), "ai_disabled");
+
+    for ws in [own_ws.as_str(), ROOT_WS] {
+        for (container, block) in [
+            (&diary_id, &entry_id),
+            (&unit.container, &entry_id),
+            (&diary_id, &unit.block),
+        ] {
+            let place = Place {
+                ws: ws.to_owned(),
+                container: container.clone(),
+                block: block.clone(),
+            };
+            assist(admin, &place, "summarize").await.check_not_found();
+            assist_streamed(admin, &place, "summarize")
+                .await
+                .check_not_found();
+        }
+    }
+    assert_eq!(
+        fake.count(),
+        3,
+        "diary entries and own-space units must never reach the AI provider"
+    );
+    for req in fake.requests() {
+        assert!(!req.body.to_string().contains("단원 테스트 일기 비밀"));
+    }
+
+    ts.stop().await.expect("the server stops");
+    fake.stop();
+}
+
+/// Even when `OrgKind::Personal` has `enabled: true` seeded directly in the store
+/// (bypassing the HTTP admin guard), `App::ai_key_and_model` still refuses every
+/// personal-space request with `403 ai_disabled` and sends nothing to the provider.
+#[tokio::test]
+async fn a_personal_space_refuses_ai_even_when_enabled_in_the_store() {
+    let fake = FakeAnthropic::start().await;
+    let (ts, _org_id) = server_with(fake.settings()).await;
+    let client = &ts.client;
+    let actor_id = client.me().await.id;
+    let own = crate::own_space::own_workspace(client).await;
+    let own_ws = format!("/w/{}", own.id);
+    let own_card = a_card(client, &own_ws).await;
+    let own_page = a_page(client, &own_ws).await;
+    let (own_unit, _) = a_course_unit(client, &own_ws).await;
+
+    let own_store = ts
+        .app
+        .store()
+        .for_org(&own.org_id)
+        .expect("personal organization store");
+    let seeded = own_store
+        .put_org_ai_settings(
+            &OrgAiChange {
+                enabled: true,
+                model: String::new(),
+                api_key: ApiKeyChange::Keep,
+            },
+            &actor_id,
+        )
+        .await
+        .expect("seeded personal org AI settings");
+    assert!(
+        seeded.enabled,
+        "org_ai_settings.enabled must be true to exercise the OrgKind::Personal guard"
+    );
+
+    let status: AiStatus = client.get(&format!("{own_ws}/ai")).await.ok_json();
+    assert!(
+        !status.available,
+        "personal workspace must report unavailable even when enabled in the store"
+    );
+
+    for place in [&own_card, &own_page, &own_unit] {
+        for refused in [
+            assist(client, place, "summarize").await,
+            assist_streamed(client, place, "summarize").await,
+        ] {
+            refused.check_status(StatusCode::FORBIDDEN);
+            assert_eq!(refused.error_reason(), "ai_disabled");
+        }
+    }
+    assert_eq!(
+        fake.count(),
+        0,
+        "personal space must never reach the AI provider even when enabled in the store"
+    );
 
     ts.stop().await.expect("the server stops");
     fake.stop();

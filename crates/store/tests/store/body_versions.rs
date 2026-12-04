@@ -5,7 +5,7 @@ use fvoci_model::{
     Block, BlockPatch, BlockType, Body, BodyChange, BodyVersionCause, Container, ContainerKind,
     ContainerVisibility, FileRecord, NewPage, new_id,
 };
-use fvoci_store::{BodyBefore, ByAgent, ByHand, DEFAULT_BODY_VERSIONS_KEPT, DbType, Store};
+use fvoci_store::{BodyBefore, ByAgent, ByHand, DEFAULT_BODY_VERSIONS_KEPT, Store};
 use serde_json::json;
 
 use crate::boards::new_board;
@@ -745,10 +745,7 @@ async fn a_version_kept_before_the_causes_were_is_the_servers() {
     let author = common::user(store, "kevin.malone").await;
     let board_id = board_with_files(store, &author, &[]).await;
     let card_id = card_with(store, &board_id, body_showing("one", &[]), &author).await;
-    let digest = match common::db_type() {
-        DbType::Sqlite => "X'00'",
-        DbType::Postgres => "'\\x00'::bytea",
-    };
+    let digest = "'\\x00'::bytea";
     common::execute_raw(
         &test.database_connection(),
         &format!(

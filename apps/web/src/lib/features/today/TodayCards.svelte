@@ -6,9 +6,12 @@
 -->
 <script lang="ts">
   import CheckIcon from '@lucide/svelte/icons/check';
+  import RepeatIcon from '@lucide/svelte/icons/repeat';
 
   import IconButton from '$lib/components/icon-button/IconButton.svelte';
+  import { recurrenceText } from '$lib/components/recurrence/recurrence-text.ts';
   import { m } from '$lib/i18n/paraglide/messages.js';
+  import { parseCalendarDate } from '$lib/logic/dates.ts';
   import { doneChoices } from '$lib/logic/done-rule.ts';
   import type { TodayCardItem, TodayHubStore } from '$lib/state/index.ts';
   import { Button } from '$lib/ui/button/index.js';
@@ -84,6 +87,20 @@
                 <span class="min-w-0 flex-1 truncate font-medium">
                   {card.icon ? `${card.icon} ` : ''}{title}
                 </span>
+                {#if card.recurrence}
+                  {@const repeatSummary = recurrenceText(
+                    card.recurrence,
+                    parseCalendarDate(card.dueDate),
+                  )}
+                  <span
+                    class="inline-flex max-w-[11rem] min-w-0 shrink items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground"
+                    title={m.card_repeats({ how: repeatSummary })}
+                    data-slot="today-card-repeats"
+                  >
+                    <RepeatIcon class="size-3 shrink-0" aria-hidden="true" />
+                    <span class="truncate">{repeatSummary}</span>
+                  </span>
+                {/if}
                 <span
                   class={[
                     'shrink-0 text-xs',

@@ -99,6 +99,7 @@
   role="status"
   aria-live="polite"
   data-testid="problems"
+  data-print-hide
 >
   {#if staleBuild.detected}
     <button

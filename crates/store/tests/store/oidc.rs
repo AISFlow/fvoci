@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use fvoci_model::{Session, new_id};
 use fvoci_store::{
-    DbType, Identity, LinkRefusal, LinkingSession, OidcAccount, OidcRefusal, Removal, SessionTaken,
-    Store, StoredProvider, Tenant, Unlinked,
+    Identity, LinkRefusal, LinkingSession, OidcAccount, OidcRefusal, Removal, SessionTaken, Store,
+    StoredProvider, Tenant, Unlinked,
 };
 use sqlx::Connection as _;
 
@@ -114,7 +114,7 @@ async fn concurrent_oidc_joins_of_one_account_both_succeed() {
         "the account has not joined this organization",
     );
 
-    let tasks = if common::db_type() == DbType::Postgres {
+    let tasks = {
         let mut connection = common::connect_past_the_store(&test.database_connection()).await;
         let mut held = connection.begin().await.expect("a test transaction");
         sqlx::query("LOCK TABLE organization_members IN SHARE MODE")
@@ -125,7 +125,10 @@ async fn concurrent_oidc_joins_of_one_account_both_succeed() {
         let waiting = tokio::time::timeout(Duration::from_secs(10), async {
             loop {
                 let count: i64 = sqlx::query_scalar(
-                    "SELECT count(*) FROM pg_locks WHERE relation = 'organization_members'::regclass \
+                    // In this test's database: the other tests' databases, copies of one
+                    // template, have a table of the same identifier.
+                    "SELECT count(*) FROM pg_locks WHERE database = (SELECT oid FROM pg_database WHERE datname = current_database()) \
+                     AND relation = 'organization_members'::regclass \
                      AND mode = 'RowExclusiveLock' AND NOT granted",
                 ).fetch_one(&mut *held).await.expect("the waiting inserts are observed");
                 if count >= 2 {
@@ -146,8 +149,6 @@ async fn concurrent_oidc_joins_of_one_account_both_succeed() {
             "both callbacks reached their first membership insert"
         );
         tasks
-    } else {
-        (join(), join())
     };
     let (first, second) = tokio::join!(tasks.0, tasks.1);
     let first = first.expect("the first callback task completes");
@@ -906,7 +907,7 @@ async fn a_first_sign_in_makes_no_second_account_and_removes_no_registration_of_
     // organization made it, and the provider's word does not reach it. The newcomer
     // is let in beside it, and it holds its name.
     let now = 1_000;
-    let waiting = fvoci_store::Signup {
+    let mut waiting = fvoci_store::Signup {
         id: new_id(),
         username: "founder".to_owned(),
         email: "newcomer@example.com".to_owned(),
@@ -917,9 +918,13 @@ async fn a_first_sign_in_makes_no_second_account_and_removes_no_registration_of_
         browser_hash: String::new(),
         created_at: now,
         expires_at: i64::MAX,
+        terms_version: None,
+        privacy_version: None,
+        consented_at: None,
+        age_confirmed: false,
     };
     test.scoped(Tenant::Unset)
-        .create_signup(&waiting, None, now)
+        .create_signup(&mut waiting, None, now, None)
         .await
         .expect("it waits");
     let taken = first_sign_in(&mut newcomer("Founder"), "a-newcomer", "x@example.com").await;
@@ -942,5 +947,251 @@ async fn a_first_sign_in_makes_no_second_account_and_removes_no_registration_of_
             .is_some(),
         "the registration of its own stays"
     );
+    test.teardown().await;
+}
+
+async fn seed_invited_signup_for_org(
+    test: &Store,
+    org_id: &str,
+    inviter: &str,
+    email: &str,
+    now: i64,
+) {
+    let ws = common::workspace(test).await;
+    common::works_in(test, &ws, inviter).await;
+    let invite_hash = new_id();
+    let invitation = test
+        .create_invitation(&fvoci_store::NewLink {
+            workspace_id: &ws,
+            guest_of: None,
+            token_hash: &invite_hash,
+            created_by: inviter,
+            now,
+            expires_at: i64::MAX,
+            max_uses: Some(5),
+            mailed: None,
+        })
+        .await
+        .expect("invitation created");
+    let mut waiting = fvoci_store::Signup {
+        id: new_id(),
+        username: "waiting_oidc_invitee".to_owned(),
+        email: email.to_owned(),
+        custom_name: String::new(),
+        password_hash: "hash".to_owned(),
+        language: String::new(),
+        start: fvoci_store::SignupStart::Invitation {
+            id: invitation.id,
+            org_id: org_id.to_owned(),
+        },
+        browser_hash: String::new(),
+        created_at: now,
+        expires_at: i64::MAX,
+        terms_version: None,
+        privacy_version: None,
+        consented_at: None,
+        age_confirmed: false,
+    };
+    test.scoped(Tenant::Unset)
+        .create_signup(&mut waiting, None, now, None)
+        .await
+        .expect("pending invited signup created");
+}
+
+/// A processing-suspended known OIDC account may still sign in (so data-subject inspection
+/// and self-deletion remain reachable), but MUST NOT mutate organization memberships via
+/// `auto_join` or discard pending invited signups at its address.
+#[tokio::test]
+async fn suspended_oidc_user_signs_in_without_auto_join_or_discarding_pending_signup() {
+    let test = common::setup().await;
+    let (account, password_hash, provider) = known_account_and_provider(&test).await;
+    let org_id = test.tenant().org_id().expect("org id");
+    let now = 2_000_i64;
+    let email = "suspended-oidc@example.com";
+
+    let inviter = common::user(&test, "oidc_inviter").await;
+    seed_invited_signup_for_org(&test, &org_id, &inviter, email, now).await;
+
+    test.execute_unchecked(&format!(
+        "UPDATE users SET is_admin = true WHERE id = '{inviter}'"
+    ))
+    .await
+    .expect("inviter promoted to admin");
+    let outcome = test
+        .operator_set_processing_suspended(
+            &account,
+            fvoci_store::SuspensionAction::Suspend {
+                reason: "PIPA Art 37 suspension",
+            },
+            now,
+            None,
+        )
+        .await
+        .expect("account suspended");
+    assert!(
+        matches!(outcome, fvoci_store::SuspensionOutcome::Applied(_)),
+        "expected suspension to apply, got {outcome:?}"
+    );
+
+    let mut session = Session {
+        id: new_id(),
+        created_at: now,
+        expires_at: i64::MAX,
+        ..Session::default()
+    };
+    let token_digest = new_id();
+    let joined = test
+        .finish_oidc_sign_in(
+            &provider,
+            1,
+            OidcAccount::Known {
+                user_id: &account,
+                password_hash: &password_hash,
+                identity: Identity {
+                    issuer: ISSUER,
+                    subject: SUBJECT,
+                },
+                proved_email: Some(email),
+            },
+            &mut session,
+            &token_digest,
+        )
+        .await
+        .expect("oidc sign-in succeeds");
+    assert_eq!(
+        joined,
+        Ok(false),
+        "suspended account signs in without joining"
+    );
+
+    let stored_session = test
+        .get_session(&token_digest, now, 0)
+        .await
+        .expect("session created for suspended OIDC account");
+    assert_eq!(stored_session.user_id, account);
+    assert!(stored_session.processing_suspended_at.is_some());
+    assert!(
+        test.org_role_of_user(&account, &org_id)
+            .await
+            .expect("org_role_of_user")
+            .is_none(),
+        "suspended OIDC user must not auto-join organization"
+    );
+    assert!(
+        test.live_signup(
+            fvoci_store::SignupLookup::Username("waiting_oidc_invitee"),
+            now
+        )
+        .await
+        .expect("lookup pending signup")
+        .is_some(),
+        "pending signup at proved_email must remain untouched for suspended OIDC account"
+    );
+
+    test.teardown().await;
+}
+
+/// A processing-suspended known OIDC data subject with zero organization memberships must
+/// still be able to sign in through an `auto_join = false` provider so statutory
+/// `GET /users/me/personal-data` and `POST /users/me/deletion` remain reachable, while a
+/// live non-member is still refused with `OidcRefusal::JoinClosed`.
+#[tokio::test]
+async fn suspended_oidc_user_signs_in_when_auto_join_is_closed_and_membership_is_none() {
+    let test = common::setup().await;
+    let (account, password_hash, _open_provider) = known_account_and_provider(&test).await;
+    let org_id = test.tenant().org_id().expect("org id");
+    let now = 3_000_i64;
+
+    let closed_provider = test
+        .put_oidc_provider(&StoredProvider {
+            id: String::new(),
+            org_id: String::new(),
+            issuer: ISSUER.to_owned(),
+            client_id: "fvoci".to_owned(),
+            sealed_client_secret: String::new(),
+            auto_join: false,
+            enabled: true,
+            created_at: 0,
+            updated_at: 0,
+            sso_required: false,
+            revision: 0,
+        })
+        .await
+        .expect("closed provider stored");
+
+    let sign_in = async |digest: &str| {
+        let mut session = Session {
+            id: new_id(),
+            created_at: now,
+            expires_at: i64::MAX,
+            ..Session::default()
+        };
+        test.finish_oidc_sign_in(
+            &closed_provider.id,
+            closed_provider.revision,
+            OidcAccount::Known {
+                user_id: &account,
+                password_hash: &password_hash,
+                identity: Identity {
+                    issuer: ISSUER,
+                    subject: SUBJECT,
+                },
+                proved_email: None,
+            },
+            &mut session,
+            digest,
+        )
+        .await
+        .expect("finish_oidc_sign_in runs")
+    };
+
+    assert_eq!(
+        sign_in(&new_id()).await,
+        Err(OidcRefusal::JoinClosed),
+        "live non-member is refused when auto_join is false"
+    );
+
+    let other_admin = common::user(&test, "oidc_closed_admin").await;
+    test.execute_unchecked(&format!(
+        "UPDATE users SET is_admin = true WHERE id = '{other_admin}'"
+    ))
+    .await
+    .expect("admin promoted");
+    let outcome = test
+        .operator_set_processing_suspended(
+            &account,
+            fvoci_store::SuspensionAction::Suspend {
+                reason: "PIPA Art 37 suspension",
+            },
+            now,
+            None,
+        )
+        .await
+        .expect("account suspended");
+    assert!(
+        matches!(outcome, fvoci_store::SuspensionOutcome::Applied(_)),
+        "expected suspension applied, got {outcome:?}"
+    );
+
+    let digest = new_id();
+    assert_eq!(
+        sign_in(&digest).await,
+        Ok(false),
+        "suspended data subject with zero org memberships signs in without joining when auto_join is false"
+    );
+    let stored_session = test
+        .get_session(&digest, now, 0)
+        .await
+        .expect("session created for suspended OIDC account on closed provider");
+    assert_eq!(stored_session.user_id, account);
+    assert!(stored_session.processing_suspended_at.is_some());
+    assert!(
+        test.org_role_of_user(&account, &org_id)
+            .await
+            .expect("org_role_of_user")
+            .is_none(),
+        "suspended OIDC account must remain a non-member"
+    );
+
     test.teardown().await;
 }

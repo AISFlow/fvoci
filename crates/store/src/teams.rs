@@ -3,7 +3,7 @@
 
 use fvoci_model::{Team, TeamMember, new_id, team_name_key};
 
-use crate::db::{Dialect, Id, Scope, SqlFragment};
+use crate::db::{Id, Scope, SqlFragment};
 use crate::{Store, StoreError, Taken, org_admin, workspace_membership};
 
 impl Store {
@@ -108,8 +108,8 @@ pub(crate) async fn require_team(
     Ok(())
 }
 
-/// Lists the workspace's teams by the code points of their name keys. PostgreSQL compares
-/// the key by its bytes, as SQLite does, rather than by the collation of its database.
+/// Lists the workspace's teams by the code points of their name keys: the key is
+/// compared by its bytes (`COLLATE "C"`), not by the collation of the database.
 pub(crate) async fn list(
     scope: &mut Scope<'_>,
     workspace_id: &str,
@@ -117,11 +117,7 @@ pub(crate) async fn list(
     let mut sql = scope.sql("SELECT t.id, t.name FROM teams t JOIN workspaces w ON w.id = t.workspace_id AND w.org_id = t.org_id WHERE t.workspace_id = ");
     sql.bind(Id(workspace_id))
         .push_bind(" AND t.org_id = ", scope.org()?)
-        .push(" AND w.deleted_at IS NULL ORDER BY t.name_key")
-        .push(match scope.dialect() {
-            Dialect::Postgres => " COLLATE \"C\", t.id",
-            Dialect::Sqlite => ", t.id",
-        });
+        .push(" AND w.deleted_at IS NULL ORDER BY t.name_key COLLATE \"C\", t.id");
     let rows = scope.fetch_all(sql).await?;
     let mut teams = rows
         .iter()

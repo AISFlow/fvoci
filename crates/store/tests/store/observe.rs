@@ -6,9 +6,8 @@ use std::task::{Context, Waker};
 use std::time::Duration;
 
 use fvoci_model::{User, new_id};
-use fvoci_store::{Access, Call, DbType, Observer, Outcome};
-use sqlx::sqlite::SqliteConnectOptions;
-use sqlx::{ConnectOptions as _, Connection as _};
+use fvoci_store::{Access, Call, Observer, Outcome};
+use sqlx::Connection as _;
 
 use crate::common;
 
@@ -16,7 +15,7 @@ use crate::common;
 #[derive(Debug, Default)]
 struct Told {
     calls: Vec<Call>,
-    waits: Vec<(DbType, Duration)>,
+    waits: Vec<Duration>,
 }
 
 /// An observer that keeps what it is told.
@@ -38,18 +37,14 @@ impl Observer for Recorder {
         self.0.lock().expect("lock poisoned").calls.push(call);
     }
 
-    fn waited_for_connection(&self, db: DbType, waited: Duration) {
-        self.0
-            .lock()
-            .expect("lock poisoned")
-            .waits
-            .push((db, waited));
+    fn waited_for_connection(&self, waited: Duration) {
+        self.0.lock().expect("lock poisoned").waits.push(waited);
     }
 }
 
 /// How many calls are begun and given up at once before one of them is still waiting.
-/// Each try takes no time: on a fast machine an SQLite read often ends within its first
-/// poll (about 19 in 20 here), and twenty tries left the test failing two runs in five.
+/// Each try takes no time: on a fast machine a read may end within its first poll, and
+/// twenty tries left the test failing two runs in five.
 const TRIES_TO_GIVE_UP: usize = 1_000;
 
 /// The access and the outcome of each call.
@@ -72,7 +67,6 @@ async fn every_call_is_told_with_whether_it_wrote_and_how_it_ended() {
         !store.observe(Box::new(Recorder::default())),
         "a store has one observer"
     );
-    let db = common::db_type();
 
     // A read that finds what it asks for, and one that does not.
     store
@@ -95,7 +89,7 @@ async fn every_call_is_told_with_whether_it_wrote_and_how_it_ended() {
     );
     // One statement that writes, on one connection.
     let _ = store
-        .delete_session(&new_id())
+        .delete_session(&new_id(), &user_id)
         .await
         .expect("no such session is deleted");
     store
@@ -115,7 +109,6 @@ async fn every_call_is_told_with_whether_it_wrote_and_how_it_ended() {
         ],
         "{calls:?}"
     );
-    assert!(calls.iter().all(|call| call.db == db), "{calls:?}");
     assert_eq!(waits, calls.len(), "every call asked for a connection once");
 
     // Another handle to the same database tells the same observer.
@@ -172,39 +165,27 @@ async fn a_cancelled_statement_that_started_writing_is_observed_as_a_write() {
     let recorder = Recorder::default();
     assert!(store.observe(Box::new(recorder.clone())), "the observer");
     let database_connection = store.database_connection();
-    let session_id = new_id();
-    let delete = || tokio::time::timeout(Duration::from_secs(1), store.delete_session(&session_id));
-    let given_up = match common::db_type() {
-        DbType::Sqlite => {
-            let mut holder = SqliteConnectOptions::new()
-                .filename(&database_connection)
-                .connect()
-                .await
-                .expect("a connection of the test's own");
-            let lock = holder
-                .begin_with("BEGIN IMMEDIATE")
-                .await
-                .expect("the write lock is held");
-            let given_up = delete().await.is_err();
-            lock.rollback().await.expect("the write lock is let go");
-            holder.close().await.expect("the connection closes");
-            given_up
-        }
-        DbType::Postgres => {
-            let mut holder = common::connect_past_the_store(&database_connection).await;
-            let mut lock = holder
-                .begin()
-                .await
-                .expect("a transaction of the test's own");
-            sqlx::raw_sql("LOCK TABLE sessions IN ACCESS EXCLUSIVE MODE")
-                .execute(&mut *lock)
-                .await
-                .expect("the table lock is held");
-            let given_up = delete().await.is_err();
-            lock.rollback().await.expect("the table lock is let go");
-            holder.close().await.expect("the connection closes");
-            given_up
-        }
+    let (session_id, user_id) = (new_id(), new_id());
+    let delete = || {
+        tokio::time::timeout(
+            Duration::from_secs(1),
+            store.delete_session(&session_id, &user_id),
+        )
+    };
+    let given_up = {
+        let mut holder = common::connect_past_the_store(&database_connection).await;
+        let mut lock = holder
+            .begin()
+            .await
+            .expect("a transaction of the test's own");
+        sqlx::raw_sql("LOCK TABLE sessions IN ACCESS EXCLUSIVE MODE")
+            .execute(&mut *lock)
+            .await
+            .expect("the table lock is held");
+        let given_up = delete().await.is_err();
+        lock.rollback().await.expect("the table lock is let go");
+        holder.close().await.expect("the connection closes");
+        given_up
     };
     let (calls, waits) = recorder.take();
     store.teardown().await;

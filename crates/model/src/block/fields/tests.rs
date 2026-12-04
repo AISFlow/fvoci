@@ -148,8 +148,7 @@ fn a_copy_leaves_out_the_attachments_it_does_not_keep_and_their_places() {
 }
 
 /// U+0000 anywhere in the fields, in a name or in a text however deep, is refused for
-/// the block, as in its title: PostgreSQL's `jsonb` cannot store it, and SQLite answers
-/// as PostgreSQL does.
+/// the block, as in its title: PostgreSQL's `jsonb` cannot store it.
 #[test]
 fn a_nul_in_the_fields_is_refused() {
     for fields in [

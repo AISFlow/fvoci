@@ -70,6 +70,9 @@
   });
 
   const rowDrag = $derived(rows.active);
+  // Every row drawn asks whether a pointer carries it: a Set, built once for the carried rows.
+  const carriedIds = $derived(rowDrag?.mode === 'pointer' ? rowDrag.itemIds : undefined);
+  const rowsCarried = $derived(carriedIds && new Set(carriedIds));
   const columnDrag = $derived(columnSort.active);
   const notice = $derived(rows.notice || columnSort.notice);
   const draggedCard = $derived(rowDrag ? board.card(rowDrag.itemId) : undefined);
@@ -343,7 +346,7 @@
               {@const card = entry.card}
               {@const editingColumn =
                 editing.current?.rowId === card.id ? editing.current.columnId : undefined}
-              {@const dragging = rowDrag?.mode === 'pointer' && rowDrag.itemIds.includes(card.id)}
+              {@const dragging = rowsCarried?.has(card.id) ?? false}
               {@const carried = rowDrag?.mode === 'keyboard' && rowDrag.itemId === card.id}
               {@const dropBefore = table.rowMarker?.before === card.id}
               <Row

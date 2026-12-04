@@ -28,9 +28,9 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 const PROBE_INTERVAL: Duration = Duration::from_millis(500);
 
 /// Test-only credentials of the PostgreSQL container. This user is the image's own
-/// superuser, as a database's administrator is: it prepares the database, and the tests
-/// connect as it only to show what the server makes of such a role, and to own tables
-/// that the role of the tests uses.
+/// superuser, as a database's administrator is: it makes the template of the tests'
+/// databases and owns their tables, which the role of the tests uses, and the tests
+/// connect as it to show what the server makes of such a role.
 const POSTGRES_USER: &str = "postgres";
 const POSTGRES_PASSWORD: &str = "fvoci-test";
 const POSTGRES_DATABASE: &str = "fvoci";
@@ -44,6 +44,17 @@ const POSTGRES_TEST_ROLE: &str = "fvoci";
 /// server's pool and the connection that holds its server's lock each; the image's 100
 /// are too few for that on a machine with many processors.
 const POSTGRES_MAX_CONNECTIONS: u32 = 300;
+
+/// What the PostgreSQL container leaves undone for durability: it holds the tests'
+/// databases, which nobody keeps, and every test copies a database of its own from a
+/// template, which writes the whole of it. Without the flushes a copy takes a third of
+/// the time. A container whose machine stops without a shutdown may come back broken:
+/// remove it, and the next run makes it again.
+const POSTGRES_WITHOUT_DURABILITY: [&str; 3] = [
+    "fsync=off",
+    "synchronous_commit=off",
+    "full_page_writes=off",
+];
 
 /// The shared memory (`/dev/shm`) of the PostgreSQL container. The processes of one
 /// query that runs in parallel share their memory there; Docker gives a container
@@ -98,7 +109,16 @@ impl Container {
                 format!("POSTGRES_DB={POSTGRES_DATABASE}"),
             ],
             shm_bytes: Some(POSTGRES_SHM_BYTES),
-            command: vec!["-c", "max_connections=300"],
+            command: vec![
+                "-c",
+                "max_connections=300",
+                "-c",
+                POSTGRES_WITHOUT_DURABILITY[0],
+                "-c",
+                POSTGRES_WITHOUT_DURABILITY[1],
+                "-c",
+                POSTGRES_WITHOUT_DURABILITY[2],
+            ],
         })
     }
 
@@ -619,9 +639,10 @@ pub(crate) fn prepare_postgres(uses: &mut Uses) -> Result<PostgresUrls> {
     })
 }
 
-/// Raises the connections a container made before [`POSTGRES_MAX_CONNECTIONS`] takes,
-/// which needs a restart of the server in it. It happens once to a container: other
-/// test runs that use it at that moment lose their connections.
+/// Gives a container made before them [`POSTGRES_WITHOUT_DURABILITY`], and raises the
+/// connections it takes to [`POSTGRES_MAX_CONNECTIONS`], which needs a restart of the
+/// server in it. That happens once to a container: other test runs that use it at that
+/// moment lose their connections.
 fn allow_connections(container: &Container) -> Result<()> {
     let psql = |command: &str| {
         capture(
@@ -641,6 +662,18 @@ fn allow_connections(container: &Container) -> Result<()> {
             ],
         )
     };
+    // A container made before it took the settings without durability takes them
+    // here: the server reads them again without a restart.
+    if psql("SHOW fsync")?.output.trim() == "on" {
+        for setting in POSTGRES_WITHOUT_DURABILITY {
+            let (name, value) = setting.split_once('=').unwrap_or((setting, ""));
+            let altered = psql(&format!("ALTER SYSTEM SET {name} = {value}"))?;
+            if !altered.succeeded {
+                bail!("setting {setting} in {}: {}", container.name, altered.error);
+            }
+        }
+        psql("SELECT pg_reload_conf()")?;
+    }
     let shown = psql("SHOW max_connections")?;
     let now: u32 =
         shown.output.trim().parse().with_context(|| {
@@ -694,16 +727,16 @@ pub(crate) struct PostgresUrls {
 }
 
 /// The statements that make [`POSTGRES_TEST_ROLE`] what the tests need, whether it is
-/// there already or not: a role that logs in, is no superuser, is held by row-level
-/// security, and may make schemas in the test database. Every test database is a schema
-/// the role makes, and so owns.
+/// there already or not: a role that logs in, is no superuser and is held by row-level
+/// security, as the server's role is. It owns nothing: every test database is a copy of
+/// a template the superuser migrates, whose tables the superuser owns and lets the role
+/// use.
 fn test_role_statements() -> String {
     format!(
         "DO $$ BEGIN CREATE ROLE {POSTGRES_TEST_ROLE}; \
          EXCEPTION WHEN duplicate_object THEN NULL; END $$; \
          ALTER ROLE {POSTGRES_TEST_ROLE} LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB \
-         NOCREATEROLE PASSWORD '{POSTGRES_PASSWORD}'; \
-         GRANT CREATE ON DATABASE {POSTGRES_DATABASE} TO {POSTGRES_TEST_ROLE};"
+         NOCREATEROLE PASSWORD '{POSTGRES_PASSWORD}';"
     )
 }
 

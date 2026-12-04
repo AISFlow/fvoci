@@ -425,12 +425,12 @@ fn vendored_sources_skip_phrases_but_still_enforce_banned_words() {
 
     assert_eq!(
         check_file(
-            "crates/store/schema/sqlite/0001_baseline.sql",
+            "crates/store/schema/postgres/0001_baseline.sql",
             phrase_line,
             &mut reading,
             &BANNED_PHRASES
         ),
-        ["crates/store/schema/sqlite/0001_baseline.sql:1"]
+        ["crates/store/schema/postgres/0001_baseline.sql:1"]
     );
     assert_eq!(
         check_file(
@@ -487,7 +487,7 @@ fn retired_tokens_are_found_in_any_case_inside_names_and_in_paths() {
         );
         for file in [
             "crates/model/src/lib.rs",
-            "crates/store/schema/sqlite/0001_baseline.sql",
+            "crates/store/schema/postgres/0001_baseline.sql",
         ] {
             assert_eq!(
                 check_file(file, hit_line, &mut reading, &[]),

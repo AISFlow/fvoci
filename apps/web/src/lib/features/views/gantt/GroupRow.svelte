@@ -16,7 +16,9 @@
   data-group={line.id}
   class="relative z-1 flex h-(--gantt-row) border-b border-border/60 bg-muted/50"
 >
-  <div class="sticky left-0 flex max-w-64 min-w-0 items-center gap-1.5 px-3">
+  <div
+    class="sticky left-0 flex max-w-[max(16rem,var(--gantt-title))] min-w-0 items-center gap-1.5 px-3"
+  >
     {#if line.color === undefined}
       <span class="min-w-0 truncate font-medium" data-slot="group-name">{line.name}</span>
     {:else}

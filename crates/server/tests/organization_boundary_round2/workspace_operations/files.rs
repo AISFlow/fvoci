@@ -132,6 +132,25 @@ async fn versions(case: &mut Case, board: &str, file: &str, first: &[u8]) {
         kept.body, first,
         "an older version remains in its organization"
     );
+    let diff = case
+        .run(
+            "getFileVersionDiff",
+            &[
+                ("boardId", board),
+                ("fileId", file),
+                ("fromVersion", "1"),
+                ("toVersion", "2"),
+            ],
+            json!({}),
+        )
+        .await
+        .value();
+    assert_eq!(diff["fromVersion"], 1, "diff reports base version");
+    assert_eq!(diff["toVersion"], 2, "diff reports target version");
+    assert_eq!(
+        diff["supported"], false,
+        "plain .txt is not a rich document diff"
+    );
     case.run("restoreFileVersion", first_at, json!({"baseVersion": 2}))
         .await;
     lease(case, file_at).await;

@@ -33,6 +33,28 @@ export const Found: Story = {
   },
 };
 
+export const WithPlaces: Story = {
+  args: { withPlaces: true },
+  play: async ({ canvasElement }) => {
+    const dialog = await settled(canvasElement, 'found');
+    const options = dialog.querySelectorAll('[role="option"]');
+    // The places first, in their sections, then what was found: one list.
+    await expect(options).toHaveLength(6);
+    await expect(options[0]).toHaveAttribute('aria-selected', 'true');
+    await expect(options[0]).toHaveAttribute('data-section', 'jumps');
+    await expect(options[2]).toHaveAttribute('data-section', 'more');
+    await expect(options[3]).toHaveAttribute('data-search-hit');
+    const named = (name: string): Element | null =>
+      dialog.querySelector(`[role="group"][aria-label="${name}"]`);
+    await expect(named(m.search_jumps())?.querySelectorAll('[role="option"]')).toHaveLength(2);
+    await expect(named(m.search_more_boards())?.querySelectorAll('[role="option"]')).toHaveLength(
+      1,
+    );
+    await expect(named(m.search_content())?.querySelectorAll('[role="option"]')).toHaveLength(3);
+    await expect(dialog.querySelector('[data-place-note]')).toHaveTextContent('Hidden');
+  },
+};
+
 export const Nothing: Story = {
   args: { answer: 'none' },
   play: async ({ canvasElement }) => {

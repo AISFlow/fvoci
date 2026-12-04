@@ -52,7 +52,7 @@ export interface BodyEditorProps {
   editable?: boolean;
   /**
    * The people who can be mentioned: by the name they are shown by, or by one
-   * of the other names they are found by (`also`: the login name and the
+   * of the other names they are found by (`also`: the handle and the
    * parts of their name).
    */
   users?: readonly { id: string; name: string; also?: readonly string[] }[];
@@ -152,4 +152,12 @@ export interface BodyEditorProps {
    * opens, also without this.
    */
   onSave?: (() => void) | undefined;
+  /**
+   * Opens the academic table and citation studio for this editor, which
+   * puts what it builds at the caret. With it, `/` offers the studio
+   * outside a table. Read when the editor is made.
+   */
+  academic?: ((editor: Editor) => void) | undefined;
+  /** Opens the filing comparison studio for this editor, as `academic` opens its studio. */
+  filing?: ((editor: Editor) => void) | undefined;
 }

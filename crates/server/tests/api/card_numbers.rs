@@ -371,10 +371,6 @@ async fn a_card_by_its_number_is_there_for_who_reads_its_board_and_for_nobody_el
 /// A board of another organization is not there under this one's workspace.
 #[tokio::test]
 async fn a_card_of_another_organization_is_no_card() {
-    // SQLite holds one organization.
-    if fvoci_store::testing::db_type_of_the_tests() != fvoci_store::DbType::Postgres {
-        return;
-    }
     let ts = Setup::native().start().await.init_basic().await;
     let board = ts
         .create_board(TEST_WORKSPACE_ID, ContainerVisibility::Open)

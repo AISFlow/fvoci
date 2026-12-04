@@ -23,7 +23,7 @@ use fvoci_model::{
 };
 use serde_json::Value;
 
-use crate::db::{Dialect, Id, Scope, Sql, SqlFragment, Time};
+use crate::db::{Id, Scope, Sql, SqlFragment, Time};
 use crate::error::StoreError;
 
 /// Whether the write of `block`, stored before as `stored` (`None` for a new block),
@@ -134,6 +134,68 @@ impl CardRooms {
     pub(crate) fn forget(&mut self, board_id: &str) {
         self.rooms.remove(board_id);
     }
+}
+
+/// Takes room on `board_id` for `cards`, new ordinary cards that one write adds and none
+/// of which is stored yet, and places them last in their order, as [`CardRooms::take`]
+/// places each, reading the board once: on a board with cards without a place they get
+/// none; where one order after another would grow past [`CARD_ORDER_MAX_CHARS`], the
+/// board is numbered anew once, with them last ([`place_cards_at`]), and the cards
+/// numbered so are noted in `scope` as [`last_numbering_anew`] notes them. A place a
+/// card came with is not kept. Its board is held.
+///
+/// # Errors
+///
+/// Returns [`StoreError::InvalidBlock`] with [`BlockError::TooManyCards`] naming the
+/// first card where the board has no room for all of them, before anything is written,
+/// and the store's error.
+pub(crate) async fn place_last(
+    scope: &mut Scope<'_>,
+    board_id: &str,
+    cards: &mut [Block],
+) -> Result<(), StoreError> {
+    let Some(first) = cards.first() else {
+        return Ok(());
+    };
+    let room = read_room(scope, board_id).await?;
+    let adding = u64::try_from(cards.len()).unwrap_or(u64::MAX);
+    if room.count.saturating_add(adding) > u64::from(CARDS_PER_BOARD) {
+        return Err(too_many(&first.id));
+    }
+    for card in cards.iter_mut() {
+        card.fields.remove(PAGE_ORDER_FIELD);
+    }
+    if room.placed < room.count {
+        return Ok(());
+    }
+    let orders = if let Some(orders) = orders_after(room.last.as_deref(), cards.len()) {
+        orders
+    } else {
+        let places = board_places(scope, board_id).await?;
+        let placing = place_cards_at(&places, places.len(), cards.len());
+        write_orders(scope, board_id, &placing.renumbered).await?;
+        scope.note_renumbered(placing.renumbered.into_iter().map(|(card_id, _)| card_id));
+        placing.orders
+    };
+    for (card, order) in cards.iter_mut().zip(orders) {
+        card.fields
+            .insert(PAGE_ORDER_FIELD.to_owned(), Value::from(order));
+    }
+    Ok(())
+}
+
+/// `count` orders one after another after `last`, as [`CardRooms::take`] gives them;
+/// `None` where one would be longer than [`CARD_ORDER_MAX_CHARS`] or none comes after.
+fn orders_after(last: Option<&str>, count: usize) -> Option<Vec<String>> {
+    let mut orders: Vec<String> = Vec::with_capacity(count);
+    for _ in 0..count {
+        let before = orders.last().map(String::as_str).or(last);
+        let order = order_between(before, None)
+            .ok()
+            .filter(|order| order.len() <= CARD_ORDER_MAX_CHARS)?;
+        orders.push(order);
+    }
+    Some(orders)
 }
 
 /// Numbers the cards of `board_id` anew, evenly, and returns the place after the last of
@@ -258,11 +320,8 @@ async fn read_room(scope: &mut Scope<'_>, board_id: &str) -> Result<Room, StoreE
     push_place(&mut sql, &order);
     sql.push("), MAX(");
     push_place(&mut sql, &order);
-    if scope.dialect() == Dialect::Postgres {
-        // The greatest by byte, as orders compare.
-        sql.push(" COLLATE \"C\"");
-    }
-    sql.push(") FROM blocks WHERE ");
+    // The greatest by byte, as orders compare.
+    sql.push(" COLLATE \"C\") FROM blocks WHERE ");
     push_ordinary_cards_of(scope, &mut sql, board_id);
     let row = scope.fetch_optional(sql).await?.ok_or(StoreError::NoRows)?;
     let count = u64::try_from(row.int(0)?).unwrap_or(0);
@@ -331,7 +390,7 @@ pub(crate) async fn board_places(
 }
 
 /// How many cards [`write_orders`] sets in one statement: three parameters a card (its
-/// identifier twice, its order), well within what either database binds in one.
+/// identifier twice, its order), well within what PostgreSQL binds in one.
 const ORDERS_PER_STATEMENT: usize = 500;
 
 /// Stores the places of cards of `board_id` (`fields.order`), by identifier, and nothing
@@ -360,11 +419,7 @@ pub(crate) async fn write_orders(
         scope.execute(sql).await?;
     }
     for chunk in unplaced.chunks(ORDERS_PER_STATEMENT) {
-        let mut sql = scope.sql("UPDATE blocks SET fields = ");
-        match scope.dialect() {
-            Dialect::Sqlite => sql.push("json_remove(fields, '$.order')"),
-            Dialect::Postgres => sql.push("fields - 'order'"),
-        };
+        let mut sql = scope.sql("UPDATE blocks SET fields = fields - 'order'");
         push_moved_on(scope, &mut sql);
         push_cards_named(&mut sql, board_id, chunk.iter().map(|(card_id, _)| card_id));
         scope.execute(sql).await?;

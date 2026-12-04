@@ -615,9 +615,7 @@ async fn reactions_come_by_the_first_answer_with_each_emoji() {
             ("👍", vec![b, a]),
             ("©️", vec![b]),
             ("😄", vec![b]),
-        ],
-        "{:?}",
-        common::db_type()
+        ]
     );
     test.teardown().await;
 }
@@ -752,13 +750,13 @@ async fn the_trash_comes_the_last_deleted_first() {
     test.teardown().await;
 }
 
-/// The teams of a workspace come by name in any letter case, and in the same order on
-/// both databases: a name in capitals sorts among the others as in lower case, and the
-/// rest by code point, beyond the Latin alphabet and the Basic Multilingual Plane too.
-/// The order cannot follow the collation of PostgreSQL's database (that of the locale of
-/// its image) while SQLite compares bytes.
+/// The teams of a workspace come by name in any letter case: a name in capitals sorts
+/// among the others as in lower case, and the rest by code point, beyond the Latin
+/// alphabet and the Basic Multilingual Plane too. The order does not follow the
+/// collation of the database (that of the locale of its image), which differs from one
+/// installation to another.
 #[tokio::test]
-async fn teams_come_by_name_alike_on_both_databases() {
+async fn teams_come_by_name_in_code_point_order() {
     let test = common::setup().await;
     let store = &test.store;
     let admin = common::user(store, "team admin").await;
@@ -779,12 +777,7 @@ async fn teams_come_by_name_alike_on_both_databases() {
         .await
         .expect("the teams are read");
     let names: Vec<&str> = teams.iter().map(|team| team.name.as_str()).collect();
-    assert_eq!(
-        names,
-        ["alpha", "Beta", "gamma", "Émile", "𝔷eta"],
-        "{:?}",
-        common::db_type()
-    );
+    assert_eq!(names, ["alpha", "Beta", "gamma", "Émile", "𝔷eta"]);
 
     test.teardown().await;
 }

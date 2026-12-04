@@ -6,11 +6,15 @@
  *
  * The server is the one built in this checkout (`cargo build -p
  * fvoci-server`, `target/debug/fvoci-server`; `FVOCI_SERVER_BIN` names
- * another). It runs on SQLite (or PostgreSQL with `--organizations`) in a new folder under `target/web-live/`, on
- * localhost only, and serves this app's build (`dist/`), so that the page and
- * the API have one origin. It prints `live: <address>` once it answers.
+ * another). It runs on a PostgreSQL database of its own, which
+ * `target/debug/examples/live_database` makes on the server of the tests
+ * (`FVOCI_STORE_TEST_CONN_STRING` and `FVOCI_STORE_TEST_SUPERUSER_CONN_STRING`, as
+ * `.github/scripts/test-services.sh` sets them) and removes when it ends, with
+ * its data in a new folder under `target/web-live/`, on localhost only, and
+ * serves this app's build (`dist/`), so that the page and the API have one
+ * origin. It prints `live: <address>` once it answers.
  *
- * Beside the SQLite server runs the fake OpenID Connect provider of the server's tests
+ * Beside the first server runs the fake OpenID Connect provider of the server's tests
  * (`cargo build -p fvoci-server --bins --examples`), on the next port, and
  * the server is started to reach it: with a key to seal its client secret,
  * private addresses allowed, and its certificate as the one it trusts. A second
@@ -34,7 +38,10 @@
  * key as the operator's; its address is in `server-<port>.json` too
  * (`anthropic`), where `e2e-live/ai-assistant.spec.ts` reads what reached it.
  *
- * With `--verifying` it runs on SQLite with `email_verification` on, without the
+ * With `--organizations` it takes several organizations (`org_creation`
+ * `open`), without the fake provider.
+ *
+ * With `--verifying` it runs with `email_verification` on, without the
  * fake provider: a registration waits for the link mailed to it
  * (`e2e-live/verify-email.spec.ts`), its fake SMTP two and three ports up.
  *
@@ -77,6 +84,7 @@ const searchPort = port + 9;
 const fakeSearch =
   process.env.FVOCI_FAKE_SEARCH_BIN ?? path.join(REPO_ROOT, 'target/debug/examples/fake_search');
 const fakeSmtp = path.join(REPO_ROOT, 'target/debug/examples/fake_smtp');
+const liveDatabase = path.join(REPO_ROOT, 'target/debug/examples/live_database');
 /** The key the server seals client secrets with: a test's, kept nowhere else. */
 const SECRET_KEY = Buffer.alloc(32, 7).toString('base64');
 
@@ -89,6 +97,9 @@ function stop(message: string): never {
 
 if (!existsSync(binary)) stop(`no server at ${binary}: run \`cargo build -p fvoci-server\``);
 if (!existsSync(path.join(dist, 'index.html'))) stop('no build in dist/: run `pnpm run build`');
+if (!existsSync(liveDatabase)) {
+  stop(`no database helper at ${liveDatabase}: run \`cargo build -p fvoci-server --examples\``);
+}
 if (withProvider && !existsSync(fakeOidc)) {
   stop(`no fake provider at ${fakeOidc}: run \`cargo build -p fvoci-server --bins --examples\``);
 }
@@ -105,43 +116,34 @@ writeFileSync(
   path.join(REPO_ROOT, 'target/web-live', `server-${port}.json`),
   JSON.stringify({ data, socket, ...(anthropic ? { anthropic: anthropic.url } : {}) }),
 );
-// Holding the helper's stdin keeps its schema alive. EOF removes only that schema.
-let databaseEnded: Promise<number | null> = Promise.resolve(0);
+// Holding the helper's stdin keeps its database alive. EOF removes only that database.
 let databaseClosing = false;
-const database = organizations
-  ? spawn(path.join(REPO_ROOT, 'target/debug/examples/live_database'), [data], {
-      // Playwright terminates the server process group; stdin owns this helper instead.
-      detached: true,
-      stdio: ['pipe', 'pipe', 'inherit'],
-      env: { ...process.env, FVOCI_STORE_TEST_DB_TYPE: 'postgres' },
-    })
-  : undefined;
-if (database) {
-  databaseEnded = new Promise((resolve) => {
-    database.on('exit', (code) => {
-      resolve(code);
-    });
+const database = spawn(liveDatabase, [data], {
+  // Playwright terminates the server process group; stdin owns this helper instead.
+  detached: true,
+  stdio: ['pipe', 'pipe', 'inherit'],
+});
+const databaseEnded = new Promise<number | null>((resolve) => {
+  database.on('exit', (code) => {
+    resolve(code);
   });
-  await new Promise<void>((resolve, reject) => {
-    const lines = createInterface({ input: database.stdout });
-    lines.on('line', (line) => {
-      if (line === 'database: ready') resolve();
-    });
-    database.on('error', reject);
-    database.on('exit', (code) => {
-      reject(new Error(`database helper ended (${code})`));
-    });
+});
+await new Promise<void>((resolve, reject) => {
+  const lines = createInterface({ input: database.stdout });
+  lines.on('line', (line) => {
+    if (line === 'database: ready') resolve();
   });
-}
-const storage = organizations
-  ? {
-      database_kind: 'postgres',
-      ...(JSON.parse(readFileSync(path.join(data, 'database.json'), 'utf8')) as {
-        database_connection: string;
-      }),
-      org_creation: 'open',
-    }
-  : { database_kind: 'sqlite', database_connection: path.join(data, 'fvoci.db') };
+  database.on('error', reject);
+  database.on('exit', (code) => {
+    reject(new Error(`database helper ended (${code})`));
+  });
+});
+const storage = {
+  ...(JSON.parse(readFileSync(path.join(data, 'database.json'), 'utf8')) as {
+    database_connection: string;
+  }),
+  ...(organizations ? { org_creation: 'open' } : {}),
+};
 const origin = `http://localhost:${port}`;
 writeFileSync(
   path.join(data, 'config.json'),
@@ -181,7 +183,7 @@ writeFileSync(
 
 // The server reads `FVOCI_*` variables over its config file; one left in
 // the shell from other work (a database, a port) would move the tests off
-// their own SQLite. Only the format of the log is given.
+// their own database. Only the format of the log is given.
 const environment = Object.fromEntries(
   Object.entries(process.env).filter(([name]) => !name.startsWith('FVOCI_')),
 );
@@ -295,7 +297,7 @@ lines.on('line', watch);
 errorLines.on('line', watch);
 async function finished(code: number | null, signal: NodeJS.Signals | null): Promise<void> {
   databaseClosing = true;
-  database?.stdin.end();
+  database.stdin.end();
   const databaseCode = await databaseEnded;
   if (databaseCode !== 0) stop(`database cleanup failed (${databaseCode})`);
   log.end();
@@ -308,7 +310,7 @@ async function finished(code: number | null, signal: NodeJS.Signals | null): Pro
 server.on('exit', (code, signal) => {
   void finished(code, signal);
 });
-database?.on('exit', (code) => {
+database.on('exit', (code) => {
   if (!databaseClosing) stop(`database helper ended unexpectedly (${code})`);
 });
 

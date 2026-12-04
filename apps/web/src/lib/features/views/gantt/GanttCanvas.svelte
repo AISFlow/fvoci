@@ -24,6 +24,7 @@
   interface DraggedBar {
     id: string;
     first: string;
+    milestone?: boolean;
     box: BarBox;
     days: string;
     label: () => { x: number; part: number } | undefined;
@@ -44,6 +45,7 @@
     focus: BarFocus;
     arrowEdit: ArrowEdit;
     dragged: DraggedBar | undefined;
+    milestones?: boolean;
     cardHref: (cardId: string) => string;
     ontoggle: (cardId: string) => void;
     onChangeDate: (cardId: string) => Promise<void>;
@@ -64,6 +66,7 @@
     focus,
     arrowEdit,
     dragged,
+    milestones = true,
     cardHref,
     ontoggle,
     onChangeDate,
@@ -118,6 +121,8 @@
               {:else}
                 <BarRow
                   {line}
+                  axisWidth={axis.width}
+                  {milestones}
                   current={line.id === focus.stop}
                   href={cardHref(line.id)}
                   viaTitle={line.id === focus.viaTitle}

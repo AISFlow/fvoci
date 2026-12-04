@@ -12,7 +12,15 @@ export interface ArrowBar {
   row: number;
   x: number;
   width: number;
+  /** Single-day point rendered as a milestone diamond (`◆`), whose tips may exceed `width`. */
+  milestone?: boolean;
 }
+
+/**
+ * Half-diagonal of the desktop milestone diamond (`0.875rem * √2 / 2 ≈ 0.619rem`),
+ * rounded up slightly in rem so grips and arrowheads sit flush outside the diamond tips.
+ */
+export const MILESTONE_HALF_DIAGONAL = 0.625;
 
 /** Minimal chart relation set needed to build drawn arrows. */
 export interface ArrowRelations {
@@ -50,14 +58,24 @@ export function edgeKey(edge: Pick<RelationEdge, 'from' | 'to'>): string {
   return `${edge.from}\u0000${edge.to}`;
 }
 
+/** Visual left and right outer x-bounds of a bar or milestone diamond, clamped to `0..=width`. */
+function visualBounds(bar: ArrowBar, width: number): readonly [left: number, right: number] {
+  if (!bar.milestone) return [bar.x, bar.x + bar.width];
+  const center = bar.x + bar.width / 2;
+  const half = Math.max(bar.width / 2, MILESTONE_HALF_DIAGONAL);
+  return [Math.max(0, center - half), Math.min(width, center + half)];
+}
+
 /**
  * The way of an arrow, in straight pieces across and down, for any of the four
  * dependency kinds (`fs`, `ss`, `ff`, `sf`):
  *
- * - Departure: `fs`/`ff` leave the end (`from.x + from.width`), `ss`/`sf` leave
- *   the start (`from.x`).
- * - Arrival: `fs`/`ss` enter the start (`to.x`, pointing right), `ff`/`sf`
- *   enter the end (`to.x + to.width`, pointing left).
+ * - Departure: `fs`/`ff` leave the end (`from.x + from.width`, or the diamond's
+ *   right tip for a narrow milestone), `ss`/`sf` leave the start (`from.x`, or
+ *   the diamond's left tip).
+ * - Arrival: `fs`/`ss` enter the start (pointing right), `ff`/`sf` enter the
+ *   end (pointing left), anchored at the diamond's outer tips for milestones so
+ *   arrowheads are never occluded at `week`/`month` zoom.
  * - No corner leaves `0..=width`, and detours stay `TURN_INSET` inside `from`'s
  *   row so adjacent rows never merge on the border between them.
  */
@@ -69,8 +87,10 @@ export function arrowPoints(
 ): Point[] {
   const fromEnd = kind === 'fs' || kind === 'ff';
   const toStart = kind === 'fs' || kind === 'ss';
-  const startX = fromEnd ? from.x + from.width : from.x;
-  const endX = toStart ? to.x : to.x + to.width;
+  const [fromLeft, fromRight] = visualBounds(from, width);
+  const [toLeft, toRight] = visualBounds(to, width);
+  const startX = fromEnd ? fromRight : fromLeft;
+  const endX = toStart ? toLeft : toRight;
   const startY = from.row + 0.5;
   const endY = to.row + 0.5;
   const clamp = (x: number): number => Math.min(width, Math.max(0, x));

@@ -16,14 +16,17 @@ pub(crate) enum MailKind {
     /// What an account's change of its address mails: the link that confirms it, to
     /// the new address, and the notice of it, to the one before.
     EmailChange,
+    /// Automated `D-1` or due-day reminder for an incomplete assigned card.
+    DueReminder,
 }
 
 impl MailKind {
-    const ALL: [Self; 4] = [
+    const ALL: [Self; 5] = [
         Self::PasswordReset,
         Self::Invitation,
         Self::EmailVerification,
         Self::EmailChange,
+        Self::DueReminder,
     ];
 
     /// The value of the `kind` label.
@@ -33,6 +36,7 @@ impl MailKind {
             Self::Invitation => "invitation",
             Self::EmailVerification => "email_verification",
             Self::EmailChange => "email_change",
+            Self::DueReminder => "due_reminder",
         }
     }
 
@@ -42,6 +46,7 @@ impl MailKind {
             Self::Invitation => 1,
             Self::EmailVerification => 2,
             Self::EmailChange => 3,
+            Self::DueReminder => 4,
         }
     }
 
@@ -50,7 +55,22 @@ impl MailKind {
     pub(crate) fn goes_first(self) -> bool {
         match self {
             Self::PasswordReset | Self::EmailVerification | Self::EmailChange => true,
-            Self::Invitation => false,
+            Self::Invitation | Self::DueReminder => false,
+        }
+    }
+
+    /// Whether the message is asked whether it still stands before its first attempt
+    /// too, not only before those after: a due reminder is written of a card and of its
+    /// assignee as the sweep read them, which may have changed while it waited for its
+    /// turn, and writing it makes nothing (a reset link is made when it is written, and
+    /// asked after).
+    pub(crate) fn is_asked_before_written(self) -> bool {
+        match self {
+            Self::DueReminder => true,
+            Self::PasswordReset
+            | Self::Invitation
+            | Self::EmailVerification
+            | Self::EmailChange => false,
         }
     }
 }
@@ -90,9 +110,9 @@ const QUEUES: [&str; 2] = ["recovery", "invitation"];
 #[derive(Debug)]
 pub(super) struct MailMetrics {
     /// By [`MailKind::index`].
-    sent: [IntCounter; 4],
+    sent: [IntCounter; 5],
     /// By [`MailKind::index`], then by [`MailFailure::index`].
-    failed: [[IntCounter; 2]; 4],
+    failed: [[IntCounter; 2]; 5],
     /// By queue, in the order of [`QUEUES`].
     queue_depth: IntGaugeVec,
     path_down: IntGauge,
@@ -105,9 +125,9 @@ impl MailMetrics {
             Opts::new(
                 "mail_sent_total",
                 "How many messages the way of sending took, by kind (password_reset, \
-                 invitation, email_verification, email_change): with mail_failed_total, \
-                 the denominator of the share of mail that is given up. No message sent \
-                 and none failed leaves that share undefined, not zero.",
+                 invitation, email_verification, email_change, due_reminder): with \
+                 mail_failed_total, the denominator of the share of mail that is given up. \
+                 No message sent and none failed leaves that share undefined, not zero.",
             )
             .namespace(PREFIX),
             &["kind"],
@@ -122,7 +142,7 @@ impl MailMetrics {
             Opts::new(
                 "mail_failed_total",
                 "How many messages were given up, by kind (password_reset, invitation, \
-                 email_verification, email_change) \
+                 email_verification, email_change, due_reminder) \
                  and class: permanent (the mail server or provider refused it for good) \
                  or temporary (it asked to try later at every attempt).",
             )

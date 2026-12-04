@@ -15,6 +15,7 @@ use fvoci_model::{
     Block, BlockType, Container, ContainerKind, ContainersAndBlocks, ContainersAndBlocksError,
     FileRecord, WorkspaceRole, renew_containers_and_blocks_ids,
 };
+use unicode_normalization::UnicodeNormalization as _;
 
 use super::bundle::{BundleEntry, SafeBundle};
 use super::files::StagedFiles;
@@ -118,7 +119,7 @@ impl App {
             .require_import_workspace(&options.workspace_id, &options.modified_by)
             .await?;
 
-        let (mut combined, prepared_files, mut summary) =
+        let (mut combined, mut prepared_files, mut summary) =
             prepare_staged_off_thread(staged, options, *limits, org_id).await?;
 
         for container in &combined.containers {
@@ -131,13 +132,10 @@ impl App {
         self.check_org_storage_room(total_new_bytes).await?;
 
         let staged_files = self
-            .write_staged_files(bundle, &prepared_files, limits.max_file_bytes)
+            .write_staged_files(bundle, &mut prepared_files, limits.max_file_bytes)
             .await?;
 
-        let records: Vec<FileRecord> = prepared_files
-            .iter()
-            .map(|file| file.record.clone())
-            .collect();
+        let records: Vec<FileRecord> = prepared_files.into_iter().map(|file| file.record).collect();
         let commit_result = self
             .store()
             .create_containers(
@@ -172,12 +170,13 @@ impl App {
         Ok(summary)
     }
 
-    /// Streams every prepared file from `bundle` to `FileBackend` under `writing` marks.
+    /// Streams every prepared file from `bundle` to `FileBackend` under `writing` marks,
+    /// populating bounded extracted `search_text` outside any database transaction.
     /// Gives up every file written on the first failure.
     async fn write_staged_files(
         &self,
         bundle: Option<&SafeBundle>,
-        files: &[PreparedFile],
+        files: &mut [PreparedFile],
         max_file_bytes: u64,
     ) -> Result<StagedFiles, AppError> {
         let mut staged = StagedFiles::begin(self);
@@ -204,7 +203,7 @@ impl App {
 async fn write_one_staged_file(
     staged: &mut StagedFiles,
     bundle: &SafeBundle,
-    prepared: &PreparedFile,
+    prepared: &mut PreparedFile,
     max_file_bytes: u64,
 ) -> Result<(), AppError> {
     let unpacked = staged.unpacked().await?;
@@ -218,7 +217,8 @@ async fn write_one_staged_file(
         )
         .with_reason(Reason::ArchiveEntryTooLarge));
     }
-    staged.store(&prepared.record.path).await?;
+    let stored = staged.store(&prepared.record.path).await?;
+    crate::app::files::apply_text_extraction(&mut prepared.record, stored.extraction);
     Ok(())
 }
 
@@ -405,10 +405,11 @@ fn bind_staged_files(
 /// Ensures a file name from a bundle satisfies [`check_file_name`], preserving its plain
 /// extension when falling back.
 fn sanitize_upload_name(name: &str) -> String {
-    if check_file_name(name).is_ok() {
-        return name.to_owned();
+    let normalized: String = name.nfc().collect();
+    if check_file_name(&normalized).is_ok() {
+        return normalized;
     }
-    let ext = stored_extension(name);
+    let ext = stored_extension(&normalized);
     format!("attachment{ext}")
 }
 
@@ -422,7 +423,7 @@ fn count_imported(combined: &ContainersAndBlocks, files: usize) -> ImportCounts 
             ContainerKind::Board => counts.boards += 1,
             ContainerKind::Wiki => counts.wikis += 1,
             ContainerKind::Course => counts.courses += 1,
-            ContainerKind::Diary => {}
+            ContainerKind::Diary | ContainerKind::Trip => {}
         }
     }
     for block in &combined.blocks {

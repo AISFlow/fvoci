@@ -6,7 +6,7 @@
   "board": {
     "id": "a539d7df-4aaf-58af-ac3b-e4d7b7fcfc8c",
     "title": "공부 노트",
-    "description": "배운 것을 주제 하나에 카드 하나로 적습니다. 본문에 수식, 코드, 다이어그램을 그대로 넣고, 복습할 날은 달력에서 봅니다.",
+    "description": "배운 내용을 주제별로 카드 하나씩 정리합니다. 본문에 수식, 코드, 다이어그램을 함께 적고, 복습 일정은 달력에서 확인합니다.",
     "icon": "📚",
     "showDescription": true,
     "dueDatePropertyId": "d8764a1f-e16d-59ad-b5b2-439794c042c7",
@@ -38,12 +38,12 @@
       },
       {
         "id": "2b9e4c31-8d7d-532d-9ea2-c917d8f0a4f9",
-        "name": "꼬리표",
+        "name": "태그",
         "type": "multiSelect",
         "options": [
           {
             "id": "76becd23-173b-5eca-904f-db235ae038ce",
-            "label": "시험에 나옴",
+            "label": "시험 빈출",
             "color": "red"
           },
           {
@@ -88,13 +88,13 @@
       },
       {
         "id": "b6e28f90-d456-52b0-a448-8df9cc0baf4e",
-        "name": "복습함",
+        "name": "복습 완료",
         "type": "checkbox",
         "options": []
       },
       {
         "id": "50f6befe-52bc-5ce3-b2e2-eb8782121e6e",
-        "name": "먼저 알아야 할 것",
+        "name": "선수 개념",
         "type": "relation",
         "options": []
       }
@@ -180,7 +180,7 @@
     {
       "id": "2f865728-b59e-5ef7-b240-d32e22e9817b",
       "type": "view",
-      "title": "복습할 것",
+      "title": "남은 복습",
       "fields": {
         "collapsedGroups": [],
         "columnCalculations": {
@@ -222,7 +222,7 @@
     {
       "id": "008a6275-6a97-5cc4-bc98-372333055aac",
       "type": "view",
-      "title": "배우는 순서",
+      "title": "학습 순서",
       "fields": {
         "collapsedGroups": [],
         "columnCalculations": {},
@@ -253,7 +253,7 @@
     {
       "id": "5c02c3e0-b23c-50b6-b235-cf3ad46b45d9",
       "type": "card",
-      "title": "빅오 표기",
+      "title": "빅오 표기법",
       "fields": {
         "icon": "📈",
         "isTemplate": false,
@@ -360,7 +360,7 @@
                     "content": [
                       {
                         "type": "text",
-                        "text": "가장 나쁜 경우",
+                        "text": "최악의 경우",
                         "marks": [
                           {
                             "type": "italic"
@@ -369,7 +369,7 @@
                       },
                       {
                         "type": "text",
-                        "text": "를 말하는지 "
+                        "text": " 기준인지 "
                       },
                       {
                         "type": "text",
@@ -382,7 +382,7 @@
                       },
                       {
                         "type": "text",
-                        "text": "을 말하는지 늘 적는다."
+                        "text": " 기준인지 함께 적는다."
                       }
                     ]
                   }
@@ -428,7 +428,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "정렬된 목록에서 절반씩 버리며 찾는다. 걸리는 시간은 "
+                "text": "정렬된 배열에서 탐색 범위를 절반씩 줄이며 찾는다. 시간 복잡도는 "
               },
               {
                 "type": "inlineMath",
@@ -438,7 +438,7 @@
               },
               {
                 "type": "text",
-                "text": ". 표기는 "
+                "text": ". 표기법은 "
               },
               {
                 "type": "reference",
@@ -448,7 +448,7 @@
               },
               {
                 "type": "text",
-                "text": " 에."
+                "text": " 참고."
               }
             ]
           },
@@ -490,7 +490,7 @@
                     "content": [
                       {
                         "type": "text",
-                        "text": "끝 조건은 "
+                        "text": "종료 조건은 "
                       },
                       {
                         "type": "text",
@@ -516,7 +516,7 @@
                     "content": [
                       {
                         "type": "text",
-                        "text": "빈 목록에서도 도는지 해 보기"
+                        "text": "빈 배열에서도 정상 동작하는지 확인하기"
                       }
                     ]
                   }
@@ -532,7 +532,7 @@
                 "content": [
                   {
                     "type": "text",
-                    "text": "빈 목록이면 무엇을 돌려주나?"
+                    "text": "빈 배열이면 무엇을 반환하나?"
                   }
                 ]
               },
@@ -557,7 +557,7 @@
                       },
                       {
                         "type": "text",
-                        "text": "가 -1에서 시작하니 반복문이 한 번도 돌지 않는다."
+                        "text": "가 -1에서 시작하므로 반복문이 한 번도 실행되지 않는다."
                       }
                     ]
                   }
@@ -605,7 +605,7 @@
                 "content": [
                   {
                     "type": "text",
-                    "text": "분산은 제곱의 평균에서 평균의 제곱을 뺀 것과 같다."
+                    "text": "분산은 제곱의 평균에서 평균의 제곱을 뺀 값과 같다."
                   }
                 ]
               }
@@ -616,7 +616,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "곧 "
+                "text": "즉 "
               },
               {
                 "type": "inlineMath",
@@ -626,7 +626,7 @@
               },
               {
                 "type": "text",
-                "text": ". 전개해서 직접 보일 것."
+                "text": "이다. 직접 전개해 증명해 본다."
               }
             ]
           },
@@ -638,7 +638,7 @@
                 "content": [
                   {
                     "type": "text",
-                    "text": "답: 제곱을 풀어 본다"
+                    "text": "증명: 제곱식 전개하기"
                   }
                 ]
               },
@@ -666,7 +666,7 @@
                       },
                       {
                         "type": "text",
-                        "text": " 이다."
+                        "text": "이다."
                       }
                     ]
                   }
@@ -680,7 +680,7 @@
     {
       "id": "8c3e09d6-6df0-5754-a8eb-aa6d16f5feaa",
       "type": "card",
-      "title": "조인의 종류",
+      "title": "SQL 조인의 종류",
       "fields": {
         "icon": "🔗",
         "isTemplate": false,
@@ -729,7 +729,7 @@
                       },
                       {
                         "type": "text",
-                        "text": ": 양쪽에 다 있는 줄만"
+                        "text": ": 양쪽 테이블에 모두 일치하는 행만 반환"
                       }
                     ]
                   }
@@ -752,7 +752,7 @@
                       },
                       {
                         "type": "text",
-                        "text": ": 왼쪽은 모두, 오른쪽은 있으면"
+                        "text": ": 왼쪽 테이블의 모든 행과 일치하는 오른쪽 행 반환"
                       }
                     ]
                   }
@@ -778,7 +778,7 @@
     {
       "id": "64ef5921-7f17-5a7e-9be9-4008c25ac993",
       "type": "card",
-      "title": "인덱스가 빠른 까닭",
+      "title": "인덱스가 빠른 이유",
       "fields": {
         "icon": "🗃️",
         "isTemplate": false,
@@ -812,7 +812,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "정렬해 둔 열에서 찾는 것은 이진 탐색과 같은 생각이다: "
+                "text": "정렬된 열에서 값을 찾는 원리는 이진 탐색과 같다: "
               },
               {
                 "type": "reference",
@@ -830,7 +830,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "flowchart TD\n  R[뿌리] --> A[1–50]\n  R --> B[51–100]\n  A --> A1[1–25]\n  A --> A2[26–50]"
+                "text": "flowchart TD\n  R[루트 노드] --> A[1–50]\n  R --> B[51–100]\n  A --> A1[1–25]\n  A --> A2[26–50]"
               }
             ]
           }

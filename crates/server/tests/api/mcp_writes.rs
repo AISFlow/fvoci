@@ -421,20 +421,19 @@ async fn a_comment_that_names_nobody_or_someone_unseen_is_kept_and_read_without_
     let agent = agent_writing(&th, &th.client).await;
     let mut named = vec![(UNKNOWN_ID.to_owned(), "ghost".to_owned())];
     // An account of another organization is somebody, whom the reader does not see.
-    if fvoci_store::testing::db_type_of_the_tests() == fvoci_store::DbType::Postgres {
-        let (theirs, _, _) = crate::workspaces::another_organization(&th).await;
-        let mut stranger = fvoci_model::User {
-            id: fvoci_model::new_id(),
-            username: "stranger.elsewhere".to_owned(),
-            email: "stranger.elsewhere@sample.com".to_owned(),
-            ..fvoci_model::User::default()
-        };
-        theirs
-            .create_user(&mut stranger)
-            .await
-            .expect("their user is stored");
-        named.push((stranger.id, stranger.username));
-    }
+    let (theirs, _, _) = crate::workspaces::another_organization(&th).await;
+    let mut stranger = fvoci_model::User {
+        id: fvoci_model::new_id(),
+        username: "stranger.elsewhere".to_owned(),
+        email: "stranger.elsewhere@sample.com".to_owned(),
+        ..fvoci_model::User::default()
+    };
+    theirs
+        .create_user(&mut stranger)
+        .await
+        .expect("their user is stored");
+    named.push((stranger.id, stranger.username));
+
     let on_the_card = json!({"workspaceId": TEST_WORKSPACE_ID, "kind": "card",
                              "containerId": board.id, "itemId": card["id"]});
     for (id, name) in &named {
@@ -599,16 +598,35 @@ async fn times_at_and_past_the_ends_are_the_tools_outcome_and_no_failure() {
         let listing = json!({"workspaceId": TEST_WORKSPACE_ID, "boardId": board.id,
                              "updatedSince": value});
         let listed = call(&agent, "list_cards", &listing).await;
-        assert!(
-            listed["isError"].is_boolean(),
-            "updatedSince {value}: {listed}"
-        );
+        assert_not_internal_error(&listed, "list_cards", value);
         let write = json!({"workspaceId": TEST_WORKSPACE_ID, "cardId": card["id"],
                            "bodyMarkdown": "whole", "readAt": value});
         let written = call(&agent, "save_card", &write).await;
-        assert!(written["isError"].is_boolean(), "readAt {value}: {written}");
+        assert_not_internal_error(&written, "save_card", value);
     }
     th.teardown().await;
+}
+
+/// Rejects MCP tool error payloads that hide an HTTP 5xx / internal-error problem.
+#[track_caller]
+fn assert_not_internal_error(result: &Value, tool: &str, value: i64) {
+    assert!(result["isError"].is_boolean(), "{tool} {value}: {result}");
+    if result["isError"] == true {
+        let text = result["content"][0]["text"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{tool} {value}: missing error text: {result}"));
+        let problem: Value = serde_json::from_str(text)
+            .unwrap_or_else(|_| panic!("{tool} {value}: error text is not JSON: {text}"));
+        let status = problem["status"].as_u64().unwrap_or(500);
+        assert!(
+            status < 500,
+            "{tool} {value}: returned internal server error ({status}): {problem}"
+        );
+        assert_ne!(
+            problem["type"], "/problems/internal-error",
+            "{tool} {value}: returned internal-error: {problem}"
+        );
+    }
 }
 
 /// U+0000, which PostgreSQL keeps in no text, in what an agent sends: a tool that writes

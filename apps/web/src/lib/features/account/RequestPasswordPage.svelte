@@ -1,7 +1,7 @@
 <script lang="ts">
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { nameWindow } from '$lib/layout/window-title.svelte.ts';
-  import { Button } from '$lib/ui/button/index.js';
+  import SubmitButton from '$lib/components/submit-button/SubmitButton.svelte';
   import { Input } from '$lib/ui/input/index.js';
   import { Label } from '$lib/ui/label/index.js';
   import { problemOf } from './problems.ts';
@@ -68,15 +68,17 @@
               id="recovery-email"
               type="email"
               autocomplete="email"
+              autocapitalize="none"
+              autocorrect="off"
+              spellcheck={false}
               bind:value={email}
               required
               disabled={working}
+              class="roomy:h-touch roomy:text-base"
             />
           </div>
           {#if problem}<p class="text-sm text-destructive" role="alert">{problem}</p>{/if}
-          <Button type="submit" disabled={working} class="roomy:min-h-touch">
-            {m.reset_request_submit()}
-          </Button>
+          <SubmitButton {working}>{m.reset_request_submit()}</SubmitButton>
         </form>
       {/if}
     {:catch error}

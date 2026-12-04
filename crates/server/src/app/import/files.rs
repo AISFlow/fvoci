@@ -14,10 +14,18 @@ use tokio::fs;
 use crate::app::App;
 use crate::app::container_copies::counted_as;
 use crate::app::doomed::Doomed;
+use crate::app::files::{StoredTextExtraction, extract_captured_upload};
 use crate::app::loose_objects::WrittenPlace;
 use crate::auth::secret::new_secret;
 use crate::error::AppError;
+use crate::file_text::CaptureReader;
 use crate::metrics::{ContainerWork, CourseSource};
+
+/// Stored size and extracted plain text outcome produced by [`StagedFiles::store`].
+pub(super) struct StoredStagedFile {
+    pub(super) size: u64,
+    pub(super) extraction: StoredTextExtraction,
+}
 
 /// The files an import has written so far, none of them recorded yet: each is given up
 /// ([`StagedFiles::give_up`]) unless the transaction that records them commits
@@ -66,8 +74,9 @@ impl StagedFiles {
     }
 
     /// Writes the file unpacked where [`StagedFiles::unpacked`] says to the place
-    /// `path`, marked as being written, and takes the unpacked file away. Returns its
-    /// size. What is written so far is held against the organization's room.
+    /// `path`, marked as being written, extracts bounded searchable text for supported
+    /// document formats outside any database transaction, and takes the unpacked file
+    /// away. What is written so far is held against the organization's room.
     ///
     /// # Errors
     ///
@@ -75,7 +84,7 @@ impl StagedFiles {
     /// the unpacked file cannot be read, and what [`App::check_org_storage_room`]
     /// returns for what is written so far, the file among it. A file written stays
     /// to be given up with the others.
-    pub(super) async fn store(&mut self, path: &str) -> Result<u64, AppError> {
+    pub(super) async fn store(&mut self, path: &str) -> Result<StoredStagedFile, AppError> {
         let unpacked = self.unpacked().await?;
         let marked = match self.app.mark_place(path).await {
             Ok(marked) => marked,
@@ -94,14 +103,16 @@ impl StagedFiles {
                 )));
             }
         };
-        let written = marked.write(&mut file).await;
+        let mut capture = CaptureReader::new(&mut file);
+        let written = marked.write(&mut capture).await;
         remove_unpacked(&unpacked).await;
         let written = written?;
         let size = written.size();
         self.written.push(written);
         self.bytes = self.bytes.saturating_add(size);
         self.app.check_org_storage_room(self.bytes).await?;
-        Ok(size)
+        let extraction = extract_captured_upload(capture.into_captured()).await;
+        Ok(StoredStagedFile { size, extraction })
     }
 
     /// Takes back every file written: the import is given up.

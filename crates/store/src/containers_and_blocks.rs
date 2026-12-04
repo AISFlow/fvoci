@@ -82,6 +82,7 @@ pub struct NewContainers<'a, E = Infallible> {
     creator: Creator,
     members: &'a [ContainerMember],
     schedules: &'a [(usize, ValidatedCourseSchedule)],
+    new_cards: &'a mut [Block],
 }
 
 /// The blocks of [`NewContainers`], which its constructors choose.
@@ -130,6 +131,7 @@ impl<'a, E> NewContainers<'a, E> {
             creator: Creator::Admin,
             members: &[],
             schedules: &[],
+            new_cards: &mut [],
         }
     }
 
@@ -162,6 +164,15 @@ impl<'a, E> NewContainers<'a, E> {
     /// Stores each schedule of `schedules` for the course at its index of the boards.
     pub fn with_schedules(mut self, schedules: &'a [(usize, ValidatedCourseSchedule)]) -> Self {
         self.schedules = schedules;
+        self
+    }
+
+    /// Stores `cards` too, after the blocks: new ordinary cards at the top of one of the
+    /// boards, all at once (in a few statements for them all), each placed after the
+    /// one before it in the order given (a place it came with is not kept), and left as
+    /// it is stored.
+    pub fn with_new_cards(mut self, cards: &'a mut [Block]) -> Self {
+        self.new_cards = cards;
         self
     }
 }
@@ -214,7 +225,6 @@ impl Store {
             files::check_new_path(&file.path)?;
         }
         self.transaction(async |scope| {
-            // On SQLite the transaction holds the database from its start.
             scope.wait_for_turn(BUILTIN_TEMPLATES_LOCK).await?;
             // Under READ COMMITTED, the default, the read below sees what the transaction
             // that held the lock before committed. A stricter isolation level would take
@@ -359,6 +369,7 @@ pub(crate) async fn create_containers<E>(
         creator,
         members,
         schedules,
+        new_cards,
     } = new;
     containers::lock_containers(scope, containers.iter().map(|made| made.id.as_str())).await?;
     for container in containers.iter_mut() {
@@ -377,6 +388,23 @@ pub(crate) async fn create_containers<E>(
         NewBlocks::Streamed(batches) => {
             stream_block_batches_in_tx(scope, user_id, body_files, batches, abort).await?;
         }
+    }
+    if let Some(first) = new_cards.first() {
+        let Some(board) = containers.iter().find(|made| made.id == first.container_id) else {
+            return Err(StoreError::not_found(format_args!(
+                "board ID={} of the new card {}",
+                first.container_id, first.id
+            )));
+        };
+        blocks::insert_new_cards(
+            scope,
+            board,
+            new_cards,
+            user_id,
+            body_files,
+            Telling::Nobody,
+        )
+        .await?;
     }
     insert_schedules(scope, containers, schedules).await?;
     add_members(scope, containers, creator, members).await

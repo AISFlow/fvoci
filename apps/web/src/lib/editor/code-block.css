@@ -46,6 +46,7 @@
 }
 
 .doc-body .doc-code-language,
+.doc-body .doc-code-tidy,
 .doc-body .doc-code-copy {
   display: inline-flex;
   align-items: center;
@@ -58,6 +59,16 @@
   font: inherit;
   cursor: pointer;
 }
+.doc-body .doc-code-tidy {
+  padding-inline: 0.5rem;
+}
+.doc-body .doc-code-tidy[hidden] {
+  display: none;
+}
+.doc-body .doc-code-tidy[aria-busy='true'] {
+  opacity: 0.6;
+  cursor: progress;
+}
 .doc-body .doc-code-language {
   max-width: 100%;
   padding-inline: 0.5rem;
@@ -67,12 +78,14 @@
   text-overflow: ellipsis;
 }
 .doc-body .doc-code-language:hover,
+.doc-body .doc-code-tidy:hover,
 .doc-body .doc-code-copy:hover,
 .doc-body .doc-code-language[aria-expanded='true'] {
   background: var(--accent);
   color: var(--accent-foreground);
 }
 .doc-body .doc-code-language:focus-visible,
+.doc-body .doc-code-tidy:focus-visible,
 .doc-body .doc-code-copy:focus-visible,
 .doc-body .doc-code-search:focus-visible {
   outline: 2px solid var(--ring);
@@ -187,7 +200,8 @@
 }
 
 /* A finger needs more to press than a mouse pointer: the bar is a finger's height then (editor.css). */
-:is([data-density='comfortable'] .doc-body) :is(.doc-code-language, .doc-code-copy) {
+:is([data-density='comfortable'] .doc-body)
+  :is(.doc-code-language, .doc-code-tidy, .doc-code-copy) {
   min-width: var(--spacing-touch);
   height: var(--spacing-touch);
 }
@@ -198,7 +212,7 @@
   height: var(--spacing-touch);
 }
 @media (pointer: coarse) {
-  :root:not([data-density]) .doc-body :is(.doc-code-language, .doc-code-copy) {
+  :root:not([data-density]) .doc-body :is(.doc-code-language, .doc-code-tidy, .doc-code-copy) {
     min-width: var(--spacing-touch);
     height: var(--spacing-touch);
   }

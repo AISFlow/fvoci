@@ -34,7 +34,14 @@ impl Reaches {
     const WIKIS: Self = Self(ContainerKinds::WIKIS);
     const DIARIES: Self = Self(ContainerKinds::DIARIES);
     const COURSES: Self = Self(ContainerKinds::COURSES);
-    /// Boards, wikis and courses alike; a diary named there is not there.
+    const TRIPS: Self = Self(ContainerKinds::TRIPS);
+    /// Boards, wikis and courses: containers that hold blocks (cards, pages, units).
+    const WITH_BLOCKS: Self = Self(
+        ContainerKinds::BOARDS
+            .union(ContainerKinds::WIKIS)
+            .union(ContainerKinds::COURSES),
+    );
+    /// Boards, wikis, courses and trips alike; a diary named there is not there.
     const SHARED: Self = Self(ContainerKinds::SHARED);
     /// Boards, wikis and courses alike; a diary named there is not there.
     const LINKED: Self = Self(ContainerKinds::LINKED);
@@ -80,6 +87,7 @@ const REACHED: &[(&str, Reaches)] = &[
     ("listContainerFiles", Reaches::EVERY),
     ("getFileVersions", Reaches::EVERY),
     ("getFileVersion", Reaches::EVERY),
+    ("getFileVersionDiff", Reaches::EVERY),
     ("addFileVersion", Reaches::EVERY),
     ("restoreFileVersion", Reaches::EVERY),
     ("getFileLease", Reaches::EVERY),
@@ -91,11 +99,11 @@ const REACHED: &[(&str, Reaches)] = &[
     ("completeUpload", Reaches::EVERY),
     ("deleteUpload", Reaches::EVERY),
     // Whoever writes a card or a page watches it, and may stop.
-    ("deleteSubscription", Reaches::LINKED),
+    ("deleteSubscription", Reaches::WITH_BLOCKS),
     // Who may comment answers a card, a page, a unit or a comment with an emoji; a
-    // diary's entries are their owner's.
-    ("addReaction", Reaches::SHARED),
-    ("removeReaction", Reaches::SHARED),
+    // diary's entries are their owner's, and a trip holds no blocks.
+    ("addReaction", Reaches::WITH_BLOCKS),
+    ("removeReaction", Reaches::WITH_BLOCKS),
     // Its place in the sidebar.
     ("setContainerCategory", Reaches::EVERY),
     ("putCategoryContainer", Reaches::EVERY),
@@ -103,12 +111,20 @@ const REACHED: &[(&str, Reaches)] = &[
     ("unhideContainer", Reaches::EVERY),
     // A copy of it whole, and its archive, and its Markdown.
     ("duplicateContainer", Reaches::COPIED),
-    ("copyContainerToWorkspace", Reaches::COPIED),
+    // A trip is duplicated in its workspace, never copied to another: its plan is not blocks.
+    ("copyContainerToWorkspace", Reaches::WITH_BLOCKS),
     ("exportContainerArchive", Reaches::EVERY),
     ("exportContainerMarkdown", Reaches::EVERY),
     // What a board holds.
     ("reorderCardProperties", Reaches::BOARDS),
+    ("importSpreadsheetCards", Reaches::BOARDS),
     ("createBoardView", Reaches::BOARDS),
+    // Its intake forms.
+    ("listBoardForms", Reaches::BOARDS),
+    ("createBoardForm", Reaches::BOARDS),
+    ("updateBoardForm", Reaches::BOARDS),
+    ("deleteBoardForm", Reaches::BOARDS),
+    ("rotateBoardFormToken", Reaches::BOARDS),
     ("moveBoardView", Reaches::BOARDS),
     ("duplicateBoardView", Reaches::BOARDS),
     ("moveViewCards", Reaches::BOARDS),
@@ -136,6 +152,7 @@ const REACHED: &[(&str, Reaches)] = &[
     ("revertCards", Reaches::BOARDS),
     ("getBoardCardPreviews", Reaches::BOARDS),
     ("getBoardViews", Reaches::BOARDS),
+    ("getBoardSnapshot", Reaches::BOARDS),
     ("getBoardView", Reaches::BOARDS),
     ("patchBoardView", Reaches::BOARDS),
     ("deleteBoardView", Reaches::BOARDS),
@@ -149,6 +166,7 @@ const REACHED: &[(&str, Reaches)] = &[
     // What a wiki holds.
     ("getPageTree", Reaches::WIKIS),
     ("createPage", Reaches::WIKIS),
+    ("importPage", Reaches::WIKIS),
     ("getPage", Reaches::WIKIS),
     ("patchPage", Reaches::WIKIS),
     ("deletePage", Reaches::WIKIS),
@@ -229,8 +247,54 @@ const REACHED: &[(&str, Reaches)] = &[
     ("redistributeCourseSchedule", Reaches::COURSES),
     ("redistributeMyCourseSchedule", Reaches::COURSES),
     ("putUnitSchedule", Reaches::COURSES),
+    // What a trip holds.
+    ("getTrip", Reaches::TRIPS),
+    ("putTripSettings", Reaches::TRIPS),
+    ("listTripTravelers", Reaches::TRIPS),
+    ("createTripTraveler", Reaches::TRIPS),
+    ("patchTripTraveler", Reaches::TRIPS),
+    ("deleteTripTraveler", Reaches::TRIPS),
+    ("listTripStops", Reaches::TRIPS),
+    ("createTripStop", Reaches::TRIPS),
+    ("patchTripStop", Reaches::TRIPS),
+    ("deleteTripStop", Reaches::TRIPS),
+    ("shiftTripDay", Reaches::TRIPS),
+    ("demoteTripStop", Reaches::TRIPS),
+    ("listTripWishlist", Reaches::TRIPS),
+    ("createTripWishlistItem", Reaches::TRIPS),
+    ("patchTripWishlistItem", Reaches::TRIPS),
+    ("deleteTripWishlistItem", Reaches::TRIPS),
+    ("promoteTripWishlistItem", Reaches::TRIPS),
+    ("listTripBookings", Reaches::TRIPS),
+    ("createTripBooking", Reaches::TRIPS),
+    ("patchTripBooking", Reaches::TRIPS),
+    ("deleteTripBooking", Reaches::TRIPS),
+    ("listTripExpenses", Reaches::TRIPS),
+    ("createTripExpense", Reaches::TRIPS),
+    ("patchTripExpense", Reaches::TRIPS),
+    ("deleteTripExpense", Reaches::TRIPS),
+    ("getTripSettlement", Reaches::TRIPS),
+    ("listTripTasks", Reaches::TRIPS),
+    ("createTripTask", Reaches::TRIPS),
+    ("patchTripTask", Reaches::TRIPS),
+    ("deleteTripTask", Reaches::TRIPS),
+    ("listTripPackingItems", Reaches::TRIPS),
+    ("createTripPackingItem", Reaches::TRIPS),
+    ("patchTripPackingItem", Reaches::TRIPS),
+    ("deleteTripPackingItem", Reaches::TRIPS),
+    ("listTripContacts", Reaches::TRIPS),
+    ("createTripContact", Reaches::TRIPS),
+    ("patchTripContact", Reaches::TRIPS),
+    ("deleteTripContact", Reaches::TRIPS),
+    ("parseTripLocation", Reaches::TRIPS),
+    ("searchTripPlaces", Reaches::TRIPS),
+    ("computeTripRoute", Reaches::TRIPS),
+    ("getTripStaticMap", Reaches::TRIPS),
+    ("exportTripGpx", Reaches::TRIPS),
+    ("exportTripGeoJson", Reaches::TRIPS),
+    ("exportTripIcs", Reaches::TRIPS),
     // What names a card, page or unit from a body.
-    ("getReferencesTo", Reaches::LINKED),
+    ("getReferencesTo", Reaches::WITH_BLOCKS),
     // What the holder of a read token reads.
     ("getSharedContainer", Reaches::LINKED),
     ("getSharedBlocks", Reaches::BOARDS),
@@ -242,10 +306,11 @@ const REACHED: &[(&str, Reaches)] = &[
     ("getSharedPage", Reaches::WIKIS),
     ("getSharedUnitTree", Reaches::COURSES),
     ("getSharedUnit", Reaches::COURSES),
+    ("getSharedTrip", Reaches::TRIPS),
 ];
 
 /// The parameters of a path that name a container or something that is of one.
-const NAMING: [&str; 17] = [
+const NAMING: [&str; 25] = [
     "{diaryId}",
     "{entryId}",
     "{courseId}",
@@ -254,6 +319,14 @@ const NAMING: [&str; 17] = [
     "{examId}",
     "{reviewId}",
     "{noteId}",
+    "{tripId}",
+    "{travelerId}",
+    "{stopId}",
+    "{itemId}",
+    "{bookingId}",
+    "{expenseId}",
+    "{taskId}",
+    "{contactId}",
     "{containerId}",
     "{boardId}",
     "{wikiId}",
@@ -264,6 +337,33 @@ const NAMING: [&str; 17] = [
     "{uploadId}",
     "{fileId}",
 ];
+
+#[derive(Debug, Clone)]
+struct TripIds {
+    traveler: String,
+    stop: String,
+    wishlist: String,
+    booking: String,
+    expense: String,
+    task: String,
+    packing: String,
+    contact: String,
+}
+
+impl TripIds {
+    fn unknown() -> Self {
+        Self {
+            traveler: UNKNOWN_ID.to_owned(),
+            stop: UNKNOWN_ID.to_owned(),
+            wishlist: UNKNOWN_ID.to_owned(),
+            booking: UNKNOWN_ID.to_owned(),
+            expense: UNKNOWN_ID.to_owned(),
+            task: UNKNOWN_ID.to_owned(),
+            packing: UNKNOWN_ID.to_owned(),
+            contact: UNKNOWN_ID.to_owned(),
+        }
+    }
+}
 
 /// A board or a wiki of the first user with one of everything a path names; or nothing
 /// at all, under identifiers of nothing.
@@ -276,6 +376,9 @@ struct Things {
     block: String,
     /// A view of the board (otherwise an unknown identifier).
     view: String,
+    /// An intake form of the board, which takes no cards (otherwise an unknown
+    /// identifier).
+    form: String,
     /// An attachment of the board's card (otherwise an unknown identifier).
     attachment: String,
     /// A comment on the card; on the page.
@@ -288,6 +391,8 @@ struct Things {
     review: String,
     /// A note on a course unit; `UNKNOWN_ID` for other kinds.
     note: String,
+    /// Trip fixtures; `UNKNOWN_ID` for other kinds.
+    trip: TripIds,
     file: String,
     upload: String,
     /// The read token of the container, which is shared.
@@ -305,12 +410,14 @@ impl Things {
             container: UNKNOWN_ID.to_owned(),
             block: UNKNOWN_ID.to_owned(),
             view: UNKNOWN_ID.to_owned(),
+            form: UNKNOWN_ID.to_owned(),
             attachment: UNKNOWN_ID.to_owned(),
             comment: UNKNOWN_ID.to_owned(),
             meeting: UNKNOWN_ID.to_owned(),
             exam: UNKNOWN_ID.to_owned(),
             review: UNKNOWN_ID.to_owned(),
             note: UNKNOWN_ID.to_owned(),
+            trip: TripIds::unknown(),
             file: "missing-file".to_owned(),
             upload: "missing-upload".to_owned(),
             token: "no-token".to_owned(),
@@ -369,6 +476,7 @@ impl World {
         let made_at = match kind {
             ContainerKind::Wiki => format!("{ROOT_WS}/wikis"),
             ContainerKind::Course => format!("{ROOT_WS}/courses"),
+            ContainerKind::Trip => format!("{ROOT_WS}/trips"),
             _ => format!("{ROOT_WS}/boards"),
         };
         let made = client
@@ -376,14 +484,101 @@ impl World {
             .await;
         made.check_done();
         let container = text(&made.value(), "id");
+        let (file, upload, token) = self.seed_container_common(&container, kind).await;
+        let (block, view, comment) = match kind {
+            ContainerKind::Wiki => {
+                let (b, c) = self.wiki_page_with_a_comment(&container).await;
+                (b, UNKNOWN_ID.to_owned(), c)
+            }
+            ContainerKind::Course => {
+                let (b, c) = self.course_unit_with_a_comment(&container).await;
+                (b, UNKNOWN_ID.to_owned(), c)
+            }
+            ContainerKind::Trip => (
+                UNKNOWN_ID.to_owned(),
+                UNKNOWN_ID.to_owned(),
+                UNKNOWN_ID.to_owned(),
+            ),
+            _ => self.card_with_a_comment(&container).await,
+        };
+        let form = if view == UNKNOWN_ID {
+            UNKNOWN_ID.to_owned()
+        } else {
+            let made = client
+                .post(
+                    &format!("{ROOT_WS}/boards/{container}/forms"),
+                    &json!({"title": "Ask", "enabled": false}),
+                )
+                .await;
+            made.check_done();
+            text(&made.value(), "id")
+        };
+        let attachment = if view == UNKNOWN_ID {
+            UNKNOWN_ID.to_owned()
+        } else {
+            let attached = client
+                .post(
+                    &format!("{ROOT_WS}/boards/{container}/cards/{block}/attachments"),
+                    &json!({"fileId": file}),
+                )
+                .await;
+            attached.check_done();
+            text(&attached.value(), "id")
+        };
+        let (meeting, exam, review, note) = if kind == ContainerKind::Course {
+            let (m, e) = self.course_meeting_and_exam(&container).await;
+            let (r, n) = self.course_review_and_note(&container, &block).await;
+            (m, e, r, n)
+        } else {
+            (
+                UNKNOWN_ID.to_owned(),
+                UNKNOWN_ID.to_owned(),
+                UNKNOWN_ID.to_owned(),
+                UNKNOWN_ID.to_owned(),
+            )
+        };
+        let trip = if kind == ContainerKind::Trip {
+            self.trip_fixtures(&container).await
+        } else {
+            TripIds::unknown()
+        };
+        Things {
+            workspace: ROOT_WORKSPACE_ID.to_owned(),
+            container,
+            block,
+            view,
+            form,
+            attachment,
+            comment,
+            meeting,
+            exam,
+            review,
+            note,
+            trip,
+            file,
+            upload,
+            token,
+        }
+    }
+
+    async fn seed_container_common(
+        &self,
+        container: &str,
+        kind: ContainerKind,
+    ) -> (String, String, String) {
+        let client = &self.ts.client;
         let at = format!("{ROOT_WS}/containers/{container}");
         let member = json!({"containerId": container, "userId": self.other, "role": "editor"});
         client
             .post(&format!("{at}/members"), &member)
             .await
             .check_done();
-        let on_team = format!("{at}/teams/{}", self.team);
-        let assigned = client.put(&on_team, &json!({"role": "viewer"})).await;
+        let assigned = client
+            .put(
+                &format!("{at}/teams/{}", self.team),
+                &json!({"role": "viewer"}),
+            )
+            .await;
         assert!(assigned.status.is_success(), "{}", assigned.text());
         let file = Part::bytes(b"kept".to_vec()).file_name("kept.txt");
         let uploaded = Client::send(
@@ -410,55 +605,66 @@ impl World {
         } else {
             "no-token".to_owned()
         };
-        let (block, view, comment) = match kind {
-            ContainerKind::Wiki => {
-                let (b, c) = self.wiki_page_with_a_comment(&container).await;
-                (b, UNKNOWN_ID.to_owned(), c)
-            }
-            ContainerKind::Course => {
-                let (b, c) = self.course_unit_with_a_comment(&container).await;
-                (b, UNKNOWN_ID.to_owned(), c)
-            }
-            _ => self.card_with_a_comment(&container).await,
-        };
-        let attachment = if view == UNKNOWN_ID {
-            UNKNOWN_ID.to_owned()
-        } else {
-            let attached = client
-                .post(
-                    &format!("{ROOT_WS}/boards/{container}/cards/{block}/attachments"),
-                    &json!({"fileId": text(&uploaded.value(), "fileId")}),
-                )
-                .await;
-            attached.check_done();
-            text(&attached.value(), "id")
-        };
-        let (meeting, exam, review, note) = if kind == ContainerKind::Course {
-            let (m, e) = self.course_meeting_and_exam(&container).await;
-            let (r, n) = self.course_review_and_note(&container, &block).await;
-            (m, e, r, n)
-        } else {
-            (
-                UNKNOWN_ID.to_owned(),
-                UNKNOWN_ID.to_owned(),
-                UNKNOWN_ID.to_owned(),
-                UNKNOWN_ID.to_owned(),
-            )
-        };
-        Things {
-            workspace: ROOT_WORKSPACE_ID.to_owned(),
-            container,
-            block,
-            view,
-            attachment,
-            comment,
-            meeting,
-            exam,
-            review,
-            note,
-            file: text(&uploaded.value(), "fileId"),
-            upload: text(&opened.value(), "uploadId"),
+        (
+            text(&uploaded.value(), "fileId"),
+            text(&opened.value(), "uploadId"),
             token,
+        )
+    }
+
+    async fn trip_fixtures(&self, trip: &str) -> TripIds {
+        let client = &self.ts.client;
+        let base = format!("{ROOT_WS}/trips/{trip}");
+        let post = async |suffix: &str, body: Value| -> String {
+            let res = client.post(&format!("{base}/{suffix}"), &body).await;
+            res.check_done();
+            text(&res.value(), "id")
+        };
+        let traveler = post("travelers", json!({"name": "Alex"})).await;
+        let stop = post(
+            "stops",
+            json!({
+                "dayDate": "2026-07-10",
+                "title": "Trailhead",
+                "arriveTime": "09:00",
+                "departTime": "10:00",
+                "lat": 36.1069,
+                "lng": -112.1129
+            }),
+        )
+        .await;
+        let wishlist = post("wishlist", json!({"title": "Cafe"})).await;
+        let booking = post(
+            "bookings",
+            json!({"bookingKind": "lodging", "provider": "Lodge"}),
+        )
+        .await;
+        let expense = post(
+            "expenses",
+            json!({
+                "expenseDate": "2026-07-10",
+                "title": "Lunch",
+                "amountMinor": 2500,
+                "currency": "USD"
+            }),
+        )
+        .await;
+        let task = post("tasks", json!({"title": "Passport"})).await;
+        let packing = post("packing", json!({"title": "Jacket"})).await;
+        let contact = post(
+            "contacts",
+            json!({"name": "Ranger", "phone": "+1-555-0100"}),
+        )
+        .await;
+        TripIds {
+            traveler,
+            stop,
+            wishlist,
+            booking,
+            expense,
+            task,
+            packing,
+            contact,
         }
     }
 
@@ -686,11 +892,28 @@ impl World {
             .replace("{examId}", &things.exam)
             .replace("{reviewId}", &things.review)
             .replace("{noteId}", &things.note)
+            .replace("{tripId}", &things.container)
+            .replace("{travelerId}", &things.trip.traveler)
+            .replace("{stopId}", &things.trip.stop)
+            .replace("{dayDate}", "2026-07-10")
+            .replace(
+                "{itemId}",
+                if template.contains("/packing/") {
+                    &things.trip.packing
+                } else {
+                    &things.trip.wishlist
+                },
+            )
+            .replace("{bookingId}", &things.trip.booking)
+            .replace("{expenseId}", &things.trip.expense)
+            .replace("{taskId}", &things.trip.task)
+            .replace("{contactId}", &things.trip.contact)
             .replace("{monthDay}", "11-21")
             .replace("{boardId}", &things.container)
             .replace("{wikiId}", &things.container)
             .replace("{cardId}", block)
             .replace("{viewId}", &things.view)
+            .replace("{formId}", &things.form)
             .replace("{attachmentId}", &things.attachment)
             .replace("{blockId}", block)
             .replace("{pageId}", block)
@@ -716,6 +939,8 @@ impl World {
             )
             .replace("{partNumber}", "1")
             .replace("{version}", "1")
+            .replace("{fromVersion}", "1")
+            .replace("{toVersion}", "1")
             // The board's card is its first.
             .replace("{number}", "1")
             .replace("{leaseId}", "no-lease")
@@ -740,6 +965,15 @@ impl World {
                 let file = Part::bytes(b"more".to_vec()).file_name("more.txt");
                 request.multipart(Form::new().part("file", file))
             }
+            "importPage" => {
+                let docx = fvoci_server::file_text::fixtures::build_simple_docx(&["kind test"]);
+                let file = Part::bytes(docx).file_name("kind.docx");
+                request.multipart(Form::new().part("file", file))
+            }
+            "importSpreadsheetCards" => {
+                let file = Part::bytes(b"Title\nkind test\n".to_vec()).file_name("kind.csv");
+                request.multipart(Form::new().part("file", file))
+            }
             "putUploadPart" => request.body(b"part".to_vec()),
             _ => request.json(&self.body(operation, things)),
         })
@@ -749,7 +983,8 @@ impl World {
     /// The body an operation is sent with: one it takes.
     fn body(&self, operation: &str, things: &Things) -> Value {
         match operation {
-            "patchContainer" | "patchCard" | "patchPage" | "patchUnit" | "patchBoardView" => {
+            "patchContainer" | "patchCard" | "patchPage" | "patchUnit" | "patchBoardView"
+            | "updateBoardForm" => {
                 json!({"title": "changed"})
             }
             "createUnit" => json!({"title": "another unit"}),
@@ -788,6 +1023,7 @@ impl World {
             "reorderCardProperties" => json!([]),
             "createCard" => json!({"title": "another card"}),
             "createBoardView" => json!({"title": "Board view"}),
+            "createBoardForm" => json!({"title": "Ask", "enabled": false}),
             "moveBoardView" => json!({"after": null}),
             "batchPatchCards" => json!({"cardIds": [things.block], "updatedProperties": {}}),
             "revertCards" => json!({"cards": [{"cardId": things.block}]}),
@@ -803,6 +1039,40 @@ impl World {
             "patchCardComment" | "patchPageComment" | "patchUnitComment" => {
                 json!({"body": said(), "readAt": 1})
             }
+            "putTripSettings" => {
+                json!({"homeCurrency": "KRW", "defaultTripCurrency": "USD"})
+            }
+            "createTripTraveler" => json!({"name": "Sam"}),
+            "patchTripTraveler" => json!({"name": "Alex Updated"}),
+            "createTripStop" => json!({"dayDate": "2026-07-10", "title": "Viewpoint"}),
+            "patchTripStop" => json!({"title": "Trailhead Updated"}),
+            "shiftTripDay" => json!({"fromStopId": things.trip.stop, "deltaMinutes": 15}),
+            "demoteTripStop" => json!({"category": "attraction"}),
+            "createTripWishlistItem" => json!({"title": "Backup Museum"}),
+            "patchTripWishlistItem" => json!({"title": "Cafe Updated"}),
+            "promoteTripWishlistItem" => json!({"dayDate": "2026-07-11"}),
+            "createTripBooking" => json!({"bookingKind": "lodging", "provider": "Cabin"}),
+            "patchTripBooking" => json!({"provider": "Lodge Updated"}),
+            "createTripExpense" => json!({
+                "expenseDate": "2026-07-10",
+                "title": "Coffee",
+                "amountMinor": 600,
+                "currency": "USD"
+            }),
+            "patchTripExpense" => json!({"title": "Lunch Updated"}),
+            "createTripTask" => json!({"title": "Visa"}),
+            "patchTripTask" => json!({"done": true}),
+            "createTripPackingItem" => json!({"title": "Sunscreen"}),
+            "patchTripPackingItem" => json!({"packed": true}),
+            "createTripContact" => json!({"name": "Clinic", "phone": "+1-555-0199"}),
+            "patchTripContact" => json!({"name": "Ranger Updated"}),
+            "parseTripLocation" => json!({"text": "36.1069, -112.1129"}),
+            "searchTripPlaces" => json!({"query": "Grand Canyon"}),
+            "computeTripRoute" => json!({
+                "origin": {"lat": 36.1069, "lng": -112.1129},
+                "destination": {"lat": 36.2, "lng": -112.2},
+                "transitMode": "drive"
+            }),
             _ => json!({}),
         }
     }
@@ -888,18 +1158,23 @@ async fn every_operation_reaches_the_kinds_of_its_row_and_answers_for_the_other_
         let Some((_, reaches)) = REACHED.iter().find(|(name, _)| *name == operation) else {
             continue;
         };
-        let (board, wiki, course) = (
+        let (board, wiki, course, trip) = (
             world.make(ContainerKind::Board).await,
             world.make(ContainerKind::Wiki).await,
             world.make(ContainerKind::Course).await,
+            world.make(ContainerKind::Trip).await,
         );
-        for things in [&board, &wiki, &course] {
+        for things in [&board, &wiki, &course, &trip] {
             world.prepare(&operation, things).await;
         }
         let ask = async |things: &Things| world.ask(&method, &template, &operation, things).await;
         let nothing = ask(&Things::nothing()).await;
-        let (of_board, of_wiki, of_course) =
-            (ask(&board).await, ask(&wiki).await, ask(&course).await);
+        let (of_board, of_wiki, of_course, of_trip) = (
+            ask(&board).await,
+            ask(&wiki).await,
+            ask(&course).await,
+            ask(&trip).await,
+        );
         let matches_row = |kind: ContainerKind, answer: &ApiResponse| {
             if reaches.holds(kind) {
                 answer.problem() != nothing.problem()
@@ -909,19 +1184,21 @@ async fn every_operation_reaches_the_kinds_of_its_row_and_answers_for_the_other_
         };
         let right = matches_row(ContainerKind::Board, &of_board)
             && matches_row(ContainerKind::Wiki, &of_wiki)
-            && matches_row(ContainerKind::Course, &of_course);
+            && matches_row(ContainerKind::Course, &of_course)
+            && matches_row(ContainerKind::Trip, &of_trip);
         // A user has only so many uploads open at once.
-        for things in [&board, &wiki, &course] {
+        for things in [&board, &wiki, &course, &trip] {
             let upload = format!("{ROOT_WS}/uploads/{}", things.upload);
             drop(world.ts.client.delete(&upload).await);
         }
         if !right {
             wrong.push(format!(
                 "{operation} ({method} {template}) reaches {reaches:?}: board={:?}, wiki={:?}, \
-                 course={:?}, nothing={:?}",
+                 course={:?}, trip={:?}, nothing={:?}",
                 of_board.problem(),
                 of_wiki.problem(),
                 of_course.problem(),
+                of_trip.problem(),
                 nothing.problem()
             ));
         }
@@ -1176,12 +1453,13 @@ async fn what_names_a_diary_in_a_body_is_refused() {
     world.ts.teardown().await;
 }
 
-/// The AI assistant is asked about a card of a board and a page of a wiki alone. In the
-/// user's own space, which has no assistant, a card and a page are refused for that
-/// (`ai_disabled`), while a diary, its entry, a course and its unit, named in the body
-/// as they are or crossed with the card, are not there as nothing is not: before the
-/// settings are looked at. In the organization's workspace a card and a page are
-/// answered, and a unit of a course is not there. The provider is sent the two alone.
+/// The AI assistant is asked about a card of a board, a page of a wiki, and a unit of a
+/// course alone. In the user's own space, which has no assistant, a card, a page, and a
+/// unit are refused for that (`ai_disabled`), while a chapter, a diary, its entry, and
+/// cross-container pairings are not there as nothing is not: before the settings are
+/// looked at. In the organization's workspace a card, a page, and a unit are answered,
+/// while a chapter of a course, a diary, and crossed blocks are not there. The provider
+/// is sent the three alone.
 #[tokio::test]
 async fn the_assistant_reaches_a_card_and_a_page_and_nothing_of_a_diary() {
     use crate::ai::{Place, a_card, a_page, assist, set};
@@ -1193,6 +1471,14 @@ async fn the_assistant_reaches_a_card_and_a_page_and_nothing_of_a_diary() {
     let own = world.own.clone();
     let ws = format!("/w/{own}");
     let [board, wiki, diary, course] = make_in_own_space(&world, &own).await;
+    let own_chapter = client
+        .post(
+            &format!("{ws}/courses/{}/units", course.container),
+            &json!({"title": "a chapter", "kind": "chapter"}),
+        )
+        .await;
+    own_chapter.check_done();
+    let own_chapter_id = text(&own_chapter.value(), "id");
     let ask = async |ws: &str, container: &str, block: &str| {
         let place = Place {
             ws: ws.to_owned(),
@@ -1203,20 +1489,21 @@ async fn the_assistant_reaches_a_card_and_a_page_and_nothing_of_a_diary() {
     };
     let nothing = ask(&ws, UNKNOWN_ID, UNKNOWN_ID).await;
     nothing.check_not_found();
-    for things in [&board, &wiki] {
+    for things in [&board, &wiki, &course] {
         let refused = ask(&ws, &things.container, &things.block).await;
         refused.check_forbidden();
         assert_eq!(refused.error_reason(), "ai_disabled");
     }
-    for things in [&diary, &course] {
-        for (container, block) in [
-            (&things.container, &things.block),
-            (&things.container, &board.block),
-            (&board.container, &things.block),
-        ] {
-            let answer = ask(&ws, container, block).await;
-            assert_eq!(answer.problem(), nothing.problem(), "{container} {block}");
-        }
+    for (container, block) in [
+        (&diary.container, &diary.block),
+        (&diary.container, &board.block),
+        (&board.container, &diary.block),
+        (&course.container, &own_chapter_id),
+        (&course.container, &board.block),
+        (&board.container, &course.block),
+    ] {
+        let answer = ask(&ws, container, block).await;
+        assert_eq!(answer.problem(), nothing.problem(), "{container} {block}");
     }
 
     let card = a_card(client, ROOT_WS).await;
@@ -1238,19 +1525,36 @@ async fn the_assistant_reaches_a_card_and_a_page_and_nothing_of_a_diary() {
         )
         .await;
     unit.check_done();
+    let unit_id = text(&unit.value(), "id");
+    let unit_place = Place {
+        ws: ROOT_WS.to_owned(),
+        container: course_id.clone(),
+        block: unit_id.clone(),
+    };
+    assist(client, &unit_place, "summarize").await.check_ok();
+    let chapter = client
+        .post(
+            &format!("{ROOT_WS}/courses/{course_id}/units"),
+            &json!({"title": "a chapter", "kind": "chapter"}),
+        )
+        .await;
+    chapter.check_done();
+    let chapter_id = text(&chapter.value(), "id");
     let in_org = ask(ROOT_WS, UNKNOWN_ID, UNKNOWN_ID).await;
     for (container, block) in [
-        (course_id.as_str(), text(&unit.value(), "id")),
-        (diary.container.as_str(), diary.block.clone()),
-        (card.container.as_str(), diary.block.clone()),
+        (course_id.as_str(), chapter_id.as_str()),
+        (diary.container.as_str(), diary.block.as_str()),
+        (card.container.as_str(), unit_id.as_str()),
+        (course_id.as_str(), card.block.as_str()),
+        (card.container.as_str(), diary.block.as_str()),
     ] {
-        let answer = ask(ROOT_WS, container, &block).await;
+        let answer = ask(ROOT_WS, container, block).await;
         assert_eq!(answer.problem(), in_org.problem(), "{container} {block}");
     }
     assert_eq!(
         fake.count(),
-        2,
-        "the card and the page were sent, and nothing else"
+        3,
+        "the card, the page, and the course unit were sent, and nothing else"
     );
     world.ts.teardown().await;
     fake.stop();
@@ -1318,6 +1622,23 @@ fn ids(listed: &ApiResponse) -> Vec<String> {
 
 /// The lists of boards and the search are of one kind each; the trash of boards and the
 /// archive of the workspace hold both, and the trash says of each which it is.
+/// A trip in the root workspace, whose own archive and Markdown are refused: a trip has
+/// no archive.
+async fn make_a_trip_without_archive(world: &World) {
+    let client = &world.ts.client;
+    let trip = world.make(ContainerKind::Trip).await;
+    let trip_at = format!("{ROOT_WS}/containers/{}", trip.container);
+    for export in ["archive", "markdown"] {
+        let refused = client.get(&format!("{trip_at}/{export}/export")).await;
+        assert_eq!(
+            refused.status,
+            reqwest::StatusCode::BAD_REQUEST,
+            "{export}: {}",
+            refused.text()
+        );
+    }
+}
+
 #[tokio::test]
 async fn every_list_is_of_its_kinds() {
     let world = World::start().await;
@@ -1351,6 +1672,8 @@ async fn every_list_is_of_its_kinds() {
         .get(&format!("{ROOT_WS}/boards/search?q=findable"))
         .await;
     assert_eq!(ids(&found), the_board, "the search is for boards");
+    // A trip has no archive: the workspace's is without it.
+    make_a_trip_without_archive(&world).await;
     let exported = client.get(&format!("{ROOT_WS}/archive/export")).await;
     exported.check_done();
     let archive = zip::ZipArchive::new(std::io::Cursor::new(exported.body))
@@ -1365,7 +1688,10 @@ async fn every_list_is_of_its_kinds() {
         wiki.container.clone(),
         course.container.clone(),
     ]);
-    assert_eq!(boards_in, all, "the export is of boards, wikis and courses");
+    assert_eq!(
+        boards_in, all,
+        "the export is of boards, wikis and courses, no trip"
+    );
 
     for things in [&board, &wiki, &course] {
         let at = format!("{ROOT_WS}/containers/{}", things.container);
@@ -1512,7 +1838,7 @@ async fn assert_course_subscriptions(world: &World, course_id: &str, unit_id: &s
 }
 
 async fn assert_board_creation_refuses_other_kinds(client: &Client) {
-    for non_board in ["wiki", "course"] {
+    for non_board in ["wiki", "course", "trip"] {
         let one = client
             .post(
                 &format!("{ROOT_WS}/boards"),

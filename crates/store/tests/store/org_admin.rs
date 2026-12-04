@@ -8,8 +8,8 @@ use fvoci_model::{
     OrgRole, Workspace, WorkspaceRole, new_id,
 };
 use fvoci_store::{
-    AuditEntry, AuditPlace, DbType, Joining, LooseState, OrgRoleChange, Paging, Purged, Standing,
-    Store, StoreError, Taken, Tenant, WorkspaceTrashing,
+    AuditEntry, AuditPlace, Joining, LooseState, OrgRoleChange, Paging, Purged, Standing, Store,
+    StoreError, Taken, Tenant, WorkspaceTrashing,
 };
 
 use crate::common::{self, TestStore};
@@ -759,10 +759,6 @@ async fn the_instance_and_the_organization_keep_one_administration() {
 /// administering it stops administering the instance.
 #[tokio::test]
 async fn the_instance_is_administered_through_its_own_organization_only() {
-    // An SQLite database holds one organization.
-    if common::db_type() != DbType::Postgres {
-        return;
-    }
     let test = common::setup().await;
     // The only administrator of the instance, through the test's organization (the
     // oldest), and a plain member of the other.
@@ -1095,4 +1091,60 @@ async fn the_boards_of_a_workspace_that_goes_for_good_are_noted_for_the_search()
         "in the trash it is there for nobody, as it is"
     );
     assert_eq!(gone, [(fvoci_store::SearchTarget::Container, board)]);
+}
+
+/// Recording a cross-organization copy-out locks the organization row and atomically
+/// refuses with [`StoreError::CopyOutDisabled`] once an administrator disables
+/// `allow_copy_out`, writing no `ContainerCopiedOut` audit row.
+#[tokio::test]
+async fn record_container_copied_out_refuses_when_copy_out_is_disabled() {
+    let test = common::setup().await;
+    let admin = org_member(&test, "admin", OrgRole::Admin).await;
+    let workspace = named_workspace(&test, "Source", &admin).await;
+    let board = private_board(&test, &workspace, &admin).await;
+
+    test.record_container_copied_out(&admin, &board, "copied to personal space")
+        .await
+        .expect("copy-out succeeds while enabled");
+    let before = organization_records(&test).await;
+    assert_eq!(
+        before
+            .iter()
+            .filter(
+                |(action, target)| *action == AuditAction::ContainerCopiedOut && target == &board
+            )
+            .count(),
+        1
+    );
+
+    test.update_organization(
+        &fvoci_model::OrganizationPatch {
+            allow_copy_out: Some(false),
+            ..fvoci_model::OrganizationPatch::default()
+        },
+        &admin,
+    )
+    .await
+    .expect("admin disables copy-out");
+
+    let refused = test
+        .record_container_copied_out(&admin, &board, "copied after disable")
+        .await
+        .expect_err("copy-out must be refused once disabled");
+    assert!(
+        matches!(refused, StoreError::CopyOutDisabled),
+        "expected CopyOutDisabled, got {refused:?}"
+    );
+    let after = organization_records(&test).await;
+    assert_eq!(
+        after
+            .iter()
+            .filter(
+                |(action, target)| *action == AuditAction::ContainerCopiedOut && target == &board
+            )
+            .count(),
+        1,
+        "no ContainerCopiedOut row written after disable"
+    );
+    test.teardown().await;
 }

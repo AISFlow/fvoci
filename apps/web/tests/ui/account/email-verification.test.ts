@@ -39,9 +39,9 @@ describe('a registration that waits for its address', () => {
     await fireEvent.click(
       await screen.findByRole('button', { name: 'New here? Create an account' }),
     );
-    await fill(/^user name$/i, 'grace');
     await fill(/email/i, ' grace@example.test ');
     await fill(/^password$/i, 'a long password');
+    await fill(/^confirm password$/i, 'a long password');
     await fireEvent.submit(screen.getByTestId('register-form'));
 
     const heading = await screen.findByRole('heading', { name: 'Check your email' });
@@ -58,7 +58,7 @@ describe('a registration that waits for its address', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Sign up again' }));
     expect(await screen.findByTestId('register-form')).toBeInTheDocument();
     await waitFor(() => {
-      expect(screen.getByLabelText(/^user name$/i)).toHaveFocus();
+      expect(screen.getByLabelText(/email/i)).toHaveFocus();
     });
     expect(screen.getByTestId('verify-hint')).toHaveTextContent('We will mail a link');
   });
@@ -76,14 +76,14 @@ describe('a registration that waits for its address', () => {
         optionsOf: () => Promise.resolve({ registrationOpen: true }),
       },
     });
-    await fill(/user name or email/i, 'grace');
+    await fill(/^email address$/i, ' grace@example.test ');
     await fill(/^password$/i, 'a long password');
     await fireEvent.submit(screen.getByTestId('sign-in-form'));
     expect(await screen.findByRole('alert')).toHaveTextContent('Confirm your email address first');
     expect(screen.getByRole('alert')).not.toHaveTextContent('not yet');
     await fireEvent.click(screen.getByRole('button', { name: 'Send the link again' }));
     await waitFor(() => {
-      expect(onResend).toHaveBeenCalledExactlyOnceWith({ username: 'grace', email: 'grace' });
+      expect(onResend).toHaveBeenCalledExactlyOnceWith({ email: 'grace@example.test' });
     });
   });
 
@@ -107,22 +107,22 @@ describe('a registration that waits for its address', () => {
       },
     });
     await screen.findByTestId('invite-summary');
-    await fill(/^user name$/i, 'grace');
     await fill(/email/i, 'grace@example.test');
     await fill(/^password$/i, 'a long password');
+    await fill(/^confirm password$/i, 'a long password');
     await fireEvent.click(screen.getByRole('button', { name: 'Create account and join' }));
     expect(await screen.findByTestId('check-mail')).toHaveTextContent('grace@example.test');
     expect(onJoined).not.toHaveBeenCalled();
 
     // The address was mistyped: back to the form, at the address, to accept again.
-    expect(screen.getByTestId('check-mail')).toHaveTextContent('you keep your user name');
+    expect(screen.getByTestId('check-mail')).toHaveTextContent('Wrong address?');
     await fireEvent.click(screen.getByRole('button', { name: 'Sign up again' }));
     await waitFor(() => {
       expect(screen.getByLabelText(/email/i)).toHaveFocus();
     });
-    expect(screen.getByLabelText(/^user name$/i)).toHaveValue('grace');
     await fill(/email/i, 'grace@example.org');
     await fill(/^password$/i, 'a long password');
+    await fill(/^confirm password$/i, 'a long password');
     await fireEvent.click(screen.getByRole('button', { name: 'Create account and join' }));
     expect(await screen.findByTestId('check-mail')).toHaveTextContent('grace@example.org');
     expect(accept).toHaveBeenCalledTimes(2);

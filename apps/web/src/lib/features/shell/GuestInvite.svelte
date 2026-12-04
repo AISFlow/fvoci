@@ -4,12 +4,14 @@
   Where the workspace invites no guests the server refuses, and the section says so.
   Below, the guest links of it that are out (all of them for an
   administrator of the workspace, one's own otherwise), the ones mailed to
-  somebody by their address, each to be revoked. They are read when the section
-  is made and after each change; a list that cannot be read is left out.
+  somebody by their address, each to be revoked after asking. They are read
+  when the section is made and after each change; a list that cannot be read
+  is left out.
   Among the other parts of the sharing (`foldable`), it is folded until the
   board or the wiki has a guest link out.
 -->
 <script lang="ts">
+  import ConfirmDialog from '$lib/components/confirm/ConfirmDialog.svelte';
   import { nameOfWorkspace } from '$lib/components/workspace-name.ts';
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { displayDate } from '$lib/logic/format.ts';
@@ -95,6 +97,10 @@
     };
   });
 
+  /** The link whose revoking is asked about. */
+  let revoking = $state.raw<Invitation | undefined>(undefined);
+  let revokeAsked = $state(false);
+
   async function revoke(link: Invitation): Promise<void> {
     const workspaceId = workspace.info?.id;
     if (working || !workspaceId) return;
@@ -165,7 +171,7 @@
       <p class="text-sm text-muted-foreground">{words.guestHint({ workspace: workspaceName })}</p>
       <div class="flex flex-wrap items-center gap-2">
         <select
-          class="h-8 rounded-md border border-input-border bg-background px-2 text-base md:text-sm roomy:h-touch"
+          class="h-8 max-w-full min-w-0 rounded-lg border border-input-border bg-transparent pr-8 pl-2 text-base text-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none dark:bg-input/30 fine:md:text-sm roomy:min-h-touch"
           aria-label={m.share_guest_role()}
           bind:value={role}
           disabled={working}
@@ -222,7 +228,10 @@
                 size="sm"
                 class="roomy:min-h-touch"
                 disabled={working}
-                onclick={() => void revoke(link)}
+                onclick={() => {
+                  revoking = link;
+                  revokeAsked = true;
+                }}
               >
                 {m.people_link_revoke()}
               </Button>
@@ -233,3 +242,14 @@
     </div>
   {/if}
 </section>
+
+<ConfirmDialog
+  bind:open={revokeAsked}
+  title={m.people_link_revoke_title()}
+  description={m.people_link_revoke_description()}
+  confirmLabel={m.people_link_revoke()}
+  destructive
+  onConfirm={() => {
+    if (revoking) void revoke(revoking);
+  }}
+/>

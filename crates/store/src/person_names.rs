@@ -7,7 +7,7 @@
 use fvoci_model::{PersonName, PersonNameChange, User};
 
 use crate::Store;
-use crate::db::{Id, Row, Sql, Time};
+use crate::db::{Id, Row, Scope, Sql, Time};
 use crate::error::StoreError;
 use crate::users;
 
@@ -72,41 +72,49 @@ impl Store {
         user_id: &str,
         change: &PersonNameChange,
     ) -> Result<ChangedName, StoreError> {
-        self.transaction(async |scope| {
-            users::lock_user(scope, user_id)
-                .await
-                .map_err(|error| match error {
-                    StoreError::UserNotFound(_) => StoreError::not_found("user"),
-                    error => error,
-                })?;
-            let mut user = users::get_user_by_id(scope, user_id).await?;
-            let before = user.name.clone();
-            user.name.apply(change);
-            if user.name == before {
-                return Ok(ChangedName {
-                    user,
-                    changed: false,
-                });
-            }
-            let name = &user.name;
-            let mut sql = scope.sql("UPDATE users SET display_name = ");
-            sql.bind(name.shown())
-                .push_bind(", custom_name = ", &name.custom_name)
-                .push_bind(", first_name = ", &name.first_name)
-                .push_bind(", last_name = ", &name.last_name)
-                .push_bind(", latin_first_name = ", &name.latin_first_name)
-                .push_bind(", latin_last_name = ", &name.latin_last_name)
-                .push_bind(", name_shown = ", name.name_shown.as_str())
-                .push_bind(", title = ", name.title.map_or("", |title| title.as_str()))
-                .push_bind(", credentials = ", name.stored_credentials())
-                .push_bind(", updated_at = ", Time(scope.now_millis()))
-                .push_bind(" WHERE deleted_at IS NULL AND id = ", Id(user_id));
-            scope.execute(sql).await?;
-            Ok(ChangedName {
-                user: users::get_user_by_id(scope, user_id).await?,
-                changed: true,
-            })
-        })
-        .await
+        self.transaction(async |scope| change_in(scope, user_id, change).await)
+            .await
     }
+}
+
+/// The work of [`Store::change_person_name`], in the scope's transaction: the user's row
+/// held, then changed if `change` changes the name.
+pub(crate) async fn change_in(
+    scope: &mut Scope<'_>,
+    user_id: &str,
+    change: &PersonNameChange,
+) -> Result<ChangedName, StoreError> {
+    users::lock_user(scope, user_id)
+        .await
+        .map_err(|error| match error {
+            StoreError::UserNotFound(_) => StoreError::not_found("user"),
+            error => error,
+        })?;
+    let mut user = users::get_user_by_id(scope, user_id).await?;
+    let before = user.name.clone();
+    user.name.apply(change);
+    if user.name == before {
+        return Ok(ChangedName {
+            user,
+            changed: false,
+        });
+    }
+    let name = &user.name;
+    let mut sql = scope.sql("UPDATE users SET display_name = ");
+    sql.bind(name.shown())
+        .push_bind(", custom_name = ", &name.custom_name)
+        .push_bind(", first_name = ", &name.first_name)
+        .push_bind(", last_name = ", &name.last_name)
+        .push_bind(", latin_first_name = ", &name.latin_first_name)
+        .push_bind(", latin_last_name = ", &name.latin_last_name)
+        .push_bind(", name_shown = ", name.name_shown.as_str())
+        .push_bind(", title = ", name.title.map_or("", |title| title.as_str()))
+        .push_bind(", credentials = ", name.stored_credentials())
+        .push_bind(", updated_at = ", Time(scope.now_millis()))
+        .push_bind(" WHERE deleted_at IS NULL AND id = ", Id(user_id));
+    scope.execute(sql).await?;
+    Ok(ChangedName {
+        user: users::get_user_by_id(scope, user_id).await?,
+        changed: true,
+    })
 }

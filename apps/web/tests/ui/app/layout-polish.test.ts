@@ -104,6 +104,7 @@ describe('TopBar container tools registry and narrow folding', () => {
       'add-meeting',
       'add-exam',
       'edit-course',
+      'print',
       'delete-course',
     ]);
 
@@ -119,23 +120,42 @@ describe('TopBar container tools registry and narrow folding', () => {
         title: 'Handbook',
         canEdit: true,
         canManage: true,
+        workspace: made.workspace,
+        containerId: 'wiki-1',
         onShare,
         onTrash,
         onEdit,
         onDelete,
       }),
     ).map((a) => a.id);
-    expect(wikiNarrowIds).toEqual(['share', 'page-trash', 'edit-wiki', 'delete-wiki']);
+    expect(wikiNarrowIds).toEqual([
+      'share',
+      'page-trash',
+      'edit-wiki',
+      'export',
+      'export-markdown',
+      'print',
+      'delete-wiki',
+    ]);
 
     const diaryNarrowIds = narrowContainerActions(
       diaryBarTools({
         title: 'My Diary',
+        workspace: made.workspace,
+        containerId: 'diary-1',
         onRename: vi.fn(),
         onTrash,
         onDelete,
       }),
     ).map((a) => a.id);
-    expect(diaryNarrowIds).toEqual(['rename', 'trash', 'delete']);
+    expect(diaryNarrowIds).toEqual([
+      'rename',
+      'trash',
+      'export',
+      'export-markdown',
+      'print',
+      'delete',
+    ]);
 
     // Rendered `bar-menu` invokes folded narrow actions for Course, Wiki, and Diary.
     const unregisterCourse2 = registerContainerBarTools(made.workspace, course.id, () =>

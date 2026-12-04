@@ -40,6 +40,107 @@ export interface Gesture {
   entries: Entry[];
   /** The history it was begun in (`clear` begins another). */
   history: number;
+  /** Set when an aborted multi-write gesture discards its steps. */
+  aborted?: boolean;
+}
+
+let groupCounter = 0;
+
+export function nextGroupId(): string {
+  groupCounter += 1;
+  return `group-${groupCounter}`;
+}
+
+export function latestGestureStep(gesture: Gesture | undefined): Step | undefined {
+  return gesture?.entries.at(-1)?.steps.at(-1);
+}
+
+export function hasGestureStep(gesture: Gesture | undefined, step: Step): boolean {
+  return gesture?.entries.some((entry) => entry.steps.includes(step)) ?? false;
+}
+
+export function toStepSet(steps: readonly Step[]): ReadonlySet<Step> {
+  return new Set(steps);
+}
+
+export function placeAbortedStep(gesture: Gesture, groupId: string | undefined, step: Step): Entry {
+  const ignored = detached(groupId);
+  ignored.steps.push(step);
+  gesture.entries.push(ignored);
+  return ignored;
+}
+
+export function abortGesture(
+  gesture: Gesture | undefined,
+  forget: (entry: Entry) => void,
+): boolean {
+  if (!gesture) return false;
+  gesture.aborted = true;
+  gesture.entry = undefined;
+  let hadSteps = false;
+  for (const entry of gesture.entries.splice(0)) {
+    if (entry.steps.length > 0) hadSteps = true;
+    entry.steps = [];
+    entry.gesture = undefined;
+    forget(entry);
+  }
+  return hadSteps;
+}
+
+export function pruneGestureSteps(
+  gesture: Gesture | undefined,
+  steps: ReadonlySet<Step>,
+  forget: (entry: Entry) => void,
+): boolean {
+  if (!gesture || steps.size === 0) return false;
+  let removed = false;
+  const kept: Entry[] = [];
+  for (const entry of gesture.entries) {
+    const before = entry.steps.length;
+    if (before > 0) {
+      entry.steps = entry.steps.filter((step) => !steps.has(step));
+      if (entry.steps.length < before) removed = true;
+    }
+    if (entry.steps.length === 0) {
+      entry.gesture = undefined;
+      forget(entry);
+    } else {
+      kept.push(entry);
+    }
+  }
+  gesture.entries = kept;
+  if (gesture.entry && !kept.includes(gesture.entry)) {
+    gesture.entry = kept.at(-1);
+  }
+  return removed;
+}
+
+export function finishGesture(record: Gesture, forget: (entry: Entry) => void): void {
+  for (const entry of record.entries) {
+    if (record.aborted) entry.steps = [];
+    entry.gesture = undefined;
+    forget(entry);
+  }
+}
+
+export async function runWithoutHistory<T>(
+  gestures: Map<string, Gesture>,
+  history: number,
+  fn: (groupId: string) => Promise<T>,
+): Promise<T> {
+  const groupId = nextGroupId();
+  gestures.set(groupId, {
+    over: Promise.resolve(),
+    entry: undefined,
+    entries: [],
+    history,
+    aborted: true,
+  });
+  try {
+    return await fn(groupId);
+  } finally {
+    gestures.delete(groupId);
+  }
 }
 
 export type Action = 'undo' | 'redo';
@@ -174,5 +275,32 @@ export function deferred(): { promise: Promise<void>; resolve: () => void } {
 export async function settled(entry: Entry): Promise<void> {
   while (entry.gesture || entry.making.size > 0 || entry.carrying) {
     await Promise.allSettled([entry.gesture?.over, entry.carrying, ...entry.making]);
+  }
+}
+
+export async function carryOutSteps(
+  entry: Entry,
+  action: Action,
+  onFailed: (done: number) => void,
+): Promise<void> {
+  const { steps } = entry;
+  if (action === 'undo') {
+    for (const [at, step] of [...steps.entries()].reverse()) {
+      try {
+        await step.undo(step.value);
+      } catch (error) {
+        onFailed(at + 1);
+        throw error;
+      }
+    }
+    return;
+  }
+  for (const [at, step] of steps.entries()) {
+    try {
+      step.value = await step.redo();
+    } catch (error) {
+      onFailed(at);
+      throw error;
+    }
   }
 }

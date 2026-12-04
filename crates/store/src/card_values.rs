@@ -24,7 +24,7 @@ use crate::db::{Id, Scope, SqlFragment};
 use crate::error::StoreError;
 
 /// How many identifiers one query of [`types_on_board`] asks for, twice (live and in the
-/// trash): within what either database binds in one statement.
+/// trash): within what PostgreSQL binds in one statement.
 const LOOKUP_CHUNK: usize = 500;
 
 /// The cards a relation value of a written block names that it did not name before:
@@ -79,6 +79,37 @@ pub(crate) async fn check_written(
         return Ok(Vec::new());
     }
     collect_written_relations(block, &written, before, &board.card_properties)
+}
+
+/// Checks the property values of `card`, a new card that is no view, against
+/// `definitions`, the properties of its board as it is held: as [`check_written`] checks
+/// those of a new block, without reading the board again. Returns what its relation
+/// values name, to be asked for once the write is stored.
+///
+/// # Errors
+///
+/// Returns [`StoreError::InvalidBlock`] for the first value that is refused.
+pub(crate) fn check_new_card(
+    card: &mut Block,
+    definitions: &[CardPropertyDefinition],
+) -> Result<Vec<NamedCards>, StoreError> {
+    let Some(values) = card.card_values() else {
+        return Ok(Vec::new());
+    };
+    validate_card_property_kinds(values, definitions).map_err(|error| {
+        StoreError::InvalidBlock {
+            id: card.id.clone(),
+            source: error.into(),
+        }
+    })?;
+    let relations = relation_property_ids(definitions);
+    if card.block_type != BlockType::Card
+        || !values.keys().any(|id| relations.contains(id.as_str()))
+    {
+        return Ok(Vec::new());
+    }
+    let written = values.clone();
+    collect_written_relations(card, &written, None, definitions)
 }
 
 async fn check_written_view(

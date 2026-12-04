@@ -30,12 +30,12 @@ groups:
           summary: fvoci cannot send mail
           description: The way of sending refuses fvoci's keys, token or permissions, or cannot be reached; invitations and reset links wait. docker compose logs fvoci says why.
       - alert: FvociDatabaseCallsFailing
-        expr: sum by (db, access) (increase(fvoci_db_call_failures_total[5m])) > 5
+        expr: sum by (access) (increase(fvoci_db_call_failures_total[5m])) > 5
         labels:
           severity: warning
         annotations:
           summary: "{{ $value | humanize }} {{ $labels.access }} calls of the database failed in 5 minutes"
-          description: More than five calls of one database and access failed in 5 minutes; the log of fvoci says what.
+          description: More than five database calls of one access, reads or writes, failed in 5 minutes; the log of fvoci says what.
       - alert: FvociCollabWorkerStartFailing
         expr: increase(fvoci_collab_worker_starts_total{outcome="failed"}[10m]) > 0
         labels:

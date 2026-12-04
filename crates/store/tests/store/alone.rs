@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use fvoci_model::{OrgKind, OrgRole, User, WorkspaceRole, new_id};
 use fvoci_store::{
-    DbType, Founding, Joining, NewLink, OwnSpace, Proof, SIGNUP_LIFETIME_MILLIS, Signup,
-    SignupStart, Started, StartedOrganization, Store, StoreError,
+    Founding, Joining, NewLink, OwnSpace, Proof, SIGNUP_LIFETIME_MILLIS, Signup, SignupStart,
+    Started, StartedOrganization, Store, StoreError,
 };
 use tokio::sync::Barrier;
 
@@ -55,7 +55,7 @@ async fn an_account_alone_is_never_the_first_and_is_in_no_organization() {
     ]
     .into();
 
-    let refused = store.sign_up_alone(&mut account("early")).await;
+    let refused = store.sign_up_alone(&mut account("early"), None).await;
     assert!(
         matches!(refused, Err(StoreError::NoFirstUser)),
         "the first account starts the organization: {refused:?}"
@@ -77,7 +77,7 @@ async fn an_account_alone_is_never_the_first_and_is_in_no_organization() {
         .expect("the first account takes the organization");
     let mut alone = account("alone");
     let own = store
-        .sign_up_alone(&mut alone)
+        .sign_up_alone(&mut alone, None)
         .await
         .expect("an account that starts nothing");
     assert_eq!(
@@ -128,7 +128,7 @@ async fn at_once_with_the_first_account_one_alone_is_refused_or_administers_noth
     let alone = async |name: &'static str| {
         barrier.wait().await;
         let mut user = account(name);
-        match store.sign_up_alone(&mut user).await {
+        match store.sign_up_alone(&mut user, None).await {
             Ok(_) => Some(user.id),
             Err(StoreError::NoFirstUser) => None,
             Err(error) => panic!("{name}: {error}"),
@@ -220,22 +220,8 @@ async fn an_account_starts_as_many_organizations_as_the_limit() {
         .expect("the first account");
     let member = common::user(store, "member").await;
     let mut alone = account("alone");
-    let own = store.sign_up_alone(&mut alone).await.expect("alone");
+    let own = store.sign_up_alone(&mut alone, None).await.expect("alone");
     let organizations = rows(store, "organizations").await;
-
-    if common::db_type() == DbType::Sqlite {
-        // The one organization of an SQLite database is there: nobody starts another,
-        // and nothing of the try stays.
-        let refused = store.start_organization(&alone.id, "Theirs", LIMIT).await;
-        assert!(
-            matches!(refused, Err(StoreError::Database(_))),
-            "{refused:?}"
-        );
-        assert_eq!(rows(store, "organizations").await, organizations);
-        assert_eq!(listed(store, &alone.id).await.len(), 1);
-        test.teardown().await;
-        return;
-    }
 
     let nobody = store.start_organization(&new_id(), "Nobody's", LIMIT).await;
     assert!(
@@ -291,9 +277,6 @@ async fn an_account_starts_as_many_organizations_as_the_limit() {
 /// organization stays whose it is.
 #[tokio::test]
 async fn starts_at_once_keep_the_limit_and_a_maker_goes_with_their_account() {
-    if common::db_type() != DbType::Postgres {
-        return;
-    }
     let test = common::setup().await;
     let store = &test.store;
     let mut first = account("first");
@@ -302,7 +285,7 @@ async fn starts_at_once_keep_the_limit_and_a_maker_goes_with_their_account() {
         .await
         .expect("the first account");
     let mut alone = account("alone");
-    store.sign_up_alone(&mut alone).await.expect("alone");
+    store.sign_up_alone(&mut alone, None).await.expect("alone");
 
     let barrier = Arc::new(Barrier::new(4));
     let start = async |name: &'static str| {
@@ -381,10 +364,7 @@ async fn the_schema_lets_nobody_but_its_owner_into_a_space() {
         .remove(0);
     let workspace_id = common::own_workspace(&test, &owner).await;
     let connection = test.database_connection();
-    let workspace_org = match common::db_type() {
-        DbType::Postgres => ("org_id, ", format!("'{org_id}', ")),
-        DbType::Sqlite => ("", String::new()),
-    };
+    let workspace_org = ("org_id, ", format!("'{org_id}', "));
     let statements = [
         format!(
             "INSERT INTO organization_members (org_id, user_id, role, created_at) \
@@ -519,7 +499,7 @@ async fn no_invitation_names_a_space_by_any_of_its_keys() {
     for (statement, by_the_key) in &statements {
         let refused = common::try_execute_raw(&connection, statement).await;
         let error = refused.expect_err(statement).to_string();
-        let refusal = if *by_the_key && common::db_type() == DbType::Postgres {
+        let refusal = if *by_the_key {
             "foreign key"
         } else {
             "invited into the space"
@@ -625,6 +605,10 @@ fn signup(username: &str, start: SignupStart, now: i64) -> Signup {
         browser_hash: String::new(),
         created_at: now,
         expires_at: now + SIGNUP_LIFETIME_MILLIS,
+        terms_version: None,
+        privacy_version: None,
+        consented_at: None,
+        age_confirmed: false,
     }
 }
 
@@ -637,9 +621,9 @@ async fn a_registration_that_starts_nothing_waits_and_is_confirmed_as_one() {
     let test = common::setup().await;
     let store = &test.store;
     let now = 1_000_000;
-    let waiting = signup("waits", SignupStart::Alone, now);
+    let mut waiting = signup("waits", SignupStart::Alone, now);
     store
-        .create_signup(&waiting, None, now)
+        .create_signup(&mut waiting, None, now, None)
         .await
         .expect("stored");
     let read = store
@@ -648,9 +632,9 @@ async fn a_registration_that_starts_nothing_waits_and_is_confirmed_as_one() {
         .expect("read")
         .expect("the registration");
     assert_eq!(read.start, SignupStart::Alone);
-    let named = signup("names", SignupStart::Organization("Ours".to_owned()), now);
+    let mut named = signup("names", SignupStart::Organization("Ours".to_owned()), now);
     store
-        .create_signup(&named, None, now)
+        .create_signup(&mut named, None, now, None)
         .await
         .expect("stored");
 
@@ -713,9 +697,9 @@ async fn a_registration_that_starts_nothing_waits_and_is_confirmed_as_one() {
         ("later", SignupStart::Alone),
         ("another", SignupStart::Organization("Theirs".to_owned())),
     ] {
-        let waiting = signup(name, start, now);
+        let mut waiting = signup(name, start, now);
         store
-            .create_signup(&waiting, None, now)
+            .create_signup(&mut waiting, None, now, None)
             .await
             .expect("stored");
     }

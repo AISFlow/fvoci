@@ -1,12 +1,13 @@
 /**
  * The AI assistant: whether the members of a workspace's organization may ask
- * it, its suggestions about a card of a board or a page of a wiki, and the
- * organization's settings of it for its administrators.
+ * it, its suggestions about a card of a board, a page of a wiki, or a unit of
+ * a course, and the organization's settings of it for its administrators.
  *
- * What it is asked about is a card or a page and nothing else: there is no
- * way to name a diary's entry here (`AiTarget`), and the server answers one,
- * by any identifier, as what is not there. A suggestion changes nothing: the
- * reader copies it, or one who may edit puts it at the end of the body.
+ * What it is asked about is a card, a page, or a course unit and nothing else:
+ * there is no way to name a diary's entry here (`AiTarget`), and the server
+ * answers one, by any identifier, as what is not there. A suggestion changes
+ * nothing: the reader copies it, or one who may edit puts it at the end of the
+ * body.
  */
 
 import type { WorkspaceInfo } from './workspace-types.ts';
@@ -20,12 +21,13 @@ export const offersAssistant = (info: WorkspaceInfo | undefined): boolean =>
   info !== undefined && info.kind !== 'personal' && info.role !== 'guest';
 
 /** What the assistant is asked to do. */
-export type AiAction = 'summarize' | 'improve' | 'checklist';
+export type AiAction = 'summarize' | 'improve' | 'checklist' | 'quiz';
 
-/** What the assistant is asked about: a card of a board, or a page of a wiki. */
+/** What the assistant is asked about: a card of a board, a page of a wiki, or a unit of a course. */
 export type AiTarget =
   | { kind: 'card'; boardId: string; cardId: string }
-  | { kind: 'page'; wikiId: string; pageId: string };
+  | { kind: 'page'; wikiId: string; pageId: string }
+  | { kind: 'unit'; courseId: string; unitId: string };
 
 export interface AiAsk {
   target: AiTarget;
@@ -34,6 +36,8 @@ export interface AiAsk {
   prompt?: string;
   /** The language to answer in, as a tag (`ko`, `en-US`); the document's own without it. */
   language?: string;
+  /** Whether extracted text of files currently attached to the block is sent with it (defaults to true). */
+  includeAttachments?: boolean;
 }
 
 /** The most characters of the reader's own words a request takes. */

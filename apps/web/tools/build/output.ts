@@ -241,9 +241,35 @@ export function missingAppChunkEncodings(
 }
 
 /**
+ * Reports every stylesheet under `static/` that lacks one of its compressed
+ * forms, by its path relative to `outDir`. The server answers WebKit's
+ * `Accept-Encoding: gzip` with the plain file when `.gz` is missing, and a
+ * few dozen bytes of CSS (a component's lone scoped `<style>`) come out of
+ * gzip no smaller than they went in, so it is not written.
+ */
+export function missingStylesheetEncodings(
+  outputDir: string,
+  emittedFiles: Iterable<string>,
+  written: ReadonlySet<string>,
+): string[] {
+  const problems: string[] = [];
+  for (const file of emittedFiles) {
+    if (path.extname(file) !== '.css') continue;
+    const missing = ENCODINGS.map((encoding) => encoding.extension).filter(
+      (extension) => !written.has(file + extension),
+    );
+    if (missing.length > 0) {
+      const name = path.relative(outputDir, file).replaceAll('\\', '/');
+      problems.push(`${name} (missing ${missing.join(', ')})`);
+    }
+  }
+  return problems.sort();
+}
+
+/**
  * Writes the compressed forms of the files under `static/` (see
- * `precompressDirectory`), and fails the build if any `src/` JS chunk was too
- * small to produce all three compressed forms.
+ * `precompressDirectory`), and fails the build if any `src/` JS chunk or any
+ * stylesheet was too small to produce all three compressed forms.
  *
  * `index.html` is left alone: the server fills the base URL into it on every
  * request and never sends a file from disk for it.
@@ -268,24 +294,26 @@ export function precompress(): Plugin {
       // As above: nothing to do after a build that wrote nothing.
       if (!existsSync(staticDirectory)) return;
       const emitted = new Set(await walk(staticDirectory));
-      const written = await precompressDirectory(staticDirectory);
+      const written = new Set(await precompressDirectory(staticDirectory));
       const extensions = ENCODINGS.map((encoding) => encoding.extension).join('/');
       this.info(
-        `precompress: wrote ${written.length} ${extensions} files in ${Math.round(performance.now() - started)} ms`,
+        `precompress: wrote ${written.size} ${extensions} files in ${Math.round(performance.now() - started)} ms`,
       );
       const srcDirectory = path.resolve(this.environment.config.root, 'src');
-      const missing = missingAppChunkEncodings(
-        chunks,
-        srcDirectory,
-        outDir,
-        emitted,
-        new Set(written),
-      );
-      if (missing.length > 0) {
-        this.error(
-          `app JS chunks too small to produce all compressed forms (${extensions}); merge tiny shared leaf modules in vite.config.ts:\n  ${missing.join('\n  ')}`,
+      const problems: string[] = [];
+      const chunksBare = missingAppChunkEncodings(chunks, srcDirectory, outDir, emitted, written);
+      if (chunksBare.length > 0) {
+        problems.push(
+          `app JS chunks too small to produce all compressed forms (${extensions}); merge tiny shared leaf modules in vite.config.ts:\n  ${chunksBare.join('\n  ')}`,
         );
       }
+      const stylesheetsBare = missingStylesheetEncodings(outDir, emitted, written);
+      if (stylesheetsBare.length > 0) {
+        problems.push(
+          `stylesheets too small to produce all compressed forms (${extensions}); a component's tiny <style> becomes a file of its own, so write it with utility classes instead:\n  ${stylesheetsBare.join('\n  ')}`,
+        );
+      }
+      if (problems.length > 0) this.error(problems.join('\n'));
     },
   };
 }

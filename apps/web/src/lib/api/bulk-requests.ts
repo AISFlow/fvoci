@@ -10,7 +10,7 @@
  */
 import type { BlockTurns } from '../state/write.ts';
 import type {
-  CardPropertiesPatch,
+  CardBatchWrite,
   CardRevertInput,
   CardRevertOutput,
   CardSummary,
@@ -62,7 +62,7 @@ export class ServerBulk {
   batchPatchCards(
     boardId: string,
     cardIds: readonly string[],
-    patch: CardPropertiesPatch,
+    patch: CardBatchWrite,
     telling?: CardTelling,
   ): Promise<CardSummary[]> {
     const request: Schemas['CardBatchPatch'] = { cardIds: [...cardIds] };
@@ -70,6 +70,8 @@ export class ServerBulk {
     if (Object.keys(updated).length > 0) request.updatedProperties = updated;
     const deleted = patch.deletedProperties ?? [];
     if (deleted.length > 0) request.deletedProperties = [...deleted];
+    const readAt = patch.readAt ?? {};
+    if (Object.keys(readAt).length > 0) request.readAt = { ...readAt };
     return inTurns(this.#turns, cardIds, async () => {
       const cards = await this.#inWorkspace<Schemas['Card'][]>(
         '/boards/{boardId}/cards/batch-patch',
@@ -100,6 +102,8 @@ export class ServerBulk {
           : { deletedProperties: [...card.deletedProperties] }),
         ...(card.order === undefined ? {} : { order: card.order }),
         ...(card.takeBackNext === undefined ? {} : { takeBackNext: card.takeBackNext }),
+        ...(card.recurrence === undefined ? {} : { recurrence: card.recurrence }),
+        ...(card.restoreTasks ? { restoreTasks: true } : {}),
       })),
     };
     const ids = cards.flatMap((card) =>
@@ -115,7 +119,11 @@ export class ServerBulk {
           query: { disableNotify: telling?.quiet ? 'true' : undefined },
         },
       );
-      return { cards: reverted.cards.map(cardOf), deletedNextIds: reverted.deletedNextIds };
+      return {
+        cards: reverted.cards.map(cardOf),
+        deletedNextIds: reverted.deletedNextIds,
+        tasksNotRestored: reverted.tasksNotRestored,
+      };
     });
   }
 }

@@ -5,14 +5,13 @@ use std::io::{Cursor, Read as _};
 use fvoci_model::{
     Container, ContainerMember, ContainerVisibility, Workspace, WorkspaceRole, new_id,
 };
-use fvoci_store::DbType;
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 
+use super::super::answer;
 use super::super::common::{
     Client, HIDDEN_WORKSPACE_ID, ROOT_WORKSPACE_ID, ROOT_WS, Setup, UNKNOWN_ID,
 };
-use super::super::{answer, db_type_of_the_tests};
 use super::{REACHED_BY_ITEM, WORKSPACE_ROUTES, fill_with_nothing};
 
 pub(in super::super) fn archive_entries(bytes: &[u8]) -> Vec<(String, Vec<u8>)> {
@@ -97,34 +96,33 @@ async fn query_targets_and_bulk_id_bodies_hide_unjoined_workspaces() {
         .await
         .expect("a guest actor");
     let mut actors = vec![ts.client.clone(), guest];
-    if db_type_of_the_tests() == DbType::Postgres {
-        let user = ts.client2.me().await.id;
-        for table in ["workspace_members", "organization_members"] {
-            ts.app
-                .store()
-                .execute_unchecked(&format!("DELETE FROM {table} WHERE user_id = '{user}'"))
-                .await
-                .expect("the actor leaves A");
-        }
-        let workspace = Workspace {
-            id: new_id(),
-            ..Workspace::default()
-        };
-        let org = ts
-            .app
+    let user = ts.client2.me().await.id;
+    for table in ["workspace_members", "organization_members"] {
+        ts.app
             .store()
-            .create_organization("Query actor B", &workspace)
+            .execute_unchecked(&format!("DELETE FROM {table} WHERE user_id = '{user}'"))
             .await
-            .expect("B exists");
-        let b = ts.app.store().for_org(&org).expect("B's scope");
-        b.add_organization_member(&user, fvoci_model::OrgRole::Member)
-            .await
-            .expect("the actor belongs to B");
-        b.add_workspace_member(&workspace.id, &user, WorkspaceRole::Member)
-            .await
-            .expect("the actor works in B");
-        actors.push(ts.client2.clone());
+            .expect("the actor leaves A");
     }
+    let workspace = Workspace {
+        id: new_id(),
+        ..Workspace::default()
+    };
+    let org = ts
+        .app
+        .store()
+        .create_organization("Query actor B", &workspace)
+        .await
+        .expect("B exists");
+    let b = ts.app.store().for_org(&org).expect("B's scope");
+    b.add_organization_member(&user, fvoci_model::OrgRole::Member)
+        .await
+        .expect("the actor belongs to B");
+    b.add_workspace_member(&workspace.id, &user, WorkspaceRole::Member)
+        .await
+        .expect("the actor works in B");
+    actors.push(ts.client2.clone());
+
     for actor in actors {
         compare_query_targets(&actor, &own).await;
     }
@@ -223,6 +221,7 @@ async fn the_paths_from_before_the_workspace_are_not_there() {
         .filter(|(_, suffix, _)| !suffix.starts_with("/wikis"))
         .filter(|(_, suffix, _)| !suffix.starts_with("/favorites"))
         .filter(|(_, suffix, _)| !suffix.starts_with("/courses"))
+        .filter(|(_, suffix, _)| !suffix.starts_with("/trips"))
         .filter(|(_, suffix, _)| !suffix.starts_with("/references"))
         .filter(|(_, _, operation)| REACHED_BY_ITEM.contains(operation))
         .map(|(method, suffix, operation)| (*method, fill_with_nothing(suffix), *operation))
@@ -254,10 +253,15 @@ async fn the_paths_from_before_the_workspace_are_not_there() {
     ts.teardown().await;
     // 77 since the reactions (addReaction, removeReaction) came, after the move, 78 with
     // the activity of cards (getCardActivity), 79 with the export in Markdown
-    // (exportContainerMarkdown), and 81 with the cards set back in one request
-    // (revertCards) and the previews of a board's cards (getBoardCardPreviews).
+    // (exportContainerMarkdown), 81 with the cards set back in one request (revertCards)
+    // and the previews of a board's cards (getBoardCardPreviews), 82 with file
+    // version text diffing (getFileVersionDiff), 85 with the spreadsheet import
+    // (previewSpreadsheet, importSpreadsheetBoard, importSpreadsheetCards), 86 with
+    // the board opened in one read (getBoardSnapshot), and 91 with a board's intake
+    // forms (listBoardForms, createBoardForm, updateBoardForm, deleteBoardForm,
+    // rotateBoardFormToken).
     assert_eq!(
-        count, 81,
+        count, 91,
         "the operations that moved or came after under the workspace, and the two that went"
     );
     assert!(violations.is_empty(), "{}", violations.join("\n"));

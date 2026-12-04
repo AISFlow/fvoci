@@ -1,7 +1,8 @@
 /**
  * The members of a view's `fields` that a view has only where it was given
- * a value for them: what it is grouped by, the date it is placed by, and,
- * for a Gantt view, the card relation it reads and its zoom.
+ * a value for them: what it is grouped by, the date it is placed by, for a
+ * Gantt view the card relation it reads and its zoom, and for a canvas
+ * where its cards lie and where it is looked at from.
  *
  * A view is copied from what was stored member by member (wire.ts,
  * `createBoardView`). These members are copied only where they are there: a
@@ -24,7 +25,15 @@ export interface GanttViewFields {
   ganttZoom?: GanttZoom;
 }
 
-export interface OptionalViewFields extends GanttViewFields {
+/** What a canvas view has beside the members every view has (features/canvas/canvas.ts). */
+export interface CanvasViewFields {
+  /** Where each card placed lies on the plane, by its identifier. */
+  canvasPositions?: Record<string, { x: number; y: number }>;
+  /** Where the plane is looked at from. */
+  canvasViewport?: { x: number; y: number; zoom: number };
+}
+
+export interface OptionalViewFields extends GanttViewFields, CanvasViewFields {
   groupBy?: string;
   dateProperty?: string;
   /**
@@ -40,6 +49,8 @@ const OPTIONAL: Record<keyof OptionalViewFields, true> = {
   dateProperty: true,
   dependencyPropertyId: true,
   ganttZoom: true,
+  canvasPositions: true,
+  canvasViewport: true,
   order: true,
 };
 

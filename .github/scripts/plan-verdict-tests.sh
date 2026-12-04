@@ -47,8 +47,8 @@ esac
 EOF
 chmod +x "$WORK/bin/gh"
 
-RUST='"rust-postgres","rust-postgres-versions","rust-sqlite"'
-WEB='"web-checks","web-e2e","web-e2e-apple"'
+RUST='"rust-postgres","rust-postgres-versions"'
+WEB='"web-check","web-e2e","web-e2e-apple","web-storybook","web-unit"'
 BUILD='"web-build","web-e2e","web-e2e-apple","web-e2e-live"'
 # Artifacts as GitHub lists them: of a run (11) of this repository's branch, of a fork's
 # run (12), expired (13), of a run (14) whose later attempt failed, missing repo ids (16),
@@ -373,14 +373,14 @@ expect_verdict() {
 needs() {
   jq --null-input --compact-output --arg plan "$1" --arg skip "$2" --arg a "$3" --arg b "$4" \
     '{plan: {result: $plan, outputs: (if $skip == "-" then {} else {skip: $skip} end)},
-      "rust-sqlite": {result: $a, outputs: {}}, "web-e2e": {result: $b, outputs: {}}}'
+      "rust-postgres": {result: $a, outputs: {}}, "web-e2e": {result: $b, outputs: {}}}'
 }
 
 expect_verdict "all passed" 0 "$(needs success '[]' success success)"
 expect_verdict "one failed" 1 "$(needs success '[]' success failure)"
 expect_verdict "one was cancelled" 1 "$(needs success '[]' cancelled success)"
 expect_verdict "one skipped by the plan" 0 "$(needs success '["web-e2e"]' success skipped)"
-expect_verdict "one skipped that the plan ran" 1 "$(needs success '["rust-sqlite"]' success skipped)"
+expect_verdict "one skipped that the plan ran" 1 "$(needs success '["rust-postgres"]' success skipped)"
 expect_verdict "one skipped by the plan ran anyway" 0 "$(needs success '["web-e2e"]' success success)"
 expect_verdict "the plan failed" 1 "$(needs failure - skipped skipped)"
 expect_verdict "the plan was cancelled" 1 "$(needs cancelled - skipped skipped)"
@@ -404,30 +404,49 @@ else
   failed=1
 fi
 
-# `needs` of every job of ci.yml, with the given plan's list and results of the Rust
-# jobs, and every other job passed.
+# The plan's lists above (plan.sh's own, as its tests show) name jobs of ci.yml: a name
+# that is not one fails ci-done in every run that would skip it (verdict.sh).
+unknown=$(jq --null-input --raw-output --argjson planned "[$RUST,$WEB,$BUILD]" \
+  --arg jobs "$written" '$planned - ($jobs | split("\n")) | unique | join(" ")')
+if [[ -z $unknown ]]; then
+  echo "ok    workflow: every job the plan skips is a job of ci.yml"
+else
+  echo "FAIL  workflow: the plan skips jobs ci.yml does not have: $unknown"
+  failed=1
+fi
+
+# `needs` of every job of ci.yml, as ci-done's step reads them from the workflow, with
+# the given plan's list; every job passed but those given as job=result.
 full_needs() {
-  jq --null-input --compact-output --arg skip "$1" --arg sqlite "$2" --arg postgres "$3" \
-    --arg versions "$4" \
-    '{plan: {result: "success", outputs: {skip: $skip}},
-      "rust-check": {result: "success", outputs: {}},
-      "rust-sqlite": {result: $sqlite, outputs: {}},
-      "rust-postgres": {result: $postgres, outputs: {}},
-      "rust-postgres-versions": {result: $versions, outputs: {}},
-      "web-checks": {result: "success", outputs: {}},
-      "web-build": {result: "success", outputs: {}},
-      "web-e2e": {result: "success", outputs: {}},
-      "web-e2e-apple": {result: "success", outputs: {}},
-      "web-e2e-live": {result: "success", outputs: {}}}'
+  local skip=$1
+  shift
+  jq --null-input --compact-output --arg skip "$skip" --arg jobs "$written" '
+    ($ARGS.positional | map(capture("^(?<key>[^=]+)=(?<value>.*)$")) | from_entries) as $given
+    | ($jobs | split("\n")) as $all
+    | if ($given | keys - $all) != [] then error("not a job of ci.yml: \($given | keys - $all)")
+      else . end
+    | [$all[] | {key: ., value: {result: ($given[.] // "success"), outputs: {}}}]
+    | from_entries
+    | .plan.outputs = {skip: $skip}' --args "$@"
 }
 
 expect_verdict "every Rust job skipped by a web-only plan" 0 \
-  "$(full_needs "[$RUST]" skipped skipped skipped)"
+  "$(full_needs "[$RUST]" rust-postgres=skipped rust-postgres-versions=skipped)"
 expect_verdict "a sharded Rust job whose matrix failed fails ci-done" 1 \
-  "$(full_needs '[]' success failure success)"
+  "$(full_needs '[]' rust-postgres=failure)"
 expect_verdict "the store's tests on PostgreSQL 17 or 19 failing fails ci-done" 1 \
-  "$(full_needs '[]' success success failure)"
+  "$(full_needs '[]' rust-postgres-versions=failure)"
 expect_verdict "the store's tests on PostgreSQL 17 and 19 skipped without the plan fail ci-done" 1 \
-  "$(full_needs '["rust-sqlite","rust-postgres"]' skipped skipped skipped)"
+  "$(full_needs '["rust-postgres"]' rust-postgres=skipped rust-postgres-versions=skipped)"
+expect_verdict "every web job skipped by a Rust-only plan" 0 \
+  "$(full_needs "[$WEB]" web-check=skipped web-unit=skipped web-storybook=skipped \
+    web-e2e=skipped web-e2e-apple=skipped)"
+expect_verdict "the unit tests failing in one time zone fail ci-done" 1 \
+  "$(full_needs '[]' web-unit=failure)"
+expect_verdict "the stories skipped without the plan fail ci-done" 1 \
+  "$(full_needs "[$RUST]" rust-postgres=skipped rust-postgres-versions=skipped \
+    web-storybook=skipped)"
+expect_verdict "one group of the live servers failing fails ci-done" 1 \
+  "$(full_needs '[]' web-e2e-live=failure)"
 
 exit "$failed"

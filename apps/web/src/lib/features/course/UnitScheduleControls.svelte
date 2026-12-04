@@ -210,6 +210,7 @@
         role="group"
         aria-label={m.course_unit_set_schedule()}
         data-testid="unit-schedule-setting"
+        data-print-hide
         {@attach opened}
       >
         {#if editingAmount}
@@ -236,7 +237,7 @@
               aria-label={m.course_amount_unit_label()}
               disabled={busy}
               data-testid="unit-amount-unit-select"
-              class="h-7 rounded-md border border-input-border bg-background px-2 text-base text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring md:text-sm roomy:h-touch"
+              class="h-7 max-w-full min-w-0 rounded-lg border border-input-border bg-transparent pr-8 pl-2.5 text-base text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30 fine:md:text-sm roomy:min-h-touch"
             >
               {#each AMOUNT_UNITS as option (option)}
                 <option value={option}>{amountUnitLabel(option)}</option>
@@ -324,7 +325,9 @@
         {/if}
 
         {#if course.canEdit}
-          <div class="inline-flex items-center gap-1.5 text-muted-foreground">
+          <div
+            class="inline-flex max-w-full min-w-0 flex-wrap items-center gap-1.5 text-muted-foreground"
+          >
             <label for="{uid}-shared-date" class="inline-flex items-center gap-1">
               <CalendarIcon class="size-3.5 shrink-0" aria-hidden="true" />
               <span>{m.course_unit_shared_date()}</span>
@@ -336,7 +339,7 @@
               value={sharedDate ?? ''}
               disabled={busy}
               data-testid="unit-shared-date-input"
-              class="h-7 rounded-md border border-input-border bg-background px-2 text-base text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring md:text-sm roomy:h-touch"
+              class="h-7 max-w-full min-w-0 rounded-lg border border-input-border bg-transparent px-2.5 text-base text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30 fine:md:text-sm roomy:min-h-touch"
               onchange={(event) => void changeSharedDate(event.currentTarget.value)}
             />
             {#if sharedDate}
@@ -362,7 +365,9 @@
         {/if}
 
         {#if course.canTrackProgress}
-          <div class="inline-flex items-center gap-1.5 text-muted-foreground">
+          <div
+            class="inline-flex max-w-full min-w-0 flex-wrap items-center gap-1.5 text-muted-foreground"
+          >
             <label for="{uid}-my-date" class="inline-flex items-center gap-1">
               <CalendarCheckIcon class="size-3.5 shrink-0" aria-hidden="true" />
               <span>{m.course_unit_my_date()}</span>
@@ -374,7 +379,7 @@
               value={myPlannedDate ?? ''}
               disabled={busy}
               data-testid="unit-my-date-input"
-              class="h-7 rounded-md border border-input-border bg-background px-2 text-base text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring md:text-sm roomy:h-touch"
+              class="h-7 max-w-full min-w-0 rounded-lg border border-input-border bg-transparent px-2.5 text-base text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30 fine:md:text-sm roomy:min-h-touch"
               onchange={(event) => void changeMyDate(event.currentTarget.value)}
             />
             {#if myPlannedDate}

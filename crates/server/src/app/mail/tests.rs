@@ -702,6 +702,84 @@ async fn a_message_that_no_longer_stands_is_withdrawn_before_its_next_attempt() 
     assert_eq!(fake.attempts().len(), 1, "nothing more was sent");
 }
 
+/// A due reminder that waits for its turn behind a closed way is asked whether it still
+/// stands once the turn comes, before it is written: one whose card left its recipient
+/// meanwhile is never sent, not even once.
+#[tokio::test(start_paused = true)]
+async fn a_due_reminder_that_no_longer_stands_when_its_turn_comes_is_never_sent() {
+    let fake = Fake::new(&[DOWN, Outcome::Sent]);
+    let mailer = mailer_of(&fake, Metrics::none());
+    // An invitation finds the way closed: every turn now waits for the next probe.
+    let invited = send(&mailer, invitation(&mailer), "i@example.test");
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(
+        fake.attempts().len(),
+        1,
+        "the invitation found the way closed"
+    );
+    let stands = std::sync::atomic::AtomicBool::new(true);
+    let written = std::sync::atomic::AtomicBool::new(false);
+    let queued = mailer.queue_due_reminder("assignee").expect("a place");
+    let delivering = queued.deliver(
+        &mailer,
+        || async {
+            written.store(true, std::sync::atomic::Ordering::SeqCst);
+            Ok::<_, ()>(Letter {
+                to: "r@example.test".to_owned(),
+                content: Content::reset(&reset_link(), Language::English),
+            })
+        },
+        || async { Ok(stands.load(std::sync::atomic::Ordering::SeqCst)) },
+    );
+    let mut delivering = std::pin::pin!(delivering);
+    tokio::select! {
+        _ = &mut delivering => panic!("held while the way is closed"),
+        () = tokio::time::sleep(Duration::from_secs(30)) => {}
+    }
+    // Meanwhile the assignee lost the board, or turned the reminders off.
+    stands.store(false, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(delivering.await, Ok(Delivered::Withdrawn));
+    assert!(
+        !written.load(std::sync::atomic::Ordering::SeqCst),
+        "never written"
+    );
+    invited.await.expect("the invitation is delivered");
+    assert!(
+        fake.attempts()
+            .iter()
+            .all(|(_, to)| to.as_str() != "r@example.test"),
+        "the reminder was never sent: {:?}",
+        fake.attempts()
+    );
+}
+
+/// The messages of the other kinds are asked whether they still stand only before the
+/// attempts after the first: what writing them makes (a reset token) is made then.
+#[tokio::test(start_paused = true)]
+async fn a_message_of_another_kind_is_not_asked_before_its_first_attempt() {
+    let fake = Fake::new(&[Outcome::Sent]);
+    let mailer = mailer_of(&fake, Metrics::none());
+    let asked = std::sync::atomic::AtomicBool::new(false);
+    let delivered = invitation(&mailer)
+        .deliver(
+            &mailer,
+            || async {
+                Ok::<_, ()>(Letter {
+                    to: "i@example.test".to_owned(),
+                    content: Content::reset(&reset_link(), Language::English),
+                })
+            },
+            || async {
+                asked.store(true, std::sync::atomic::Ordering::SeqCst);
+                Ok(false)
+            },
+        )
+        .await;
+    assert_eq!(delivered, Ok(Delivered::Sent));
+    assert!(!asked.load(std::sync::atomic::Ordering::SeqCst));
+    assert_eq!(fake.attempts().len(), 1);
+}
+
 /// The notice that carries the link back has its place only where the recovery queue
 /// has one, and no hour is counted for it: an account told more than the hour's
 /// number of notices still has each one queued.

@@ -317,4 +317,22 @@ describe('uploading a file to the server', () => {
     await Promise.all(running);
     await expect(last).resolves.toMatchObject({ fileId: 'f1.txt' });
   });
+
+  it('normalizes macOS NFD Korean filenames to NFC on upload open and completion', async () => {
+    const calls = uploadServer({ partSize: 16 });
+    const nfdName = '\u1112\u116C\u110B\u1174\u1105\u1169\u11A8.hwp';
+    const nfcName = '회의록.hwp';
+    expect(nfdName).not.toBe(nfcName);
+
+    const file = new File(['hello'], nfdName, { type: 'application/octet-stream' });
+    const uploaded = await serverBackend('/base').upload('b1', file);
+
+    expect(calls[1]?.json).toEqual({
+      name: nfcName,
+      size: 5,
+      contentType: 'application/octet-stream',
+    });
+    expect(uploaded.name).toBe(nfcName);
+    expect(/[\u1100-\u11FF]/.test(uploaded.name)).toBe(false);
+  });
 });

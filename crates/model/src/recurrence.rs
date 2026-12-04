@@ -1,17 +1,25 @@
 //! Cards that repeat: a card of a board that has a rule of done (`doneWhen`) and a due
 //! date property may say how it repeats ([`Recurrence`]). When it is completed, the
-//! server makes the next card in the same write: its title, icon, parent card, values
-//! and body, the value of the rule of done set back to one that is not done, the task
-//! items of the body unchecked, and the due date moved on ([`Recurrence::next_due`]).
-//! How it repeats goes with it to the next card; the completed one keeps the identifier
-//! of the next (`recurredTo`), which the server alone writes. Setting how it repeats
-//! again (undoing the completion sends it back) clears that link, so a card completed,
-//! reopened and completed again makes one next card.
+//! server either makes the next card in the same write ([`RecurrenceMode::SpawnNext`],
+//! the default) or advances the card's own due date and resets its completion state
+//! ([`RecurrenceMode::AdvanceDue`]).
+//!
+//! In `spawn_next` mode, the next card carries the completed card's title, icon, parent
+//! card, values and body, with the value of the rule of done set back to one that is not
+//! done, the task items of the body unchecked, and the due date moved on
+//! ([`Recurrence::next_due`]). How it repeats goes with it to the next card; the
+//! completed one keeps the identifier of the next (`recurredTo`), which the server alone
+//! writes. Setting how it repeats again (undoing the completion sends it back) clears
+//! that link, so a card completed, reopened and completed again makes one next card.
 //!
 //! Counted from the due date, the next cards of one card are a chain whose steps are
 //! all counted from the due date of its first card ([`Recurrence::from`]), so that a
 //! chain from the 31st keeps the ends of months, and one from the 29th of February
-//! comes back to it in a leap year.
+//! comes back to it in a leap year. Weekly recurrences may additionally pin specific
+//! weekdays ([`Recurrence::by_weekday`]), and any recurrence may stop after an end date
+//! ([`Recurrence::until`]).
+
+use std::fmt::Write as _;
 
 use jiff::civil::Date;
 use jiff::{Span, Timestamp, Unit};
@@ -39,8 +47,10 @@ pub const RECURRED_TO_NUMBER_FIELD: &str = "recurredToNumber";
 pub const MOST_PERIODS: u16 = 365;
 
 /// How a card repeats: every `every` days, weeks, months or years, counted from its due
-/// date or from the day it was completed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+/// date or from the day it was completed, optionally constrained to weekdays (`byWeekday`)
+/// and an inclusive end date (`until`), and either spawning a new card (`spawn_next`) or
+/// advancing the card's own due date (`advance_due`) on completion.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase", try_from = "RecurrenceShape")]
 pub struct Recurrence {
     /// How many units apart: from 1 to 365.
@@ -62,10 +72,30 @@ pub struct Recurrence {
     )]
     #[schema(value_type = Option<String>, format = Date, nullable = false)]
     pub from: Option<Date>,
+    /// Specific days of the week for a weekly recurrence (`unit == "week"`), kept in
+    /// Monday-to-Sunday order without duplicates. Empty for any other unit or when the
+    /// card keeps its original weekday.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub by_weekday: Vec<RecurrenceWeekday>,
+    /// Optional inclusive calendar date (`YYYY-MM-DD`) after which no further occurrence
+    /// is scheduled: completing the last occurrence ends the recurrence instead of
+    /// spawning or advancing past `until`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "date_text_of"
+    )]
+    #[schema(value_type = Option<String>, format = Date, nullable = false)]
+    pub until: Option<Date>,
+    /// What happens when the card is completed: spawn the next card (`spawn_next`, the
+    /// default) or advance the same card's due date and reset its completion state
+    /// (`advance_due`).
+    #[serde(default, skip_serializing_if = "is_default_mode")]
+    pub mode: RecurrenceMode,
 }
 
 /// The unit a card repeats by.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum RecurrenceUnit {
     /// Days.
@@ -79,26 +109,144 @@ pub enum RecurrenceUnit {
 }
 
 /// What the next due date of a card that repeats is counted from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, utoipa::ToSchema,
+)]
 #[serde(rename_all = "lowercase")]
 pub enum RecurrenceAnchor {
     /// The due date: the next is the first date after today a whole number of periods
     /// after it, so that a card completed late keeps its days.
+    #[default]
     Due,
     /// The day it was completed, in the completer's time zone: the next is one period
     /// after it.
     Done,
 }
 
-/// A [`Recurrence`] as JSON has it, before its range is checked.
+/// A day of the week in Monday-to-Sunday order for weekly recurrences (`byWeekday`).
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Serialize,
+    Deserialize,
+    utoipa::ToSchema,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum RecurrenceWeekday {
+    /// Monday.
+    Mon,
+    /// Tuesday.
+    Tue,
+    /// Wednesday.
+    Wed,
+    /// Thursday.
+    Thu,
+    /// Friday.
+    Fri,
+    /// Saturday.
+    Sat,
+    /// Sunday.
+    Sun,
+}
+
+impl RecurrenceWeekday {
+    /// Days after Monday (`0` for Monday through `6` for Sunday).
+    #[must_use]
+    pub const fn offset_from_monday(self) -> i64 {
+        match self {
+            Self::Mon => 0,
+            Self::Tue => 1,
+            Self::Wed => 2,
+            Self::Thu => 3,
+            Self::Fri => 4,
+            Self::Sat => 5,
+            Self::Sun => 6,
+        }
+    }
+
+    /// Lowercase wire representation (`"mon"`..`"sun"`).
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Mon => "mon",
+            Self::Tue => "tue",
+            Self::Wed => "wed",
+            Self::Thu => "thu",
+            Self::Fri => "fri",
+            Self::Sat => "sat",
+            Self::Sun => "sun",
+        }
+    }
+
+    /// Two-letter RFC 5545 `BYDAY` token (`"MO"`..`"SU"`).
+    #[must_use]
+    pub const fn as_ics_day(self) -> &'static str {
+        match self {
+            Self::Mon => "MO",
+            Self::Tue => "TU",
+            Self::Wed => "WE",
+            Self::Thu => "TH",
+            Self::Fri => "FR",
+            Self::Sat => "SA",
+            Self::Sun => "SU",
+        }
+    }
+}
+
+/// How a repeating card handles completion.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, utoipa::ToSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum RecurrenceMode {
+    /// Leave the completed card as history and create the next cycle's card atomically.
+    #[default]
+    SpawnNext,
+    /// Advance the same card's due date to the next cycle and reset its done state.
+    AdvanceDue,
+}
+
+impl RecurrenceMode {
+    /// Whether this mode is the default (`spawn_next`), omitted on serialization.
+    #[must_use]
+    pub const fn is_default(self) -> bool {
+        matches!(self, Self::SpawnNext)
+    }
+
+    /// Wire representation (`"spawn_next"` or `"advance_due"`).
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::SpawnNext => "spawn_next",
+            Self::AdvanceDue => "advance_due",
+        }
+    }
+}
+
+/// A [`Recurrence`] as JSON has it, before its invariants are checked.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct RecurrenceShape {
     every: u16,
     unit: RecurrenceUnit,
+    #[serde(default)]
     anchor: RecurrenceAnchor,
     #[serde(default)]
     from: Option<String>,
+    // `null` is as good as left out for each optional member, as the input schema of
+    // `save_card` (`mcp/tools.json`) lets a client send it.
+    #[serde(default)]
+    by_weekday: Option<Vec<RecurrenceWeekday>>,
+    #[serde(default)]
+    until: Option<String>,
+    #[serde(default)]
+    mode: Option<RecurrenceMode>,
 }
 
 /// Why JSON is no [`Recurrence`].
@@ -110,6 +258,18 @@ pub enum InvalidRecurrence {
     /// `from` is no day of the calendar.
     #[error("a chain of cards that repeat counts from a calendar date, YYYY-MM-DD")]
     NotADate,
+    /// `until` is no day of the calendar.
+    #[error("a recurrence end date must be a calendar date, YYYY-MM-DD")]
+    InvalidUntil,
+    /// `until` precedes `from`.
+    #[error("a recurrence end date cannot be before its chain start date")]
+    UntilBeforeFrom,
+    /// `byWeekday` was specified for a non-weekly unit.
+    #[error("byWeekday is only allowed when repeating by week")]
+    WeekdayNeedsWeekly,
+    /// `byWeekday` contained the same day more than once.
+    #[error("byWeekday cannot contain duplicate days")]
+    DuplicateWeekday,
 }
 
 impl TryFrom<RecurrenceShape> for Recurrence {
@@ -119,33 +279,64 @@ impl TryFrom<RecurrenceShape> for Recurrence {
         if !(1..=MOST_PERIODS).contains(&shape.every) {
             return Err(InvalidRecurrence::OutOfRange);
         }
-        let from = match shape.from {
-            Some(text) if is_calendar_date(&text) => {
-                Some(text.parse().map_err(|_| InvalidRecurrence::NotADate)?)
-            }
-            Some(_) => return Err(InvalidRecurrence::NotADate),
-            None => None,
-        };
+        let from = parse_opt_date(shape.from.as_deref(), InvalidRecurrence::NotADate)?;
+        let until = parse_opt_date(shape.until.as_deref(), InvalidRecurrence::InvalidUntil)?;
+        if let (Some(from_date), Some(until_date)) = (from, until)
+            && until_date < from_date
+        {
+            return Err(InvalidRecurrence::UntilBeforeFrom);
+        }
+        let mut by_weekday = shape.by_weekday.unwrap_or_default();
+        if !by_weekday.is_empty() && shape.unit != RecurrenceUnit::Week {
+            return Err(InvalidRecurrence::WeekdayNeedsWeekly);
+        }
+        by_weekday.sort_unstable();
+        if by_weekday.windows(2).any(|pair| pair[0] == pair[1]) {
+            return Err(InvalidRecurrence::DuplicateWeekday);
+        }
         Ok(Self {
             every: shape.every,
             unit: shape.unit,
             anchor: shape.anchor,
             from,
+            by_weekday,
+            until,
+            mode: shape.mode.unwrap_or_default(),
         })
     }
 }
 
-/// Writes the first date of a chain as a date value does.
+fn parse_opt_date(
+    raw: Option<&str>,
+    error: InvalidRecurrence,
+) -> Result<Option<Date>, InvalidRecurrence> {
+    match raw {
+        Some(text) if is_calendar_date(text) => text.parse().map(Some).map_err(|_| error),
+        Some(_) => Err(error),
+        None => Ok(None),
+    }
+}
+
+/// Writes an optional calendar date as `YYYY-MM-DD`.
 #[expect(
     clippy::ref_option,
     clippy::trivially_copy_pass_by_ref,
     reason = "the signature `serialize_with` asks for"
 )]
-fn date_text_of<S: serde::Serializer>(from: &Option<Date>, out: S) -> Result<S::Ok, S::Error> {
-    match from {
+fn date_text_of<S: serde::Serializer>(date: &Option<Date>, out: S) -> Result<S::Ok, S::Error> {
+    match date {
         Some(date) => out.collect_str(date),
         None => out.serialize_none(),
     }
+}
+
+/// Checks whether a recurrence mode is the default (`spawn_next`).
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "the signature `skip_serializing_if` asks for"
+)]
+const fn is_default_mode(mode: &RecurrenceMode) -> bool {
+    mode.is_default()
 }
 
 impl Recurrence {
@@ -160,7 +351,7 @@ impl Recurrence {
 
     /// The recurrence as a card's fields hold it.
     #[must_use]
-    pub fn to_value(self) -> Value {
+    pub fn to_value(&self) -> Value {
         let mut value = json!({
             "every": self.every,
             "unit": self.unit,
@@ -169,41 +360,279 @@ impl Recurrence {
         if let Some(from) = self.from {
             value["from"] = Value::from(from.to_string());
         }
+        if !self.by_weekday.is_empty() {
+            value["byWeekday"] = Value::Array(
+                self.by_weekday
+                    .iter()
+                    .map(|day| Value::from(day.as_str()))
+                    .collect(),
+            );
+        }
+        if let Some(until) = self.until {
+            value["until"] = Value::from(until.to_string());
+        }
+        if !self.mode.is_default() {
+            value["mode"] = Value::from(self.mode.as_str());
+        }
         value
     }
 
-    /// Whether `other` repeats as this does, wherever its chain is counted from.
+    /// Whether `other` repeats with the exact same rule, wherever its chain is counted from.
     #[must_use]
-    pub fn same_rule(self, other: Self) -> bool {
-        (self.every, self.unit, self.anchor) == (other.every, other.unit, other.anchor)
+    pub fn same_rule(&self, other: &Self) -> bool {
+        (
+            self.every,
+            self.unit,
+            self.anchor,
+            self.by_weekday.as_slice(),
+            self.until,
+            self.mode,
+        ) == (
+            other.every,
+            other.unit,
+            other.anchor,
+            other.by_weekday.as_slice(),
+            other.until,
+            other.mode,
+        )
+    }
+
+    /// Whether `other` keeps the same calendar cadence, even if `until` or `mode` changed.
+    #[must_use]
+    pub fn same_rhythm(&self, other: &Self) -> bool {
+        (
+            self.every,
+            self.unit,
+            self.anchor,
+            self.by_weekday.as_slice(),
+        ) == (
+            other.every,
+            other.unit,
+            other.anchor,
+            other.by_weekday.as_slice(),
+        )
     }
 
     /// The same rule, as the first card of a chain has it.
     #[must_use]
-    pub const fn anew(self) -> Self {
-        Self { from: None, ..self }
+    pub fn anew(&self) -> Self {
+        Self {
+            from: None,
+            ..self.clone()
+        }
     }
 
     /// How the next card repeats, after a card due `due` (in `time_zone`'s days):
     /// counted from the due date, from the first date of the chain, which is `due`'s
     /// own for the first card of one; counted from the day it is done, from nothing.
     #[must_use]
-    pub fn handed_on(self, due: Option<&Value>, time_zone: &TimeZone) -> Self {
+    pub fn handed_on(&self, due: Option<&Value>, time_zone: &TimeZone) -> Self {
         let from = match self.anchor {
             RecurrenceAnchor::Due => day_of(due, &zone_of(time_zone)).map(|old| self.origin(old)),
             RecurrenceAnchor::Done => None,
         };
-        Self { from, ..self }
+        Self {
+            from,
+            ..self.clone()
+        }
+    }
+
+    /// Whether a card due `due` (in `time_zone`'s days) is due on a date of the chain
+    /// this recurrence counts from ([`Recurrence::from`]): its first date, or a whole
+    /// number of steps after it. A due date moved onto its chain (the undo of a
+    /// completion that advanced the card in place gives the date before back) keeps the
+    /// chain; any other starts it anew. Never for a rule counted from the day it is
+    /// done, whose chain is none.
+    #[must_use]
+    pub fn is_on_chain(&self, due: Option<&Value>, time_zone: &TimeZone) -> bool {
+        let (Some(from), RecurrenceAnchor::Due) = (self.from, self.anchor) else {
+            return false;
+        };
+        let Some(day) = day_of(due, &zone_of(time_zone)) else {
+            return false;
+        };
+        day == from
+            || (day > from
+                && day
+                    .yesterday()
+                    .ok()
+                    .and_then(|before| self.first_after(from, before))
+                    == Some(day))
+    }
+
+    /// Builds an RFC 5545 `RRULE` property value for `.ics` export of a card due on the
+    /// date `start` (`DTSTART;VALUE=DATE`): [`Recurrence::to_rrule_of_range`] of a range
+    /// of one day.
+    #[must_use]
+    pub fn to_rrule(&self, start: Date) -> Option<String> {
+        self.to_rrule_of_range(start, start)
+    }
+
+    /// Builds an RFC 5545 `RRULE` property value for `.ics` export of a card due on the
+    /// dates `first` to `last` (`DTSTART;VALUE=DATE` is `last`, its deadline), when the
+    /// recurrence is anchored to its due date (`RecurrenceAnchor::Due`).
+    ///
+    /// A chain counted from the 29th, 30th or 31st of a month clamps to the last day of
+    /// a shorter month ([`Recurrence::next_due`]), where RFC 5545 skips the month: the
+    /// rule takes the last of the days from the 28th to the chain's day that the month
+    /// has (`BYMONTHDAY=28,29,30,31;BYSETPOS=-1` for the 31st), and a yearly chain from
+    /// the 29th of February the 28th of a year without one.
+    ///
+    /// The chain of a range counts its steps from `first` and moves `last` by as many
+    /// days, so its deadlines follow a rule counted from `last` only where that keeps
+    /// the span between the two (every step of a daily rule and of a weekly one on no
+    /// weekday or a span of whole weeks; a monthly or yearly one on the chain's day whose
+    /// range ends by the 28th); `UNTIL` bounds the
+    /// deadlines, as many days after [`Recurrence::until`] as the range is long.
+    ///
+    /// A weekly rule on weekdays every two weeks or more names its weeks from Monday
+    /// (`WKST=MO`), as the chain counts them, whatever a client's own default.
+    ///
+    /// Returns `None` for completion-anchored rules, whose schedule cannot be expressed
+    /// statically, for a start that is not the day the chain clamps to, for a weekly
+    /// rule on weekdays whose `DTSTART` is none of them or falls in a week the chain
+    /// skips (RFC 5545 leaves such a start to each client, and strict ones drop it) and
+    /// for a range whose deadlines no rule counted from `last` gives, where the
+    /// subscriber's dates would differ from the server's. A card due at a time has no
+    /// rule: its chain keeps its wall-clock time and weekdays in the time zone of
+    /// whoever completes it, which a `DTSTART` in UTC does not carry across offsets and
+    /// their changes, and which nothing exported can name beforehand.
+    #[must_use]
+    pub fn to_rrule_of_range(&self, first: Date, last: Date) -> Option<String> {
+        if self.anchor != RecurrenceAnchor::Due {
+            return None;
+        }
+        let span = i64::from(first.until((Unit::Day, last)).ok()?.get_days());
+        let clamped_days = match span {
+            0 => self.clamped_days(last)?,
+            1.. if self.keeps_its_span(first, span) => "",
+            _ => return None,
+        };
+        let on_weekdays = self.unit == RecurrenceUnit::Week && !self.by_weekday.is_empty();
+        if on_weekdays && !self.starts_on_its_weekdays(first, last)? {
+            return None;
+        }
+        let freq = match self.unit {
+            RecurrenceUnit::Day => "DAILY",
+            RecurrenceUnit::Week => "WEEKLY",
+            RecurrenceUnit::Month => "MONTHLY",
+            RecurrenceUnit::Year => "YEARLY",
+        };
+        let mut rrule = format!("FREQ={freq}");
+        if self.every > 1 {
+            let _ = write!(rrule, ";INTERVAL={}", self.every);
+        }
+        if on_weekdays {
+            rrule.push_str(";BYDAY=");
+            for (index, day) in self.by_weekday.iter().enumerate() {
+                if index > 0 {
+                    rrule.push(',');
+                }
+                rrule.push_str(day.as_ics_day());
+            }
+            if self.every > 1 {
+                rrule.push_str(";WKST=MO");
+            }
+        }
+        rrule.push_str(clamped_days);
+        if let Some(until) = self.until {
+            let until = until.checked_add(Span::new().try_days(span).ok()?).ok()?;
+            let _ = write!(
+                rrule,
+                ";UNTIL={:04}{:02}{:02}",
+                until.year(),
+                until.month(),
+                until.day()
+            );
+        }
+        Some(rrule)
+    }
+
+    /// Whether a weekly chain on weekdays of a range from `first` to `last` (whole weeks
+    /// apart, or one day) starts its rule where RFC 5545 counts it from: `last`, its
+    /// `DTSTART`, on one of the weekdays, and `first` in a week the chain is on, counted
+    /// every [`Recurrence::every`] weeks from the week of the chain's first date. `None`
+    /// past the dates a week may start on.
+    fn starts_on_its_weekdays(&self, first: Date, last: Date) -> Option<bool> {
+        let weekday = i64::from(last.weekday().to_monday_zero_offset());
+        if !self
+            .by_weekday
+            .iter()
+            .any(|day| day.offset_from_monday() == weekday)
+        {
+            return Some(false);
+        }
+        let weeks = week_monday(self.origin(first))?
+            .until((Unit::Day, week_monday(first)?))
+            .ok()?
+            .get_days()
+            / 7;
+        Some(i64::from(weeks) % i64::from(self.every) == 0)
+    }
+
+    /// Whether the deadlines of a chain of ranges from `first`, `span` days long (one at
+    /// least), fall where a rule counted from the range's last day puts them: a day or a
+    /// week moves both ends alike, and so do weekdays a whole number of weeks apart; a
+    /// month or a year only while the range never reaches past the 28th, the last day
+    /// every month has, since the chain moves its first day by months and its last by
+    /// as many days.
+    fn keeps_its_span(&self, first: Date, span: i64) -> bool {
+        let origin = self.origin(first);
+        match self.unit {
+            RecurrenceUnit::Day => true,
+            RecurrenceUnit::Week => self.by_weekday.is_empty() || span % 7 == 0,
+            RecurrenceUnit::Month => {
+                first.day() == origin.day() && i64::from(origin.day()) + span <= 28
+            }
+            RecurrenceUnit::Year => {
+                (first.month(), first.day()) == (origin.month(), origin.day())
+                    && i64::from(origin.day()) + span <= 28
+            }
+        }
+    }
+
+    /// The members of an `RRULE` (after `FREQ`, `INTERVAL` and `BYDAY`) that keep the
+    /// days of a chain that clamps to the ends of shorter months: `""` for a chain that
+    /// never clamps, `None` where `start` cannot be shown to be the chain's own day.
+    fn clamped_days(&self, start: Date) -> Option<&'static str> {
+        let origin = self.origin(start);
+        match self.unit {
+            RecurrenceUnit::Day | RecurrenceUnit::Week => Some(""),
+            RecurrenceUnit::Month => {
+                let day = origin.day();
+                if day < 29 && start.day() < 29 {
+                    return Some("");
+                }
+                if start.day() != day.min(start.days_in_month()) {
+                    return None;
+                }
+                Some(match day {
+                    29 => ";BYMONTHDAY=28,29;BYSETPOS=-1",
+                    30 => ";BYMONTHDAY=28,29,30;BYSETPOS=-1",
+                    _ => ";BYMONTHDAY=28,29,30,31;BYSETPOS=-1",
+                })
+            }
+            RecurrenceUnit::Year => {
+                let leap_day = (origin.month(), origin.day()) == (2, 29);
+                if !leap_day && (start.month(), start.day()) != (2, 29) {
+                    return Some("");
+                }
+                if !leap_day || start.month() != 2 || start.day() != 29.min(start.days_in_month()) {
+                    return None;
+                }
+                Some(";BYMONTH=2;BYMONTHDAY=28,29;BYSETPOS=-1")
+            }
+        }
     }
 
     /// The date the steps of a card due `old` are counted from: its chain's first,
     /// unless that is after `old`, which counts for none.
-    fn origin(self, old: Date) -> Date {
+    fn origin(&self, old: Date) -> Date {
         self.from.filter(|from| *from <= old).unwrap_or(old)
     }
 
     /// `count` steps of the recurrence.
-    fn periods(self, count: i64) -> Option<Span> {
+    fn periods(&self, count: i64) -> Option<Span> {
         let units = i64::from(self.every).checked_mul(count)?;
         let span = Span::new();
         match self.unit {
@@ -215,10 +644,47 @@ impl Recurrence {
         .ok()
     }
 
+    /// The first date strictly after `today` matching `self.by_weekday` on an active
+    /// week every `self.every` weeks from `anchor`'s ISO week.
+    fn first_after_by_weekday(&self, anchor: Date, after: Date) -> Option<Date> {
+        let origin_monday = week_monday(anchor)?;
+        let after_monday = week_monday(after)?;
+        let days_diff = i64::from(
+            origin_monday
+                .until((Unit::Day, after_monday))
+                .ok()?
+                .get_days(),
+        );
+        let weeks_diff = days_diff.div_euclid(7);
+        let every = i64::from(self.every);
+        let rem = weeks_diff.rem_euclid(every);
+        if rem == 0 {
+            for &day in &self.by_weekday {
+                let candidate = after_monday
+                    .checked_add(Span::new().try_days(day.offset_from_monday()).ok()?)
+                    .ok()?;
+                if candidate > after {
+                    return Some(candidate);
+                }
+            }
+        }
+        let steps_ahead = if rem == 0 { every } else { every - rem };
+        let next_monday = after_monday
+            .checked_add(Span::new().try_weeks(steps_ahead).ok()?)
+            .ok()?;
+        let first_day = *self.by_weekday.first()?;
+        next_monday
+            .checked_add(Span::new().try_days(first_day.offset_from_monday()).ok()?)
+            .ok()
+    }
+
     /// The first date after `today` a whole number of steps (one at least) after
     /// `anchor`, each counted from `anchor` itself: the 31st of January three months on
     /// is the 30th of April, and four the 31st of May.
-    fn first_after(self, anchor: Date, today: Date) -> Option<Date> {
+    fn first_after(&self, anchor: Date, today: Date) -> Option<Date> {
+        if self.unit == RecurrenceUnit::Week && !self.by_weekday.is_empty() {
+            return self.first_after_by_weekday(anchor, today);
+        }
         let unit = match self.unit {
             RecurrenceUnit::Day | RecurrenceUnit::Week => Unit::Day,
             RecurrenceUnit::Month => Unit::Month,
@@ -243,17 +709,42 @@ impl Recurrence {
         None
     }
 
+    /// Next occurrence date after completion on `today` for `RecurrenceAnchor::Done`.
+    fn next_from_done(&self, today: Date) -> Option<Date> {
+        if self.unit == RecurrenceUnit::Week && !self.by_weekday.is_empty() {
+            if self.every == 1 {
+                return self.first_after_by_weekday(today, today);
+            }
+            let target_monday = week_monday(today)?
+                .checked_add(Span::new().try_weeks(i64::from(self.every)).ok()?)
+                .ok()?;
+            let first_day = *self.by_weekday.first()?;
+            return target_monday
+                .checked_add(Span::new().try_days(first_day.offset_from_monday()).ok()?)
+                .ok();
+        }
+        today.checked_add(self.periods(1)?).ok()
+    }
+
+    /// Rejects `candidate` if it falls past `self.until`.
+    fn within_until(&self, candidate: Date) -> Option<Date> {
+        if self.until.is_some_and(|until| candidate > until) {
+            return None;
+        }
+        Some(candidate)
+    }
+
     /// The due value of the next card: of the kind the completed card's is (a date, a
     /// range of dates, a time), moved on as [`RecurrenceAnchor`] says; a range keeps its
     /// length, a time its time of day in `time_zone`. Today and the day of a time are
     /// those of `time_zone`, UTC where the settings leave the zone to the device.
     /// Counted from the due date, it is after the completed card's too, a whole number
     /// of steps after the first date of the chain ([`Recurrence::from`]). A card
-    /// without a due date has its next one step after today. `None` past the years a
-    /// date may have.
+    /// without a due date has its next one step after today. Returns `None` past
+    /// [`Recurrence::until`] or past the years a date may have.
     #[must_use]
     pub fn next_due(
-        self,
+        &self,
         due: Option<&Value>,
         now_millis: i64,
         time_zone: &TimeZone,
@@ -262,9 +753,12 @@ impl Recurrence {
         let today = zone
             .to_datetime(Timestamp::from_millisecond(now_millis).ok()?)
             .date();
-        let next_date = |old: Date| match self.anchor {
-            RecurrenceAnchor::Due => self.first_after(self.origin(old), today.max(old)),
-            RecurrenceAnchor::Done => today.checked_add(self.periods(1)?).ok(),
+        let next_date = |old: Date| {
+            let candidate = match self.anchor {
+                RecurrenceAnchor::Due => self.first_after(self.origin(old), today.max(old)),
+                RecurrenceAnchor::Done => self.next_from_done(today),
+            }?;
+            self.within_until(candidate)
         };
         let due = due.and_then(Value::as_object);
         let from = due.and_then(|value| value.get("from"));
@@ -299,9 +793,26 @@ impl Recurrence {
             }
             return Some(next);
         }
-        let first = today.checked_add(self.periods(1)?).ok()?;
+        // Without a due date, counted from the day it is done as with one, and counted
+        // from the due date from today's week.
+        let first = match self.anchor {
+            RecurrenceAnchor::Done => self.next_from_done(today)?,
+            RecurrenceAnchor::Due
+                if self.unit == RecurrenceUnit::Week && !self.by_weekday.is_empty() =>
+            {
+                self.first_after_by_weekday(today, today)?
+            }
+            RecurrenceAnchor::Due => today.checked_add(self.periods(1)?).ok()?,
+        };
+        let first = self.within_until(first)?;
         Some(json!({"from": date_text(first)?}))
     }
+}
+
+/// Monday of the ISO week containing `date`.
+fn week_monday(date: Date) -> Option<Date> {
+    let offset = i64::from(date.weekday().to_monday_zero_offset());
+    date.checked_sub(Span::new().days(offset)).ok()
 }
 
 /// The zone of the settings' time zone: UTC where they leave it to the device.
@@ -420,369 +931,4 @@ fn uncheck(node: &mut Value) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::card_property::{PropertyColor, PropertyOption};
-
-    const fn every(every: u16, unit: RecurrenceUnit, anchor: RecurrenceAnchor) -> Recurrence {
-        Recurrence {
-            every,
-            unit,
-            anchor,
-            from: None,
-        }
-    }
-
-    /// Noon UTC of the day.
-    fn noon_of(day: &str) -> i64 {
-        let date: Date = day.parse().expect("a date");
-        jiff::tz::TimeZone::UTC
-            .to_timestamp(date.to_datetime(jiff::civil::time(12, 0, 0, 0)))
-            .expect("a time")
-            .as_millisecond()
-    }
-
-    fn utc() -> TimeZone {
-        TimeZone::default()
-    }
-
-    fn next(recurrence: Recurrence, due: &Value, today: &str) -> Value {
-        recurrence
-            .next_due(Some(due), noon_of(today), &utc())
-            .expect("a next due date")
-    }
-
-    #[test]
-    fn a_due_date_moves_on_by_its_period() {
-        use RecurrenceAnchor::Due;
-        use RecurrenceUnit::{Day, Month, Week, Year};
-        let due = json!({"from": "2026-03-05"});
-        let on_time = "2026-03-05";
-        assert_eq!(
-            next(every(1, Day, Due), &due, on_time),
-            json!({"from": "2026-03-06"})
-        );
-        assert_eq!(
-            next(every(2, Week, Due), &due, on_time),
-            json!({"from": "2026-03-19"})
-        );
-        assert_eq!(
-            next(every(1, Month, Due), &due, on_time),
-            json!({"from": "2026-04-05"})
-        );
-        assert_eq!(
-            next(every(1, Year, Due), &due, on_time),
-            json!({"from": "2027-03-05"})
-        );
-        // Completed early: one period after the due date all the same.
-        assert_eq!(
-            next(every(1, Week, Due), &due, "2026-03-01"),
-            json!({"from": "2026-03-12"})
-        );
-    }
-
-    #[test]
-    fn the_end_of_a_month_is_the_end_of_a_shorter_one_and_comes_back() {
-        use RecurrenceAnchor::Due;
-        use RecurrenceUnit::Month;
-        let due = json!({"from": "2026-01-31"});
-        let monthly = every(1, Month, Due);
-        assert_eq!(
-            next(monthly, &due, "2026-01-31"),
-            json!({"from": "2026-02-28"})
-        );
-        // Counted from the anchor, not from the shorter month: the 31st again.
-        assert_eq!(
-            next(monthly, &due, "2026-02-28"),
-            json!({"from": "2026-03-31"})
-        );
-        assert_eq!(
-            next(monthly, &due, "2026-04-29"),
-            json!({"from": "2026-04-30"})
-        );
-    }
-
-    /// The due dates of the `count` cards after one due `first`, each completed
-    /// `early` days before it is due.
-    fn chain(recurrence: Recurrence, first: &str, count: usize, early: i64) -> Vec<String> {
-        let (mut recurrence, mut due) = (recurrence, json!({"from": first}));
-        let mut dues = Vec::new();
-        for _ in 0..count {
-            let day: Date = due["from"]
-                .as_str()
-                .expect("a date")
-                .parse()
-                .expect("a date");
-            let today = day.checked_sub(Span::new().days(early)).expect("a day");
-            let following = recurrence.handed_on(Some(&due), &utc());
-            due = next(recurrence, &due, &today.to_string());
-            recurrence = following;
-            dues.push(due["from"].as_str().expect("a date").to_owned());
-        }
-        dues
-    }
-
-    #[test]
-    fn a_chain_keeps_the_end_of_the_month_and_the_29th_of_february() {
-        use RecurrenceAnchor::Due;
-        use RecurrenceUnit::{Month, Year};
-        for early in [0, 3] {
-            assert_eq!(
-                chain(every(1, Month, Due), "2026-01-31", 4, early),
-                ["2026-02-28", "2026-03-31", "2026-04-30", "2026-05-31"],
-                "completed {early} days early"
-            );
-            assert_eq!(
-                chain(every(1, Year, Due), "2024-02-29", 4, early),
-                ["2025-02-28", "2026-02-28", "2027-02-28", "2028-02-29"],
-                "completed {early} days early"
-            );
-        }
-        let monthly = every(1, Month, Due);
-        let second = monthly.handed_on(Some(&json!({"from": "2026-01-31"})), &utc());
-        assert_eq!(second.from, Some(jiff::civil::date(2026, 1, 31)));
-        assert_eq!(
-            second.handed_on(Some(&json!({"from": "2026-02-28"})), &utc()),
-            second,
-            "the first date of the chain stays"
-        );
-        assert_eq!(
-            every(1, Month, RecurrenceAnchor::Done)
-                .handed_on(Some(&json!({"from": "2026-01-31"})), &utc())
-                .from,
-            None,
-            "counted from the day it is done, a chain counts from nothing"
-        );
-        // A first date after the due date counts for none: the due date's own is.
-        let ahead = Recurrence {
-            from: Some(jiff::civil::date(2026, 6, 30)),
-            ..monthly
-        };
-        let due = json!({"from": "2026-01-31"});
-        assert_eq!(
-            next(ahead, &due, "2026-01-31"),
-            json!({"from": "2026-02-28"})
-        );
-        assert_eq!(ahead.handed_on(Some(&due), &utc()), second);
-    }
-
-    #[test]
-    fn the_29th_of_february_is_the_28th_of_a_common_year() {
-        use RecurrenceAnchor::Due;
-        use RecurrenceUnit::Year;
-        let due = json!({"from": "2024-02-29"});
-        assert_eq!(
-            next(every(1, Year, Due), &due, "2024-02-29"),
-            json!({"from": "2025-02-28"})
-        );
-        assert_eq!(
-            next(every(4, Year, Due), &due, "2024-02-29"),
-            json!({"from": "2028-02-29"})
-        );
-    }
-
-    #[test]
-    fn a_card_completed_late_keeps_its_days_and_lands_after_today() {
-        use RecurrenceAnchor::{Done, Due};
-        use RecurrenceUnit::{Day, Month, Week};
-        let due = json!({"from": "2026-03-02"});
-        // Due on Mondays, completed on the Thursday of the week after.
-        assert_eq!(
-            next(every(1, Week, Due), &due, "2026-03-12"),
-            json!({"from": "2026-03-16"})
-        );
-        // Due today: the next is not today.
-        assert_eq!(
-            next(every(1, Week, Due), &due, "2026-03-09"),
-            json!({"from": "2026-03-16"})
-        );
-        // Years behind, every three days: the first after today on the old rhythm.
-        let old = json!({"from": "2020-01-01"});
-        let moved = next(every(3, Day, Due), &old, "2026-03-05");
-        let moved: Date = moved["from"]
-            .as_str()
-            .expect("a date")
-            .parse()
-            .expect("a date");
-        let start: Date = "2020-01-01".parse().expect("a date");
-        let today: Date = "2026-03-05".parse().expect("a date");
-        assert!(moved > today && moved <= today.checked_add(Span::new().days(3)).expect("a day"));
-        assert_eq!(
-            start.until((Unit::Day, moved)).expect("days").get_days() % 3,
-            0
-        );
-        assert_eq!(
-            next(every(1, Month, Due), &old, "2026-03-05"),
-            json!({"from": "2026-04-01"})
-        );
-        // From the day it was done.
-        assert_eq!(
-            next(every(10, Day, Done), &due, "2026-03-12"),
-            json!({"from": "2026-03-22"})
-        );
-    }
-
-    #[test]
-    fn a_range_keeps_its_length_and_a_time_its_hour() {
-        use RecurrenceAnchor::Due;
-        use RecurrenceUnit::{Month, Week};
-        let range = json!({"from": "2026-03-30", "to": "2026-04-02"});
-        assert_eq!(
-            next(every(1, Week, Due), &range, "2026-03-30"),
-            json!({"from": "2026-04-06", "to": "2026-04-09"})
-        );
-        let seoul: TimeZone = "Asia/Seoul".parse().expect("a zone");
-        // 09:00 in Seoul on the 31st of January is 00:00 UTC.
-        let nine: i64 = 1_769_817_600_000;
-        let timed = json!({"from": nine, "to": nine + 3_600_000});
-        let moved = every(1, Month, Due)
-            .next_due(Some(&timed), nine, &seoul)
-            .expect("a next due time");
-        // 09:00 in Seoul on the 28th of February.
-        let february: i64 = 1_772_236_800_000;
-        assert_eq!(moved, json!({"from": february, "to": february + 3_600_000}));
-    }
-
-    #[test]
-    fn today_is_the_completers_day() {
-        use RecurrenceAnchor::Done;
-        use RecurrenceUnit::Day;
-        // 23:30 UTC on the 1st of March is the 2nd in Seoul and the 1st in Los Angeles.
-        let late = noon_of("2026-03-01") + 11 * 3_600_000 + 30 * 60_000;
-        let seoul: TimeZone = "Asia/Seoul".parse().expect("a zone");
-        let los_angeles: TimeZone = "America/Los_Angeles".parse().expect("a zone");
-        let daily = every(1, Day, Done);
-        let due = json!({"from": "2026-02-20"});
-        assert_eq!(
-            daily.next_due(Some(&due), late, &seoul),
-            Some(json!({"from": "2026-03-03"}))
-        );
-        assert_eq!(
-            daily.next_due(Some(&due), late, &los_angeles),
-            Some(json!({"from": "2026-03-02"}))
-        );
-        // The device's zone, unknown to the server, is UTC.
-        assert_eq!(
-            daily.next_due(Some(&due), late, &utc()),
-            Some(json!({"from": "2026-03-02"}))
-        );
-    }
-
-    #[test]
-    fn a_card_without_a_due_date_is_due_one_step_after_today() {
-        let weekly = every(1, RecurrenceUnit::Week, RecurrenceAnchor::Due);
-        assert_eq!(
-            weekly.next_due(None, noon_of("2026-03-05"), &utc()),
-            Some(json!({"from": "2026-03-12"}))
-        );
-    }
-
-    #[test]
-    fn a_recurrence_is_read_within_its_range() {
-        let read = |value: Value| Recurrence::deserialize(value).ok();
-        assert_eq!(
-            read(json!({"every": 2, "unit": "week", "anchor": "done"})),
-            Some(every(2, RecurrenceUnit::Week, RecurrenceAnchor::Done))
-        );
-        for refused in [
-            json!({"every": 0, "unit": "day", "anchor": "due"}),
-            json!({"every": 366, "unit": "day", "anchor": "due"}),
-            json!({"every": 1, "unit": "hour", "anchor": "due"}),
-            json!({"every": 1, "unit": "day", "anchor": "due", "more": 1}),
-            json!("weekly"),
-        ] {
-            assert_eq!(read(refused.clone()), None, "{refused}");
-        }
-        let weekly = every(1, RecurrenceUnit::Week, RecurrenceAnchor::Due);
-        assert_eq!(read(weekly.to_value()), Some(weekly));
-        let chained = Recurrence {
-            from: Some(jiff::civil::date(2026, 1, 31)),
-            ..weekly
-        };
-        let written = json!({"every": 1, "unit": "week", "anchor": "due", "from": "2026-01-31"});
-        assert_eq!(chained.to_value(), written);
-        assert_eq!(serde_json::to_value(chained).ok(), Some(written.clone()));
-        assert_eq!(read(written), Some(chained));
-        assert_eq!(serde_json::to_value(weekly).ok(), Some(weekly.to_value()));
-        for refused in ["2026-02-30", "0000-01-01", "2026-1-31", "yesterday"] {
-            let value = json!({"every": 1, "unit": "week", "anchor": "due", "from": refused});
-            assert_eq!(read(value), None, "{refused}");
-        }
-        assert!(
-            chained.same_rule(weekly)
-                && !chained.same_rule(every(2, RecurrenceUnit::Week, RecurrenceAnchor::Due))
-        );
-        assert_eq!(chained.anew(), weekly);
-    }
-
-    #[test]
-    fn the_next_card_starts_not_done() {
-        let (todo, doing, done) = ("o-todo", "o-doing", "o-done");
-        let status = CardPropertyDefinition {
-            id: "status".to_owned(),
-            name: "Status".to_owned(),
-            property_type: PropertyType::Select,
-            options: vec![
-                PropertyOption::new(done.to_owned(), "Done", PropertyColor::Green),
-                PropertyOption::new(todo.to_owned(), "Todo", PropertyColor::Gray),
-                PropertyOption::new(doing.to_owned(), "Doing", PropertyColor::Blue),
-            ],
-        };
-        let rule = DoneWhen {
-            property_id: "status".to_owned(),
-            option_ids: vec![done.to_owned()],
-        };
-        assert_eq!(
-            not_done_value(&status, &rule, Some(&json!(done)), None),
-            Some(json!(todo)),
-            "the first option that is not done"
-        );
-        assert_eq!(
-            not_done_value(&status, &rule, Some(&json!(done)), Some(&json!(doing))),
-            Some(json!(doing)),
-            "the option it was in before it was done"
-        );
-        for gone in [json!("o-gone"), json!(done), json!(7)] {
-            assert_eq!(
-                not_done_value(&status, &rule, Some(&json!(done)), Some(&gone)),
-                Some(json!(todo)),
-                "{gone} is no option to go back to"
-            );
-        }
-        let tags = CardPropertyDefinition {
-            property_type: PropertyType::MultiSelect,
-            ..status
-        };
-        assert_eq!(
-            not_done_value(&tags, &rule, Some(&json!([doing, done])), None),
-            Some(json!([doing]))
-        );
-        assert_eq!(
-            not_done_value(&tags, &rule, Some(&json!([done])), None),
-            None
-        );
-        let check = CardPropertyDefinition::new("check", "Done", PropertyType::Checkbox);
-        assert_eq!(
-            not_done_value(&check, &rule, Some(&json!("true")), None),
-            None
-        );
-    }
-
-    #[test]
-    fn the_task_items_of_the_next_body_are_unchecked() {
-        let item = |checked: bool| {
-            json!({"type": "taskItem", "attrs": {"checked": checked}, "content": [
-                {"type": "paragraph", "content": [{"type": "text", "text": "t"}]}
-            ]})
-        };
-        let body = Body::from_stored(json!({"type": "doc", "content": [
-            {"type": "taskList", "content": [item(true), item(false), {"type": "taskItem", "attrs": {"checked": true}, "content": [
-                {"type": "taskList", "content": [item(true)]}
-            ]}]}
-        ]}));
-        let unchecked = with_tasks_unchecked(&body);
-        assert_eq!(body.tasks().done, 3);
-        assert_eq!(unchecked.tasks().total, 4);
-        assert_eq!(unchecked.tasks().done, 0);
-    }
-}
+mod tests;

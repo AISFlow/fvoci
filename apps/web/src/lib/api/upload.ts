@@ -131,9 +131,13 @@ export async function sendInParts<T>(
   }
 }
 
-/** The upload's request for a file. */
+/** The upload's request for a file, with its filename normalized to Unicode NFC. */
 function newUploadOf(file: File): Schemas['NewUpload'] {
-  return { name: file.name, size: file.size, ...(file.type ? { contentType: file.type } : {}) };
+  return {
+    name: file.name.normalize('NFC'),
+    size: file.size,
+    ...(file.type ? { contentType: file.type } : {}),
+  };
 }
 
 /** A file of a board or a wiki: opened by `createUpload`, ended into a file by `completeUpload`. */
@@ -162,7 +166,7 @@ export function uploadInParts(
       );
       return {
         fileId: done.fileId,
-        name: file.name,
+        name: file.name.normalize('NFC'),
         size: file.size,
         contentType: file.type || 'application/octet-stream',
       };

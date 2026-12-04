@@ -13,16 +13,20 @@
 <script lang="ts">
   import DownloadIcon from '@lucide/svelte/icons/download';
   import EyeIcon from '@lucide/svelte/icons/eye';
+  import GitCompareArrowsIcon from '@lucide/svelte/icons/git-compare-arrows';
   import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
   import UploadIcon from '@lucide/svelte/icons/upload';
   import XIcon from '@lucide/svelte/icons/x';
 
   import ConfirmDialog from '$lib/components/confirm/ConfirmDialog.svelte';
   import IconButton from '$lib/components/icon-button/IconButton.svelte';
-  import type {
-    FileVersion,
-    VersionsList,
-    VersionsSource,
+  import LazyDialog from '$lib/components/lazy-dialog/LazyDialog.svelte';
+  import {
+    isTextDiffableExtension,
+    type FileVersion,
+    type FileVersionDiff,
+    type VersionsList,
+    type VersionsSource,
   } from '$lib/file-viewer/versions.svelte.ts';
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { getLocale } from '$lib/i18n/paraglide/runtime.js';
@@ -31,6 +35,8 @@
   import { regional as deviceRegional } from '$lib/regional.ts';
   import { Button } from '$lib/ui/button/index.js';
 
+  import { fileVersionDiffDialogChunk } from './diff-chunk.ts';
+
   interface Props {
     list: VersionsList;
     source: VersionsSource;
@@ -38,13 +44,20 @@
     shown: number | undefined;
     /** The kind of file a new version is picked from: the file's extension, with its dot, or none. */
     accept: string;
+    /** Display name of the file, shown in the version diff dialog header. */
+    fileName?: string | undefined;
     regional?: Regional | undefined;
     /** Shows a version in the viewer. */
     onView: (version: FileVersion) => void;
     onDownload: (version: FileVersion) => void;
-    /** The file has a new newest version, written here. */
+    /**
+     * The file has a new newest version, written here: said to the callback given when the
+     * writing began, though another file be shown by the time it is done.
+     */
     onWritten: (version: FileVersion) => void;
     onClose: () => void;
+    /** Whether the reader is asked about going back to a version: bound, a page's Back closes the question. */
+    asking?: boolean;
   }
 
   let {
@@ -52,11 +65,13 @@
     source,
     shown,
     accept,
+    fileName,
     regional: regionalProp,
     onView,
     onDownload,
     onWritten,
     onClose,
+    asking = $bindable(false),
   }: Props = $props();
 
   const uid = $props.id();
@@ -64,7 +79,34 @@
   let input = $state<HTMLInputElement>();
   /** The version the reader is asked about going back to. */
   let asked = $state.raw<FileVersion>();
-  let asking = $state(false);
+  /** Lazy-loaded version diff dialog state. */
+  let diffOpen = $state(false);
+  let diffFrom = $state(1);
+  let diffTo = $state(1);
+
+  const diffable = $derived(isTextDiffableExtension(accept) && source.diff !== undefined);
+
+  const loadVersionDiff = $derived.by(() => {
+    const currentSource = source;
+    return (
+      fromVersion: number,
+      toVersion: number,
+      signal?: AbortSignal,
+    ): Promise<FileVersionDiff> => {
+      if (!currentSource.diff) {
+        return Promise.resolve({
+          fromVersion,
+          toVersion,
+          supported: false,
+          truncated: false,
+          addedLines: 0,
+          removedLines: 0,
+          hunks: [],
+        });
+      }
+      return currentSource.diff(fromVersion, toVersion, signal);
+    };
+  });
 
   const context = $derived.by(() => {
     const locale = getLocale();
@@ -95,15 +137,17 @@
 
   async function add(file: File | undefined): Promise<void> {
     if (!file) return;
+    const told = onWritten;
     const written = await list.add(file);
-    if (written) onWritten(written);
+    if (written) told(written);
   }
 
   async function restore(): Promise<void> {
     const version = asked;
     if (!version) return;
+    const told = onWritten;
     const written = await list.restore(version);
-    if (written) onWritten(written);
+    if (written) told(written);
   }
 </script>
 
@@ -205,8 +249,14 @@
       </div>
     {:else}
       <ol class="grid gap-1 p-1.5" data-testid="file-versions-list">
-        {#each list.versions as version (version.version)}
+        {#each list.versions as version, index (version.version)}
           {@const at = when(version)}
+          {@const previousVersion = list.versions[index + 1]}
+          {@const comparePair = previousVersion
+            ? { from: previousVersion.version, to: version.version }
+            : list.current && list.current.version !== version.version
+              ? { from: version.version, to: list.current.version }
+              : undefined}
           <li
             class={['grid gap-1 rounded-md px-2.5 py-2', shown === version.version && 'bg-muted']}
             data-version={version.version}
@@ -245,7 +295,7 @@
                 · {m.file_version_restored_from({ version: version.restoredFrom })}
               {/if}
             </p>
-            <div class="flex gap-1">
+            <div class="flex flex-wrap items-center gap-1">
               <!-- Unavailable rather than disabled, here and below: a button disabled under the
                    focus drops it to the page, and the keyboard's place in the list with it. -->
               <IconButton
@@ -283,6 +333,26 @@
                   <RotateCcwIcon aria-hidden="true" />
                 </IconButton>
               {/if}
+              {#if diffable && comparePair}
+                <Button
+                  variant="outline"
+                  size="xs"
+                  class="roomy:min-h-touch"
+                  aria-label={m.file_version_compare_with({
+                    from: comparePair.from,
+                    to: comparePair.to,
+                  })}
+                  data-testid="file-version-compare"
+                  onclick={() => {
+                    diffFrom = comparePair.from;
+                    diffTo = comparePair.to;
+                    diffOpen = true;
+                  }}
+                >
+                  <GitCompareArrowsIcon data-icon="inline-start" aria-hidden="true" />
+                  {m.file_version_compare()}
+                </Button>
+              {/if}
             </div>
           </li>
         {/each}
@@ -298,3 +368,18 @@
   confirmLabel={m.file_version_restore_confirm()}
   onConfirm={() => void restore()}
 />
+
+{#if diffable}
+  <LazyDialog chunk={fileVersionDiffDialogChunk} bind:open={diffOpen}>
+    {#snippet children(DiffDialog)}
+      <DiffDialog
+        bind:open={diffOpen}
+        versions={list.versions}
+        {fileName}
+        loadDiff={loadVersionDiff}
+        bind:fromVersion={diffFrom}
+        bind:toVersion={diffTo}
+      />
+    {/snippet}
+  </LazyDialog>
+{/if}

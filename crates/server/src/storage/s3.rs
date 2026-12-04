@@ -2,23 +2,48 @@
 
 use std::ops::Range;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use bytes::Bytes;
-use futures_util::{StreamExt as _, TryStreamExt as _};
+use futures_util::StreamExt as _;
 use object_store::aws::{AmazonS3, AmazonS3Builder, AmazonS3ConfigKey};
 use object_store::buffered::BufWriter;
 use object_store::multipart::{MultipartStore, PartId};
 use object_store::path::Path;
 use object_store::{
-    ClientOptions, GetOptions, GetRange, ObjectStore, ObjectStoreExt as _, PutPayload,
+    BackoffConfig, ClientConfigKey, GetOptions, GetRange, ObjectStore, ObjectStoreExt as _,
+    PutPayload, RetryConfig,
 };
 use tokio::io::{AsyncRead, AsyncWriteExt as _};
 
+use self::watched::{WatchedStream, WatchedWriter};
 use super::measure::measured;
-use super::{FileStream, ObjectListing, StorageError, StoredObject};
+use super::{ObjectListing, OpenedFile, StorageError, StoredObject, UNANSWERED_FOR};
 use crate::config::S3Config;
 use crate::metrics::{FilesBackend, FilesOperation, Metrics};
+
+mod watched;
+
+/// How long a request may take to connect to the object store.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// How long a request waits for the first byte of its answer, and then for each next
+/// part of it, when `timeout_ms` sets no limit: a bucket that stops answering fails the
+/// request in this time, while a long download that keeps moving goes on.
+const DEFAULT_READ_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// How long one request may take in all when `timeout_ms` sets no limit: a download
+/// as long as an hour, which [`DEFAULT_READ_TIMEOUT`] keeps from hanging.
+const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_hours(1);
+
+/// How many times a failed request is sent again.
+const MAX_RETRIES: usize = 2;
+
+/// How long after a request is first sent it may still be sent again, or a download
+/// resumed: a failing bucket fails a request in seconds, not the minutes of the object
+/// store client's own default (ten retries over three minutes).
+const RETRY_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Files kept in a bucket of an S3-compatible object store, the `file_storage_s3` setting.
 ///
@@ -36,6 +61,10 @@ pub struct S3Files {
     /// `multipart_complete`, `multipart_abort`), kept populated even when [`Self`] sits
     /// inside `FileBackend::Faulty` whose outer wrapper measures non-multipart calls.
     multipart_metrics: Metrics,
+    /// Monotonically incremented whenever a real S3 storage or transport error occurs
+    /// (excluding `NotFound` and `InvalidPath`), invalidating any cached S3 readiness
+    /// `Ok` state immediately.
+    failure_epoch: Arc<AtomicU64>,
 }
 
 impl S3Files {
@@ -82,11 +111,32 @@ impl S3Files {
                 .map_err(|error: object_store::Error| StorageError::Config(error.to_string()))?;
             builder = builder.with_config(key, "AES256");
         }
-        if let Ok(millis @ 1..) = u64::try_from(config.timeout_ms) {
-            builder = builder.with_client_options(
-                ClientOptions::new().with_timeout(Duration::from_millis(millis)),
-            );
-        }
+        // Set key by key: client options set as a whole would drop those the
+        // environment and `with_allow_http` gave.
+        let client = |key| AmazonS3ConfigKey::Client(key);
+        builder = builder.with_config(
+            client(ClientConfigKey::ConnectTimeout),
+            millis(CONNECT_TIMEOUT),
+        );
+        builder = match u64::try_from(config.timeout_ms) {
+            Ok(timeout @ 1..) => {
+                builder.with_config(client(ClientConfigKey::Timeout), format!("{timeout}ms"))
+            }
+            _ => builder
+                .with_config(
+                    client(ClientConfigKey::Timeout),
+                    millis(DEFAULT_REQUEST_TIMEOUT),
+                )
+                .with_config(
+                    client(ClientConfigKey::ReadTimeout),
+                    millis(DEFAULT_READ_TIMEOUT),
+                ),
+        };
+        builder = builder.with_retry(RetryConfig {
+            backoff: BackoffConfig::default(),
+            max_retries: MAX_RETRIES,
+            retry_timeout: RETRY_TIMEOUT,
+        });
 
         let store = builder
             .build()
@@ -99,7 +149,47 @@ impl S3Files {
             prefix: config.key_prefix.trim_matches('/').to_owned(),
             metrics: Metrics::none(),
             multipart_metrics: Metrics::none(),
+            failure_epoch: Arc::new(AtomicU64::new(0)),
         })
+    }
+
+    /// Current failure epoch, incremented on every real storage or transport error.
+    pub(crate) fn failure_epoch(&self) -> u64 {
+        self.failure_epoch.load(Ordering::Acquire)
+    }
+
+    /// Records a real S3 storage or transport failure, bumping [`Self::failure_epoch`].
+    pub(crate) fn note_failure(&self) {
+        self.failure_epoch.fetch_add(1, Ordering::Release);
+    }
+
+    /// Records a failure if `result` is a real storage or transport error.
+    fn record_result<T>(&self, result: &Result<T, StorageError>) {
+        if let Err(error) = result
+            && super::is_storage_failure(error)
+        {
+            self.note_failure();
+        }
+    }
+
+    /// Runs `request`, one request of the object store, and if it has no answer within
+    /// [`UNANSWERED_FOR`] tells the readiness check ([`Self::note_failure`]) while it
+    /// goes on waiting: a bucket that stops answering is found within seconds, not
+    /// after the request's own timeout and retries.
+    async fn watched<T>(
+        &self,
+        request: impl Future<Output = Result<T, StorageError>>,
+    ) -> Result<T, StorageError> {
+        let mut request = std::pin::pin!(request);
+        if let Ok(answer) = tokio::time::timeout(UNANSWERED_FOR, &mut request).await {
+            return answer;
+        }
+        tracing::warn!(
+            after = ?UNANSWERED_FOR,
+            "a request of the object store has no answer yet"
+        );
+        self.note_failure();
+        request.await
     }
 
     /// The same backend, measuring its operations into `metrics`.
@@ -154,8 +244,10 @@ impl S3Files {
             writer: Some(BufWriter::new(Arc::clone(&self.store), self.key(path)?)),
             path: path.to_owned(),
         };
+        // The waits on the bucket are watched, not the time the reader takes.
         let writer = guard.writer.as_mut().expect("writer just initialized");
-        let written = match tokio::io::copy(reader, writer).await {
+        let mut writer = WatchedWriter::new(writer, Arc::clone(&self.failure_epoch));
+        let written = match tokio::io::copy(reader, &mut writer).await {
             Ok(written) => written,
             Err(error) => {
                 // A large object is uploaded in parts; without this they would stay in
@@ -169,12 +261,12 @@ impl S3Files {
             }
         };
         let mut writer = guard.writer.take().expect("writer still held");
-        if let Err(error) = writer.shutdown().await {
-            if let Err(abort) = writer.abort().await {
-                tracing::warn!(error = %abort, path, "cannot abort the unfinished upload");
-            }
-            return Err(error.into());
-        }
+        // A writer whose end failed has nothing left to abort: `object_store` aborts an
+        // upload in parts itself when its end fails, and `BufWriter::abort` panics once the
+        // writer was shut down.
+        WatchedWriter::new(&mut writer, Arc::clone(&self.failure_epoch))
+            .shutdown()
+            .await?;
         Ok(written)
     }
 
@@ -195,50 +287,73 @@ impl S3Files {
             .await
             .map_err(StorageError::ObjectStore);
         // Removed also when it could not be read.
-        let removed = self.delete(path).await;
+        let removed = self.remove(&key).await;
         let read = read?;
         removed?;
         Ok(read)
     }
 
     pub(super) async fn size(&self, path: &str) -> Result<Option<u64>, StorageError> {
-        match self.store.head(&self.key(path)?).await {
-            Ok(meta) => Ok(Some(meta.size)),
-            Err(object_store::Error::NotFound { .. }) => Ok(None),
-            Err(error) => Err(StorageError::ObjectStore(error)),
-        }
+        let key = self.key(path)?;
+        self.watched(async {
+            match self.store.head(&key).await {
+                Ok(meta) => Ok(Some(meta.size)),
+                Err(object_store::Error::NotFound { .. }) => Ok(None),
+                Err(error) => Err(StorageError::ObjectStore(error)),
+            }
+        })
+        .await
     }
 
-    pub(super) async fn read(
+    /// Opens the object at `path` with one `GET`, of `range` or the whole, and returns
+    /// its bytes with the length of the whole object as the answer gave it. The waits on
+    /// the bucket are watched: for the head of the answer ([`Self::watched`]), then for
+    /// each next part of its bytes ([`WatchedStream`]). The time the reader takes between
+    /// two parts is not: the bytes may take as long as the reader does.
+    pub(super) async fn open(
         &self,
         path: &str,
         range: Option<Range<u64>>,
-    ) -> Result<FileStream, StorageError> {
+    ) -> Result<OpenedFile, StorageError> {
+        let key = self.key(path)?;
         let options = GetOptions {
             range: range.map(GetRange::Bounded),
             ..GetOptions::default()
         };
         let result = self
-            .store
-            .get_opts(&self.key(path)?, options)
-            .await
-            .map_err(|error| convert(error, path))?;
-        Ok(result
-            .into_stream()
-            .map_err(StorageError::ObjectStore)
-            .boxed())
+            .watched(async {
+                self.store
+                    .get_opts(&key, options)
+                    .await
+                    .map_err(|error| convert(error, path))
+            })
+            .await?;
+        let size = result.meta.size;
+        let stream =
+            WatchedStream::new(result.into_stream(), Arc::clone(&self.failure_epoch)).boxed();
+        Ok(OpenedFile { stream, size })
     }
 
     pub(super) async fn copy(&self, from: &str, to: &str) -> Result<(), StorageError> {
-        self.store
-            .copy(&self.key(from)?, &self.key(to)?)
-            .await
-            .map_err(|error| convert(error, from))
+        let (source, target) = (self.key(from)?, self.key(to)?);
+        self.watched(async {
+            self.store
+                .copy(&source, &target)
+                .await
+                .map_err(|error| convert(error, from))
+        })
+        .await
     }
 
     pub(super) async fn delete(&self, path: &str) -> Result<(), StorageError> {
-        match self.store.delete(&self.key(path)?).await {
-            // What is gone is deleted.
+        let key = self.key(path)?;
+        self.watched(self.remove(&key)).await
+    }
+
+    /// Removes the object `key`, unwatched: the readiness check's own probe removes its
+    /// object with it. What is gone is removed.
+    async fn remove(&self, key: &Path) -> Result<(), StorageError> {
+        match self.store.delete(key).await {
             Ok(()) | Err(object_store::Error::NotFound { .. }) => Ok(()),
             Err(error) => Err(StorageError::ObjectStore(error)),
         }
@@ -250,10 +365,17 @@ impl S3Files {
         let strip = prefix
             .as_ref()
             .map_or_else(String::new, |prefix| format!("{}/", prefix.as_ref()));
+        let failure_epoch = Arc::clone(&self.failure_epoch);
         self.store
             .list(prefix.as_ref())
             .map(move |meta| {
-                let meta = meta.map_err(StorageError::ObjectStore)?;
+                let meta = meta.map_err(|error| {
+                    let error = StorageError::ObjectStore(error);
+                    if super::is_storage_failure(&error) {
+                        failure_epoch.fetch_add(1, Ordering::Release);
+                    }
+                    error
+                })?;
                 let key = meta.location.as_ref();
                 Ok(StoredObject {
                     path: key.strip_prefix(&strip).unwrap_or(key).to_owned(),
@@ -264,10 +386,14 @@ impl S3Files {
     }
 
     pub(super) async fn rename(&self, from: &str, to: &str) -> Result<(), StorageError> {
-        self.store
-            .rename(&self.key(from)?, &self.key(to)?)
-            .await
-            .map_err(|error| convert(error, from))
+        let (source, target) = (self.key(from)?, self.key(to)?);
+        self.watched(async {
+            self.store
+                .rename(&source, &target)
+                .await
+                .map_err(|error| convert(error, from))
+        })
+        .await
     }
 }
 
@@ -282,13 +408,20 @@ impl S3Files {
     /// Returns [`StorageError::InvalidPath`] for a path that is no place of the
     /// storage, or the object store's error.
     pub async fn create_multipart(&self, path: &str) -> Result<String, StorageError> {
-        self.measure(FilesOperation::MultipartCreate, async {
-            self.multipart
-                .create_multipart(&self.key(path)?)
+        let result = self
+            .measure(FilesOperation::MultipartCreate, async {
+                let key = self.key(path)?;
+                self.watched(async {
+                    self.multipart
+                        .create_multipart(&key)
+                        .await
+                        .map_err(StorageError::ObjectStore)
+                })
                 .await
-                .map_err(StorageError::ObjectStore)
-        })
-        .await
+            })
+            .await;
+        self.record_result(&result);
+        result
     }
 
     /// Sends part `index` (from 0) of the upload, made of `chunks` in order, replacing
@@ -306,20 +439,23 @@ impl S3Files {
         index: usize,
         chunks: Vec<Bytes>,
     ) -> Result<String, StorageError> {
-        self.measure(FilesOperation::MultipartPart, async {
-            let part = self
-                .multipart
-                .put_part(
-                    &self.key(path)?,
-                    &upload_id.to_owned(),
-                    index,
-                    chunks.into_iter().collect::<PutPayload>(),
-                )
-                .await
-                .map_err(StorageError::ObjectStore)?;
-            Ok(part.content_id)
-        })
-        .await
+        let result = self
+            .measure(FilesOperation::MultipartPart, async {
+                let key = self.key(path)?;
+                let payload = chunks.into_iter().collect::<PutPayload>();
+                let part = self
+                    .watched(async {
+                        self.multipart
+                            .put_part(&key, &upload_id.to_owned(), index, payload)
+                            .await
+                            .map_err(StorageError::ObjectStore)
+                    })
+                    .await?;
+                Ok(part.content_id)
+            })
+            .await;
+        self.record_result(&result);
+        result
     }
 
     /// Completes the upload from its parts, whose identifiers are given in order, and
@@ -339,14 +475,21 @@ impl S3Files {
             .into_iter()
             .map(|content_id| PartId { content_id })
             .collect();
-        self.measure(FilesOperation::MultipartComplete, async {
-            self.multipart
-                .complete_multipart(&self.key(path)?, &upload_id.to_owned(), parts)
+        let result = self
+            .measure(FilesOperation::MultipartComplete, async {
+                let key = self.key(path)?;
+                self.watched(async {
+                    self.multipart
+                        .complete_multipart(&key, &upload_id.to_owned(), parts)
+                        .await
+                        .map(|_| ())
+                        .map_err(StorageError::ObjectStore)
+                })
                 .await
-                .map(|_| ())
-                .map_err(StorageError::ObjectStore)
-        })
-        .await
+            })
+            .await;
+        self.record_result(&result);
+        result
     }
 
     /// Throws the upload away with the parts sent. One that is gone is left gone.
@@ -356,18 +499,30 @@ impl S3Files {
     /// Returns [`StorageError::InvalidPath`] for a path that is no place of the
     /// storage, or the object store's error.
     pub async fn abort_multipart(&self, path: &str, upload_id: &str) -> Result<(), StorageError> {
-        self.measure(FilesOperation::MultipartAbort, async {
-            match self
-                .multipart
-                .abort_multipart(&self.key(path)?, &upload_id.to_owned())
+        let result = self
+            .measure(FilesOperation::MultipartAbort, async {
+                let key = self.key(path)?;
+                self.watched(async {
+                    match self
+                        .multipart
+                        .abort_multipart(&key, &upload_id.to_owned())
+                        .await
+                    {
+                        Ok(()) | Err(object_store::Error::NotFound { .. }) => Ok(()),
+                        Err(error) => Err(StorageError::ObjectStore(error)),
+                    }
+                })
                 .await
-            {
-                Ok(()) | Err(object_store::Error::NotFound { .. }) => Ok(()),
-                Err(error) => Err(StorageError::ObjectStore(error)),
-            }
-        })
-        .await
+            })
+            .await;
+        self.record_result(&result);
+        result
     }
+}
+
+/// A duration as the object store client's settings take it, in milliseconds.
+fn millis(duration: Duration) -> String {
+    format!("{}ms", duration.as_millis())
 }
 
 fn convert(error: object_store::Error, path: &str) -> StorageError {

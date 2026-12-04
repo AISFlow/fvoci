@@ -63,9 +63,9 @@ test('a registration waits for its mailed link, which signs in on the first boar
   await expect(page.getByTestId('register-first')).toBeVisible();
   await expect(page.getByTestId('register-use')).toHaveCount(0);
   await page.getByTestId('register-organization-name').fill('Verified Works');
-  await page.getByLabel('User name', { exact: true }).fill(who.username);
   await page.getByLabel('Email address').fill(who.email);
   await page.getByLabel('Password', { exact: true }).fill(who.password);
+  await page.getByLabel('Confirm password').fill(who.password);
   await expect(page.getByTestId('verify-hint')).toBeVisible();
   await page.getByRole('button', { name: 'Create account' }).click();
   await expect(page.getByRole('heading', { name: 'Check your email' })).toBeFocused();
@@ -81,7 +81,7 @@ test('a registration waits for its mailed link, which signs in on the first boar
 
   // Before the link: the right password is told to confirm, and mails the link again.
   await page.goto('/');
-  await page.getByLabel('User name or email').fill(who.username);
+  await page.getByLabel('Email address').fill(who.email);
   await page.getByLabel('Password', { exact: true }).fill(who.password);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Confirm your email address first');
@@ -92,7 +92,7 @@ test('a registration waits for its mailed link, which signs in on the first boar
   // A wrong password is told nothing of the registration.
   await page.getByLabel('Password', { exact: true }).fill('not the password');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText('The name or the password is wrong');
+  await expect(page.getByRole('alert')).toContainText('The email address or the password is wrong');
 
   const [first, second] = await links(baseURL, who.email);
   if (!first || !second) throw new Error('two links were mailed');
@@ -134,20 +134,21 @@ test('in another browser the link asks for the password the registration was mad
   const mistyped = `x${who.email}`;
   await page.goto(`/invite/${invitation.token ?? ''}`);
   await expect(page.getByTestId('invite-summary')).toBeVisible();
-  await page.getByLabel('User name', { exact: true }).fill(who.username);
   await page.getByLabel('Email address').fill(mistyped);
   await page.getByLabel('Password', { exact: true }).fill(who.password);
+  await page.getByLabel('Confirm password').fill(who.password);
   await page.getByRole('button', { name: 'Create account and join' }).click();
   await expect(page.getByTestId('check-mail')).toContainText(mistyped);
   await expect.poll(async () => (await links(baseURL, mistyped)).length).toBe(1);
   await verifyShot(page, 'check-mail-invited');
 
-  // Signing up again from this browser replaces it: the same name, at once.
+  // Signing up again from this browser replaces it, at once: its handle is made of
+  // the right address.
   await page.getByRole('button', { name: 'Sign up again' }).click();
   await expect(page.getByLabel('Email address')).toBeFocused();
-  await expect(page.getByLabel('User name', { exact: true })).toHaveValue(who.username);
   await page.getByLabel('Email address').fill(who.email);
   await page.getByLabel('Password', { exact: true }).fill(who.password);
+  await page.getByLabel('Confirm password').fill(who.password);
   await page.getByRole('button', { name: 'Create account and join' }).click();
   await expect(page.getByTestId('check-mail')).toContainText(who.email);
   await expect.poll(async () => (await links(baseURL, who.email)).length).toBe(1);
@@ -228,9 +229,9 @@ test('a guest of a wiki who confirms is on that wiki', async ({ page, baseURL })
   const errors = watchErrors(page);
   await page.goto(`/invite/${invitation.token ?? ''}`);
   await expect(page.getByTestId('invite-summary')).toContainText('Handbook');
-  await page.getByLabel('User name', { exact: true }).fill(who.username);
   await page.getByLabel('Email address').fill(who.email);
   await page.getByLabel('Password', { exact: true }).fill(who.password);
+  await page.getByLabel('Confirm password').fill(who.password);
   await page.getByRole('button', { name: 'Create account and join' }).click();
   await expect(page.getByTestId('check-mail')).toContainText(who.email);
   await expect.poll(async () => (await links(baseURL, who.email)).length).toBe(1);

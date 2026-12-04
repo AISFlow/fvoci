@@ -1,13 +1,11 @@
-//! Times as the two databases keep them: a `timestamptz` on PostgreSQL, the milliseconds
-//! since the Unix epoch in an `INTEGER` on SQLite. The model counts the milliseconds,
-//! so a time crosses to PostgreSQL through [`PgTime`], which binds and reads them as a
-//! `timestamptz` without loss; SQLite takes them as they are.
+//! Times as the database keeps them: a `timestamptz`. The model counts the milliseconds
+//! since the Unix epoch, so a time crosses to PostgreSQL through [`PgTime`], which binds
+//! and reads them as a `timestamptz` without loss.
 //!
-//! A time either database holds lies in [`EARLIEST_MILLIS`]`..=`[`LATEST_MILLIS`], what
+//! A time the database holds lies in [`EARLIEST_MILLIS`]`..=`[`LATEST_MILLIS`], what
 //! a `timestamptz` holds, or is one of its two ends: `i64::MAX`, after every time, is
 //! PostgreSQL's `infinity`, and `i64::MIN`, before every time, its `-infinity`, whose
-//! binary forms they are. [`super::Time`] refuses any other on both alike, so that the
-//! two answer the same.
+//! binary forms they are. [`super::Time`] refuses any other.
 
 use sqlx::encode::IsNull;
 use sqlx::error::BoxDynError;
@@ -32,7 +30,7 @@ const TIMESTAMPTZ: Oid = Oid(1184);
 /// Microseconds in a millisecond.
 const MICROS_A_MILLI: i64 = 1000;
 
-/// Whether `millis` is a time both databases hold: one of the range of a `timestamptz`,
+/// Whether `millis` is a time the database holds: one of the range of a `timestamptz`,
 /// or an end that is no time (`infinity`, `-infinity`).
 pub(crate) fn holds(millis: i64) -> bool {
     is_an_end(millis) || (EARLIEST_MILLIS..=LATEST_MILLIS).contains(&millis)

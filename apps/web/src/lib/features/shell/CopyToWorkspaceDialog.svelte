@@ -149,7 +149,7 @@
           <select
             id="{uid}-target"
             data-testid="copy-to-workspace-target"
-            class="h-9 w-full min-w-0 truncate rounded-md border border-input-border bg-background px-3 text-base md:text-sm roomy:h-touch"
+            class="h-9 w-full max-w-full min-w-0 truncate rounded-lg border border-input-border bg-transparent pr-8 pl-2.5 text-base text-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none dark:bg-input/30 fine:md:text-sm roomy:min-h-touch"
             aria-describedby={showsKept ? `${uid}-kept` : undefined}
             bind:value={
               () => targetId || (places[0]?.id ?? ''), (next: string) => (chosenId = next)

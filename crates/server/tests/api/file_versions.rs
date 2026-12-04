@@ -5,8 +5,7 @@
 use fvoci_model::{Block, BlockType, Container, ContainerVisibility, FileRecord, JsonMap, new_id};
 use fvoci_server::app::ChangeNotification;
 use fvoci_server::auth::now_millis;
-use fvoci_store::testing::db_type_of_the_tests;
-use fvoci_store::{BlockFilter, DbType, VersionAdded};
+use fvoci_store::{BlockFilter, VersionAdded};
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 
@@ -967,10 +966,6 @@ async fn a_file_of_a_wiki_has_versions() {
 /// leaves the other's.
 #[tokio::test]
 async fn the_versions_of_two_organizations_stay_apart() {
-    // SQLite holds one organization.
-    if db_type_of_the_tests() != DbType::Postgres {
-        return;
-    }
     let ts = Setup::native().start().await.init_basic().await;
     let (theirs, their_workspace, their_board) = crate::workspaces::another_organization(&ts).await;
     let record = |name: &str| {
@@ -1022,6 +1017,10 @@ async fn the_versions_of_two_organizations_stay_apart() {
         ts.client.get(&list).await.check_not_found();
         ts.client.get(&format!("{list}/1")).await.check_not_found();
         ts.client
+            .get(&format!("{list}/1/diff/2"))
+            .await
+            .check_not_found();
+        ts.client
             .post(&list, &json!({"baseVersion": 2, "fileId": "x.txt"}))
             .await
             .check_not_found();
@@ -1064,5 +1063,664 @@ async fn the_versions_of_two_organizations_stay_apart() {
     for version in &kept {
         assert!(exists(&ts, &version.path).await, "{}", version.path);
     }
+    ts.teardown().await;
+}
+
+async fn upload_and_add_version(
+    client: &Client,
+    workspace_id: &str,
+    container_id: &str,
+    file_id: &str,
+    base: i64,
+    filename: &str,
+    data: &[u8],
+) -> Value {
+    let uploaded = uploaded_id(
+        &crate::files::upload_in(client, workspace_id, container_id, filename, data).await,
+    );
+    client
+        .post(
+            &format!("/w/{workspace_id}/containers/{container_id}/files/{file_id}/versions"),
+            &json!({"baseVersion": base, "fileId": uploaded}),
+        )
+        .await
+        .created_json()
+}
+
+async fn assert_korean_doc_diff(
+    client: &Client,
+    board_id: &str,
+    name: &str,
+    bytes_v1: &[u8],
+    bytes_v2: &[u8],
+) {
+    let file_id = uploaded_id(&upload(client, board_id, name, bytes_v1).await);
+    upload_and_add_version(
+        client,
+        TEST_WORKSPACE_ID,
+        board_id,
+        &file_id,
+        1,
+        name,
+        bytes_v2,
+    )
+    .await;
+
+    let base = versions_path(board_id, &file_id);
+    let forward: Value = client.get(&format!("{base}/1/diff/2")).await.ok_json();
+    assert_eq!(forward["fromVersion"], 1, "{name}");
+    assert_eq!(forward["toVersion"], 2, "{name}");
+    assert_eq!(forward["supported"], true, "{name}");
+    assert_eq!(forward["truncated"], false, "{name}");
+    assert_eq!(forward["addedLines"], 2, "{name}: {forward}");
+    assert_eq!(forward["removedLines"], 1, "{name}: {forward}");
+    let lines = forward["hunks"][0]["lines"].as_array().expect("hunk lines");
+    let sequence: Vec<(&str, &str)> = lines
+        .iter()
+        .map(|l| {
+            (
+                l["kind"].as_str().expect("kind"),
+                l["text"].as_str().expect("text"),
+            )
+        })
+        .collect();
+    assert_eq!(
+        sequence,
+        vec![
+            ("equal", "제1조 목적"),
+            ("removed", "초판 문단입니다."),
+            ("added", "개정된 문단입니다."),
+            ("added", "새로 추가된 특약입니다."),
+            ("equal", "공통 맺음말"),
+        ],
+        "{name}: removed must precede added in exact unified diff order"
+    );
+
+    let reverse: Value = client.get(&format!("{base}/2/diff/1")).await.ok_json();
+    assert_eq!(reverse["addedLines"], 1, "{name}");
+    assert_eq!(reverse["removedLines"], 2, "{name}");
+
+    let same: Value = client.get(&format!("{base}/2/diff/2")).await.ok_json();
+    assert_eq!(same["supported"], true, "{name}");
+    assert_eq!(same["hunks"].as_array().map(Vec::len), Some(0), "{name}");
+
+    restore(client, board_id, &file_id, 1, 2).await.check_ok();
+    let restored_same: Value = client.get(&format!("{base}/1/diff/3")).await.ok_json();
+    assert_eq!(
+        restored_same["hunks"].as_array().map(Vec::len),
+        Some(0),
+        "{name} restored matches v1"
+    );
+}
+
+/// Comparing v1 and v2 of `.hwp`, `.hwpx`, `.docx`, and `.doc` attachments returns accurate
+/// structured Korean paragraph diffs (forward, reverse, same-version, and post-restore).
+#[tokio::test]
+async fn diff_file_versions_compares_hwp_hwpx_docx_and_doc_korean_paragraphs() {
+    use fvoci_server::file_text::fixtures::{
+        DocPiece, DocProtection, DocTable, build_doc, build_simple_docx, build_simple_hwp,
+        build_simple_hwpx,
+    };
+
+    let ts = Setup::native().start().await.init_basic().await;
+    let board = ts
+        .create_board(TEST_WORKSPACE_ID, ContainerVisibility::Open)
+        .await;
+
+    let v1_paras = ["제1조 목적", "초판 문단입니다.", "공통 맺음말"];
+    let v2_paras = [
+        "제1조 목적",
+        "개정된 문단입니다.",
+        "새로 추가된 특약입니다.",
+        "공통 맺음말",
+    ];
+    let doc_v1 = build_doc(
+        &[DocPiece::Utf16(
+            "제1조 목적\r초판 문단입니다.\r공통 맺음말\r",
+        )],
+        DocTable::Table1,
+        DocProtection::Plain,
+    );
+    let doc_v2 = build_doc(
+        &[DocPiece::Utf16(
+            "제1조 목적\r개정된 문단입니다.\r새로 추가된 특약입니다.\r공통 맺음말\r",
+        )],
+        DocTable::Table1,
+        DocProtection::Plain,
+    );
+
+    let cases: [(&str, Vec<u8>, Vec<u8>); 4] = [
+        (
+            "규정.hwp",
+            build_simple_hwp(&v1_paras),
+            build_simple_hwp(&v2_paras),
+        ),
+        (
+            "규정.hwpx",
+            build_simple_hwpx(&v1_paras),
+            build_simple_hwpx(&v2_paras),
+        ),
+        (
+            "규정.docx",
+            build_simple_docx(&v1_paras),
+            build_simple_docx(&v2_paras),
+        ),
+        ("규정.doc", doc_v1, doc_v2),
+    ];
+
+    for (name, bytes_v1, bytes_v2) in cases {
+        assert_korean_doc_diff(&ts.client, &board.id, name, &bytes_v1, &bytes_v2).await;
+    }
+    ts.teardown().await;
+}
+
+async fn seed_legacy_docx_versions(
+    ts: &TestServer,
+    org_store: &fvoci_store::Store,
+    org_id: &str,
+    board_id: &str,
+    owner: &str,
+    v1_bytes: &[u8],
+    v2_bytes: &[u8],
+) -> String {
+    let make_record = |suffix: &str, bytes: &[u8]| {
+        let stored = format!("{}_{suffix}.docx", fvoci_server::auth::secret::new_secret());
+        FileRecord {
+            id: new_id(),
+            container_id: board_id.to_owned(),
+            stored_name: stored,
+            name: "legacy.docx".to_owned(),
+            extension: ".docx".to_owned(),
+            size: i64::try_from(bytes.len()).expect("len"),
+            path: format!(
+                "{org_id}/{board_id}/{}",
+                fvoci_server::auth::secret::new_secret()
+            ),
+            created_at: now_millis(),
+            created_by: owner.to_owned(),
+            search_text: String::new(),
+            ..FileRecord::default()
+        }
+    };
+    let rec1 = make_record("v1", v1_bytes);
+    let rec2 = make_record("v2", v2_bytes);
+    ts.app
+        .files()
+        .write(&rec1.path, &mut &*v1_bytes)
+        .await
+        .expect("write v1");
+    ts.app
+        .files()
+        .write(&rec2.path, &mut &*v2_bytes)
+        .await
+        .expect("write v2");
+    org_store.save_file_record(&rec1).await.expect("save v1");
+    org_store.save_file_record(&rec2).await.expect("save v2");
+    let added = org_store
+        .add_file_version(board_id, &rec1.stored_name, 1, &rec2.stored_name, owner)
+        .await
+        .expect("add v2");
+    assert!(matches!(added, VersionAdded::Written(_)), "{added:?}");
+    rec1.stored_name
+}
+
+/// Versions saved with empty `search_text` lazily extract text from object storage and
+/// backfill the store, while corrupt/encrypted/missing objects fail open without error.
+#[tokio::test]
+async fn diff_file_versions_lazy_backfills_empty_search_text_and_fails_open() {
+    use fvoci_server::file_text::fixtures::{build_hwp, build_simple_docx, hwp_para_text};
+
+    let ts = Setup::native().start().await.init_basic().await;
+    let board = ts
+        .create_board(TEST_WORKSPACE_ID, ContainerVisibility::Open)
+        .await;
+    let owner = ts.client.me().await.id;
+    let org_id = ts
+        .app
+        .store()
+        .resolve_workspace(&owner, TEST_WORKSPACE_ID)
+        .await
+        .expect("resolve")
+        .expect("access")
+        .org_id;
+    let org_store = ts.app.store().for_org(&org_id).expect("org store");
+
+    let v1_bytes = build_simple_docx(&["지연 추출 1판", "공통 줄"]);
+    let v2_bytes = build_simple_docx(&["지연 추출 2판", "공통 줄"]);
+    let stored_name = seed_legacy_docx_versions(
+        &ts, &org_store, &org_id, &board.id, &owner, &v1_bytes, &v2_bytes,
+    )
+    .await;
+
+    let diff: Value = ts
+        .client
+        .get(&format!(
+            "{}/1/diff/2",
+            versions_path(&board.id, &stored_name)
+        ))
+        .await
+        .ok_json();
+    assert_eq!(diff["supported"], true);
+    assert_eq!(diff["removedLines"], 1);
+    assert_eq!(diff["addedLines"], 1);
+
+    let pair = org_store
+        .file_version_pair(&board.id, &stored_name, 1, 2)
+        .await
+        .expect("pair after backfill");
+    assert!(
+        pair.from
+            .search_text
+            .as_deref()
+            .is_some_and(|t| t.contains("지연 추출 1판")),
+        "{pair:?}"
+    );
+    assert!(
+        pair.to
+            .search_text
+            .as_deref()
+            .is_some_and(|t| t.contains("지연 추출 2판")),
+        "{pair:?}"
+    );
+
+    // Encrypted/corrupt uploads are cached as confirmed empty `Some("")` (not `None`),
+    // preventing repeated 32 MiB object re-reads on subsequent diff requests.
+    let encrypted = build_hwp(1 | (1 << 1), &[&hwp_para_text("암호화 비밀문서")]);
+    let enc_id = uploaded_id(&upload(&ts.client, &board.id, "secret.hwp", &encrypted).await);
+    upload_and_add_version(
+        &ts.client,
+        TEST_WORKSPACE_ID,
+        &board.id,
+        &enc_id,
+        1,
+        "secret.hwp",
+        b"corrupt-not-hwp",
+    )
+    .await;
+    let enc_pair = org_store
+        .file_version_pair(&board.id, &enc_id, 1, 2)
+        .await
+        .expect("encrypted pair");
+    assert_eq!(
+        enc_pair.from.search_text.as_deref(),
+        Some(""),
+        "encrypted upload recorded as extracted empty"
+    );
+    assert_eq!(
+        enc_pair.to.search_text.as_deref(),
+        Some(""),
+        "corrupt upload recorded as extracted empty"
+    );
+    // Overwrite underlying object with readable text to prove cached `""` skips storage.
+    let readable = build_simple_docx(&["절대 읽히면 안 됨"]);
+    ts.app
+        .files()
+        .write(&enc_pair.from.version.path, &mut &*readable)
+        .await
+        .expect("overwrite object");
+    let enc_diff: Value = ts
+        .client
+        .get(&format!("{}/1/diff/2", versions_path(&board.id, &enc_id)))
+        .await
+        .ok_json();
+    assert_eq!(enc_diff["supported"], true);
+    assert_eq!(enc_diff["hunks"].as_array().map(Vec::len), Some(0));
+
+    ts.teardown().await;
+}
+
+/// Two >128 KiB (<2,000 lines) documents sharing an identical first 128 KiB prefix but
+/// differing after 128 KiB must preserve `truncated: true` from extraction & storage.
+#[tokio::test]
+async fn diff_file_versions_preserves_truncation_past_128kib_identical_prefix() {
+    use fvoci_server::file_text::fixtures::build_simple_docx;
+
+    let ts = Setup::native().start().await.init_basic().await;
+    let board = ts
+        .create_board(TEST_WORKSPACE_ID, ContainerVisibility::Open)
+        .await;
+
+    // 200 paragraphs × ~750 bytes UTF-8 Hangul ≈ 150 KiB (> 128 KiB) while < 2,000 lines.
+    let prefix_para = "가나다라마바사아자차".repeat(25);
+    let mut v1_paras: Vec<String> = (0..200)
+        .map(|i| format!("항목{i:03} {prefix_para}"))
+        .collect();
+    let mut v2_paras = v1_paras.clone();
+    v1_paras.push("문서 말미 초판 전용 조항".to_owned());
+    v2_paras.push("문서 말미 개정 전용 조항".to_owned());
+
+    let v1_refs: Vec<&str> = v1_paras.iter().map(String::as_str).collect();
+    let v2_refs: Vec<&str> = v2_paras.iter().map(String::as_str).collect();
+    let v1_bytes = build_simple_docx(&v1_refs);
+    let v2_bytes = build_simple_docx(&v2_refs);
+
+    let file_id = uploaded_id(&upload(&ts.client, &board.id, "large.docx", &v1_bytes).await);
+    upload_and_add_version(
+        &ts.client,
+        TEST_WORKSPACE_ID,
+        &board.id,
+        &file_id,
+        1,
+        "large.docx",
+        &v2_bytes,
+    )
+    .await;
+
+    let diff: Value = ts
+        .client
+        .get(&format!("{}/1/diff/2", versions_path(&board.id, &file_id)))
+        .await
+        .ok_json();
+    assert_eq!(diff["supported"], true, "{diff}");
+    assert_eq!(
+        diff["truncated"], true,
+        "identical 128 KiB prefix with tail changes must report truncated: true: {diff}"
+    );
+    assert_eq!(diff["hunks"].as_array().map(Vec::len), Some(0), "{diff}");
+
+    ts.teardown().await;
+}
+
+/// Saturating the diff concurrency semaphore applies 503 backpressure instead of unbounded work.
+#[tokio::test]
+async fn diff_file_versions_enforces_concurrency_semaphore_backpressure() {
+    use fvoci_server::file_text::fixtures::build_simple_docx;
+
+    let ts = Setup::native().start().await.init_basic().await;
+    let board = ts
+        .create_board(TEST_WORKSPACE_ID, ContainerVisibility::Open)
+        .await;
+    let v1 = build_simple_docx(&["세마포어 초판"]);
+    let v2 = build_simple_docx(&["세마포어 개정판"]);
+    let file_id = uploaded_id(&upload(&ts.client, &board.id, "busy.docx", &v1).await);
+    upload_and_add_version(
+        &ts.client,
+        TEST_WORKSPACE_ID,
+        &board.id,
+        &file_id,
+        1,
+        "busy.docx",
+        &v2,
+    )
+    .await;
+    let path = format!("{}/1/diff/2", versions_path(&board.id, &file_id));
+
+    let sem = ts.app.file_version_diff_permits();
+    let all = u32::try_from(sem.available_permits()).expect("permits");
+    let held = sem.acquire_many_owned(all).await.expect("acquire all");
+    ts.client
+        .get(&path)
+        .await
+        .check_status(StatusCode::SERVICE_UNAVAILABLE);
+    drop(held);
+
+    let ok: Value = ts.client.get(&path).await.ok_json();
+    assert_eq!(ok["addedLines"], 1);
+    assert_eq!(ok["removedLines"], 1);
+
+    ts.teardown().await;
+}
+
+/// Binary files return `supported: false`, missing/invalid/pruned versions return 404,
+/// and oversized documents return bounded hunks with `truncated: true`.
+#[tokio::test]
+async fn diff_file_versions_binary_invalid_pruned_and_large_truncation() {
+    use fvoci_server::file_text::MAX_DIFF_OUTPUT_LINES;
+    use fvoci_server::file_text::fixtures::build_simple_docx;
+
+    let ts = Setup::native()
+        .configure(|config| config.max_file_versions = 2)
+        .start()
+        .await
+        .init_basic()
+        .await;
+    let board = ts
+        .create_board(TEST_WORKSPACE_ID, ContainerVisibility::Open)
+        .await;
+
+    let png_id =
+        uploaded_id(&upload(&ts.client, &board.id, "img.png", b"\x89PNG\r\n\x1a\nv1").await);
+    upload_and_add_version(
+        &ts.client,
+        TEST_WORKSPACE_ID,
+        &board.id,
+        &png_id,
+        1,
+        "img.png",
+        b"\x89PNG\r\n\x1a\nv2",
+    )
+    .await;
+    let png_base = versions_path(&board.id, &png_id);
+    let bin_diff: Value = ts
+        .client
+        .get(&format!("{png_base}/1/diff/2"))
+        .await
+        .ok_json();
+    assert_eq!(bin_diff["supported"], false);
+    assert_eq!(bin_diff["truncated"], false);
+    assert_eq!(bin_diff["hunks"].as_array().map(Vec::len), Some(0));
+
+    for (from, to) in [("0", "1"), ("-1", "2"), ("abc", "2"), ("1", "99")] {
+        ts.client
+            .get(&format!("{png_base}/{from}/diff/{to}"))
+            .await
+            .check_not_found();
+    }
+
+    upload_and_add_version(
+        &ts.client,
+        TEST_WORKSPACE_ID,
+        &board.id,
+        &png_id,
+        2,
+        "img.png",
+        b"\x89PNG\r\n\x1a\nv3",
+    )
+    .await;
+    ts.client
+        .get(&format!("{png_base}/1/diff/3"))
+        .await
+        .check_not_found();
+
+    let v1_owned: Vec<String> = (0..2_300).map(|i| format!("초판-항목-{i}")).collect();
+    let v2_owned: Vec<String> = (0..2_300).map(|i| format!("개정-항목-{i}")).collect();
+    let v1_refs: Vec<&str> = v1_owned.iter().map(String::as_str).collect();
+    let v2_refs: Vec<&str> = v2_owned.iter().map(String::as_str).collect();
+    let big_id = uploaded_id(
+        &upload(
+            &ts.client,
+            &board.id,
+            "big.docx",
+            &build_simple_docx(&v1_refs),
+        )
+        .await,
+    );
+    upload_and_add_version(
+        &ts.client,
+        TEST_WORKSPACE_ID,
+        &board.id,
+        &big_id,
+        1,
+        "big.docx",
+        &build_simple_docx(&v2_refs),
+    )
+    .await;
+    let oversized_diff: Value = ts
+        .client
+        .get(&format!("{}/1/diff/2", versions_path(&board.id, &big_id)))
+        .await
+        .ok_json();
+    assert_eq!(oversized_diff["supported"], true);
+    assert_eq!(oversized_diff["truncated"], true);
+    let total_lines: usize = oversized_diff["hunks"]
+        .as_array()
+        .expect("hunks")
+        .iter()
+        .map(|h| h["lines"].as_array().map_or(0, Vec::len))
+        .sum();
+    assert!(total_lines <= MAX_DIFF_OUTPUT_LINES, "bounded output lines");
+    assert!(total_lines > 0, "still returns bounded coarse diff lines");
+
+    ts.teardown().await;
+}
+
+/// Diff endpoint enforces authentication, expired sessions, public-link blocking, private
+/// container boundaries, and processing suspension.
+#[tokio::test]
+async fn diff_file_versions_enforces_auth_public_link_private_and_suspension() {
+    use fvoci_server::file_text::fixtures::build_simple_hwpx;
+
+    let ts = Setup::local_mode().start().await.init_basic().await;
+    let v1 = build_simple_hwpx(&["비공개 초판"]);
+    let v2 = build_simple_hwpx(&["비공개 개정판"]);
+
+    let private_board = ts
+        .create_board(TEST_WORKSPACE_ID, ContainerVisibility::Private)
+        .await;
+    let priv_file = uploaded_id(&upload(&ts.client, &private_board.id, "priv.hwpx", &v1).await);
+    upload_and_add_version(
+        &ts.client,
+        TEST_WORKSPACE_ID,
+        &private_board.id,
+        &priv_file,
+        1,
+        "priv.hwpx",
+        &v2,
+    )
+    .await;
+    let priv_diff_path = format!("{}/1/diff/2", versions_path(&private_board.id, &priv_file));
+
+    ts.anonymous()
+        .get(&priv_diff_path)
+        .await
+        .check_unauthorized();
+    ts.client_with_token("expired-or-bogus-session")
+        .get(&priv_diff_path)
+        .await
+        .check_unauthorized();
+    ts.client2.get(&priv_diff_path).await.check_not_found();
+
+    let link: Value = ts
+        .client
+        .post(
+            &format!("{TEST_WS}/containers/{}/public-link", private_board.id),
+            &json!({"enabled": true}),
+        )
+        .await
+        .ok_json();
+    let token = link["token"].as_str().expect("share token");
+    ts.anonymous()
+        .get(&format!("{priv_diff_path}?readToken={token}"))
+        .await
+        .check_unauthorized();
+
+    let open_board = ts
+        .create_board(TEST_WORKSPACE_ID, ContainerVisibility::Open)
+        .await;
+    let open_file = uploaded_id(&upload(&ts.client, &open_board.id, "open.hwpx", &v1).await);
+    upload_and_add_version(
+        &ts.client,
+        TEST_WORKSPACE_ID,
+        &open_board.id,
+        &open_file,
+        1,
+        "open.hwpx",
+        &v2,
+    )
+    .await;
+    let open_diff_path = format!("{}/1/diff/2", versions_path(&open_board.id, &open_file));
+    ts.client2.get(&open_diff_path).await.check_ok();
+
+    let user2_id = ts.client2.me().await.id;
+    let confirmed = ts
+        .client
+        .post(
+            "/users/me/password/confirm",
+            &json!({"password": crate::common::PASSWORD}),
+        )
+        .await;
+    confirmed.check_no_content();
+    let operator = ts.client_with_token(
+        &confirmed
+            .session_cookie()
+            .expect("confirmed session cookie"),
+    );
+    operator
+        .post(
+            &format!("/operator/users/{user2_id}/suspension"),
+            &json!({"suspended": true, "reason": "diff suspension boundary test"}),
+        )
+        .await
+        .check_ok();
+    let suspended_client = ts.login("user2", crate::common::PASSWORD).await;
+    let refused = suspended_client.get(&open_diff_path).await;
+    refused.check_forbidden();
+    assert_eq!(refused.error_reason(), "processing_suspended");
+
+    ts.teardown().await;
+}
+
+/// Personal space & diary attachments stay isolated from other users and personal API tokens.
+#[tokio::test]
+async fn diff_file_versions_isolates_personal_space_and_diary() {
+    use fvoci_model::IssuedApiToken;
+    use fvoci_server::file_text::fixtures::build_simple_hwpx;
+
+    let ts = Setup::native().start().await.init_basic().await;
+    let own = crate::own_space::own_workspace(&ts.client).await;
+    let diary: Value = ts
+        .client
+        .post(
+            &format!("/w/{}/diaries", own.id),
+            &json!({"title": "개인 일기"}),
+        )
+        .await
+        .created_json();
+    let diary_id = diary["id"].as_str().expect("diary id");
+    let diary_v1 = build_simple_hwpx(&["오늘의 비밀 일기 초판"]);
+    let diary_v2 = build_simple_hwpx(&["오늘의 비밀 일기 수정본"]);
+    let diary_file = uploaded_id(
+        &crate::files::upload_in(&ts.client, &own.id, diary_id, "diary.hwpx", &diary_v1).await,
+    );
+    upload_and_add_version(
+        &ts.client,
+        &own.id,
+        diary_id,
+        &diary_file,
+        1,
+        "diary.hwpx",
+        &diary_v2,
+    )
+    .await;
+
+    let diary_diff_path = format!(
+        "/w/{}/containers/{diary_id}/files/{diary_file}/versions/1/diff/2",
+        own.id
+    );
+    let owner_diff: Value = ts.client.get(&diary_diff_path).await.ok_json();
+    assert_eq!(owner_diff["supported"], true);
+    assert_eq!(owner_diff["addedLines"], 1);
+    assert_eq!(owner_diff["removedLines"], 1);
+
+    ts.client2.get(&diary_diff_path).await.check_not_found();
+
+    let issued: IssuedApiToken = ts
+        .client
+        .post(
+            "/users/me/api-tokens",
+            &json!({
+                "name": "diary-guard",
+                "scope": "read",
+                "allowPersonalSpace": true,
+                "password": crate::common::PASSWORD,
+            }),
+        )
+        .await
+        .created_json();
+    ts.client_with_token(&issued.token)
+        .get(&diary_diff_path)
+        .await
+        .check_not_found();
+
     ts.teardown().await;
 }

@@ -151,6 +151,7 @@ describe('the kinds of block', () => {
       'divider',
       'table',
       'file',
+      'tidy',
     ]);
     expect(slashEntries(editor, false).map((entry) => entry.value)).not.toContain('file');
   });

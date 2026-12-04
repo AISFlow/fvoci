@@ -30,6 +30,8 @@ export interface BarDragSource {
   days: (cardId: string) => Days | undefined;
   /** Bars may be dragged: by someone who may edit, where the chart is placed by a date to set. */
   enabled: () => boolean;
+  /** The date property placing the bars; pinned at drag start so a live switch cannot corrupt another property. */
+  templateId?: () => string | undefined;
   /** The box that scrolls; undefined while it is not drawn. */
   scroller: () => HTMLElement | undefined;
   /** How wide the column of titles is, in pixels. */
@@ -39,7 +41,7 @@ export interface BarDragSource {
   /** The size of 1rem in pixels. */
   rem: () => number;
   /** A bar was let go on other days than its own. */
-  ondrop: (cardId: string, grip: BarGrip, days: Days) => void;
+  ondrop: (cardId: string, grip: BarGrip, days: Days, templateId?: string) => void;
 }
 
 /** The bar being dragged, and the days it would go to. */
@@ -69,6 +71,8 @@ interface Drag {
   id: string;
   grip: BarGrip;
   days: Days;
+  /** The date property active when this drag started. */
+  templateId: string | undefined;
   /** Where it was pressed. */
   press: Point;
   /**
@@ -125,8 +129,14 @@ export class BarDrag {
     return daysBetween(FROM, axis.first) + (point.x - left) / (axis.dayWidth * this.#source.rem());
   }
 
+  #stillValid(drag: Drag): boolean {
+    if (!this.#source.enabled()) return false;
+    return this.#source.templateId === undefined || this.#source.templateId() === drag.templateId;
+  }
+
   readonly #press = (event: PointerEvent): PointerDragSession | undefined => {
     if (!this.#source.enabled()) return undefined;
+    const templateId = this.#source.templateId?.();
     const target = event.target instanceof Element ? event.target : null;
     // On the bar or a grip: not on the title, under which a grip may lie.
     const row = target?.closest('[data-bar], [data-grip]')?.closest<HTMLElement>('[data-row]');
@@ -134,12 +144,13 @@ export class BarDrag {
     if (!row || id === undefined) return undefined;
     // Where it was pressed, not what the browser gave the press to: for a
     // finger it moves a press to the nearest thing that can be pressed, the
-    // bar beside a grip. On the bar itself, the bar is taken.
+    // bar beside a grip. On the bar or its milestone diamond hit area, the bar wins.
     const within = (element: Element | null | undefined): boolean => {
       const box = element?.getBoundingClientRect();
       return box !== undefined && event.clientX >= box.left && event.clientX <= box.right;
     };
-    const onBar = within(row.querySelector('[data-bar]'));
+    const onBar =
+      within(row.querySelector('[data-bar]')) || within(row.querySelector('[data-milestone-hit]'));
     const grip = onBar
       ? undefined
       : [...row.querySelectorAll<HTMLElement>('[data-grip]')].find((each) => within(each));
@@ -153,6 +164,7 @@ export class BarDrag {
           id,
           grip: which,
           days,
+          templateId,
           press: point,
           origin: 0,
           last: point,
@@ -165,6 +177,10 @@ export class BarDrag {
       },
       move: (point) => {
         if (!this.#drag) return;
+        if (!this.#stillValid(this.#drag)) {
+          this.#end();
+          return;
+        }
         this.#drag.last = point;
         if (this.#drag.frame === undefined) this.#show();
         this.#update();
@@ -172,13 +188,17 @@ export class BarDrag {
       drop: (point) => {
         const drag = this.#drag;
         if (!drag) return;
+        if (!this.#stillValid(drag)) {
+          this.#end();
+          return;
+        }
         drag.last = point;
         this.#update();
         const preview = this.preview;
         this.#end();
         if (!preview) return;
         if (preview.days.first !== drag.days.first || preview.days.last !== drag.days.last) {
-          this.#source.ondrop(drag.id, drag.grip, preview.days);
+          this.#source.ondrop(drag.id, drag.grip, preview.days, drag.templateId);
         }
       },
       cancel: () => {
@@ -247,6 +267,10 @@ export class BarDrag {
     const drag = this.#drag;
     const scroller = this.#source.scroller();
     if (!drag || !scroller) return;
+    if (!this.#stillValid(drag)) {
+      this.#end();
+      return;
+    }
     const elapsed = Math.min(now - drag.time, DRAG_SETTINGS.longestFrame);
     drag.time = now;
     const rect = scroller.getBoundingClientRect();

@@ -180,6 +180,7 @@
             placeholder={m.groups_name()}
             aria-invalid={refusedName === CREATING || undefined}
             aria-describedby={refusedName === CREATING ? problemId : undefined}
+            maxlength={64}
             bind:value={name}
             oninput={() => {
               if (refusedName === CREATING) refusedName = undefined;

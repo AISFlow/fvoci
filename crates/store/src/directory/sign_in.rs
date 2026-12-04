@@ -19,6 +19,10 @@ impl Store {
     /// # Errors
     ///
     /// Returns [`StoreError::Database`] if the statement fails.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "OIDC login flow lookup spans orgs"
+    )]
     pub async fn take_oidc_login_flow(
         &self,
         state_hash: &str,
@@ -41,6 +45,7 @@ impl Store {
     /// # Errors
     ///
     /// Returns [`StoreError::Database`] if the query fails.
+    #[expect(clippy::disallowed_methods, reason = "OIDC flow org lookup spans orgs")]
     pub async fn oidc_login_flow_org(
         &self,
         state_hash: &str,
@@ -60,6 +65,10 @@ impl Store {
     /// # Errors
     ///
     /// Returns [`StoreError::Database`] if the statement fails.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "expired OIDC flow cleanup spans orgs"
+    )]
     pub async fn delete_ended_oidc_login_flows(&self, now: i64) -> Result<u64, StoreError> {
         self.system()
             .transaction(async |scope| {
@@ -82,6 +91,7 @@ impl Store {
     /// # Errors
     ///
     /// Returns [`StoreError::Database`] if the query fails.
+    #[expect(clippy::disallowed_methods, reason = "login org discovery spans orgs")]
     pub async fn login_organization(
         &self,
         org_id: Option<&str>,

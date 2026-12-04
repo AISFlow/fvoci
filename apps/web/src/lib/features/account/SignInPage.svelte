@@ -5,10 +5,11 @@
   together and names what they start (`RegisterUse.svelte`); the server's
   first account names one.
 
-  The two forms share the page: a link turns one into the other. Making an
-  account does not sign in on the server, so the page signs in right after
-  with what was typed; if that fails, the page is the sign-in form. A refusal
-  is told as `problems.ts` says.
+  The two forms share the page: a link turns one into the other. An account
+  signs in at its email address; making one asks no handle, which the server
+  makes of the address. Making an account does not sign in on the server, so
+  the page signs in right after with what was typed; if that fails, the page is
+  the sign-in form. A refusal is told as `problems.ts` says.
 
   Where the server takes nobody without an invitation (it has its organization), the
   page offers no form to make an account, and says what to ask for instead.
@@ -35,6 +36,8 @@
 <script lang="ts">
   import { tick } from 'svelte';
 
+  import PasswordInput from '$lib/components/password/PasswordInput.svelte';
+  import SubmitButton from '$lib/components/submit-button/SubmitButton.svelte';
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { nameWindow } from '$lib/layout/window-title.svelte.ts';
   import {
@@ -45,6 +48,8 @@
   } from '$lib/state/index.ts';
   import type { WaitingAccount } from '$lib/state/email-verification.ts';
   import type { LegalLinks as Links } from '$lib/logic/legal-links.ts';
+  import type { PasswordConfirmHandle } from '$lib/logic/password-policy.ts';
+  import { withRecoveryEmail } from '$lib/logic/recovery-links.ts';
   import { Button } from '$lib/ui/button/index.js';
   import { Input } from '$lib/ui/input/index.js';
   import { Label } from '$lib/ui/label/index.js';
@@ -67,7 +72,8 @@
   } from './problems.ts';
 
   interface Props {
-    onSignIn: (login: string, password: string) => Promise<void>;
+    /** Signs in at the email address. */
+    onSignIn: (email: string, password: string) => Promise<void>;
     /** Makes the account, or nothing yet where its address is to be confirmed (`waiting`). */
     onRegister: (registration: Registration) => Promise<Registered>;
     /** Mails a registration that waits for its address a new link (`EmailVerification.resend`). */
@@ -88,7 +94,10 @@
     onCarryOver?: (orgId: string) => Promise<void>;
     /** Ends the held sign-in in a new account, signed in (`Account.finishHeldSignIn`). */
     onStartAnew?: (orgId: string) => Promise<void>;
-    /** Where "Forgot your password?" leads; the link shows only while the server sends mail. */
+    /**
+     * Where "Forgot your password?" leads, filled in with the address typed to sign in
+     * if one was; the link shows only while the server sends mail.
+     */
     forgotHref?: string;
     /**
      * The page was started by asking for the account's deletion: the days the
@@ -149,16 +158,16 @@
   let organizationName = $state('');
   /** The new account starts an organization, named `organizationName`; on its own otherwise. */
   let together = $state(false);
-  let username = $state('');
   let displayName = $state('');
   let email = $state('');
   let password = $state('');
+  let accountFields = $state.raw<PasswordConfirmHandle | null>(null);
   let working = $state(false);
   let problem = $state<string | undefined>(oidcError ? oidcProblemOf(oidcError) : undefined);
 
   /** The address a registration's link went to, while the page waits for it. */
   let waitingFor = $state<string | undefined>(undefined);
-  /** The name or address a sign-in was refused for, as not confirmed yet. */
+  /** The address a sign-in was refused at, as not confirmed yet. */
   let unconfirmed = $state<string | undefined>(undefined);
 
   /** What is wrong with each field, where the server said so of the field. */
@@ -166,11 +175,10 @@
 
   /**
    * The field of each form that a member of its request is typed into, by the
-   * member's JSON Pointer. Signing in sends what was typed as the name and as
-   * the email address.
+   * member's JSON Pointer.
    */
   const FIELDS: Record<'signIn' | 'register', Record<string, AccountField>> = {
-    signIn: { '/username': 'login', '/email': 'login', '/password': 'password' },
+    signIn: { '/email': 'login', '/password': 'password' },
     register: { ...accountFieldsUnder(''), '/organizationName': 'organizationName' },
   };
 
@@ -217,10 +225,11 @@
           document.getElementById('account-organizationName')?.focus();
           return;
         }
+        if (accountFields && !(await accountFields.checkConfirm())) return;
         if (!(await terms.check())) return;
+        if (accountFields && !(await accountFields.checkConfirm())) return;
         const registered = await onRegister({
           ...(named ? { organizationName: started } : {}),
-          username: username.trim(),
           // Trimmed by the server, as it counts white space.
           displayName,
           email: email.trim(),
@@ -228,12 +237,13 @@
         });
         if (registered === 'waiting') {
           password = '';
+          accountFields?.resetConfirm();
           waitingFor = email.trim();
           return;
         }
         // The account is there now. Should signing in fail, the form to try
-        // again is the one to sign in with, the name filled in.
-        login = username.trim();
+        // again is the one to sign in with, the address filled in.
+        login = email.trim();
         mode = 'signIn';
         await onSignIn(login, password);
       } else {
@@ -259,6 +269,7 @@
   }
 
   function switchTo(next: 'signIn' | 'register'): void {
+    accountFields?.resetConfirm();
     mode = next;
     terms.problem = undefined;
     problem = undefined;
@@ -266,15 +277,22 @@
     fieldProblems = {};
   }
 
+  /** The form turned into the other: the focus goes to its first field to type in. */
+  async function turnTo(next: 'signIn' | 'register'): Promise<void> {
+    switchTo(next);
+    await tick();
+    const first =
+      next === 'signIn'
+        ? document.getElementById('account-login')
+        : (document.getElementById('account-organizationName') ??
+          document.getElementById('account-email'));
+    first?.focus();
+  }
+
   /** Back from waiting to the form, to register with another address: its first field. */
   async function signUpAgain(): Promise<void> {
     waitingFor = undefined;
-    switchTo('register');
-    await tick();
-    (
-      document.getElementById('account-organizationName') ??
-      document.getElementById('account-username')
-    )?.focus();
+    await turnTo('register');
   }
 </script>
 
@@ -347,9 +365,13 @@
           <Label for="account-login">{m.account_login()}</Label>
           <Input
             id="account-login"
-            name="login"
+            type="email"
+            name="email"
             bind:value={login}
-            autocomplete="username"
+            autocomplete="email"
+            autocapitalize="none"
+            autocorrect="off"
+            spellcheck={false}
             required
             aria-invalid={fieldProblems.login ? 'true' : undefined}
             aria-describedby={fieldProblems.login ? 'account-login-problem' : undefined}
@@ -359,16 +381,14 @@
         </div>
         <div class="grid gap-1.5">
           <Label for="account-password">{m.account_password()}</Label>
-          <Input
+          <PasswordInput
             id="account-password"
             name="password"
-            type="password"
             bind:value={password}
             autocomplete="current-password"
             required
-            aria-invalid={fieldProblems.password ? 'true' : undefined}
-            aria-describedby={fieldProblems.password ? 'account-password-problem' : undefined}
-            class="roomy:h-touch roomy:text-base"
+            ariaInvalid={fieldProblems.password ? 'true' : undefined}
+            ariaDescribedby={fieldProblems.password ? 'account-password-problem' : undefined}
           />
           {@render fieldProblem('password')}
         </div>
@@ -382,7 +402,7 @@
           />
         {/await}
         <AccountFields
-          bind:username
+          bind:this={accountFields}
           bind:displayName
           bind:email
           bind:password
@@ -407,22 +427,25 @@
       {/if}
       {#if unconfirmed !== undefined && onResend}
         {@const named = unconfirmed}
-        <!-- The name or the address: the server looks for a registration by either. -->
-        <ResendLink onResend={() => onResend({ username: named, email: named })} />
+        <ResendLink onResend={() => onResend({ email: named })} />
       {/if}
 
-      <Button type="submit" class="roomy:min-h-touch" disabled={working}>
+      <SubmitButton {working} testId="account-submit">
         {#if working}
           {m.account_working()}
         {:else}
           {mode === 'signIn' ? m.account_sign_in() : m.account_register()}
         {/if}
-      </Button>
+      </SubmitButton>
 
       {#if mode === 'signIn' && forgotHref}
         {#await options then read}
           {#if read?.mailEnabled}
-            <a href={forgotHref} class="text-center text-sm underline underline-offset-4">
+            <a
+              href={withRecoveryEmail(forgotHref, login)}
+              class="text-center text-sm underline underline-offset-4"
+              data-testid="forgot-password"
+            >
               {m.reset_forgot()}
             </a>
           {/if}
@@ -436,9 +459,7 @@
             variant="link"
             class="roomy:min-h-touch"
             disabled={working}
-            onclick={() => {
-              switchTo(mode === 'signIn' ? 'register' : 'signIn');
-            }}
+            onclick={() => void turnTo(mode === 'signIn' ? 'register' : 'signIn')}
           >
             {mode === 'signIn' ? m.account_to_register() : m.account_to_sign_in()}
           </Button>

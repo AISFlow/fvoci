@@ -4,8 +4,9 @@ use axum::Extension;
 use axum::body::{Body, Bytes};
 use axum::extract::{ConnectInfo, Path, State};
 use axum::response::{IntoResponse, Response};
-use fvoci_model::{Container, ContainerKinds, Session, UploadPurpose};
+use fvoci_model::{Container, ContainerKind, ContainerKinds, Session, UploadPurpose};
 use serde::Deserialize;
+use unicode_normalization::UnicodeNormalization as _;
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -76,6 +77,9 @@ pub(super) async fn require_import_access(
 /// pages as they stand and the comments on them are its blocks (not the pages in its
 /// trash, nor the versions of bodies).
 ///
+/// A trip has no archive: its plan is not blocks. It is 400 for a trip, which is
+/// exported by `exportTripIcs`, `exportTripGpx` and its own workbook routes.
+///
 /// A user runs one export at a time, and the server as many as its setting
 /// `max_concurrent_exports` (2 unless set). Over either it is 429 with the reason
 /// `export_running` or `server_exports_busy`, and is to be asked for again later. An
@@ -142,7 +146,8 @@ async fn handle_export_container(
 /// but that a file, a page, a card or a unit the ZIP holds is linked where it is (a
 /// relative link), a person is named in plain text (`@name`), and what else a reference
 /// names is its title where the user reads it, `[[id]]` where not. Comments, the trash
-/// and the versions of bodies are not in it.
+/// and the versions of bodies are not in it. It is 400 for a trip, as
+/// `exportContainerArchive` is.
 #[utoipa::path(
     get,
     path = "/w/{workspaceId}/containers/{containerId}/markdown/export",
@@ -200,6 +205,11 @@ async fn exported_container(ws: &InWorkspace, container_id: &str) -> Result<Cont
     if (!access.container.is_template && !access.has_membership()) || !access.actor.works_there() {
         return Err(AppError::forbidden("access denied to export board"));
     }
+    if access.container.kind == ContainerKind::Trip {
+        return Err(AppError::bad_request(
+            "a trip has no archive: export it with exportTripIcs, exportTripGpx or its workbook",
+        ));
+    }
     Ok(access.container)
 }
 
@@ -233,7 +243,8 @@ impl Download {
 /// with a role, and of its open ones for who works in the workspace (also those they
 /// have not joined), offered as a download with its length, in the format of
 /// `exportContainerArchive`, and under its limits. 404 unless the user is a member of the
-/// workspace; a guest's archive has the boards and wikis they were invited to.
+/// workspace; a guest's archive has the boards and wikis they were invited to. The
+/// workspace's trips are not in it, as a trip has no archive.
 #[utoipa::path(
     get,
     path = "/w/{workspaceId}/archive/export",
@@ -265,6 +276,7 @@ async fn handle_export_workspace(
         .await?;
     let ids: Vec<String> = containers
         .into_iter()
+        .filter(|container| container.kind != ContainerKind::Trip)
         .map(|container| container.id)
         .collect();
     let slot = app.start_export(user_id)?;
@@ -310,7 +322,8 @@ async fn handle_export_workspace(
 /// pages that are each other's parents, a comment on anything but a card or page, a
 /// wiki that is a template, and a wiki deeper or with more pages than the
 /// organization's limits allow (400 with the reason `page_too_deep` or
-/// `too_many_pages`).
+/// `too_many_pages`), and a container of the kind `trip`, which has no archive (a trip
+/// comes in by `importTripXlsx`).
 ///
 /// The containers, blocks, memberships and files of the archive are committed all or
 /// none: if any container or file fails, all staged files are removed and nothing is
@@ -381,7 +394,9 @@ fn archive_response(
 ) -> Response {
     let stall = app.config().export_stall();
     let size = archive.size;
-    let filename = export_filename(crate::auth::now_millis(), offered);
+    let filename: String = export_filename(crate::auth::now_millis(), offered)
+        .nfc()
+        .collect();
     (
         [
             ("content-type", offered.content_type.to_owned()),

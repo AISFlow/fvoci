@@ -4,7 +4,6 @@
 //! to the administrator of another organization.
 
 use fvoci_model::{OrgRole, WorkspaceRole};
-use fvoci_store::DbType;
 use reqwest::StatusCode;
 use serde_json::Value;
 
@@ -112,31 +111,30 @@ async fn the_identity_carried_over_is_told_to_the_organizations_administrators_a
             "a workspace's records tell the address: {path} ({status})"
         );
     }
-    if fvoci_store::testing::db_type_of_the_tests() == DbType::Postgres {
-        let (theirs, _, _) = another_organization(&ts).await;
-        let their_admin = ts.add_user("their.admin").await;
-        let their_admin_id = their_admin.me().await.id;
-        out_of_the_organization(&ts, &their_admin_id).await;
-        theirs
-            .add_organization_member(&their_admin_id, OrgRole::Admin)
-            .await
-            .expect("the administrator of their organization");
-        let their_org = theirs.tenant().org_id().expect("their organization");
-        for (path, status, told) in what_is_told(&their_admin, &org_id).await {
-            assert!(!told, "their administrator is told by {path} ({status})");
-        }
-        let their_records = their_admin.get(&format!("/org/{their_org}/audit")).await;
-        assert_eq!(their_records.status, StatusCode::OK);
-        assert!(
-            !tells(&their_records),
-            "their own records tell nothing of ours"
-        );
-        assert_eq!(
-            their_admin.get(&audit).await.status,
-            StatusCode::NOT_FOUND,
-            "ours are not theirs to read"
-        );
+    let (theirs, _, _) = another_organization(&ts).await;
+    let their_admin = ts.add_user("their.admin").await;
+    let their_admin_id = their_admin.me().await.id;
+    out_of_the_organization(&ts, &their_admin_id).await;
+    theirs
+        .add_organization_member(&their_admin_id, OrgRole::Admin)
+        .await
+        .expect("the administrator of their organization");
+    let their_org = theirs.tenant().org_id().expect("their organization");
+    for (path, status, told) in what_is_told(&their_admin, &org_id).await {
+        assert!(!told, "their administrator is told by {path} ({status})");
     }
+    let their_records = their_admin.get(&format!("/org/{their_org}/audit")).await;
+    assert_eq!(their_records.status, StatusCode::OK);
+    assert!(
+        !tells(&their_records),
+        "their own records tell nothing of ours"
+    );
+    assert_eq!(
+        their_admin.get(&audit).await.status,
+        StatusCode::NOT_FOUND,
+        "ours are not theirs to read"
+    );
+
     ts.teardown().await;
     old.stop();
     new.stop();

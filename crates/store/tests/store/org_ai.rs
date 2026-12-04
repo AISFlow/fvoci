@@ -131,9 +131,6 @@ async fn a_member_who_administers_nothing_sets_nothing() {
 
 #[tokio::test]
 async fn the_settings_of_one_organization_are_not_another_ones() {
-    if common::db_type() != fvoci_store::DbType::Postgres {
-        return;
-    }
     let test = common::setup().await;
     let admin = member(&test, "admin", OrgRole::Admin).await;
     test.put_org_ai_settings(&with_key("v1.ours"), &admin)

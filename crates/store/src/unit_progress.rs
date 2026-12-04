@@ -218,7 +218,6 @@ async fn upsert_row(
     };
     let conflict_target = scope.tenant_conflict(&["unit_id", "user_id"]);
     let updated_expr = scope.greatest_of("unit_progress.updated_at", "excluded.updated_at");
-    let org_guard = scope.tenant_update_guard("unit_progress");
     let completed_set = match change.completion {
         CompletionChange::Complete => {
             "completed_at = COALESCE(unit_progress.completed_at, excluded.completed_at)"
@@ -253,7 +252,6 @@ async fn upsert_row(
         .push(position_set)
         .push(", updated_at = ")
         .push(&updated_expr)
-        .push(&org_guard)
         .push(" RETURNING unit_id, completed_at, planned_date, last_position, updated_at");
     scope.first(sql).await?.ok_or(StoreError::NoRows)
 }

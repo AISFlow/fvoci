@@ -81,6 +81,7 @@
           id="{uid}-name"
           data-testid="new-organization-name"
           autocomplete="organization"
+          maxlength={64}
           enterkeyhint="done"
           disabled={working}
           aria-invalid={problem?.ofName ? 'true' : undefined}

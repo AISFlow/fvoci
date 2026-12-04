@@ -65,6 +65,7 @@ describe('cold-mount quiet LazyView hosts', () => {
       changePassword: () => Promise.resolve(),
       linkedIdentities: () =>
         Promise.resolve({ hasPassword: false, identities: [{ orgId: 'o1', orgName: 'Org' }] }),
+      legalPolicy: () => Promise.resolve({ termsVersion: '', privacyVersion: '' }),
     } as unknown as Account;
     const administered = {
       orgId: undefined,

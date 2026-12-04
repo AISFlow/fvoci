@@ -10,8 +10,8 @@ use std::path::PathBuf;
 use fvoci_model::{Card, Container, ContainerVisibility};
 use fvoci_server::Server;
 use fvoci_server::config::Configuration;
-use fvoci_store::testing::{TableOwner, TestDatabase, db_type_of_the_tests, forget_migration};
-use fvoci_store::{DbType, SchemaCheck, Store};
+use fvoci_store::testing::{TableOwner, TestDatabase, forget_migration};
+use fvoci_store::{SchemaCheck, Store};
 
 use crate::boards::new_board;
 use crate::common::{Setup, TEST_WORKSPACE_ID, TEST_WS};
@@ -59,9 +59,6 @@ async fn a_server_serves_tables_its_role_does_not_own() {
 /// tables.
 #[tokio::test]
 async fn a_server_waits_for_the_owner_to_migrate_a_schema_behind_it() {
-    if db_type_of_the_tests() != DbType::Postgres {
-        return;
-    }
     for owner in [TableOwner::Superuser, TableOwner::Role] {
         the_owner_migrates_while_no_server_serves(owner).await;
     }
@@ -71,9 +68,8 @@ async fn the_owner_migrates_while_no_server_serves(owner: TableOwner) {
     let directory = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
         .join("api-tests")
         .join(fvoci_model::new_id());
-    let database = TestDatabase::create_owned_apart(&directory, owner).await;
+    let database = TestDatabase::create_owned_apart(owner).await;
     let config = |database_connection: &str| Configuration {
-        database_kind: database.db_type().as_str().to_owned(),
         database_connection: database_connection.to_owned(),
         file_storage_path: directory.join("uploads").display().to_string(),
         skip_template_init: true,
@@ -105,11 +101,11 @@ async fn the_owner_migrates_while_no_server_serves(owner: TableOwner) {
         .expect("nothing to do while the server serves the database");
     // Behind, the owner's check says the migrations are to be applied, changing
     // nothing, and the migration waits for the lock the server holds, and gives up.
-    forget_migration(database.db_type(), database.owner_database_connection(), 1).await;
+    forget_migration(database.owner_database_connection(), 1).await;
     fvoci_server::app::check_database(&config(database.owner_database_connection()))
         .await
         .expect("the check of a schema behind changes nothing");
-    let store = Store::open(database.db_type(), database.owner_database_connection())
+    let store = Store::open(database.owner_database_connection())
         .await
         .expect("the owner connects");
     assert_eq!(

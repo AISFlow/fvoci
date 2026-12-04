@@ -14,14 +14,19 @@
 import { lastOf, monthOf, weekdayOf, weekOf } from './calendar.ts';
 import { addDays, calendarDate, daysBetween, type CalendarDate } from './dates.ts';
 import {
+  cascadeAutoShift,
   edgesOnLoops,
   edgesOutOfOrderByDays,
+  isDependencyViolated,
   relationEdges,
+  type AutoShiftMove,
+  type AutoShiftResult,
   type Days,
   type RelationEdge,
 } from './dependencies.ts';
 import {
   ARROW_GAP,
+  MILESTONE_HALF_DIAGONAL,
   TURN_INSET,
   arrowHead,
   arrowHitPoints,
@@ -39,6 +44,7 @@ import type { Card, PropertyTemplate } from './wire.ts';
 
 export {
   ARROW_GAP,
+  MILESTONE_HALF_DIAGONAL,
   TURN_INSET,
   arrowHead,
   arrowHitPoints,
@@ -46,8 +52,12 @@ export {
   arrowPath,
   arrowPoints,
   arrowsOf,
+  cascadeAutoShift,
   edgeKey,
+  isDependencyViolated,
   type Arrow,
+  type AutoShiftMove,
+  type AutoShiftResult,
   type Point,
 };
 
@@ -280,6 +290,8 @@ export function barBox(axis: Axis, span: Days): BarBox {
 export interface Bar extends BarBox {
   id: string;
   row: number;
+  /** Single-day unclipped point rendered as a milestone diamond (`◆`). */
+  milestone?: boolean;
 }
 
 /** The bars of the card rows; a card without days has none. */
@@ -287,12 +299,21 @@ export function barsOf(
   axis: Axis,
   rows: readonly ChartRow[],
   daysOf: (cardId: string) => Days | undefined,
+  milestones = true,
 ): Map<string, Bar> {
   const bars = new Map<string, Bar>();
   for (const row of rows) {
     if (row.kind !== 'card') continue;
     const days = daysOf(row.id);
-    if (days) bars.set(row.id, { id: row.id, row: row.row, ...barBox(axis, days) });
+    if (!days) continue;
+    const box = barBox(axis, days);
+    const milestone = milestones && isMilestoneSpan(days) && !box.fromBefore && !box.toAfter;
+    bars.set(row.id, {
+      id: row.id,
+      row: row.row,
+      ...box,
+      ...(milestone ? { milestone: true } : {}),
+    });
   }
   return bars;
 }
@@ -398,4 +419,11 @@ export function cardsBefore(edges: readonly RelationEdge[]): Map<string, string[
     else before.set(to, [from]);
   }
   return before;
+}
+
+// ------------------------------------------------ milestones & auto-shift
+
+/** Whether a card's date span represents a single-day milestone (`first === last`). */
+export function isMilestoneSpan(span: Days | undefined): boolean {
+  return span !== undefined && span.first === span.last;
 }

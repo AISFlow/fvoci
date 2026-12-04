@@ -8,8 +8,10 @@
   nobody in is said to be so in one way, whatever is wrong with it: the
   server tells no more.
 
-  Making an account does not sign in on the server, so the page signs in
-  right after with what was typed. A refusal is told as `problems.ts` says.
+  An account signs in at its email address, and is made without a handle,
+  which the server makes of the address. Making an account does not sign in
+  on the server, so the page signs in right after with what was typed. A
+  refusal is told as `problems.ts` says.
   An organization that takes no password lets in no session but one of its
   single sign-on: the page says so and offers the way through it, which comes back
   to this page. For somebody signed out the link says it before any form is shown
@@ -38,10 +40,12 @@
     type NewAccount,
   } from '$lib/state/index.ts';
   import { Button } from '$lib/ui/button/index.js';
-
+  import SubmitButton from '$lib/components/submit-button/SubmitButton.svelte';
   import type { WaitingAccount } from '$lib/state/email-verification.ts';
   import { forgetInviteToken } from '$lib/fragment-token.ts';
   import type { LegalLinks as Links } from '$lib/logic/legal-links.ts';
+  import type { PasswordConfirmHandle } from '$lib/logic/password-policy.ts';
+  import { withRecoveryEmail } from '$lib/logic/recovery-links.ts';
   import AccountFields from './AccountFields.svelte';
   import CheckMailPage from './CheckMailPage.svelte';
   import InviteSignInFields from './InviteSignInFields.svelte';
@@ -66,7 +70,8 @@
     accept: (token: string, account?: NewAccount) => Promise<AcceptedInvitation | 'waiting'>;
     /** Mails a new account that waits for its address a new link. */
     onResend?: (waiting: WaitingAccount) => Promise<void>;
-    onSignIn: (login: string, password: string) => Promise<void>;
+    /** Signs in at the email address. */
+    onSignIn: (email: string, password: string) => Promise<void>;
     /** Shows where the invitation let the reader in. */
     onJoined: (accepted: AcceptedInvitation) => void;
     /**
@@ -139,10 +144,10 @@
 
   let mode = $state<'register' | 'signIn'>('register');
   let login = $state('');
-  let username = $state('');
   let displayName = $state('');
   let email = $state('');
   let password = $state('');
+  let accountFields = $state.raw<PasswordConfirmHandle | null>(null);
   let working = $state(false);
   let problem = $state<string | undefined>(undefined);
   let fieldProblems = $state.raw<FieldProblems>({});
@@ -176,7 +181,7 @@
   /** The field of each form by the member of its request, a JSON Pointer. */
   const FIELDS: Record<'register' | 'signIn', Record<string, AccountField>> = {
     register: accountFieldsUnder('/account'),
-    signIn: { '/username': 'login', '/email': 'login', '/password': 'password' },
+    signIn: { '/email': 'login', '/password': 'password' },
   };
 
   async function run(
@@ -244,25 +249,22 @@
     event.preventDefault();
     if (mode === 'register') {
       return run('register', async (acceptedToken) => {
+        if (accountFields && !(await accountFields.checkConfirm())) return;
         if (!(await terms.check())) return;
-        const name = username.trim();
-        const accepted = await accept(acceptedToken, {
-          username: name,
-          // Trimmed by the server, as it counts white space.
-          displayName,
-          email: email.trim(),
-          password,
-        });
+        if (accountFields && !(await accountFields.checkConfirm())) return;
+        const address = email.trim();
+        const accepted = await accept(acceptedToken, { displayName, email: address, password });
         if (accepted === 'waiting') {
           password = '';
+          accountFields?.resetConfirm();
           waitingFor = email.trim();
           return;
         }
         // The account is there and let in. Should signing in fail, the form
-        // to go on with is the one to sign in with, the name filled in.
-        login = name;
+        // to go on with is the one to sign in with, the address filled in.
+        login = address;
         mode = 'signIn';
-        await onSignIn(name, password);
+        await onSignIn(address, password);
         forgetInviteToken();
         onJoined(accepted);
       });
@@ -287,24 +289,27 @@
     }
   }
 
-  function switchTo(next: 'register' | 'signIn'): void {
+  /** One form turned into the other, the focus at `at`: by default its first field. */
+  async function switchTo(next: 'register' | 'signIn', at?: string): Promise<void> {
+    accountFields?.resetConfirm();
     mode = next;
     terms.problem = undefined;
     signedIn = false;
     problem = undefined;
     fieldProblems = {};
+    await tick();
+    const first = next === 'register' ? 'account-email' : 'account-login';
+    document.getElementById(at ?? first)?.focus();
   }
 
   /**
    * Back from waiting to the form, to register again by the link with the
    * address put right: this browser's new registration replaces the one that
-   * waits, under the same name. At the address.
+   * waits. At the address.
    */
   async function signUpAgain(): Promise<void> {
     waitingFor = undefined;
-    switchTo('register');
-    await tick();
-    document.getElementById('account-email')?.focus();
+    await switchTo('register', 'account-email');
   }
 </script>
 
@@ -424,7 +429,7 @@
 
             {#if mode === 'register'}
               <AccountFields
-                bind:username
+                bind:this={accountFields}
                 bind:displayName
                 bind:email
                 bind:password
@@ -447,22 +452,22 @@
             {/if}
             {#if unconfirmed !== undefined && onResend}
               {@const named = unconfirmed}
-              <ResendLink onResend={() => onResend({ username: named, email: named })} />
+              <ResendLink onResend={() => onResend({ email: named })} />
             {/if}
 
-            <Button type="submit" class="roomy:min-h-touch" disabled={working}>
+            <SubmitButton {working}>
               {#if working}
                 {m.account_working()}
               {:else}
                 {mode === 'register' ? m.invite_register() : m.invite_sign_in()}
               {/if}
-            </Button>
+            </SubmitButton>
 
             {#if mode === 'signIn' && forgotHref}
               {#await mails then enabled}
                 {#if enabled}
                   <a
-                    href={forgotHref}
+                    href={withRecoveryEmail(forgotHref, login)}
                     class="text-center text-sm underline underline-offset-4"
                     data-testid="invite-forgot"
                   >
@@ -477,9 +482,7 @@
                 variant="link"
                 class="roomy:min-h-touch"
                 disabled={working}
-                onclick={() => {
-                  switchTo(mode === 'register' ? 'signIn' : 'register');
-                }}
+                onclick={() => void switchTo(mode === 'register' ? 'signIn' : 'register')}
               >
                 {mode === 'register' ? m.invite_to_sign_in() : m.invite_to_register()}
               </Button>

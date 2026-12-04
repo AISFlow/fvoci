@@ -109,7 +109,7 @@ macro_rules! code_list {
 
 code_list! {
     /// Which name a person is shown by. When it is empty the next one down the list is
-    /// taken; the login name is the last.
+    /// taken; the handle is the last.
     NameShown {
         /// The name as they write it, `lastName` and `firstName`.
         Name => "name",
@@ -117,7 +117,7 @@ code_list! {
         LatinName => "latin_name",
         /// The name they wrote to be shown by, `customName`.
         CustomName => "custom_name",
-        /// The login name.
+        /// The handle.
         Username => "username",
     }
 }
@@ -210,7 +210,7 @@ pub struct PersonName {
 
 impl PersonName {
     /// The name the person is shown by: the one they chose, or the next one down
-    /// [`NameShown`]'s list when it is empty. Empty when that is the login name, which
+    /// [`NameShown`]'s list when it is empty. Empty when that is the handle, which
     /// whoever shows the person then shows.
     ///
     /// The name as they write it is the family name and the given name: joined, family
@@ -255,7 +255,7 @@ impl PersonName {
 
     /// Whether `wanted`, in small letters, is in a part of the name, in the name as the
     /// person writes it or in Latin letters, or in the name they wrote to be shown by:
-    /// what finds a person beside their login name.
+    /// what finds a person beside their handle.
     #[must_use]
     pub fn contains(&self, wanted: &str) -> bool {
         [
@@ -575,7 +575,7 @@ mod tests {
     }
 
     /// Each choice is taken when it is there, and the next one down when it is not;
-    /// the login name, last, is shown as no name.
+    /// the handle, last, is shown as no name.
     #[test]
     fn the_choice_goes_down_the_list_when_it_is_empty() {
         let full = named("영환", "김", ("Younghwan", "Kim"), "YH");
@@ -750,6 +750,6 @@ mod tests {
         );
         let refused = PersonName::from_provider(None, Some("Ana"), Some("Li\u{202E}ma"));
         assert_eq!(refused.name_shown, NameShown::CustomName);
-        assert_eq!(refused.shown(), "", "nothing whole to show: the login name");
+        assert_eq!(refused.shown(), "", "nothing whole to show: the handle");
     }
 }

@@ -26,7 +26,7 @@ use serde_json::Value;
 
 use crate::Store;
 use crate::blocks::Paging;
-use crate::db::{Id, OptId, Param, Row, Scope, SqlFragment, Time};
+use crate::db::{Id, OptId, Param, Row, Scope, Sql, SqlFragment, Time};
 use crate::error::StoreError;
 use crate::notification_noting::Telling;
 
@@ -71,6 +71,40 @@ pub(crate) async fn note_created(
     let actor = Actor::of(scope, user_id);
     let at = block.created_at;
     insert(scope, block, &actor, CardEventKind::Created, at).await
+}
+
+/// How many lines [`note_created_many`] writes in one statement: eleven values a line,
+/// well within what PostgreSQL binds in one.
+const CREATED_PER_STATEMENT: usize = 500;
+
+/// Notes that the cards among `blocks`, which were just stored new, were made, as
+/// [`note_created`] notes each, [`CREATED_PER_STATEMENT`] in one statement.
+pub(crate) async fn note_created_many(
+    scope: &mut Scope<'_>,
+    blocks: &[Block],
+    user_id: &str,
+) -> Result<(), StoreError> {
+    let actor = Actor::of(scope, user_id);
+    let cards: Vec<&Block> = blocks
+        .iter()
+        .filter(|block| block.block_type == BlockType::Card)
+        .collect();
+    for chunk in cards.chunks(CREATED_PER_STATEMENT) {
+        let mut sql = scope.sql([INSERT_EVENTS, "VALUES "]);
+        sql.changing_no_access();
+        for (index, block) in chunk.iter().enumerate() {
+            sql.push(if index == 0 { "(" } else { ", (" });
+            push_line(
+                &mut sql,
+                block,
+                &actor,
+                CardEventKind::Created,
+                block.created_at,
+            );
+        }
+        scope.execute(sql).await?;
+    }
+    Ok(())
 }
 
 /// Notes what a write of the card `block` changed of it, which was `existing`, unless
@@ -184,6 +218,11 @@ async fn note_change(
 
 /// Writes a line of `kind` with no values, `created` or `restored`, at `at`: no other
 /// line joins it. A card made has no line before it.
+/// The beginning of a statement that writes lines, up to their values.
+const INSERT_EVENTS: &str = "INSERT INTO card_events (id, container_id, card_id, actor_id, \
+                             actor_token_name, kind, property_id, before_value, after_value, \
+                             created_at, updated_at) ";
+
 async fn insert(
     scope: &mut Scope<'_>,
     block: &Block,
@@ -191,12 +230,17 @@ async fn insert(
     kind: CardEventKind,
     at: i64,
 ) -> Result<(), StoreError> {
-    let mut sql = scope.sql(
-        "INSERT INTO card_events (id, container_id, card_id, actor_id, actor_token_name, \
-         kind, property_id, before_value, after_value, created_at, updated_at) VALUES (",
-    );
-    sql.changing_no_access()
-        .bind(Id(&new_id()))
+    let mut sql = scope.sql([INSERT_EVENTS, "VALUES ("]);
+    sql.changing_no_access();
+    push_line(&mut sql, block, actor, kind, at);
+    scope.execute(sql).await?;
+    Ok(())
+}
+
+/// Appends the values of a line of `kind` of `block` by `actor` at `at`, with no
+/// property and no values, after its `(`, and its `)`.
+fn push_line(sql: &mut Sql, block: &Block, actor: &Actor, kind: CardEventKind, at: i64) {
+    sql.bind(Id(&new_id()))
         .push_bind(", ", Id(&block.container_id))
         .push_bind(", ", Id(&block.id))
         .push_bind(", ", OptId(actor.id.as_deref().unwrap_or_default()))
@@ -206,8 +250,6 @@ async fn insert(
         .push_bind(", ", Time(at))
         .push_bind(", ", Time(at))
         .push(")");
-    scope.execute(sql).await?;
-    Ok(())
 }
 
 /// A value of a line as it is stored: SQL `NULL` for none.

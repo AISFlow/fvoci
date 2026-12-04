@@ -2,8 +2,11 @@
  * Session lifecycle, error/closing recovery, and cache eviction coordinator for
  * `Workspace` (`workspace.svelte.ts`).
  */
+import { DEFAULT_ACCOUNT_SETTINGS } from '../logic/account-settings.ts';
+
 import {
   isBackendError,
+  isProcessingSuspended,
   sessionOver,
   type AccountSettings,
   type Change,
@@ -29,6 +32,36 @@ function dropWorkspaceAccess(store: Workspace, workspaceId: string): void {
   peekEmbeddedBoards(store)?.evictWorkspace(workspaceId);
   peekReferenceTitles(store)?.evictWorkspace(workspaceId);
   store.transfers.dismissWorkspace(workspaceId);
+}
+
+function readBootstrapWorkspaces(backend: Workspace['backend']) {
+  return backend.workspaces().then(
+    (workspaces) => ({ workspaces, suspended: false }),
+    (error: unknown) => {
+      if (isProcessingSuspended(error))
+        return { workspaces: [] as WorkspaceInfo[], suspended: true };
+      throw error;
+    },
+  );
+}
+
+function readBootstrapSettings(backend: Workspace['backend']) {
+  return backend.settings().then(
+    (settings) => ({ settings, suspended: false }),
+    (error: unknown) => {
+      if (isProcessingSuspended(error)) {
+        return { settings: { ...DEFAULT_ACCOUNT_SETTINGS }, suspended: true };
+      }
+      throw error;
+    },
+  );
+}
+
+function readBootstrapRetention(backend: Workspace['backend']) {
+  return backend.trashRetentionDays().then(
+    (days) => ({ days, suspended: false }),
+    (error: unknown) => ({ days: 30, suspended: isProcessingSuspended(error) }),
+  );
 }
 
 function buildAccessLossEffects(store: Workspace): AccessLossEffects {
@@ -126,6 +159,72 @@ export class WorkspaceSession {
     return refreshVisitSidebar(this.#visit);
   }
 
+  async #readSessionBootstrap(session: number): Promise<
+    | {
+        me: NonNullable<Workspace['me']>;
+        workspaces: WorkspaceInfo[];
+        settings: AccountSettings;
+        retentionDays: number;
+      }
+    | undefined
+  > {
+    const { backend } = this.#store;
+    let [me, workspacesRes, settingsRes, retentionRes] = await Promise.all([
+      backend.me(),
+      readBootstrapWorkspaces(backend),
+      readBootstrapSettings(backend),
+      readBootstrapRetention(backend),
+    ]);
+    if (session !== this.#sessionGen) return undefined;
+    const anyBlocked = workspacesRes.suspended || settingsRes.suspended || retentionRes.suspended;
+    const anyAllowed = !workspacesRes.suspended || !settingsRes.suspended;
+    if (
+      (anyBlocked && !me.processingSuspendedAt) ||
+      (Boolean(me.processingSuspendedAt) && anyAllowed)
+    ) {
+      const refreshed = await backend.me();
+      if (session !== this.#sessionGen) return undefined;
+      me = refreshed;
+      if (!me.processingSuspendedAt) {
+        [workspacesRes, settingsRes, retentionRes] = await Promise.all([
+          workspacesRes.suspended
+            ? readBootstrapWorkspaces(backend)
+            : Promise.resolve(workspacesRes),
+          settingsRes.suspended ? readBootstrapSettings(backend) : Promise.resolve(settingsRes),
+          retentionRes.suspended ? readBootstrapRetention(backend) : Promise.resolve(retentionRes),
+        ]);
+        if (session !== this.#sessionGen) return undefined;
+        if (workspacesRes.suspended || settingsRes.suspended || retentionRes.suspended) {
+          const rechecked = await backend.me();
+          if (session !== this.#sessionGen) return undefined;
+          me = rechecked;
+          if (!me.processingSuspendedAt) {
+            const [workspaces, settings, retention] = await Promise.all([
+              workspacesRes.suspended
+                ? backend.workspaces()
+                : Promise.resolve(workspacesRes.workspaces),
+              settingsRes.suspended ? backend.settings() : Promise.resolve(settingsRes.settings),
+              retentionRes.suspended
+                ? readBootstrapRetention(backend)
+                : Promise.resolve(retentionRes),
+            ]);
+            if (session !== this.#sessionGen) return undefined;
+            workspacesRes = { workspaces, suspended: false };
+            settingsRes = { settings, suspended: false };
+            retentionRes = retention;
+          }
+        }
+      }
+    }
+    const suspended = Boolean(me.processingSuspendedAt);
+    return {
+      me,
+      workspaces: suspended ? [] : workspacesRes.workspaces,
+      settings: suspended ? { ...DEFAULT_ACCOUNT_SETTINGS } : settingsRes.settings,
+      retentionDays: retentionRes.days,
+    };
+  }
+
   async load(
     workspaceId?: string,
     leaves?: (settings: AccountSettings) => boolean,
@@ -140,23 +239,23 @@ export class WorkspaceSession {
     store.workspaces = [];
     store.status = 'loading';
     try {
-      const [me, workspaces, settings, retentionDays] = await Promise.all([
-        store.backend.me(),
-        store.backend.workspaces(),
-        store.backend.settings(),
-        store.backend.trashRetentionDays().catch(() => 30),
-      ]);
-      if (session !== this.#sessionGen) return;
+      const bootstrap = await this.#readSessionBootstrap(session);
+      if (!bootstrap || session !== this.#sessionGen) return;
+      const { me, workspaces, settings, retentionDays } = bootstrap;
       store.me = me;
       store.workspaces = workspaces;
       store.trashRetentionDays = retentionDays;
       this.#takeSettings(settings);
       if (leaves?.(settings)) return;
       this.#stopWatching?.();
-      this.#stopWatching = store.backend.watchSelf(this.#applyChange);
-      const chosen = workspaceId ?? preferred?.() ?? store.firstChoice();
-      if (chosen === undefined) this.leave(undefined, false);
-      else await enterWorkspaceVisit(this.#visit, chosen, true);
+      if (!me.processingSuspendedAt) {
+        this.#stopWatching = store.backend.watchSelf(this.#applyChange);
+        const chosen = workspaceId ?? preferred?.() ?? store.firstChoice();
+        if (chosen === undefined) this.leave(undefined, false);
+        else await enterWorkspaceVisit(this.#visit, chosen, true);
+      } else {
+        this.leave(undefined, false);
+      }
       if (session === this.#sessionGen) store.status = 'ready';
     } catch (error) {
       if (session !== this.#sessionGen) return;

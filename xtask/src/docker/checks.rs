@@ -75,7 +75,7 @@ pub(super) fn database_role(trial: &Trial) -> Result<()> {
 
 /// Runs a statement in the database as the role fvoci, whose password goes to psql on
 /// its standard input, on no command line.
-fn as_the_server_role(trial: &Trial, statement: &str) -> Result<Captured> {
+pub(super) fn as_the_server_role(trial: &Trial, statement: &str) -> Result<Captured> {
     use std::io::Write as _;
     use std::process::Stdio;
 

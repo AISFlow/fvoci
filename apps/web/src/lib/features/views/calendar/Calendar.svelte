@@ -1,34 +1,8 @@
 <!--
-  The calendar view: the cards of the view placed on the days of a month or
-  of a week by one date property (`displayProperty`: the one the view
-  names, or else the first kind of date of the board, or else when the card
-  was made).
-
-  Above, a row to go back and on a month or a week, to today, and between
-  month and week. Under it, a box whose width decides what is drawn:
-
-  - 34rem and wider: the weeks of the month as a grid of bars, or one week
-    as high as the box with every card in it. A day opens its cards in a
-    popover next to its cell, or on a sheet on a compact page.
-  - narrower: a small grid of numbers, dots and lines over the list of the
-    picked day, or the strip of a week over the lists of its
-    seven days (WeekAgenda).
-
-  A card is made on a day from "New card on …" at the end of the day's list,
-  or with a mouse from the "+" of its cell; the
-  header's "New" makes it on the day picked.
-  A card's date is changed from the "…" of its line in a list: a picker of
-  days (DayPicker) moves it whole. Where the cards are
-  placed by a date nobody sets, no line offers it and the lists say why.
-  With a pointer, a bar of the grid is dragged to another day, its ends to
-  make it longer or shorter, and a card without a date from its column
-  onto a day (card-drag.svelte.ts).
-
-  Month or week, the month in view and the day picked are kept above the
-  parts that draw them (Period): a window that changes size swaps the grid of
-  bars for the small grid, and must not take them along. Month or week is
-  remembered on the device for each view; the month and the day are the
-  screen's only, and a new load starts at today.
+  Calendar view: places cards by one date property across Month, Week (bars /
+  agenda), Week Time-Grid (7-day wide / 3-day narrow), and Day Time-Grid
+  (1-day) modes. Period and selected day live above the rendered layout so
+  viewport resizes preserve state; scale is persisted per view on this device.
 -->
 <script lang="ts">
   import { tick, untrack } from 'svelte';
@@ -36,6 +10,7 @@
   import { faceProperties } from '$lib/components/card-face/face.ts';
   import BottomSheet from '$lib/components/sheet/BottomSheet.svelte';
   import { focusAdrift } from '$lib/focus.ts';
+  import { m } from '$lib/i18n/paraglide/messages.js';
   import { overlayPresentation } from '$lib/layout/presentation.ts';
   import { fingerPointer, page, PaneRoom } from '$lib/layout/room.svelte.ts';
   import {
@@ -45,31 +20,33 @@
     weeksOfMonth,
     type BarGrip,
   } from '$lib/logic/calendar.ts';
-  import { addDays, dateOfInstant, type CalendarDate } from '$lib/logic/dates.ts';
+  import { addDays, dateOfInstant, type CalendarDate, type DateValue } from '$lib/logic/dates.ts';
   import type { Days } from '$lib/logic/dependencies.ts';
-  import { displayDay } from '$lib/logic/format.ts';
   import type { Card } from '$lib/logic/wire.ts';
   import { registerNewCard } from '$lib/state/index.ts';
-  import { m } from '$lib/i18n/paraglide/messages.js';
 
   import type { ViewProps } from '../props.ts';
 
   import DayList from './DayList.svelte';
   import DayOverlay from './DayOverlay.svelte';
   import DayPicker from './DayPicker.svelte';
-  import { CardDrag } from './card-drag.svelte.ts';
-  import { CardMaker } from './making.svelte.ts';
+  import DragChip from './DragChip.svelte';
   import MiniMonth from './MiniMonth.svelte';
   import MonthGrid from './MonthGrid.svelte';
-  import { periodTitle } from './period-title.ts';
-  import { Period, type Scale } from './period.svelte.ts';
-  import { MinuteClock } from './clock.svelte.ts';
-  import { Placed } from './placed.ts';
+  import TimeGrid from './TimeGrid.svelte';
   import Toolbar from './Toolbar.svelte';
   import Undated from './Undated.svelte';
-  import { UndatedColumn } from './undated-column.svelte.ts';
   import WeekAgenda from './WeekAgenda.svelte';
-  import { writeDays } from './write.ts';
+  import { CardDrag } from './card-drag.svelte.ts';
+  import { MinuteClock } from './clock.svelte.ts';
+  import { CardMaker } from './making.svelte.ts';
+  import { periodTitle } from './period-title.ts';
+  import { isTimeGrid, Period, type Scale } from './period.svelte.ts';
+  import { Placed } from './placed.ts';
+  import { TimeGridDrag } from './time-grid-drag.svelte.ts';
+  import { buildTimeGridLayout } from './time-grid-layout.ts';
+  import { UndatedColumn } from './undated-column.svelte.ts';
+  import { moveCardTime, moveCardToAllDay, resizeCardTime, writeDays } from './write.ts';
 
   let { board, view, cards, cardHref, onOpenCard }: ViewProps = $props();
 
@@ -78,8 +55,8 @@
   const templates = $derived(board.board?.cardProperties ?? []);
   const template = $derived(displayProperty(view.fields.dateProperty, templates));
   const clock = new MinuteClock();
-  /** Today, on the reader's calendar. */
-  const today = $derived(dateOfInstant(clock.now, regional.timeZone));
+  const nowMs = $derived(clock.now);
+  const today = $derived(dateOfInstant(nowMs, regional.timeZone));
 
   const period = new Period(
     untrack(() => view.id),
@@ -88,17 +65,14 @@
   const month = $derived(period.month);
   const selected = $derived(period.selected);
   const scale = $derived(period.scale);
-  /** The box is wide enough for bars. */
+  const timeGrid = $derived(isTimeGrid(scale));
+
   const box = new PaneRoom();
   const bars = $derived(box.columns);
+  const narrow = $derived(!bars);
   const sheet = $derived(overlayPresentation(page.stage) === 'sheet');
-  /**
-   * The cards of the picked day are open over the grid of bars. Closed
-   * whenever the box goes from bars to the small grid or back, so that a box
-   * that widens again does not bring them back unasked.
-   */
   let dayOpen = $derived<boolean>(bars && false);
-  /** The cards without a date: a column at the right, or a sheet on a compact page. */
+
   const undated = new UndatedColumn({
     sheet: () => sheet,
     onOpenCard: (cardId: string) => {
@@ -109,30 +83,28 @@
     },
   });
 
-  /**
-   * The first day of the week drawn, in a week. A string, so that the arrow
-   * keys inside a week change nothing below it: the week, and every card's
-   * place in it, are worked out again only for another week.
-   */
   const weekFirst = $derived(
-    scale === 'week' ? weekOf(selected, regional.weekStart)[0] : undefined,
+    scale === 'week' || (scale === 'week-time' && !narrow)
+      ? weekOf(selected, regional.weekStart)[0]
+      : undefined,
   );
-  const weeks = $derived(
-    weekFirst ? [weekOf(weekFirst, regional.weekStart)] : weeksOfMonth(month, regional.weekStart),
-  );
+  const weeks = $derived.by(() => {
+    if (scale === 'day-time') return [[selected]];
+    if (scale === 'week-time' && narrow) return period.weeks(regional.weekStart, true);
+    if (weekFirst) return [weekOf(weekFirst, regional.weekStart)];
+    return weeksOfMonth(month, regional.weekStart);
+  });
+  const visibleDays = $derived(weeks[0] ?? [selected]);
   const placed = $derived(new Placed(cards, template, regional, locale, weeks.flat()));
+  const timeLayout = $derived(
+    timeGrid
+      ? buildTimeGridLayout(cards, placed.spans, template, visibleDays, regional.timeZone)
+      : undefined,
+  );
 
   const finger = $derived(fingerPointer.current);
-
-  /** The box, for finding the button of a day in it. Not reactive: read on a key press. */
   let body: HTMLElement | undefined;
 
-  /**
-   * The box: kept for the focus, and measured. The column of cards without a
-   * date lies over it: the focus going into the box (Shift+Tab out of the
-   * column, an arrow key) means the reader has left the column, which closes
-   * so that nothing focused is under it. For `{@attach}`.
-   */
   function attachBody(element: HTMLElement): () => void {
     body = element;
     const left = (): void => {
@@ -144,7 +116,6 @@
     };
   }
 
-  /** Puts the focus on the button of the picked day. */
   function focusDay(): void {
     body
       ?.querySelector<HTMLElement>(
@@ -153,15 +124,18 @@
       ?.focus();
   }
 
-  /** Picks a day; a day of another month brings that month into view. */
   function select(date: CalendarDate): void {
     period.select(date);
   }
 
-  /** A month or a week on or back. */
+  function setScale(next: Scale): void {
+    dayOpen = false;
+    period.scale = next;
+  }
+
   function step(by: number): void {
     dayOpen = false;
-    period.step(by, today);
+    period.step(by, today, narrow);
   }
 
   function goToday(): void {
@@ -172,10 +146,14 @@
   function pick(date: CalendarDate): void {
     undated.open = false;
     select(date);
-    if (bars) dayOpen = true;
+    if (bars && !timeGrid) dayOpen = true;
   }
 
-  /** An arrow key: the picked day moves, and the focus with it. */
+  function selectOnly(date: CalendarDate): void {
+    undated.open = false;
+    select(date);
+  }
+
   async function move(by: number): Promise<void> {
     select(addDays(selected, by));
     await tick();
@@ -183,6 +161,7 @@
   }
 
   const writable = $derived(datesWritable(template));
+  const creatable = $derived(writable && board.canEdit);
   const rows = $derived({
     placed,
     templates,
@@ -203,54 +182,83 @@
   );
   const lists = $derived({ ...rows, today, fixed });
 
-  // ------------------------------------------------------------ dragging
+  let writing = $state(0);
 
-  const drag = new CardDrag({
-    days: (cardId: string) => placed.span(cardId),
-    enabled: () => writable && board.canEdit,
-    ondrop: (cardId: string, grip: BarGrip, days: Days) => void dropCard(cardId, grip, days),
-  });
-
-  /** A card let go on other days: its date is written, and the board shows it at once. */
-  async function dropCard(cardId: string, grip: BarGrip, days: Days): Promise<void> {
+  async function applyCardWrite(
+    cardId: string,
+    run: (card: Card, property: NonNullable<typeof template>) => Promise<boolean>,
+    settleFocus = false,
+    expectedTemplateId?: string,
+  ): Promise<void> {
     const card = placed.card(cardId);
-    if (!card || !template || !datesWritable(template)) return;
+    if (!board.canEdit || !card || !template || !datesWritable(template)) return;
+    if (expectedTemplateId !== undefined && template.id !== expectedTemplateId) return;
     writing += 1;
-    void writeDays(board, card, template, grip, days, regional.timeZone).finally(() => {
+    void run(card, template).finally(() => {
       writing -= 1;
     });
-    // A card given a date leaves "No date", and the focus on its line with it.
+    if (!settleFocus) return;
     await tick();
     if (focusAdrift(undated.button)) undated.button?.focus();
   }
 
-  /**
-   * How many drops are being written: until the backend has answered them,
-   * the calendar says it is settling (`data-settling`), as a board does.
-   */
-  let writing = $state(0);
+  const dropCard = (cardId: string, grip: BarGrip, days: Days, templateId?: string): void => {
+    void applyCardWrite(
+      cardId,
+      (card, prop) => writeDays(board, card, prop, grip, days, regional.timeZone),
+      true,
+      templateId,
+    );
+  };
 
-  /** What the chip that follows a dragged card says: its title and the days it would go to. */
-  const chip = $derived.by(() => {
-    const preview = drag.preview;
-    const card = preview ? placed.card(preview.id) : undefined;
-    if (!preview || !card) return undefined;
-    const days = preview.days;
-    const when = days
-      ? days.first === days.last
-        ? displayDay(days.first, locale)
-        : m.gantt_days_range({
-            first: displayDay(days.first, locale),
-            last: displayDay(days.last, locale),
-          })
-      : undefined;
-    return { title: placed.title(card), when };
+  const drag = new CardDrag({
+    days: (cardId: string) => placed.span(cardId),
+    enabled: () => creatable && !timeGrid,
+    ondrop: dropCard,
   });
 
-  // -------------------------------------------------------- making a card
+  const timeDrag = new TimeGridDrag({
+    enabled: () => creatable && timeGrid,
+    templateId: () => (template && datesWritable(template) ? template.id : undefined),
+    timeZone: () => regional.timeZone,
+    block: (id, date) => timeLayout?.byDay.get(date)?.find((item) => item.id === id),
+    days: (id) => placed.span(id),
+    onMoveTime: (id, date, min, tid) => {
+      void applyCardWrite(
+        id,
+        (card, prop) => moveCardTime(board, card, prop, date, min, regional.timeZone),
+        true,
+        tid,
+      );
+    },
+    onResizeTime: (id, date, min, tid) => {
+      void applyCardWrite(
+        id,
+        (card, prop) => resizeCardTime(board, card, prop, date, min, regional.timeZone),
+        false,
+        tid,
+      );
+    },
+    onConvertToAllDay: (id, day, tid) => {
+      void applyCardWrite(
+        id,
+        (card, prop) => moveCardToAllDay(board, card, prop, day, regional.timeZone),
+        true,
+        tid,
+      );
+    },
+    onCreateRange: (date, value, tid) => {
+      void maker.on(date, value, tid);
+    },
+    onDropAllDay: dropCard,
+  });
 
-  /** Cards can be made on a day: by someone who may edit, where the day is a date to set. */
-  const creatable = $derived(writable && board.canEdit);
+  let activeTemplateId: string | undefined;
+  $effect(() => {
+    const id = template?.id;
+    if (activeTemplateId !== undefined && id !== activeTemplateId) timeDrag.cancel();
+    activeTemplateId = id;
+  });
 
   const maker = new CardMaker(() => ({ board, view, templates, template }), {
     select,
@@ -262,8 +270,16 @@
   const createOn = (date: CalendarDate): void => {
     void maker.on(date);
   };
+  const createOnTime = (date: CalendarDate, value: DateValue): void => {
+    void maker.on(date, value);
+  };
+  const openDatePicker = (cardId: string, line: HTMLElement | undefined): void => {
+    void changeDate(cardId, line);
+  };
+  const moveDays = (by: number): void => {
+    void move(by);
+  };
 
-  // The header's "New" makes the card on the day picked.
   $effect(() => {
     if (!creatable) return;
     return registerNewCard(view.id, () => maker.on(period.selected));
@@ -271,14 +287,11 @@
 
   // ------------------------------------------------------ changing a date
 
-  /** The card whose date the picker of a day changes, and whether the picker is open. */
   let changing = $state<string | undefined>(undefined);
   let pickerOpen = $state(false);
   let changingLine = $state<HTMLElement | null>(null);
 
-  /** "Change date" in a card's menu: the lists close, and the picker opens by the picked day. */
   async function changeDate(cardId: string, line?: HTMLElement): Promise<void> {
-    // A line of a list in the calendar's box stays on screen: the picker hangs by it.
     changingLine = line && body?.contains(line) ? line : null;
     dayOpen = false;
     undated.open = false;
@@ -287,10 +300,6 @@
     pickerOpen = true;
   }
 
-  /**
-   * The board kept a card's move: the calendar goes to its day, and the
-   * focus with it if it is on the day the card was on.
-   */
   async function moved(date: CalendarDate): Promise<void> {
     const onDay = body?.contains(document.activeElement) ?? false;
     select(date);
@@ -298,10 +307,8 @@
     if (onDay) focusDay();
   }
 
-  /** The picker has closed: the focus goes to the card's day, or back to "No date". */
   async function pickerClosed(dated: boolean): Promise<void> {
     await tick();
-    // Back to the "…" of the line it came from, where that line is still there.
     const back = changingLine?.isConnected
       ? changingLine.querySelector<HTMLElement>('[data-card-menu]')
       : null;
@@ -324,10 +331,8 @@
   <Toolbar
     title={periodTitle(scale, weeks, month, locale, today)}
     {scale}
-    onscale={(next: Scale) => {
-      dayOpen = false;
-      period.scale = next;
-    }}
+    {narrow}
+    onscale={setScale}
     onstep={step}
     ontoday={goToday}
     undated={placed.undated.length}
@@ -336,15 +341,43 @@
     onundated={() => void undated.toggle()}
   />
 
-  <!-- Measured here, outside the scrollbar a low window gives the box: the width does not depend on it. -->
-  <div class="relative flex min-h-0 flex-1 flex-col" {@attach box.attach} {@attach drag.attach}>
-    <!-- A low window scrolls the small grid and its list together; the list keeps room for two cards. -->
+  <div
+    class="relative flex min-h-0 flex-1 flex-col"
+    {@attach box.attach}
+    {@attach drag.attach}
+    {@attach timeDrag.attach}
+  >
     <div
-      class={['relative flex min-h-0 flex-1 flex-col', !bars && 'overflow-y-auto']}
+      class={['relative flex min-h-0 flex-1 flex-col', !bars && !timeGrid && 'overflow-y-auto']}
       {@attach attachBody}
     >
       {#if !box.measured}
         <!-- Measured first: what is drawn depends on the width. -->
+      {:else if timeGrid && timeLayout}
+        <TimeGrid
+          days={visibleDays}
+          {scale}
+          {narrow}
+          {placed}
+          layout={timeLayout}
+          {today}
+          {selected}
+          {nowMs}
+          {finger}
+          editable={creatable}
+          {board}
+          {fixed}
+          {cardHref}
+          {onOpenCard}
+          onselect={selectOnly}
+          onmoveDay={moveDays}
+          onscale={setScale}
+          onCreateAllDay={creatable ? createOn : undefined}
+          onCreateTime={creatable ? createOnTime : undefined}
+          onChangeDate={creatable ? openDatePicker : undefined}
+          preview={timeDrag.preview}
+          allDayPreview={timeDrag.allDayPreview}
+        />
       {:else if bars}
         <MonthGrid
           {weeks}
@@ -358,9 +391,9 @@
           {cardHref}
           {onOpenCard}
           onpick={pick}
-          onmove={(by: number) => void move(by)}
+          onmove={moveDays}
           oncreate={creatable ? createOn : undefined}
-          draggable={writable && board.canEdit}
+          draggable={creatable}
           dragging={drag.preview}
         />
       {:else if scale === 'week'}
@@ -378,25 +411,12 @@
             rows={{ ...rows, onOpenCard }}
             {fixed}
             onpick={pick}
-            onmove={(by: number) => void move(by)}
+            onmove={moveDays}
             oncreate={creatable ? createOn : undefined}
           />
         </div>
       {:else}
-        <MiniMonth
-          {weeks}
-          {placed}
-          {month}
-          {today}
-          {selected}
-          onpick={pick}
-          onmove={(by: number) => void move(by)}
-        />
-        <!--
-          Room at the bottom for the round "New" of a folded header, which would cover the last line.
-          The two cards' room is the list's own, above that room (content-box): a low window, a
-          header with a row of quick filters, still has the list clear of "New" when scrolled down.
-        -->
+        <MiniMonth {weeks} {placed} {month} {today} {selected} onpick={pick} onmove={moveDays} />
         <div
           class={[
             'box-content flex min-h-36 flex-1 flex-col border-t',
@@ -414,16 +434,12 @@
     </div>
 
     {#if undated.open && !sheet}
-      <!--
-        Over the grid, at its right: the proposal's column stands beside the
-        grid only from a pane of 54rem, a width this step does not add.
-      -->
       <div
         data-testid="undated-panel"
         class={[
           'absolute inset-y-0 right-0 z-30 flex w-80 max-w-full flex-col border-l bg-background pb-(--safe-bottom) shadow-lg',
-          // While a card is dragged the days under the column can be reached.
-          drag.preview && 'pointer-events-none opacity-30',
+          (drag.preview ?? timeDrag.preview ?? timeDrag.allDayPreview ?? timeDrag.active) &&
+            'pointer-events-none opacity-30',
         ]}
         {@attach undated.attach}
       >
@@ -461,20 +477,9 @@
   </BottomSheet>
 {/if}
 
-{#if chip && drag.at}
-  <div
-    data-testid="calendar-drag-chip"
-    aria-hidden="true"
-    class="pointer-events-none fixed z-50 flex max-w-60 flex-col rounded-sm bg-popover px-2 py-1 text-xs text-popover-foreground shadow-lg ring-1 ring-border"
-    style:left="{drag.at.x + 12}px"
-    style:top="{drag.at.y + 12}px"
-  >
-    <span class="truncate font-medium">{chip.title}</span>
-    {#if chip.when}<span class="truncate text-muted-foreground">{chip.when}</span>{/if}
-  </div>
-{/if}
+<DragChip preview={drag.preview} at={drag.at} {placed} />
 
-{#if bars}
+{#if bars && !timeGrid}
   <DayOverlay
     bind:open={dayOpen}
     {sheet}

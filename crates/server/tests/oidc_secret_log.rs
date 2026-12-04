@@ -106,7 +106,6 @@ async fn start(
     tokio::task::JoinHandle<anyhow::Result<()>>,
 ) {
     let config = Configuration {
-        database_kind: database.db_type().as_str().to_owned(),
         database_connection: database.database_connection().to_owned(),
         file_storage: "local".to_owned(),
         file_storage_path: directory.join("uploads").display().to_string(),
@@ -148,7 +147,7 @@ async fn the_client_secret_and_the_key_are_not_logged() {
         .join("oidc-secret-log")
         .join(new_id());
     std::fs::create_dir_all(&directory).expect("the directory is made");
-    let database = TestDatabase::create(&directory).await;
+    let database = TestDatabase::create().await;
     let key_text = base64::engine::general_purpose::STANDARD.encode([7_u8; 32]);
     let (root, base, stop, serving) = start(&database, &directory, &fake, &key_text).await;
 
@@ -173,7 +172,7 @@ async fn the_client_secret_and_the_key_are_not_logged() {
     let login = http
         .post(api("/login"))
         .header("X-Requested-With", "XMLHttpRequest")
-        .json(&json!({ "username": "admin", "password": "Pa$$word1" }))
+        .json(&json!({ "email": "admin@example.com", "password": "Pa$$word1" }))
         .send()
         .await
         .expect("signed in");

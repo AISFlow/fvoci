@@ -175,6 +175,18 @@ describe('sorting by a property', () => {
     expect(ids(sortCards(cards, sortBy([['n', true]])))).toBe('a b c');
   });
 
+  it('reads the numbers in a text as numbers', () => {
+    const cards = [
+      card('ten', 'x', { t: 'R1.10' }),
+      card('two', 'x', { t: 'R1.2' }),
+      card('one', 'x', { t: 'R1.1' }),
+      card('ae', 'x', { t: 'AE.1' }),
+    ];
+    expect(ids(sortCards(cards, sortBy([['t']])))).toBe('ae one two ten');
+    const titled = [card('b', 'Week 10'), card('a', 'Week 9')];
+    expect(ids(sortCards(titled, sortBy([[TITLE_COLUMN_ID]])))).toBe('a b');
+  });
+
   it('keeps cards without a value last whichever way the sort runs', () => {
     const cards = [
       card('empty', 'x'),

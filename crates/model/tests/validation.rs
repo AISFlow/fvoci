@@ -3,7 +3,7 @@
 use fvoci_model::{
     BLOCK_FIELDS_MAX_CHARS, BLOCK_TITLE_MAX_CHARS, Block, BlockError, BlockType, Body,
     CARD_FIELDS_MAX_CHARS, CardPropertyDefinition, ChangePasswordRequest, Container,
-    ContainerError, ContainerSearchField, NewAccount, PropertyType, RegisterRequest,
+    ContainerError, ContainerSearchField, NewAccount, PropertyType, RefusalReason, RegisterRequest,
     is_email_valid, is_invisible_or_control,
 };
 use serde_json::json;
@@ -222,6 +222,7 @@ fn register(username: &str, email: &str, password: &str) -> Result<(), String> {
         display_name: String::new(),
         organization_name: "The Firm".to_owned(),
         language: String::new(),
+        ..RegisterRequest::default()
     }
     .validate()
     .map_err(|error| error.to_string())
@@ -235,15 +236,16 @@ fn a_checked_registration_is_the_tidied_request_that_is_accepted() {
     let request = |username: &str, organization_name: &str| RegisterRequest {
         username: username.to_owned(),
         email: " alice@example.com ".to_owned(),
-        password: "12345678".to_owned(),
+        password: "Pa$$word1".to_owned(),
         display_name: String::new(),
         organization_name: organization_name.to_owned(),
         language: "ko".to_owned(),
+        ..RegisterRequest::default()
     };
     let registration = request(" alice ", "  우리 팀  ")
         .check_as_first()
         .expect("a first registration that names its organization");
-    assert_eq!(registration.account().username(), "alice");
+    assert_eq!(registration.account().username(), Some("alice"));
     assert_eq!(registration.account().email(), "alice@example.com");
     assert_eq!(registration.organization(), Some("우리 팀"));
     assert_eq!(registration.language(), "ko");
@@ -260,19 +262,29 @@ fn a_checked_registration_is_the_tidied_request_that_is_accepted() {
         "a name with @ is refused"
     );
     assert!(
-        !format!("{:?}", alone.account()).contains("12345678"),
+        !format!("{:?}", alone.account()).contains("Pa$$word1"),
         "the password is not debugged"
     );
 
     let account = NewAccount {
         username: " bob ".to_owned(),
         email: "bob@example.com".to_owned(),
-        password: "12345678".to_owned(),
+        password: "Pa$$word1".to_owned(),
         display_name: String::new(),
+        ..NewAccount::default()
     };
     assert_eq!(
         account.clone().check().expect("an account").username(),
-        "bob"
+        Some("bob")
+    );
+    let unnamed = NewAccount {
+        username: "   ".to_owned(),
+        ..account.clone()
+    };
+    assert_eq!(
+        unnamed.check().expect("an account").username(),
+        None,
+        "a blank handle is one the address makes"
     );
     let short = NewAccount {
         password: "1234".to_owned(),
@@ -285,6 +297,53 @@ fn a_checked_registration_is_the_tidied_request_that_is_accepted() {
     );
 }
 
+/// White space a handle may not hold (a line break, a tab, a line or paragraph
+/// separator, a C1 next line), alone, among spaces or run long, is a handle chosen and
+/// refused for its characters: not a blank that the address makes one of, which would
+/// store it as it was sent, past every rule of a handle, its length too.
+#[test]
+fn white_space_a_handle_may_not_hold_is_refused_not_made_of_the_address() {
+    let long = "\n".repeat(100);
+    for raw in [
+        "\n",
+        "\r\n",
+        "\t",
+        " \n ",
+        "\u{0085}",
+        "\u{2028}",
+        "\u{2029}",
+        " \t\n ",
+        long.as_str(),
+    ] {
+        let account = NewAccount {
+            username: raw.to_owned(),
+            email: "alice@example.com".to_owned(),
+            password: "Pa$$word1".to_owned(),
+            ..NewAccount::default()
+        };
+        let request = RegisterRequest {
+            username: raw.to_owned(),
+            email: "alice@example.com".to_owned(),
+            password: "Pa$$word1".to_owned(),
+            ..RegisterRequest::default()
+        };
+        for refused in [
+            account.check().map(|_| ()).expect_err("an account"),
+            request.check().map(|_| ()).expect_err("a registration"),
+        ] {
+            let at: Vec<(&str, RefusalReason)> = refused
+                .iter()
+                .map(|refusal| (refusal.pointer.as_str(), refusal.reason))
+                .collect();
+            assert_eq!(
+                at,
+                [("/username", RefusalReason::InvalidCharacters)],
+                "{raw:?}"
+            );
+        }
+    }
+}
+
 /// A registration names the organization it starts, or none: a name that is left out
 /// or blank is no organization, and the account starts with its own space alone. The
 /// first registration of a server starts the server's organization and must name it.
@@ -293,10 +352,11 @@ fn a_registration_names_its_organization_or_none() {
     let request = |organization_name: &str| RegisterRequest {
         username: "alice".to_owned(),
         email: "alice@example.com".to_owned(),
-        password: "12345678".to_owned(),
+        password: "Pa$$word1".to_owned(),
         display_name: String::new(),
         organization_name: organization_name.to_owned(),
         language: String::new(),
+        ..RegisterRequest::default()
     };
     let named = |organization_name: &str| {
         request(organization_name)
@@ -343,7 +403,6 @@ fn a_registration_names_its_organization_or_none() {
     assert_eq!(
         details,
         [
-            "username is required",
             "email is required",
             "password is required",
             "organization name is required"
@@ -356,32 +415,29 @@ fn a_registration_names_its_organization_or_none() {
         .iter()
         .map(|refusal| refusal.detail.as_str())
         .collect();
-    assert_eq!(
-        details,
-        [
-            "username is required",
-            "email is required",
-            "password is required"
-        ]
-    );
+    assert_eq!(details, ["email is required", "password is required"]);
 }
 
 #[test]
 fn register_request_validate() {
-    assert_eq!(register("alice", "alice@example.com", "12345678"), Ok(()));
+    assert_eq!(register("alice", "alice@example.com", "Pa$$word1"), Ok(()));
+    // Without a handle, the address makes one.
+    assert_eq!(register("", "alice@example.com", "Pa$$word1"), Ok(()));
+    assert_eq!(register("  ", "alice@example.com", "Pa$$word1"), Ok(()));
 
     let cases = [
         (
-            ("", "alice@example.com", "12345678"),
-            "username is required",
+            ("al@ice", "alice@example.com", "Pa$$word1"),
+            "username must not contain '@' or control characters",
         ),
+        // The handle the address makes, without its tag, is no password either.
         (
-            ("  ", "alice@example.com", "12345678"),
-            "username is required",
+            ("", "pass-word-1+x@example.com", "Pass-Word-1"),
+            "password must not match username or email",
         ),
-        (("alice", "", "12345678"), "email is required"),
+        (("alice", "", "Pa$$word1"), "email is required"),
         (
-            ("alice", "not-an-email", "12345678"),
+            ("alice", "not-an-email", "Pa$$word1"),
             "invalid email format",
         ),
         (("alice", "alice@example.com", ""), "password is required"),
@@ -406,19 +462,20 @@ fn the_minimum_password_length_is_counted_in_characters() {
         register("alice", "alice@example.com", "éééé"),
         Err("password must be at least 8 characters".to_owned())
     );
-    // Eight characters, of whatever width, meet the minimum.
+    // Eight characters of wide UTF-8 scalar values with 3 classes meet the minimum.
     assert_eq!(
-        register("alice", "alice@example.com", "비밀번호여덟글자"),
+        register("alice", "alice@example.com", "비밀번호여덟a1"),
         Ok(())
     );
-    assert_eq!(register("alice", "alice@example.com", "éééééééé"), Ok(()));
+    assert_eq!(register("alice", "alice@example.com", "éèêëéèa1"), Ok(()));
 }
 
 #[test]
 fn the_maximum_password_length_is_counted_in_bytes() {
-    let longest = "a".repeat(fvoci_model::MAXIMUM_PASSWORD_BYTES);
+    let longest = format!("{}a", "a1!".repeat(341));
+    assert_eq!(longest.len(), fvoci_model::MAXIMUM_PASSWORD_BYTES);
     assert_eq!(register("alice", "alice@example.com", &longest), Ok(()));
-    let too_long = "a".repeat(fvoci_model::MAXIMUM_PASSWORD_BYTES + 1);
+    let too_long = format!("{}ab", "a1!".repeat(341));
     assert_eq!(
         register("alice", "alice@example.com", &too_long),
         Err("password must be at most 1024 bytes".to_owned())
@@ -446,15 +503,112 @@ fn change_password_request_validate() {
         .validate()
         .map_err(|error| error.to_string())
     };
-    assert_eq!(check("old", "12345678"), Ok(()));
+    assert_eq!(check("old", "Pa$$word1"), Ok(()));
     assert_eq!(
-        check("", "12345678"),
+        check("", "Pa$$word1"),
         Err("old password is required".to_owned())
     );
     assert_eq!(check("old", ""), Err("new password is required".to_owned()));
     assert_eq!(
         check("old", "short"),
         Err("password must be at least 8 characters".to_owned())
+    );
+}
+
+#[test]
+fn pipa_password_rules_enforce_classes_repeats_control_chars_and_identity() {
+    use fvoci_model::{RefusalReason, check_new_password, check_new_password_for};
+
+    // Valid PIPA combinations: 3 classes >= 8 chars, 2 classes >= 10 chars, Korean passphrase.
+    for valid in [
+        "Pa$$word1",
+        "Abcdef1!",
+        "test-password",
+        "abcdefgh12",
+        "123456789!",
+        "Aaa1!bcd",
+        "한글과 공백 긴 문장 1",
+        "우리 팀 비밀번호 safety",
+    ] {
+        assert_eq!(
+            check_new_password_for(valid, Some("alice"), Some("alice@example.com")),
+            Ok(()),
+            "expected {valid:?} to pass"
+        );
+    }
+
+    // Control characters -> InvalidCharacters (checked before length/format).
+    for control in [
+        "\0",
+        "abc\0def1!",
+        "Pa$$word1\n",
+        "Pa$$word1\r",
+        "Pa$$\tword1",
+        "Pa$$1\u{007f}ab",
+    ] {
+        let err = check_new_password(control).expect_err(control);
+        assert_eq!(
+            err.reason(),
+            RefusalReason::InvalidCharacters,
+            "{control:?}"
+        );
+    }
+
+    // Insufficient character classes: 2 classes < 10 chars (8 or 9 chars), 1 class >= 12 chars.
+    for weak_classes in [
+        "Pa$$word",
+        "Pa$$word!",
+        "abcdefg12",
+        "12345678!",
+        "abcdefghijkl",
+        "123456789012",
+        "!@#$%^&*()-=",
+        "한글로만된긴문장입니다여기에",
+    ] {
+        let err = check_new_password(weak_classes).expect_err(weak_classes);
+        assert_eq!(
+            err.reason(),
+            RefusalReason::InvalidFormat,
+            "{weak_classes:?}"
+        );
+    }
+
+    // Four or more consecutive identical characters (ASCII case-insensitive).
+    for repeated in [
+        "aaaa1!bc",
+        "AaAa1!bc",
+        "Abc1111!",
+        "Abc1!!!!",
+        "가가가가abc1!",
+    ] {
+        let err = check_new_password(repeated).expect_err(repeated);
+        assert_eq!(err.reason(), RefusalReason::InvalidFormat, "{repeated:?}");
+    }
+
+    // Matching username, full email, or email local-part (>= 3 chars), trimmed & case-insensitive.
+    for (pw, username, email) in [
+        ("Alice_123!", Some("alice_123!"), Some("other@example.com")),
+        ("  alice_123!  ", Some("Alice_123!"), None),
+        (
+            "alice.1@example.com",
+            Some("other"),
+            Some("Alice.1@Example.COM"),
+        ),
+        (
+            "  local_part1  ",
+            Some("other"),
+            Some("Local_Part1@example.com"),
+        ),
+        ("   a1b  ", Some("other"), Some("A1B@example.com")),
+    ] {
+        let err = check_new_password_for(pw, username, email).expect_err(pw);
+        assert_eq!(err.reason(), RefusalReason::InvalidFormat, "{pw:?}");
+    }
+
+    // Short (< 3 chars) email local-part does not trigger false local-part match.
+    assert_eq!(
+        check_new_password_for("   a1   ", Some("other"), Some("a1@example.com")),
+        Ok(())
     );
 }
 

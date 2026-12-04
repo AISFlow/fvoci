@@ -7,7 +7,7 @@ use fvoci_model::{
     Container, ContainerMember, ContainerVisibility, OrgRole, UserWorkspace, Workspace,
     WorkspaceRole,
 };
-use fvoci_store::{DbType, Store};
+use fvoci_store::Store;
 use serde_json::{Value, json};
 
 use crate::common::ROOT_WS;
@@ -255,10 +255,6 @@ async fn workspaces_of(client: &Client) -> Vec<String> {
 /// the boards there, and its board is read under it, not under the server's workspace.
 #[tokio::test]
 async fn a_workspace_of_another_organization_is_reached_by_its_members_only() {
-    // SQLite holds one organization.
-    if fvoci_store::testing::db_type_of_the_tests() != DbType::Postgres {
-        return;
-    }
     let ts = Setup::native().start().await.init_basic().await;
     let (theirs, their_workspace, their_board) = another_organization(&ts).await;
     let mine = ts
@@ -375,10 +371,6 @@ async fn a_workspace_of_another_organization_is_reached_by_its_members_only() {
 /// A workspace is available to its members in every organization.
 #[tokio::test]
 async fn workspace_routes_are_available_to_members_of_another_organization() {
-    // SQLite holds one organization.
-    if fvoci_store::testing::db_type_of_the_tests() != DbType::Postgres {
-        return;
-    }
     let ts = Setup::native().start().await.init_basic().await;
     let (theirs, their_workspace, _) = another_organization(&ts).await;
     let user1 = ts.client.me().await.id;
@@ -630,10 +622,6 @@ async fn an_open_board_of_a_workspace_the_user_is_not_in_is_not_there() {
 /// and no other of the organization.
 #[tokio::test]
 async fn a_read_token_opens_its_board_in_the_boards_organization_and_no_other() {
-    // SQLite holds one organization.
-    if fvoci_store::testing::db_type_of_the_tests() != DbType::Postgres {
-        return;
-    }
     let ts = Setup::local_mode().start().await.init_basic().await;
     let (theirs, their_workspace, shared) = another_organization(&ts).await;
     let owner = theirs

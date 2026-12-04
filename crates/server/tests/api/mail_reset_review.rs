@@ -19,12 +19,12 @@ async fn a_reset_password_signs_in_although_others_locked_the_account() {
         .await;
     for _ in 0..2 {
         th.anonymous()
-            .login("user1", "not-the-password")
+            .login("user1@sample.com", "not-the-password")
             .await
             .check_status(StatusCode::UNAUTHORIZED);
     }
     th.anonymous()
-        .login("user1", PASSWORD)
+        .login("user1@sample.com", PASSWORD)
         .await
         .check_status(StatusCode::TOO_MANY_REQUESTS);
 
@@ -43,7 +43,7 @@ async fn a_reset_password_signs_in_although_others_locked_the_account() {
         .check_no_content();
 
     th.anonymous()
-        .login("user1", "New-password-1")
+        .login("user1@sample.com", "New-password-1")
         .await
         .check_no_content();
     th.teardown().await;
@@ -66,7 +66,7 @@ async fn a_reset_ends_the_lock_at_the_email_but_not_a_guessers_wait() {
     for _ in 0..2 {
         assert!(
             th.app
-                .login("", "USER1@sample.com", "not-the-password", "", guesser)
+                .login("USER1@sample.com", "not-the-password", "", guesser)
                 .await
                 .is_err()
         );
@@ -99,7 +99,7 @@ async fn a_reset_ends_the_lock_at_the_email_but_not_a_guessers_wait() {
         .check_no_content();
     assert!(
         th.app
-            .login("", "user1@sample.com", "New-password-1", "", guesser)
+            .login("user1@sample.com", "New-password-1", "", guesser)
             .await
             .is_err(),
         "the guesser's address still waits"

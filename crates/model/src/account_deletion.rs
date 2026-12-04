@@ -16,7 +16,7 @@ pub const ACCOUNT_DELETION_GRACE_DAYS: i64 = 30;
 #[derive(Clone, PartialEq, Eq, Default, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(default, rename_all = "camelCase")]
 pub struct DeleteAccountRequest {
-    /// The account's login name, typed out: that the person means this account.
+    /// The account's handle, typed out: that the person means this account.
     pub username: String,
     /// The account's password; left out, or empty, by an account that has none. Not
     /// `null`, as no member that is not optional is.
@@ -106,7 +106,11 @@ pub struct LeavingOrganization {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     pub courses: Option<i64>,
-    /// How many files its boards, wikis, diaries and courses in use hold.
+    /// How many trips it has in use.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub trips: Option<i64>,
+    /// How many files its boards, wikis, diaries, courses and trips in use hold.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     pub files: Option<i64>,
@@ -124,6 +128,7 @@ impl LeavingOrganization {
             wikis: None,
             diaries: None,
             courses: None,
+            trips: None,
             files: None,
         }
     }

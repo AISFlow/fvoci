@@ -280,7 +280,7 @@ describe('TimeTracker store', () => {
     expect(tracker.active).toBeNull();
 
     // Password session wall captured instead of generic error
-    closeOwnSpace(world, readerId, 'pw');
+    closeOwnSpace(world, readerId, 'secret-pass');
     await tracker.startTimer({ kind: 'other' });
     expect(tracker.wall).toEqual({ kind: 'password' });
 

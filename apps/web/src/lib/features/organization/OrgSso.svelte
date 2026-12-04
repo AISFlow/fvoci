@@ -12,6 +12,7 @@
   import { Label } from '$lib/ui/label/index.js';
   import { Switch } from '$lib/ui/switch/index.js';
   import ConfirmDialog from '$lib/components/confirm/ConfirmDialog.svelte';
+  import CopyButton from '$lib/components/copy-button/CopyButton.svelte';
   import { oidcProblem, pendingOutcome } from './oidc-problem.ts';
   import OrgSsoAddress from './OrgSsoAddress.svelte';
   import OrgSsoFormer from './OrgSsoFormer.svelte';
@@ -211,16 +212,6 @@
       busy = false;
     }
   }
-
-  async function copy(): Promise<void> {
-    if (!provider) return;
-    try {
-      await navigator.clipboard.writeText(provider.redirectUri);
-      notice = m.org_sso_copied();
-    } catch {
-      problem = m.org_sso_copy_failed();
-    }
-  }
 </script>
 
 <svelte:window
@@ -305,7 +296,7 @@
             <Button
               variant="outline"
               size="sm"
-              class="justify-self-start"
+              class="justify-self-start roomy:min-h-touch"
               disabled={busy}
               data-testid="sso-keep-secret"
               onclick={() => {
@@ -324,6 +315,7 @@
             <Button
               variant="outline"
               size="sm"
+              class="roomy:min-h-touch"
               disabled={busy}
               onclick={() => {
                 replaceSecret = true;
@@ -344,14 +336,16 @@
             value={provider.redirectUri}
             data-testid="sso-callback"
           />
-          <Button
+          <CopyButton
             class="justify-self-start"
             size="sm"
-            variant="outline"
-            onclick={() => void copy()}
-          >
-            {m.org_sso_copy()}
-          </Button>
+            text={provider.redirectUri}
+            label={m.org_sso_copy()}
+            testId="sso-callback-copy"
+            onFailed={() => {
+              problem = m.org_sso_copy_failed();
+            }}
+          />
           <p class="text-xs text-muted-foreground">{m.org_sso_callback_hint()}</p>
         </div>
       {:else}

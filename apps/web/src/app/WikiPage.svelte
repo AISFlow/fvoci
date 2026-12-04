@@ -18,7 +18,9 @@
   and the page's menu opens the versions of its body, the card's dialog
   (`BodyVersions`). Where the organization has the AI assistant, the head
   offers it (`AiAssist`): a suggestion taken goes to the end of the body
-  through its editor.
+  through its editor. The top bar's tools for the wiki (sharing, its deleted
+  pages, its menu of settings, saving, printing and deletion) come from
+  `wiki-page-tools.ts`; printing has the wiki's title on its first page.
 -->
 <script lang="ts">
   import type { Editor as TiptapEditor } from '@tiptap/core';
@@ -34,10 +36,6 @@
     VersionsReading,
   } from '$lib/features/card/body-versions.svelte.ts';
   import LazyDialog from '$lib/components/lazy-dialog/LazyDialog.svelte';
-  import {
-    registerContainerBarTools,
-    wikiBarTools,
-  } from '$lib/features/shell/container-bar-tools.svelte.ts';
   import { shareDialogChunk, trashDialogChunk } from '$lib/features/shell/dialog-chunks.ts';
   import { bodyReferences } from '$lib/features/card/body-references.ts';
   import CardBacklinks from '$lib/features/card/CardBacklinks.svelte';
@@ -55,11 +53,11 @@
   import { nameWindow } from '$lib/layout/window-title.svelte.ts';
   import { holdSaveKey } from '$lib/editor/save-key.ts';
   import { firstPage, withDescendants } from '$lib/logic/page-tree.ts';
+  import { forTrashDays } from '$lib/logic/trash-days.ts';
   import {
     embeddedBoards,
     pageTrash,
     referenceTitles,
-    whileHere,
     WikiStore,
     type PageStore,
     type Trash,
@@ -72,10 +70,13 @@
   import { offersAssistant } from '$lib/state/assistant.ts';
   import { Button } from '$lib/ui/button/index.js';
 
+  import { BodyStudios } from './body-studios.ts';
+  import BodyStudiosHost from './BodyStudiosHost.svelte';
   import ManagedContainer from './ManagedContainer.svelte';
   import NotFound from './NotFound.svelte';
   import { referencePlaces } from './reference-places.ts';
   import type { Router } from './router.svelte.ts';
+  import { deleteWiki, offerWikiTools } from './wiki-page-tools.ts';
 
   let { workspace, router }: { workspace: Workspace; router: Router } = $props();
 
@@ -93,6 +94,9 @@
 
   /** The editor of the shown page's body, once its room's editor is made: not reactive on purpose. */
   let pageEditor: { pageId: string; editor: TiptapEditor } | undefined;
+
+  /** The studios the page body's `/` opens. */
+  const studios = new BodyStudios();
 
   /** Puts a suggestion of the assistant at the end of the page's body, as the reader's own change. */
   async function insertInto(pageId: string, markdown: string): Promise<boolean> {
@@ -116,29 +120,22 @@
     let unregisterTools: (() => void) | undefined;
     untrack(() => {
       deactivate = workspace.activateContainer(store);
-      unregisterTools = registerContainerBarTools(workspace, store.wikiId, () =>
-        store.status === 'ready' && !store.missing
-          ? wikiBarTools({
-              title: store.wiki?.title || m.wiki_untitled(),
-              canEdit: store.canEdit,
-              canManage: store.canManage,
-              onShare: () => {
-                sharing = true;
-              },
-              onTrash: () => {
-                trash = pageTrash(store);
-                trashOpen = true;
-                void trash.read();
-              },
-              onEdit: () => {
-                settingsOpen = true;
-              },
-              onDelete: () => {
-                deleteWikiOpen = true;
-              },
-            })
-          : undefined,
-      );
+      unregisterTools = offerWikiTools(workspace, store, {
+        share: () => {
+          sharing = true;
+        },
+        trash: () => {
+          trash = pageTrash(store);
+          trashOpen = true;
+          void trash.read();
+        },
+        settings: () => {
+          settingsOpen = true;
+        },
+        deleteWiki: () => {
+          deleteWikiOpen = true;
+        },
+      });
       notice = undefined;
       joined = false;
       [trash, trashOpen, sharing] = [undefined, false, false];
@@ -233,19 +230,6 @@
   let trash = $state.raw<Trash | undefined>(undefined);
   let trashOpen = $state(false);
 
-  /** Deletes the wiki; the page goes on to the first board or wiki of the sidebar. */
-  async function deleteWiki(store: WikiStore): Promise<void> {
-    const done = await whileHere(workspace, async () => {
-      await workspace.deleteContainer(store.wikiId);
-      return true;
-    });
-    if (!done || workspace.containers.some((left) => left.id === store.wikiId)) return;
-    // The reader went elsewhere meanwhile: they stay there.
-    if (router.route.kind !== 'wiki' || router.route.wikiId !== store.wikiId) return;
-    const next = workspace.sidebar.flatMap((entry) => entry.containers)[0];
-    if (next) router.openContainer(next);
-  }
-
   // The page of the address is the one open; none without one unless a speculative first page is loading.
   $effect(() => {
     const shown = wiki;
@@ -307,6 +291,9 @@
         }}
       />
     {/if}
+    <div data-print-document-title data-testid="print-document-title" class="hidden">
+      {store.wiki?.title || m.wiki_untitled()}
+    </div>
     <div class="min-h-0 flex-1">
       <WikiScreen
         {wiki}
@@ -339,8 +326,10 @@
               references={bodyReferences(wiki, page.pageId)}
               boardViews={embeddedBoards(workspace).host}
               keep={() => keepVersion(pageVersions(page))}
+              {...studios.slash}
               onEditor={(editor: TiptapEditor) => {
                 pageEditor = { pageId: page.pageId, editor };
+                studios.adopt(page.pageId, editor);
               }}
             />
           </div>
@@ -432,8 +421,18 @@
     bind:open={deleteOpen}
     title={m.wiki_delete_page_title()}
     description={below > 0
-      ? m.wiki_delete_page_below({ title, count: below })
-      : m.wiki_delete_page_alone({ title })}
+      ? forTrashDays(
+          workspace.trashRetentionDays,
+          m.wiki_delete_page_below_one,
+          m.wiki_delete_page_below,
+          { title, count: below },
+        )
+      : forTrashDays(
+          workspace.trashRetentionDays,
+          m.wiki_delete_page_alone_one,
+          m.wiki_delete_page_alone,
+          { title },
+        )}
     confirmLabel={m.shared_delete()}
     destructive
     onConfirm={() => {
@@ -485,9 +484,16 @@
   <ConfirmDialog
     bind:open={deleteWikiOpen}
     title={m.shell_delete_wiki_title()}
-    description={m.shell_delete_wiki_info({ title: store.wiki?.title || m.wiki_untitled() })}
+    description={forTrashDays(
+      workspace.trashRetentionDays,
+      m.shell_delete_wiki_info_one,
+      m.shell_delete_wiki_info,
+      { title: store.wiki?.title || m.wiki_untitled() },
+    )}
     confirmLabel={m['DeleteBoardDialog.confirm-delete']()}
     destructive
-    onConfirm={() => void deleteWiki(store)}
+    onConfirm={() => void deleteWiki(workspace, router, store)}
   />
 {/if}
+
+<BodyStudiosHost {studios} />

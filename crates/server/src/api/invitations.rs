@@ -269,7 +269,7 @@ async fn handle_set_guest_invitations(ws: InWorkspace, body: Bytes) -> ApiResult
 ///
 /// What the link of `token` shows to whoever holds it, before they accept it and
 /// whether they are signed in or not: the name of the workspace it leads into and the
-/// name of who made it (the name they are shown by, or their login name), and for a
+/// name of who made it (the name they are shown by, or their handle), and for a
 /// guest's link the title of the board (`containerTitle`).
 ///
 /// A token that lets nobody in is 404 with the reason `invitation_unavailable`, as
@@ -327,9 +327,10 @@ async fn handle_preview_invitation(
 /// that is. A request with a session lets in the user of the session, and names no
 /// `account` (400 if it does). A request without one makes the `account` it names and
 /// lets that in: the account's members are checked as `register` checks them (400,
-/// with `errors`, which name them under `/account`), and a name or an email address
-/// that is taken is 409 with the reason `username_taken` or `email_taken`. Accepting
-/// does not sign in.
+/// with `errors`, which name them under `/account`), its handle is made of its address
+/// as `register` makes it where it names none, and an email address that is taken, or a
+/// handle it chose that is, is 409 with the reason `email_taken` or `username_taken`.
+/// Accepting does not sign in.
 ///
 /// A member's link makes the account a member of the workspace and of its
 /// organization; who is a guest of the workspace becomes a member, and who works there

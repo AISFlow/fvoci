@@ -25,7 +25,9 @@
 <script lang="ts" module>
   import { LazyChunk } from '$lib/chunk-reload.svelte.ts';
 
-  const panelChunk = new LazyChunk(() => import('./NotificationBellPanel.svelte'));
+  export const notificationPanelChunk = new LazyChunk(
+    () => import('./NotificationBellPanel.svelte'),
+  );
 </script>
 
 <script lang="ts">
@@ -55,9 +57,21 @@
     onGo: (notification: Notification) => void;
     /** Where a notification happened, "board · organization"; empty where that is not known. */
     sourceOf: (notification: Notification) => string;
+    /** Optional chunk override for deterministic intent-prefetch tests. */
+    chunk?: typeof notificationPanelChunk | undefined;
+    /** Whether pointer/focus intent may warm the panel chunk (false while locked/signed-out). */
+    canPrefetch?: boolean | undefined;
   }
 
-  let { inbox, locale, hrefOf, onGo, sourceOf }: Props = $props();
+  let {
+    inbox,
+    locale,
+    hrefOf,
+    onGo,
+    sourceOf,
+    chunk: panelChunk = notificationPanelChunk,
+    canPrefetch = true,
+  }: Props = $props();
 
   /** The list as a sheet of the whole screen, as a narrow pane opens it. */
   let sheet = $state(false);
@@ -115,12 +129,29 @@
     went = false;
     event.preventDefault();
   }
+  function warmPanel(): void {
+    if (!canPrefetch) return;
+    panelChunk.load();
+  }
 </script>
 
 <Popover.Root bind:open={() => open, toggled}>
   <Popover.Trigger>
     {#snippet child({ props }: { props: Record<string, unknown> })}
-      <IconButton {...props} {label} data-testid="open-notifications" class="relative">
+      <IconButton
+        {...props}
+        {label}
+        data-testid="open-notifications"
+        class="relative"
+        onpointerenter={(event: PointerEvent) => {
+          (props.onpointerenter as ((e: PointerEvent) => void) | undefined)?.(event);
+          warmPanel();
+        }}
+        onfocusin={(event: FocusEvent) => {
+          (props.onfocusin as ((e: FocusEvent) => void) | undefined)?.(event);
+          warmPanel();
+        }}
+      >
         <BellIcon />
         {#if inbox.unread > 0}
           <span

@@ -993,7 +993,7 @@ async fn a_row_joins_no_line_of_another_organization() {
         .expect("the card is written");
     let event = events(store).await.remove(0);
     let system = test.system();
-    // The person's own space, which SQLite keeps beside the organization as well.
+    // The person's own space.
     let other_org = system
         .texts_unchecked(&format!(
             "SELECT CAST(id AS TEXT) FROM organizations WHERE owner_id = '{named}'"
@@ -1051,9 +1051,6 @@ async fn a_row_joins_no_line_of_another_organization() {
 /// of it and leaves it for the next round, which tells once the write is done.
 #[tokio::test]
 async fn a_row_a_write_holds_is_told_in_the_next_round() {
-    if common::db_type() != fvoci_store::DbType::Postgres {
-        return;
-    }
     let test = common::setup().await;
     let store = &test.store;
     let (board_id, writer, named) = board_and_two(store).await;

@@ -10,7 +10,7 @@
 
 use fvoci_model::{OrgKind, UserOrganization, Workspace, new_id};
 
-use crate::db::{Dialect, Id, Row, Scope, Sql};
+use crate::db::{Id, Row, Scope, Sql};
 use crate::error::StoreError;
 use crate::workspaces;
 
@@ -60,13 +60,11 @@ async fn set_reach(scope: &mut Scope<'_>, reach: &str) -> Result<(), StoreError>
 
 /// Runs the one read `read` with the rows of every organization in reach, in the
 /// transaction of `scope`, which is one of an organization, and puts the reach back
-/// as it was. On SQLite, which has no wall, `read` runs as it is. Only inside a
-/// transaction, whose setting the reach is.
+/// as it was. Only inside a transaction, whose setting the reach is.
 ///
 /// # Errors
 ///
-/// Returns [`StoreError::NoOrganization`] for a scope that names no organization, on
-/// either database: what such a scope reaches is not this function's to change, and
+/// Returns [`StoreError::NoOrganization`] for a scope that names no organization: what such a scope reaches is not this function's to change, and
 /// a read that it could not make would answer as if there were nothing to find.
 /// Returns the error of `read`, and [`StoreError::Database`] if the reach cannot be
 /// changed. It is put back whatever `read` answered; where that fails after `read`
@@ -78,9 +76,6 @@ async fn past_the_wall<T>(
 ) -> Result<T, StoreError> {
     if !scope.has_org() {
         return Err(StoreError::NoOrganization);
-    }
-    if scope.dialect() != Dialect::Postgres {
-        return read(scope).await;
     }
     let wall = open_wall(scope).await?;
     let result = read(scope).await;

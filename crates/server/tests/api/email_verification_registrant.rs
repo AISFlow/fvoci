@@ -217,11 +217,11 @@ async fn a_registration_another_site_sends_plants_no_marker() {
     smtp.stop().await;
 }
 
-/// Wrong passwords at a link are failed logins to the registration's user name: after
-/// as many as lock an account, the name is locked for the link and for a login alike.
+/// Wrong passwords at a link are failed logins at the registration's address: after as
+/// many as lock an account, the address is locked for the link and for a login alike.
 /// The link is still not used.
 #[tokio::test]
-async fn wrong_passwords_at_a_link_are_counted_as_failed_logins_to_its_name() {
+async fn wrong_passwords_at_a_link_are_counted_as_failed_logins_at_its_address() {
     let smtp = FakeSmtp::start_on(0).await;
     let th = Setup::native()
         .smtp(smtp.settings())
@@ -254,7 +254,7 @@ async fn wrong_passwords_at_a_link_are_counted_as_failed_logins_to_its_name() {
         "says how long to wait"
     );
     th.anonymous()
-        .login("lock", SIGNUP_PASSWORD)
+        .login("lock@example.test", SIGNUP_PASSWORD)
         .await
         .check_status(StatusCode::TOO_MANY_REQUESTS);
     // Asking for the password is no attempt at it, and a link that confirms nothing is
@@ -282,7 +282,7 @@ async fn a_registration_without_a_marker_is_confirmed_by_its_password_only() {
     let smtp = FakeSmtp::start_on(0).await;
     let th = verifying(&smtp).await;
     let now = fvoci_server::auth::now_millis();
-    let old = Signup {
+    let mut old = Signup {
         id: fvoci_model::new_id(),
         username: "olden".to_owned(),
         email: "olden@example.test".to_owned(),
@@ -292,16 +292,23 @@ async fn a_registration_without_a_marker_is_confirmed_by_its_password_only() {
         language: String::new(),
         start: SignupStart::Organization("Olden".to_owned()),
         browser_hash: String::new(),
+        terms_version: None,
+        privacy_version: None,
+        consented_at: None,
+        age_confirmed: false,
         created_at: now,
         expires_at: now + SIGNUP_LIFETIME_MILLIS,
     };
     th.app
         .store()
-        .create_signup(&old, None, now)
+        .create_signup(&mut old, None, now, None)
         .await
         .expect("stored");
     th.anonymous()
-        .post("/email-verification/request", &json!({"username": "olden"}))
+        .post(
+            "/email-verification/request",
+            &json!({"email": "olden@example.test"}),
+        )
         .await
         .check_no_content();
     assert!(

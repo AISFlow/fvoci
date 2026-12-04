@@ -6,7 +6,7 @@ use std::time::Duration;
 use fvoci_model::{LoginOrigin, Session, User, new_id};
 use fvoci_store::{Identity, OidcAccount, OidcRefusal, Removal, Store, StoredProvider, Unlinked};
 
-use crate::common::{self};
+use crate::common;
 
 /// The time the sessions are made at, in milliseconds.
 const T0: i64 = 1_800_000_000_000;

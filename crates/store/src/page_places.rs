@@ -49,6 +49,7 @@ pub(crate) fn check(
         (ContainerKind::Wiki, BlockType::Page) if below_page => return Ok(()),
         (ContainerKind::Wiki, BlockType::Page) => BlockError::PageNotBelowPage,
         (ContainerKind::Wiki, _) => BlockError::NotPageOnWiki,
+        (ContainerKind::Trip, _) => BlockError::BlockOnTrip,
     };
     Err(StoreError::InvalidBlock {
         id: block.id.clone(),

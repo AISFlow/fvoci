@@ -1,9 +1,12 @@
 /**
- * The search of what cards and pages say, on the backend in memory: its keys
- * and button, finding by a word of a body and going there by the keyboard
- * alone, going to a page of a wiki, the kinds, an earlier answer that comes
- * late, what the dialog says of each state of the search, and a client
- * configuration that says bodies are not searched (`?search=0`).
+ * The search of the workspace, on the backend in memory: its keys and its two
+ * buttons (the top bar's, the sidebar's, from a phone's drawer too), the
+ * places to go to at once and what the search of bodies found as one list,
+ * finding by a word of a body and going there by the keyboard alone, the
+ * boards of another workspace, going to a page of a wiki, the kinds, an
+ * earlier answer that comes late, what the dialog says of each state of the
+ * search, and a client configuration that says bodies are not searched
+ * (`?search=0`), where the search goes to places by their titles alone.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
@@ -15,6 +18,7 @@ import {
   chooseFromMenu,
   nextFrame,
   openApp,
+  shell,
   showSidebar,
   sidebar,
   stageOf,
@@ -27,9 +31,14 @@ import {
 interface Dev {
   backend: {
     latency: number;
-    workspaces(): Promise<{ id: string }[]>;
+    workspaces(): Promise<{ id: string; kind?: string }[]>;
     boards(workspaceId: string): Promise<{ id: string; title: string }[]>;
     createCard(boardId: string, draft: object): Promise<{ id: string }>;
+    createBoard(
+      workspaceId: string,
+      draft: object,
+      view: object,
+    ): Promise<{ board: { id: string } }>;
     card(boardId: string, cardId: string): Promise<unknown>;
     failNext(method: string, error: unknown): void;
     search: { find(workspaceId: string, ask: object): Promise<unknown[]> };
@@ -39,7 +48,13 @@ interface Dev {
 
 const dialog = (page: Page): Locator => page.getByTestId('search-dialog');
 const field = (page: Page): Locator => page.getByTestId('search-field');
-const hits = (page: Page): Locator => dialog(page).getByRole('option');
+const hits = (page: Page): Locator => dialog(page).locator('[data-search-hit]');
+const options = (page: Page): Locator => dialog(page).getByRole('option');
+const chosen = (page: Page): Locator =>
+  dialog(page).locator('[role="option"][aria-selected="true"]');
+/** The titles of the places of a section (`jumps`, `more`) offered to go to at once. */
+const placeTitles = (page: Page, section: string): Locator =>
+  dialog(page).getByTestId(`search-${section}`).locator('[data-place-title]');
 
 const paragraph = (text: string): object => ({
   type: 'doc',
@@ -145,26 +160,170 @@ test.describe('the search of cards and pages', () => {
     await expect(open).toBeFocused();
   });
 
-  test('offers the boards to go to at once, then those whose title holds what is typed', async ({
+  test('offers the boards to go to at once, then those whose title holds what is typed, in one list with what was found', async ({
     page,
   }) => {
     await openWithSearch(page);
+    await cardWith(page, 'Calendar sync', 'the calendar of the quarter');
     const open = topBar(page).getByTestId('open-search');
     await open.click();
-    const jumps = dialog(page).getByTestId('search-jumps').locator('[data-search-jump]');
+    const jumps = placeTitles(page, 'jumps');
     await expect(jumps.first()).toBeVisible();
-    await search(page, 'STUDY');
-    await expect(jumps).toHaveCount(1);
-    await expect(jumps).toContainText('Study notes');
-    // They are links beside the list of what was found, not options of it.
-    await expect(hits(page).filter({ hasText: 'Study notes' })).toHaveCount(0);
-    await jumps.click();
+    // Before anything is typed the first place is chosen, and the field says so.
+    await expect(options(page).first()).toHaveAttribute('aria-selected', 'true');
+    await expect(field(page)).toHaveAttribute('aria-expanded', 'true');
+    await search(page, 'CALENDAR');
+    await expect(jumps).toHaveText(['Content calendar']);
+    await expect(hits(page).first()).toBeVisible();
+    // One list: the board first and chosen, then what the search of bodies found.
+    await expect(options(page).first().locator('[data-place-title]')).toHaveText(
+      'Content calendar',
+    );
+    await expect(chosen(page).locator('[data-place-title]')).toHaveText('Content calendar');
+    await expect(field(page)).toHaveAttribute(
+      'aria-activedescendant',
+      (await options(page).first().getAttribute('id')) ?? '',
+    );
+    await expect(dialog(page).getByRole('group', { name: 'Jump to' })).toBeVisible();
+    await expect(dialog(page).getByRole('group', { name: 'Content & cards' })).toBeVisible();
+    // The arrows go from the board into the hits, and back around.
+    await page.keyboard.press('ArrowDown');
+    await expect(chosen(page)).toHaveAttribute('data-search-hit', /.+/);
+    const card = (await chosen(page).locator('[data-hit-title]').textContent()) ?? '';
+    await page.keyboard.press('ArrowUp');
+    await expect(chosen(page).locator('[data-place-title]')).toHaveText('Content calendar');
+    await page.keyboard.press('ArrowUp');
+    await expect(options(page).last()).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(page.getByTestId('card-dialog')).toContainText(card);
+
+    // Enter on the board goes to it.
+    await page.keyboard.press('Escape');
+    await open.click();
+    await search(page, 'study');
+    await expect(jumps).toHaveText(['Study notes']);
+    await page.keyboard.press('Enter');
     await expect(dialog(page)).toHaveCount(0);
     await expect(page).toHaveURL(ON_A_VIEW);
     await expect(topBar(page)).toContainText('Study notes');
     // Gone elsewhere: the focus is the new page's, not back on the button that opened the search.
     await expect(page.locator('main')).toBeFocused();
     await expect(open).not.toBeFocused();
+  });
+
+  test('the sidebar’s button, the top bar’s and the keys open the one search', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openWithSearch(page);
+    const fromSidebar = sidebar(page).getByTestId('sidebar-open-search');
+    await expect(fromSidebar).toHaveAttribute('aria-keyshortcuts', `${await primaryName(page)}+K`);
+    await expect(fromSidebar.locator('kbd')).toHaveText(/K$/);
+    const openers: [string, () => Promise<void>][] = [
+      ['sidebar', () => fromSidebar.click()],
+      ['top bar', () => topBar(page).getByTestId('open-search').click()],
+      ['keys', async () => page.keyboard.press(await primaryKey(page, 'k'))],
+    ];
+    for (const [name, opening] of openers) {
+      await opening();
+      await expect(dialog(page), name).toBeVisible();
+      await expect(dialog(page), name).toHaveCount(1);
+      await expect(field(page), name).toBeFocused();
+      await search(page, 'notes');
+      await expect(placeTitles(page, 'jumps')).toHaveText(['Meeting notes', 'Study notes']);
+      await page.keyboard.press('Escape');
+      await expect(dialog(page), name).toHaveCount(0);
+    }
+    // The sidebar's button has the focus back, as the top bar's does.
+    await fromSidebar.click();
+    await page.keyboard.press('Escape');
+    await expect(fromSidebar).toBeFocused();
+  });
+
+  test('a board of another workspace is offered by its title, named by its workspace, and gone to', async ({
+    page,
+  }) => {
+    await openWithSearch(page);
+    const boardId = await page.evaluate(async () => {
+      const { backend } = (window as unknown as { fvociDev: Dev }).fvociDev;
+      const own = (await backend.workspaces()).find((one) => one.kind === 'personal');
+      if (!own) throw new Error('no own space');
+      const made = await backend.createBoard(
+        own.id,
+        { title: 'Lagoon ledger', cardProperties: [] },
+        { title: 'Board', fields: { viewType: 'board' } },
+      );
+      return made.board.id;
+    });
+    await page.keyboard.press(await primaryKey(page, 'k'));
+    await search(page, 'lagoon');
+    const more = dialog(page).getByTestId('search-more').locator('[data-search-place]');
+    await expect(more).toHaveCount(1);
+    await expect(more).toContainText('Lagoon ledger');
+    await expect(more.locator('[data-place-note]')).toHaveText('My space');
+    await expect(chosen(page)).toContainText('Lagoon ledger');
+    await page.keyboard.press('Enter');
+    await expect(dialog(page)).toHaveCount(0);
+    await expect.poll(() => placeOf(page.url()).boardId).toBe(boardId);
+    await expect(topBar(page).getByTestId('board-title')).toHaveValue('Lagoon ledger');
+  });
+
+  test('390 pixels wide, the drawer’s button closes the drawer, then opens the search, and Back leaves the page as it was', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openWithSearch(page);
+    const address = page.url();
+    const mark = (): Promise<unknown> =>
+      page.evaluate(() => (history.state as Record<string, unknown> | null)?.fvociOverlay);
+    for (const leaving of ['Back', 'Escape', 'close'] as const) {
+      await showSidebar(page);
+      // When the drawer's entry of the history went, and when the field had the focus: as the
+      // events were made, for the search opens within the app's own `popstate` listener.
+      await page.evaluate(() => {
+        const times: { popped?: number; focused?: number } = {};
+        Object.assign(window, { handoff: times });
+        addEventListener('popstate', (event) => (times.popped ??= event.timeStamp), {
+          once: true,
+        });
+        document.addEventListener('focusin', (event) => {
+          if (
+            event.target instanceof HTMLElement &&
+            event.target.dataset.testid === 'search-field'
+          ) {
+            times.focused ??= event.timeStamp;
+          }
+        });
+      });
+      await sidebar(page).getByTestId('sidebar-open-search').click();
+      await expect(dialog(page)).toBeVisible();
+      await expect(dialog(page)).toHaveAttribute('data-compact', 'true');
+      await expect(field(page)).toBeFocused();
+      // Opened on the drawer's going back, not on the two seconds `afterOwnSteps` waits at most.
+      const { popped, focused } = await page.evaluate(
+        () => (window as unknown as { handoff: { popped?: number; focused?: number } }).handoff,
+      );
+      expect(popped, leaving).toBeDefined();
+      // The field takes the focus after the drawer's entry went, not before it.
+      expect((focused ?? Infinity) - (popped ?? 0), leaving).toBeGreaterThanOrEqual(0);
+      expect((focused ?? Infinity) - (popped ?? 0), leaving).toBeLessThan(1000);
+      await expect(shell(page)).toHaveAttribute('data-sidebar', 'closed');
+      // One entry of the history, the search's: the drawer's went first.
+      await expect.poll(mark).toBe(1);
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+      ).toBeLessThanOrEqual(0);
+      if (leaving === 'Back') await page.goBack();
+      else if (leaving === 'Escape') await page.keyboard.press('Escape');
+      else await dialog(page).getByRole('button', { name: 'Close' }).click();
+      await expect(dialog(page), leaving).toHaveCount(0);
+      await expect(shell(page), leaving).toHaveAttribute('data-sidebar', 'closed');
+      await expect.poll(mark, leaving).toBeUndefined();
+      expect(page.url(), leaving).toBe(address);
+      // The focus is back on what opened the drawer.
+      await expect(topBar(page).getByTestId('open-sidebar'), leaving).toBeFocused();
+    }
   });
 
   test('finds a card by a word of its body and opens it, by the keyboard alone', async ({
@@ -477,15 +636,34 @@ test.describe('the search of cards and pages', () => {
     await expect(field(page)).toHaveAttribute('maxlength', '200');
   });
 
-  test('where bodies are not searched there is no button and the keys open nothing', async ({
+  test('where bodies are not searched, the search goes to places by their titles alone', async ({
     page,
   }) => {
     await openApp(page, '/?search=0');
     await expect(undoInBar(page)).toBeVisible();
-    await expect(topBar(page).getByTestId('open-search')).toHaveCount(0);
+    await cardWith(page, 'Tapir plan', 'a tapir of a body');
+    await topBar(page).getByTestId('open-search').click();
+    await expect(field(page)).toBeFocused();
+    await expect(dialog(page).getByTestId('search-kinds')).toHaveCount(0);
+    await expect(page.getByTestId('search-hint')).toHaveText(
+      'Type a title to go to a board, wiki, course, trip or diary.',
+    );
+    // A card is not found by its words; nothing is said to be searched for.
+    await search(page, 'tapir');
+    await expect(dialog(page)).toHaveAttribute('data-status', 'none');
+    // Said once the boards of every workspace have answered: not while they are asked for.
+    await expect(dialog(page).locator('[role="listbox"]')).toHaveAttribute('aria-busy', 'false');
+    await expect(page.getByTestId('search-said')).toHaveText('Nothing found.');
+    await expect(dialog(page)).toContainText('Nothing found.');
+    await expect(hits(page)).toHaveCount(0);
+    await search(page, 'issue');
+    await expect(placeTitles(page, 'jumps')).toHaveText(['Issue tracker']);
+    await expect(page.getByTestId('search-said')).toHaveText('Found: 1');
+    await page.keyboard.press('Escape');
+    // The keys open it too, and so does the sidebar's button.
     await page.keyboard.press(await primaryKey(page, 'k'));
-    await page.keyboard.press(`${(await primaryName(page)) === 'Meta' ? 'Control' : 'Meta'}+k`);
-    await nextFrame(page);
+    await expect(dialog(page)).toBeVisible();
+    await page.keyboard.press('Enter');
     await expect(dialog(page)).toHaveCount(0);
   });
 

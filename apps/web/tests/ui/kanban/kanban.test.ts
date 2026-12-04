@@ -67,6 +67,17 @@ describe('where a sorted view shows a dropped card', () => {
   it('is the end for a card the view does not know', () => {
     expect(sortedIndex(order, ['a', 'b'], 'new', ['new'])).toBe(2);
   });
+
+  it('counts a long column with a full selection carried as a search of each card would', () => {
+    const long = Array.from({ length: 2000 }, (_, at) => `card-${at}`);
+    const column = long.filter((_, at) => at % 3 === 0);
+    const carried = long.filter((_, at) => at % 10 === 0).slice(0, 200);
+    const own = 'card-1500';
+    const expected = column.filter(
+      (id) => !carried.includes(id) && long.indexOf(id) < long.indexOf(own),
+    ).length;
+    expect(sortedIndex(long, column, own, carried)).toBe(expected);
+  });
 });
 
 describe('the lists as a drop leaves them', () => {
@@ -92,6 +103,19 @@ describe('the lists as a drop leaves them', () => {
       { id: 'one', items: ['b', 'c'] },
       { id: 'two', items: [] },
     ]);
+  });
+
+  it('lose every card of a full selection dropped on a hidden column, and keep the order of the rest', () => {
+    const long = Array.from({ length: 1200 }, (_, at) => `card-${at}`);
+    const columns = [
+      { id: 'one', items: long.slice(0, 600) },
+      { id: 'two', items: long.slice(600) },
+    ];
+    const carried = long.filter((_, at) => at % 6 === 0);
+    const after = listsAfterDrop(columns, carried, 'hidden', 0);
+    expect(after.map((list) => list.items)).toEqual(
+      columns.map((list) => list.items.filter((id) => !carried.includes(id))),
+    );
   });
 });
 

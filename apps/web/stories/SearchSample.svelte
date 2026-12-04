@@ -1,15 +1,19 @@
 <!--
-  The search of cards and pages in one of its states, over nothing: what it
-  finds is made up here (`answer`), and going to a hit goes nowhere.
+  The search in one of its states, over nothing: what it finds is made up
+  here (`answer`), and with `withPlaces` the places to go to at once above it
+  too; going anywhere goes nowhere.
 -->
 <script lang="ts">
+  import type { SearchPlace } from '$lib/features/search/search-rows.ts';
   import { SearchSession } from '$lib/features/search/search-session.svelte.ts';
   import SearchDialog from '$lib/features/search/SearchDialog.svelte';
+  import FavoriteIcon from '$lib/features/shell/FavoriteIcon.svelte';
   import { BackendError, type SearchHit } from '$lib/state/backend.ts';
 
   type Answer = 'found' | 'none' | 'unavailable' | 'empty';
 
-  let { answer = 'found' }: { answer?: Answer } = $props();
+  let { answer = 'found', withPlaces = false }: { answer?: Answer; withPlaces?: boolean } =
+    $props();
 
   const HITS: SearchHit[] = [
     {
@@ -44,6 +48,26 @@
       ],
     },
   ];
+  const place = (
+    id: string,
+    section: SearchPlace['section'],
+    title: string,
+    containerKind: SearchPlace['mark']['containerKind'],
+    note?: string,
+  ): SearchPlace => ({
+    id,
+    section,
+    title,
+    note,
+    mark: { kind: 'container', icon: '', containerKind },
+    href: `#${id}`,
+    go: () => undefined,
+  });
+  const PLACES: SearchPlace[] = [
+    place('refunds', 'jumps', 'Refunds · 환불', 'board'),
+    place('refund-guide', 'jumps', 'Refund guide', 'wiki', 'Hidden'),
+    place('refund-trip', 'more', 'Refund desk visit', 'board', 'Operations · 운영'),
+  ];
   const NAMES: Record<string, string> = {
     'example-board': 'Support · 지원',
     'example-wiki': 'Handbook · 안내서',
@@ -74,4 +98,15 @@
   onGo={() => undefined}
   returnTo={() => undefined}
   locale="en"
-/>
+  places={withPlaces ? PLACES : []}
+>
+  {#snippet placeIcon(shown: SearchPlace)}
+    <FavoriteIcon
+      kind={shown.mark.kind}
+      icon={shown.mark.icon}
+      title={shown.title}
+      containerKind={shown.mark.containerKind}
+      locale="en"
+    />
+  {/snippet}
+</SearchDialog>

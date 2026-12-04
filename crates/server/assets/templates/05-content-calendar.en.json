@@ -6,15 +6,13 @@
   "board": {
     "id": "c50d84fe-4fca-5fe4-a4c6-bc7fa2146469",
     "title": "Content calendar",
-    "description": "Plans what is published where, and when. The calendar shows the publishing days, and in the gallery the first picture of a body is the face of its card.",
+    "description": "Plan what to publish, where, and when. Track release dates on the calendar, and preview each card's first image as its cover in the gallery.",
     "icon": "📣",
     "showDescription": true,
     "dueDatePropertyId": "d4ab6f2d-8f17-5bef-a690-13b90b012af4",
     "doneWhen": {
       "propertyId": "70a23d2c-c625-5914-bf38-2b743dbe75d0",
-      "optionIds": [
-        "9fbe9f25-85b1-5b41-8ce0-0d26f659836d"
-      ]
+      "optionIds": ["9fbe9f25-85b1-5b41-8ce0-0d26f659836d"]
     },
     "cardProperties": [
       {
@@ -498,7 +496,7 @@
                     "content": [
                       {
                         "type": "text",
-                        "text": "The problem: files and notes all over"
+                        "text": "Problem: files and notes scattered across tools"
                       }
                     ]
                   }
@@ -512,7 +510,7 @@
                     "content": [
                       {
                         "type": "text",
-                        "text": "The answer: plan, write and open them on one board"
+                        "text": "Solution: plan, write, and preview everything in one place"
                       }
                     ]
                   }
@@ -526,7 +524,7 @@
                     "content": [
                       {
                         "type": "text",
-                        "text": "The end: where to sign up"
+                        "text": "Closing: how to get started"
                       }
                     ]
                   }
@@ -559,7 +557,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "A card with no publishing day yet is not on the calendar. Give it a day and it is placed there."
+                "text": "Cards without a publishing day stay off the calendar until a date is set."
               }
             ]
           },
@@ -574,7 +572,7 @@
                     "content": [
                       {
                         "type": "text",
-                        "text": "Whom to ask"
+                        "text": "Interviewee shortlist"
                       }
                     ]
                   }
@@ -588,7 +586,7 @@
                     "content": [
                       {
                         "type": "text",
-                        "text": "What to ask"
+                        "text": "Interview questions"
                       }
                     ]
                   }

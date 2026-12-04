@@ -193,7 +193,7 @@
     class={[
       'flex flex-col gap-0 p-0',
       compact
-        ? 'top-0 left-0 h-dvh max-w-none translate-x-0 translate-y-0 rounded-none pt-(--safe-top) pr-(--safe-right) pb-(--safe-bottom) pl-(--safe-left) ring-0 sm:max-w-none'
+        ? 'top-0 left-0 h-[calc(100dvh-var(--keyboard))] max-w-none translate-x-0 translate-y-0 rounded-none pt-(--safe-top) pr-(--safe-right) pb-[max(0px,var(--safe-bottom)-var(--keyboard))] pl-(--safe-left) ring-0 sm:max-w-none'
         : 'left-[calc(50%+(var(--safe-left)-var(--safe-right))/2)] max-h-[calc(100dvh-2rem-var(--safe-top)-var(--safe-bottom)-var(--keyboard))] w-[min(32rem,calc(100%-2rem-var(--safe-left)-var(--safe-right)))] max-w-none sm:max-w-none',
     ]}
   >
@@ -262,7 +262,7 @@
       <form class="grid gap-4" onsubmit={(event) => void saveSchedule(event)}>
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {#if course.canEdit}
-            <div class="grid gap-1.5">
+            <div class="grid min-w-0 gap-1.5">
               <Label for="{uid}-start">{m.course_schedule_start_date()}</Label>
               <Input
                 id="{uid}-start"
@@ -272,7 +272,7 @@
                 aria-invalid={errors.startDate ? 'true' : undefined}
                 aria-describedby={errors.startDate ? `${uid}-start-err` : undefined}
                 data-testid="schedule-start-date"
-                class="roomy:h-touch"
+                class="roomy:min-h-touch"
               />
               {#if errors.startDate}
                 <p
@@ -287,7 +287,7 @@
             </div>
           {/if}
 
-          <div class="grid gap-1.5">
+          <div class="grid min-w-0 gap-1.5">
             <Label for="{uid}-target">{m.course_schedule_target_date()}</Label>
             <Input
               id="{uid}-target"
@@ -297,7 +297,7 @@
               aria-invalid={errors.targetDate ? 'true' : undefined}
               aria-describedby={errors.targetDate ? `${uid}-target-err` : undefined}
               data-testid="schedule-target-date"
-              class="roomy:h-touch"
+              class="roomy:min-h-touch"
             />
             {#if errors.targetDate}
               <p
@@ -401,7 +401,7 @@
           {m.course_schedule_redistribute_title()}
         </h3>
 
-        <div class="grid gap-1.5">
+        <div class="grid min-w-0 gap-1.5">
           <Label for="{uid}-from">{m.course_schedule_redistribute_from()}</Label>
           <Input
             id="{uid}-from"
@@ -411,7 +411,7 @@
             aria-invalid={errors.fromDate ? 'true' : undefined}
             aria-describedby={errors.fromDate ? `${uid}-from-err` : undefined}
             data-testid="schedule-from-date"
-            class="sm:max-w-52 roomy:h-touch"
+            class="sm:max-w-52 roomy:min-h-touch"
           />
           {#if errors.fromDate}
             <p

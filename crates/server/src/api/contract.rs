@@ -17,9 +17,10 @@
 pub(crate) mod bodies;
 mod finish;
 pub(crate) mod params;
+mod schemas;
 mod tags;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use fvoci_model::{InvalidInput, Problem};
 use serde_json::{Map, Value, json};
@@ -32,6 +33,7 @@ use crate::problems::Basis;
 #[cfg(test)]
 use finish::path_parameters;
 use finish::{finish_operations, plain_descriptions, sorted};
+use schemas::{Members, SCHEMAS};
 use tags::TAGS;
 pub(crate) use tags::tag;
 
@@ -236,429 +238,15 @@ const REFUSAL: &str = "The request was refused, or failed. The status says the k
 request that is malformed or asks for what cannot be, 401 without a session, 403 for what the \
 user may not do, 404 for what is not there for them, 405 for a method the path does not have, \
 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a \
-body that is too large, 416 for a range that is not there, 429 for too many requests, 500 for \
-a failure of the server, 503 for a server that cannot serve for now.";
+body that is too large, 416 for a range that is not there, 422 for a document or entity the \
+server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a \
+server that cannot serve for now.";
 
-/// Which members of a schema are always there.
-#[derive(Debug, Clone, Copy)]
-enum Members {
-    /// The schema says it itself: it was written for the contract, or has no members.
-    AsWritten,
-    /// Every member.
-    All,
-    /// Every member but these, which are left out when they are empty.
-    AllBut(&'static [&'static str]),
-    /// These members and no others.
-    Only(&'static [&'static str]),
-}
-
-/// Every schema of the document, with the members that are always there.
-///
-/// The types the server answers with are decoded leniently where they are read, so
-/// their derived schemas call every member optional. In an answer every member is
-/// there, and that is what the contract says. A schema that is not listed here fails
-/// [`document`], so that a new type is looked at once.
-const SCHEMAS: &[(&str, Members)] = &[
-    // What the server answers with.
-    (
-        "AcceptedInvitation",
-        Members::AllBut(&["containerId", "containerKind"]),
-    ),
-    (
-        "AccountDeletion",
-        Members::AllBut(&["requestedAt", "deleteAfter"]),
-    ),
-    ("AccountDeletionAsked", Members::All),
-    (
-        "LeavingOrganization",
-        Members::AllBut(&["boards", "wikis", "diaries", "courses", "files"]),
-    ),
-    ("OrganizationName", Members::All),
-    (
-        "EmailVerified",
-        Members::AllBut(&["containerId", "containerKind"]),
-    ),
-    ("RevertedEmailChange", Members::AllBut(&["email"])),
-    (
-        "Block",
-        Members::AllBut(&["deletedAt", "editedAt", "number"]),
-    ),
-    ("Body", Members::AsWritten),
-    (
-        "Container",
-        Members::AllBut(&["deletedAt", "dueDatePropertyId", "doneWhen"]),
-    ),
-    ("DoneWhen", Members::Only(&["propertyId"])),
-    ("ContainerPermissions", Members::All),
-    ("BoardViewWrite", Members::All),
-    ("CardMovesResult", Members::AllBut(&["companionCards"])),
-    ("RevertedCards", Members::All),
-    ("CardPreviewEntry", Members::All),
-    ("RestoredCards", Members::All),
-    ("CopiedContainerResult", Members::All),
-    ("AccountToday", Members::All),
-    ("WorkspaceToday", Members::All),
-    ("TodayWorkspaceMeta", Members::All),
-    (
-        "TodayCardItem",
-        Members::AllBut(&["cardNumber", "dueAtMillis"]),
-    ),
-    ("TodayUnitEntry", Members::All),
-    ("TodayReviewEntry", Members::All),
-    ("TodayMeetingItem", Members::AllBut(&["endsAt"])),
-    (
-        "ContainerMember",
-        Members::AllBut(&["synthetic", "inheritedRole"]),
-    ),
-    ("ContainerTeam", Members::All),
-    ("ContainerTeamRole", Members::AsWritten),
-    ("ContainersAndBlocks", Members::All),
-    ("BodyVersion", Members::AllBut(&["agentTokenName"])),
-    ("BodyVersionCause", Members::AsWritten),
-    ("BodyVersionContent", Members::AllBut(&["agentTokenName"])),
-    ("KeptBodyVersion", Members::All),
-    ("KeptOutcome", Members::AsWritten),
-    (
-        "Card",
-        Members::AllBut(&[
-            "deletedAt",
-            "preview",
-            "bodyMarkdown",
-            "hasComplexBlocks",
-            "complexBlocks",
-            "recurrence",
-            "recurredTo",
-            "recurredToNumber",
-        ]),
-    ),
-    ("Recurrence", Members::AllBut(&["from"])),
-    ("RecurrenceAnchor", Members::AsWritten),
-    ("RecurrenceUnit", Members::AsWritten),
-    ("CardEvent", Members::All),
-    ("CardEventKind", Members::AsWritten),
-    ("CardPreview", Members::All),
-    ("CardWithReactions", Members::AllBut(&["reactions"])),
-    ("CardsOfPage", Members::AsWritten),
-    ("CompactCard", Members::All),
-    ("ComplexBlock", Members::All),
-    ("ComplexBlockReason", Members::AsWritten),
-    ("CardPropertyDefinition", Members::All),
-    ("PropertyOption", Members::All),
-    ("Category", Members::AllBut(&["deletedAt"])),
-    ("CategoryContainerMetadata", Members::All),
-    ("CategoryContainers", Members::All),
-    ("ClientConfig", Members::All),
-    ("CommentVersion", Members::All),
-    ("CommentWithReactions", Members::AllBut(&["reactions"])),
-    ("Reaction", Members::All),
-    ("DeletedItem", Members::AllBut(&["kind"])),
-    ("Favorite", Members::AllBut(&["number"])),
-    ("FavoriteKind", Members::AsWritten),
-    ("FileRecord", Members::All),
-    ("ListedFile", Members::All),
-    ("FileLease", Members::All),
-    ("FileLeaseRequest", Members::AsWritten),
-    ("FileVersion", Members::All),
-    ("FileVersionBase", Members::AsWritten),
-    ("HeldFileLease", Members::All),
-    ("ImportCounts", Members::All),
-    ("ImportFormat", Members::AsWritten),
-    ("ImportSummary", Members::AllBut(&["warningsOmitted"])),
-    ("ImportWarning", Members::All),
-    ("ImportWarningCode", Members::AsWritten),
-    ("InvalidInput", Members::Only(&["detail", "reason"])),
-    ("LinkedIdentity", Members::All),
-    (
-        "Invitation",
-        Members::AllBut(&[
-            "containerId",
-            "containerRole",
-            "maxUses",
-            "parentId",
-            "recipient",
-            "token",
-        ]),
-    ),
-    (
-        "InvitationPreview",
-        Members::AllBut(&["containerTitle", "containerKind", "organizationId"]),
-    ),
-    ("LoginOptions", Members::All),
-    ("OidcStart", Members::All),
-    ("LoginOrganization", Members::All),
-    ("OidcProvider", Members::All),
-    ("OidcFormerProvider", Members::All),
-    ("OidcFormerProviderEnd", Members::All),
-    ("OidcPendingProvider", Members::All),
-    ("Notification", Members::All),
-    ("NotificationKind", Members::AsWritten),
-    ("NotificationSubject", Members::AllBut(&["agentTokenName"])),
-    ("TimeEntry", Members::All),
-    ("TimeEntryKind", Members::AsWritten),
-    ("TimeTargetKind", Members::AsWritten),
-    ("ActiveTimeEntry", Members::All),
-    ("StartedTimeEntry", Members::AllBut(&["stopped"])),
-    ("TimeEntryKindTotals", Members::All),
-    ("TimeEntrySummary", Members::All),
-    ("TimeEntryList", Members::All),
-    (
-        "Problem",
-        Members::Only(&["type", "title", "status", "detail"]),
-    ),
-    ("Readiness", Members::All),
-    ("ReadinessCheck", Members::AsWritten),
-    ("SearchHit", Members::AllBut(&["number"])),
-    ("SearchKind", Members::AsWritten),
-    ("ServerMetadata", Members::AsWritten),
-    ("PublicLink", Members::AllBut(&["token", "updatedAt"])),
-    ("SnippetPart", Members::All),
-    ("Subscription", Members::AllBut(&["deletedAt"])),
-    ("WelcomeBoard", Members::All),
-    ("Workspace", Members::All),
-    ("WorkspaceOverview", Members::All),
-    ("OverviewWorkspace", Members::All),
-    ("OverviewPerson", Members::All),
-    (
-        "OverviewContainer",
-        Members::AllBut(&["myRole", "cardProperties"]),
-    ),
-    ("Team", Members::All),
-    ("TeamMember", Members::All),
-    ("TeamName", Members::AsWritten),
-    ("AuditAction", Members::AsWritten),
-    ("AuditPerson", Members::All),
-    ("AuditRecord", Members::All),
-    ("AuditRecordActor", Members::AsWritten),
-    ("Organization", Members::All),
-    (
-        "ApiToken",
-        Members::AllBut(&["lastUsedAt", "lastUsedAddress"]),
-    ),
-    ("MemberApiToken", Members::AllBut(&["lastUsedAt"])),
-    ("ApiTokenScope", Members::AsWritten),
-    ("ApiTokenWorkspace", Members::All),
-    ("IssuedApiToken", Members::All),
-    ("OrgMember", Members::All),
-    ("OrgWorkspace", Members::AllBut(&["deletedAt"])),
-    ("OrgAiSettingsView", Members::All),
-    ("OrgAiTestResult", Members::All),
-    ("AiKeySource", Members::AsWritten),
-    ("AiTestOutcome", Members::AsWritten),
-    ("AiStatus", Members::All),
-    ("AiAssistResult", Members::All),
-    ("AiUsage", Members::All),
-    ("UploadOpened", Members::All),
-    ("UploadState", Members::All),
-    ("ReceivedPart", Members::All),
-    ("UploadedFile", Members::AsWritten),
-    ("User", Members::AllBut(&["deletedAt"])),
-    ("Me", Members::AllBut(&["pendingEmail"])),
-    ("PersonName", Members::All),
-    ("UserSettings", Members::AsWritten),
-    ("UnreadNotifications", Members::All),
-    ("UserOrganization", Members::All),
-    ("UserWorkspace", Members::All),
-    ("WorkspaceMember", Members::All),
-    ("WorkspaceRole", Members::AsWritten),
-    ("OrgRole", Members::AsWritten),
-    ("OrgKind", Members::AsWritten),
-    ("Page", Members::All),
-    ("PageWithReactions", Members::AllBut(&["reactions"])),
-    ("PageNode", Members::All),
-    (
-        "LinkedBlock",
-        Members::AllBut(&["number", "containerTitle", "viewType"]),
-    ),
-    ("WorkspaceRoleChange", Members::All),
-    // What a request carries.
-    ("AcceptInvitation", Members::Only(&["token"])),
-    ("AccountChange", Members::AsWritten),
-    ("AdminChange", Members::AsWritten),
-    ("ContainerPatch", Members::Only(&[])),
-    ("CardPatch", Members::Only(&[])),
-    ("CategoryUpdate", Members::AsWritten),
-    (
-        "ChangePasswordRequest",
-        Members::Only(&["oldPassword", "newPassword"]),
-    ),
-    ("FileForm", Members::AsWritten),
-    ("FinishPasswordReset", Members::All),
-    ("CompleteEmailVerification", Members::Only(&["token"])),
-    ("ConfirmEmailChange", Members::All),
-    ("RevertEmailChange", Members::All),
-    ("RequestEmailChange", Members::Only(&["email", "password"])),
-    ("ResendEmailChange", Members::Only(&[])),
-    ("RequestEmailVerification", Members::Only(&[])),
-    ("RequestPasswordReset", Members::Only(&["email"])),
-    ("GuestInvitationsChange", Members::All),
-    ("ImportRequest", Members::Only(&["uploadId"])),
-    ("InvitationMail", Members::Only(&["token", "recipients"])),
-    ("InvitationToken", Members::All),
-    ("LoginRequest", Members::Only(&["password"])),
-    ("ContainerMemberPatch", Members::All),
-    (
-        "NewAccount",
-        Members::Only(&["username", "email", "password"]),
-    ),
-    ("NewBoard", Members::AsWritten),
-    ("NewWiki", Members::AsWritten),
-    ("NewPage", Members::Only(&[])),
-    ("PagePatch", Members::Only(&[])),
-    ("NewPageComment", Members::Only(&["body"])),
-    ("PageCommentPatch", Members::Only(&["body", "readAt"])),
-    ("PageMove", Members::Only(&[])),
-    ("PageDuplicate", Members::Only(&[])),
-    ("DeletedPage", Members::All),
-    ("DiaryEntry", Members::All),
-    ("DiaryDay", Members::AllBut(&["mood"])),
-    ("DiaryRun", Members::All),
-    ("DeletedDiaryEntry", Members::AllBut(&["mood"])),
-    ("Mood", Members::AsWritten),
-    ("NewDiary", Members::Only(&[])),
-    ("NewDiaryEntry", Members::Only(&["date"])),
-    ("DiaryEntryPatch", Members::Only(&[])),
-    ("NewCourse", Members::AsWritten),
-    ("UnitKind", Members::AsWritten),
-    ("UnitNode", Members::All),
-    ("Unit", Members::All),
-    ("UnitWithReactions", Members::AllBut(&["reactions"])),
-    ("DeletedUnit", Members::All),
-    ("NewUnit", Members::Only(&[])),
-    ("UnitMove", Members::Only(&[])),
-    ("UnitPatch", Members::Only(&[])),
-    (
-        "UnitProgress",
-        Members::AllBut(&["suggestedNextIntervalDays"]),
-    ),
-    ("UnitProgressUpdate", Members::Only(&[])),
-    ("MemberCourseProgress", Members::All),
-    ("CourseProgressSummary", Members::All),
-    ("AttendanceStatus", Members::AsWritten),
-    ("MeetingAttendance", Members::All),
-    ("CourseMeeting", Members::All),
-    ("NewCourseMeeting", Members::Only(&["title", "startsAt"])),
-    ("CourseMeetingPatch", Members::Only(&[])),
-    ("MeetingAttendanceUpdate", Members::All),
-    ("MyExamScore", Members::All),
-    ("CourseExam", Members::All),
-    ("NewCourseExam", Members::Only(&["title", "maxScore"])),
-    ("CourseExamPatch", Members::Only(&[])),
-    ("MyExamScoreUpdate", Members::Only(&["score"])),
-    ("UnitReview", Members::All),
-    ("ScheduleUnitReview", Members::Only(&[])),
-    ("CompleteUnitReview", Members::Only(&[])),
-    ("CompletedUnitReview", Members::All),
-    ("TodayReviewItem", Members::All),
-    ("UnitNoteKind", Members::AsWritten),
-    ("UnitNote", Members::All),
-    ("CreateUnitNote", Members::Only(&["kind", "content"])),
-    ("PatchUnitNote", Members::Only(&[])),
-    ("AmountUnit", Members::AsWritten),
-    ("CourseSchedule", Members::All),
-    (
-        "CourseScheduleUpdate",
-        Members::Only(&["startDate", "targetDate", "studyDays"]),
-    ),
-    ("CourseScheduleView", Members::All),
-    ("ScheduledUnit", Members::All),
-    ("RedistributeScheduleRequest", Members::Only(&[])),
-    ("UnitScheduleUpdate", Members::All),
-    ("LearningTodayItem", Members::All),
-    ("WorkspaceLearningToday", Members::All),
-    ("NewUnitComment", Members::Only(&["body"])),
-    ("UnitCommentPatch", Members::Only(&["body", "readAt"])),
-    ("NewCardComment", Members::Only(&["body"])),
-    ("CardCommentPatch", Members::Only(&["body", "readAt"])),
-    ("CardMovesRequest", Members::Only(&["cardIds"])),
-    ("CardBatchIds", Members::All),
-    ("CardBatchPatch", Members::Only(&["cardIds"])),
-    ("CardRevertBatch", Members::All),
-    ("CardRevertItem", Members::Only(&["cardId"])),
-    ("TakeBackNext", Members::All),
-    ("NewCardAttachment", Members::All),
-    ("CategoryPatch", Members::Only(&[])),
-    ("CategoryContainerUpdate", Members::Only(&[])),
-    (
-        "CopyContainerToWorkspaceRequest",
-        Members::Only(&["targetWorkspaceId"]),
-    ),
-    ("NewBoardView", Members::Only(&["title", "viewType"])),
-    ("BoardViewMove", Members::Only(&[])),
-    ("BoardViewPatch", Members::Only(&[])),
-    ("BoardViewDuplicate", Members::Only(&[])),
-    ("ViewType", Members::AsWritten),
-    ("NewCard", Members::AsWritten),
-    ("NewCategory", Members::AsWritten),
-    ("NewFileVersion", Members::AsWritten),
-    ("NewInvitation", Members::Only(&["role"])),
-    ("NewMember", Members::AsWritten),
-    ("NewSubscription", Members::AsWritten),
-    ("NewUpload", Members::Only(&["name", "size"])),
-    ("OrganizationPatch", Members::Only(&[])),
-    ("NewApiToken", Members::Only(&["name", "scope"])),
-    ("MarkdownAppend", Members::Only(&["markdown"])),
-    ("OrgRoleChange", Members::AsWritten),
-    ("WorkspaceName", Members::AsWritten),
-    (
-        "OidcProviderSettings",
-        Members::Only(&["issuer", "clientId"]),
-    ),
-    ("OidcStartRequest", Members::Only(&[])),
-    ("OrgAiSettingsChange", Members::Only(&["enabled"])),
-    ("OrgAiTestRequest", Members::Only(&[])),
-    (
-        "AiAssistRequest",
-        Members::Only(&["containerId", "blockId", "action"]),
-    ),
-    ("AiAction", Members::AsWritten),
-    ("DeleteAccountRequest", Members::Only(&["username"])),
-    (
-        "RegisterRequest",
-        Members::Only(&["username", "email", "password"]),
-    ),
-    ("ConfirmPasswordRequest", Members::All),
-    ("NewOrganization", Members::All),
-    ("SetPasswordRequest", Members::All),
-    ("SettingsChange", Members::AsWritten),
-    ("PublicLinkRequest", Members::AsWritten),
-    (
-        "UnlinkRequest",
-        Members::Only(&["issuer", "subject", "password"]),
-    ),
-    ("StartTimeEntryRequest", Members::Only(&["kind"])),
-    (
-        "CreateTimeEntryRequest",
-        Members::Only(&["kind", "startedAt", "endedAt"]),
-    ),
-    ("TimeEntryPatch", Members::Only(&[])),
-    ("ReferenceIds", Members::AsWritten),
-    ("UserIds", Members::AsWritten),
-    ("ClientStatePatch", Members::Only(&[])),
-    // Closed sets of words.
-    ("BlockType", Members::AsWritten),
-    ("CardOpen", Members::AsWritten),
-    ("DeletionProof", Members::AsWritten),
-    ("CategoryType", Members::AsWritten),
-    ("ContainerKind", Members::AsWritten),
-    ("ContainerRole", Members::AsWritten),
-    ("ContainerVisibility", Members::AsWritten),
-    ("Credential", Members::AsWritten),
-    ("Density", Members::AsWritten),
-    ("HourCycle", Members::AsWritten),
-    ("LinkedKind", Members::AsWritten),
-    ("MinimumRole", Members::AsWritten),
-    ("NameShown", Members::AsWritten),
-    ("PropertyColor", Members::AsWritten),
-    ("PropertyType", Members::AsWritten),
-    ("Theme", Members::AsWritten),
-    ("Title", Members::AsWritten),
-    ("WeekStart", Members::AsWritten),
-];
-
-/// Paths whose parameter names the router cannot have: a position of the router has one
-/// name, and these two routes read the first position after `/subscriptions` as
-/// different things. The document names each as what it is.
-const RENAMED_PATHS: [(&str, &str); 2] = [
+/// Paths whose wire form the Axum router cannot express directly: shared parameter
+/// positions with distinct names, or static suffixes on a path segment (`.ics`). The
+/// OpenAPI document exposes each path in its exact wire form.
+const RENAMED_PATHS: [(&str, &str); 3] = [
+    ("/api/v1/calendar/{token}", "/api/v1/calendar/{token}.ics"),
     (
         "/api/v1/w/{workspaceId}/subscriptions/{blockOrUserId}/{userId}",
         "/api/v1/w/{workspaceId}/subscriptions/{blockId}/{userId}",
@@ -759,8 +347,8 @@ fn object_at<'v>(
 }
 
 /// Brings the schemas to what the contract says: `Problem` is among them, none
-/// carries the defaults of the decoding, and each has the members [`SCHEMAS`] says are
-/// always there.
+/// carries the defaults of the decoding, each has the members [`SCHEMAS`] says are
+/// always there, and no part of one is closed to the members of its other parts.
 fn finish_schemas(document: &mut Value) -> Result<(), ContractError> {
     let schemas = object_at(document, "/components/schemas")?;
     for (name, schema) in [
@@ -789,7 +377,40 @@ fn finish_schemas(document: &mut Value) -> Result<(), ContractError> {
         open_free_objects(schema);
         require_members(name, schema, *members)?;
     }
+    inline_closed_parts(schemas);
     Ok(())
+}
+
+/// Writes inline, without its closing, every part of a schema's `allOf` that refers to
+/// a schema closed to other members (`additionalProperties: false`, of a type that
+/// refuses what it does not know): the members of the other parts would be refused by
+/// it, and no value would fit the whole. The schema referred to stays closed where it
+/// is used by itself, as a request body is.
+fn inline_closed_parts(schemas: &mut Map<String, Value>) {
+    let closed: BTreeMap<String, Value> = schemas
+        .iter()
+        .filter(|(_, schema)| schema.get("additionalProperties") == Some(&Value::Bool(false)))
+        .map(|(name, schema)| (name.clone(), schema.clone()))
+        .collect();
+    let parts = schemas
+        .values_mut()
+        .filter_map(|schema| schema.get_mut("allOf").and_then(Value::as_array_mut))
+        .flatten();
+    for part in parts {
+        let referred = part
+            .get("$ref")
+            .and_then(Value::as_str)
+            .and_then(|reference| reference.strip_prefix("#/components/schemas/"))
+            .and_then(|name| closed.get(name));
+        let Some(Value::Object(mut inline)) = referred.cloned() else {
+            continue;
+        };
+        inline.remove("additionalProperties");
+        if let Some(description) = part.get("description") {
+            inline.insert("description".to_owned(), description.clone());
+        }
+        *part = Value::Object(inline);
+    }
 }
 
 /// Every kind of problem, as the contract lists them: the `type` on a server at the

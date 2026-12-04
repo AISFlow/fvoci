@@ -33,8 +33,6 @@
     /** This is the board on the page. */
     current: boolean;
     locale: string;
-    /** The board can be picked up now. Not while the list is narrowed by a search. */
-    draggable: boolean;
     /** On its way: kept in the document, out of sight. */
     lifted: boolean;
     /** The element that explains dragging, for a screen reader. */
@@ -51,7 +49,6 @@
     href,
     current,
     locale,
-    draggable,
     lifted,
     describedBy,
     actions,
@@ -71,10 +68,10 @@
   <a
     {href}
     draggable="false"
-    data-drag-item={draggable ? containerId : undefined}
+    data-drag-item={containerId}
     aria-current={current ? 'page' : undefined}
     aria-label={namedAs(kind, title)}
-    aria-describedby={draggable ? describedBy : undefined}
+    aria-describedby={describedBy}
     class="flex min-h-8 items-center gap-2 rounded-md py-1 pr-9 pl-2 select-none [-webkit-touch-callout:none] hover:bg-sidebar-accent aria-[current=page]:bg-sidebar-accent aria-[current=page]:font-medium roomy:min-h-touch roomy:pr-12"
     {onclick}
   >

@@ -143,6 +143,16 @@ impl App {
                 None
             }
         };
+        if container.kind == ContainerKind::Trip {
+            let external_geo = if self.store().is_own_space().await? {
+                fvoci_store::ExternalGeoDefault::Blocked
+            } else {
+                fvoci_store::ExternalGeoDefault::Allowed
+            };
+            self.store()
+                .init_trip_settings(&container.id, external_geo)
+                .await?;
+        }
 
         let app = self.clone();
         let created = container.clone();

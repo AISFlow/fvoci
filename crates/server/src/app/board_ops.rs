@@ -8,12 +8,13 @@ use fvoci_model::DuplicateAs;
 use fvoci_model::{
     BlankBoardScaffolding, Block, BlockPatchBatch, BlockType, BoardLocale, BoardViewDuplicate,
     BoardViewMove, BoardViewWrite, Card, CardBatchPatch, CardMovesRequest, CardMovesResult,
-    Container, ContainerKind, ContainersAndBlocks, JsonMap, NewBoardView, NewCardAttachment,
-    PAGE_ORDER_FIELD, RestoredCards, ViewType, default_blank_board_scaffolding, drop_attachments,
-    is_id, new_id, place_view_at,
+    Container, ContainerKind, ContainersAndBlocks, JsonMap, MAX_CARD_BATCH, NewBoardView,
+    NewCardAttachment, PAGE_ORDER_FIELD, RestoredCards, ViewType, default_blank_board_scaffolding,
+    drop_attachments, is_id, new_id, place_view_at,
 };
 use fvoci_store::MovedCards;
 use serde_json::{Value, json};
+use unicode_normalization::UnicodeNormalization as _;
 
 use super::blocks::{ChangeAction, log_notification};
 use super::board_parts::{
@@ -139,20 +140,26 @@ impl App {
     /// Atomically moves `1..=200` cards in `view_id` of the board `on` reached, for its
     /// editors, acquiring the `Collab` structure lock before the database
     /// `lock_container` lock and broadcasting the moved cards and the cards numbered
-    /// anew to leave them room.
+    /// anew to leave them room. Where the move gives cards a value that writes their
+    /// body (it completes cards that advance their own due date, which unchecks the
+    /// tasks of their bodies), it is written around those cards' documents instead
+    /// ([`Collab::write_whole`](crate::collab::Collab::write_whole)), and their `readAt`
+    /// moved past what this request wrote of what their editors typed.
     ///
-    /// Nothing of the cards is read before the store checks them under the board's
-    /// lock (`Store::move_cards_in_view`): an identifier of a card of another board,
-    /// one the caller may not read, and one of nothing are refused alike. The cards
-    /// as they were before, which tell which next cards completing them made, are read
-    /// in the same transaction.
+    /// The cards are checked by the store under the board's lock
+    /// (`Store::move_cards_in_view`): an identifier of a card of another board, one the
+    /// caller may not read, and one of nothing are refused alike. They are read before
+    /// only to find those written around their documents, which are none where one of
+    /// them is not a card of the board. The cards as they were before, which tell which
+    /// next cards completing them made, are read in the same transaction.
     ///
     /// # Errors
     ///
     /// Returns [`MOVE_CARDS_DENIED`] as [`Reached::require`] does, 400 for
     /// duplicate/out-of-range `cardIds`, a card that is not a live card of the board,
-    /// invalid `groupPropertyId` / `groupValue`, or invalid `afterCardId`, and 404 if
-    /// the view is absent.
+    /// invalid `groupPropertyId` / `groupValue`, a `readAt` of a card not moved, or
+    /// invalid `afterCardId`, 404 if the view is absent, 409 if a card given its
+    /// value changed since its `readAt`, and the errors of `Collab::write_whole`.
     pub async fn move_cards_in_view(
         &self,
         on: &Reached,
@@ -162,16 +169,32 @@ impl App {
     ) -> Result<CardMovesResult, AppError> {
         let container = on.require(ContainerPermission::ManageCards, MOVE_CARDS_DENIED)?;
         let (board_id, user_id) = (on.container_id(), on.user_id());
+        // Cards whose new value writes their body (a completion that unchecks its tasks)
+        // are moved around their documents, as `patch_blocks` writes them.
+        let read = self.cards_valued_whole(board_id, request).await;
+        let whole = read
+            .iter()
+            .map(|block| (block.id.clone(), board_id.to_owned()))
+            .collect();
+        let (board, view, owned, user) = (
+            board_id.to_owned(),
+            view_id.to_owned(),
+            request.clone(),
+            user_id.to_owned(),
+        );
         let MovedCards {
             before,
             updated,
             companions,
-        } = {
-            let _structure = self.collab().changing_structure(self, board_id).await;
-            self.store_telling(notification)
-                .move_cards_in_view(board_id, view_id, request, user_id)
-                .await?
-        };
+        } = self
+            .write_blocks(vec![board_id.to_owned()], whole, async move |app| {
+                let request = app.read_moves_past_body_writes(&read, owned).await?;
+                Ok(app
+                    .store_telling(notification)
+                    .move_cards_in_view(&board, &view, &request, &user)
+                    .await?)
+            })
+            .await?;
         let cards = self
             .cards_of_blocks(&updated.iter().collect::<Vec<_>>())
             .await?;
@@ -192,6 +215,61 @@ impl App {
             cards,
             companion_cards,
         })
+    }
+
+    /// The cards of the board `board_id` that `request` names and whose value it sets,
+    /// where that writes their body whole ([`crate::collab::values_write_body_whole`]),
+    /// as they are read now. A request that names something else than a card of the
+    /// board, or more cards than a move takes ([`MAX_CARD_BATCH`]), names none: the
+    /// store refuses it, under the board's lock, before reading what it names.
+    async fn cards_valued_whole(&self, board_id: &str, request: &CardMovesRequest) -> Vec<Block> {
+        let sets_value = request
+            .group_property_id
+            .as_deref()
+            .is_some_and(|property_id| !property_id.is_empty());
+        let ids = &request.card_ids;
+        if !sets_value || ids.len() > MAX_CARD_BATCH || !ids.iter().all(|card_id| is_id(card_id)) {
+            return Vec::new();
+        }
+        let Ok(blocks) = self.store().get_blocks_by_ids(&request.card_ids).await else {
+            return Vec::new();
+        };
+        if blocks
+            .iter()
+            .any(|block| block.container_id != board_id || block.block_type != BlockType::Card)
+        {
+            return Vec::new();
+        }
+        blocks
+            .into_iter()
+            .filter(crate::collab::values_write_body_whole)
+            .collect()
+    }
+
+    /// `request` with the `readAt` of each card of `read` moved past what was written of
+    /// its body alone since it was read ([`App::read_past_body_writes`]).
+    ///
+    /// # Errors
+    ///
+    /// Returns a not-found error if one of the cards is gone.
+    async fn read_moves_past_body_writes(
+        &self,
+        read: &[Block],
+        mut request: CardMovesRequest,
+    ) -> Result<CardMovesRequest, AppError> {
+        for block in read {
+            let Some(read_at) = request.read_at.get_mut(&block.id) else {
+                continue;
+            };
+            let patch = fvoci_model::BlockPatch {
+                read_at: Some(*read_at),
+                ..fvoci_model::BlockPatch::default()
+            };
+            if let Some(past) = self.read_past_body_writes(block, patch).await?.read_at {
+                *read_at = past;
+            }
+        }
+        Ok(request)
     }
 
     /// Atomically deletes `1..=200` cards on the board `on` reached, for its editors, as
@@ -269,10 +347,14 @@ impl App {
             )
             .with_pointer(format!("/cardIds/{index}")));
         }
-        let patch = batch.card_patch().to_block_patch()?;
+        let block_patches = batch
+            .card_ids
+            .iter()
+            .map(|card_id| batch.card_patch(card_id).to_block_patch())
+            .collect::<Result<Vec<_>, _>>()?;
         let alike = BlockPatchBatch {
             block_ids: batch.card_ids.clone(),
-            block_patches: vec![patch; batch.card_ids.len()],
+            block_patches,
         };
         self.patch_blocks(&container.workspace_id, &alike, user_id, notification)
             .await?;
@@ -443,10 +525,17 @@ impl App {
     ) -> Result<Block, AppError> {
         let container = on.require(ContainerPermission::ManageCards, ATTACH_DENIED)?;
         let (board_id, user_id) = (on.container_id(), on.user_id());
+        let normalized = NewCardAttachment {
+            file_id: request.file_id.clone(),
+            title: request
+                .title
+                .as_deref()
+                .map(|title| title.nfc().collect::<String>()),
+        };
         let attachment = {
             let _structure = self.collab().changing_structure(self, board_id).await;
             self.store_telling(notification)
-                .create_card_attachment(board_id, card_id, request, user_id)
+                .create_card_attachment(board_id, card_id, &normalized, user_id)
                 .await?
         };
         log_notification(notification, ChangeAction::Add, &attachment.id);

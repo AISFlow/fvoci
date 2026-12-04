@@ -9,6 +9,7 @@ import { boardLink } from '../e2e/shell.support.ts';
 import {
   ADMIN,
   ORG_NAME,
+  apiClient,
   boardPath,
   invitation,
   makeBoard,
@@ -16,6 +17,7 @@ import {
   register,
   signedIn,
   signInOnPage,
+  uniqueName,
   watchErrors,
   WELCOME_TITLE,
 } from './support.ts';
@@ -35,9 +37,15 @@ test('somebody invited makes an account on the page of the invitation, and signs
     `${ADMIN.username} invited you to ${ORG_NAME}`,
   );
   const form = page.getByTestId('invite-register-form');
-  await form.getByLabel(/^user name$/i).fill(who.username);
+  // The address, a name and the password: no handle, which the server makes of the address.
+  await expect(form.getByLabel(/username|handle/i)).toHaveCount(0);
   await form.getByLabel(/email/i).fill(who.email);
   await form.getByLabel(/^password$/i).fill(who.password);
+  await form.getByLabel(/^confirm password$/i).fill('different password');
+  await form.getByRole('button', { name: /^create account and join$/i }).click();
+  await expect(form.getByTestId('problem-password-confirm')).toHaveText('Passwords do not match.');
+  await expect(form.getByLabel(/^confirm password$/i)).toBeFocused();
+  await form.getByLabel(/^confirm password$/i).fill(who.password);
   await form.getByRole('button', { name: /^create account and join$/i }).click();
 
   // Signed in at once, in the organization of the invitation; the address is the organization's.
@@ -76,45 +84,52 @@ test('an account that is refused on the page of an invitation says what is wrong
 
   await page.goto(`/invite/${token}`);
   const form = page.getByTestId('invite-register-form');
-  const name = form.getByLabel(/^user name$/i);
   const email = form.getByLabel(/email/i);
+  const name = form.getByLabel(/^name \(optional\)$/i);
   const password = form.getByLabel(/^password$/i);
+  const confirmPassword = form.getByLabel(/^confirm password$/i);
   const submit = form.getByRole('button', { name: /^create account and join$/i });
 
   // Three fields that the browser's own check lets through and the server
-  // refuses: a blank name, an address that is too long, a short password.
-  await name.fill(' ');
+  // refuses: an address that is too long, a name that is too long, a short password.
   await email.fill(`${'a'.repeat(250)}@example.test`);
+  await name.fill('n'.repeat(65));
   await password.fill('short');
+  await confirmPassword.fill('short');
   await submit.click();
   // All three are told at once, each beside its field.
-  await expect(form.getByTestId('problem-username')).toHaveText('Fill this in.');
   await expect(form.getByTestId('problem-email')).toHaveText('This is too long.');
+  await expect(form.getByTestId('problem-displayName')).toHaveText(
+    'A display name has at most 64 characters.',
+  );
   await expect(form.getByTestId('problem-password')).toHaveText('Use at least 8 characters.');
   await expect(form.getByRole('alert')).toHaveCount(3);
-  await expect(name).toHaveAttribute('aria-invalid', 'true');
-  await expect(name).toHaveAttribute('aria-describedby', 'account-username-problem');
+  await expect(email).toHaveAttribute('aria-invalid', 'true');
+  await expect(email).toHaveAttribute('aria-describedby', 'account-email-problem');
   // The first field that is wrong is where the reader goes on.
-  await expect(name).toBeFocused();
+  await expect(email).toBeFocused();
 
   // Two put right: the third is the only one still told.
-  await name.fill(who.username);
   await email.fill(who.email);
+  await name.fill('');
   await submit.click();
   await expect(form.getByTestId('problem-password')).toHaveText('Use at least 8 characters.');
   await expect(form.getByRole('alert')).toHaveCount(1);
-  await expect(name).not.toHaveAttribute('aria-invalid');
+  await expect(email).not.toHaveAttribute('aria-invalid');
   await expect(password).toBeFocused();
 
   // What the server finds only when it looks things up is told beside its field too.
   await password.fill(who.password);
-  await name.fill(taken.username);
+  await confirmPassword.fill(who.password);
+  await email.fill(taken.email.toUpperCase());
   await submit.click();
-  await expect(form.getByTestId('problem-username')).toHaveText('That user name is taken.');
+  await expect(form.getByTestId('problem-email')).toHaveText(
+    'An account with that email address exists already.',
+  );
   await expect(form.getByRole('alert')).toHaveCount(1);
 
   // With everything right the account is made, let in and signed in.
-  await name.fill(who.username);
+  await email.fill(who.email);
   await submit.click();
   await expect(page.getByTestId('app-shell')).toBeVisible();
   expect(errors).toEqual([]);
@@ -131,10 +146,10 @@ test('somebody with an account signs in on the page of an invitation, and joins 
   await page.goto(`/invite/${token}`);
   await page.getByRole('button', { name: 'Have an account? Sign in' }).click();
   const form = page.getByTestId('invite-sign-in-form');
-  await form.getByLabel(/user name or email/i).fill(who.username);
+  await form.getByLabel(/^email address$/i).fill(who.email);
   await form.getByLabel(/^password$/i).fill('not the password');
   await form.getByRole('button', { name: /^sign in and join$/i }).click();
-  await expect(form.getByRole('alert')).toHaveText('The name or the password is wrong.');
+  await expect(form.getByRole('alert')).toHaveText('The email address or the password is wrong.');
   await form.getByLabel(/^password$/i).fill(who.password);
   await form.getByRole('button', { name: /^sign in and join$/i }).click();
   await expect(page.getByTestId('app-shell')).toBeVisible();
@@ -156,43 +171,44 @@ test('a link that lets nobody in says so, to whoever opens it', async ({ page, b
   await expect(page.getByTestId('sign-in-form')).toBeVisible();
 });
 
-test('the email address signs in as well as the name, and a name with an @ in it is refused', async ({
+test('an account signs in at its address in any letter case, and two whose addresses begin alike get handles of their own', async ({
   page,
   baseURL,
+  browser,
 }) => {
   const byEmail = person('mailer');
   await register(baseURL ?? '', byEmail);
   await page.goto('/');
-  await signInOnPage(page, { ...byEmail, username: byEmail.email });
+  await signInOnPage(page, { ...byEmail, email: byEmail.email.toUpperCase() });
   await expect(boardLink(page, WELCOME_TITLE)).toBeVisible();
+  // A handle is no address: the server signs nobody in by it.
+  const anonymous = await apiClient(baseURL ?? '');
+  const byHandle = await anonymous.post('/api/v1/login', {
+    data: { username: byEmail.username, password: byEmail.password },
+  });
+  expect(byHandle.status()).toBe(401);
+  await anonymous.dispose();
 
-  // A second person, on an invitation page of their own, cannot choose a user name
-  // containing `@` (including another person's email address).
+  // Two people whose addresses have one part before the @, each on an invitation page
+  // of their own: the first is given that part, the second the part numbered.
   const token = await invitation(baseURL ?? '');
-  const context = await page.context().browser()?.newContext({ locale: 'en-US' });
-  if (!context) throw new Error('no browser');
-  const other = await context.newPage();
-  const odd = person('at');
-  await other.goto(`/invite/${token}`);
-  const form = other.getByTestId('invite-register-form');
-  const name = form.getByLabel(/^user name$/i);
-  const refused = other.waitForResponse(
-    (res) => res.url().endsWith('/api/v1/invitations/accept') && res.request().method() === 'POST',
-  );
-  await name.fill(byEmail.email);
-  await form.getByLabel(/email/i).fill(odd.email);
-  await form.getByLabel(/^password$/i).fill(odd.password);
-  await form.getByRole('button', { name: /^create account and join$/i }).click();
-  expect((await refused).status()).toBe(400);
-  await expect(form.getByTestId('problem-username')).toHaveText(
-    'A user name cannot be an email address or include invisible characters, line breaks or characters that change the direction of text.',
-  );
-  await expect(other.getByTestId('app-shell')).toHaveCount(0);
-
-  await name.fill(odd.username);
-  await form.getByRole('button', { name: /^create account and join$/i }).click();
-  await expect(other.getByTestId('app-shell')).toBeVisible();
-  await context.close();
+  const local = uniqueName('twin');
+  const handles: string[] = [];
+  for (const domain of ['a.example.test', 'b.example.test']) {
+    const context = await browser.newContext({ locale: 'en-US' });
+    const other = await context.newPage();
+    await other.goto(`/invite/${token}`);
+    const form = other.getByTestId('invite-register-form');
+    await form.getByLabel(/email/i).fill(`${local}@${domain}`);
+    await form.getByLabel(/^password$/i).fill(byEmail.password);
+    await form.getByLabel(/^confirm password$/i).fill(byEmail.password);
+    await form.getByRole('button', { name: /^create account and join$/i }).click();
+    await expect(other.getByTestId('app-shell')).toBeVisible();
+    const me = await other.request.get('/api/v1/users/me');
+    handles.push(((await me.json()) as { username: string }).username);
+    await context.close();
+  }
+  expect(handles).toEqual([local, `${local}-2`]);
 });
 
 test('a wrong password is told, and nothing else happens', async ({ page, baseURL }) => {
@@ -201,10 +217,10 @@ test('a wrong password is told, and nothing else happens', async ({ page, baseUR
 
   await page.goto('/');
   const form = page.getByTestId('sign-in-form');
-  await form.getByLabel(/user name or email/i).fill(who.username);
+  await form.getByLabel(/^email address$/i).fill(who.email);
   await form.getByLabel(/^password$/i).fill('not the password');
   await form.getByRole('button', { name: /^sign in$/i }).click();
-  await expect(form.getByRole('alert')).toHaveText('The name or the password is wrong.');
+  await expect(form.getByRole('alert')).toHaveText('The email address or the password is wrong.');
   await expect(page.getByTestId('app-shell')).toHaveCount(0);
 });
 

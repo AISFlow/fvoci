@@ -106,6 +106,7 @@ pub(super) fn check_places(
             ContainerKind::Diary => check_days(&container.id, &mine)?,
             ContainerKind::Course => check_course(&container.id, &mine)?,
             ContainerKind::Board => check_board_cards(&container.id, &mine)?,
+            ContainerKind::Trip => {}
         }
     }
     // What is on none of the boards is dropped later, unless something leads to it; of a
@@ -226,6 +227,7 @@ fn check_type(block: BlockPlace<'_>, kind: ContainerKind) -> Result<(), AppError
         | (ContainerKind::Diary, BlockType::Entry) => None,
         (ContainerKind::Course, _) => Some(BlockError::NotUnitOnCourse),
         (ContainerKind::Diary, _) => Some(BlockError::NotEntryOnDiary),
+        (ContainerKind::Trip, _) => Some(BlockError::BlockOnTrip),
         (ContainerKind::Board | ContainerKind::Wiki, BlockType::Entry) => {
             Some(BlockError::EntryOffDiary)
         }

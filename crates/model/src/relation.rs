@@ -32,7 +32,9 @@ pub const RELATION_LAG_MIN: i32 = -3650;
 pub const RELATION_LAG_MAX: i32 = 3650;
 
 /// Dependency kind between a predecessor card and a successor card.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, utoipa::ToSchema,
+)]
 #[serde(rename_all = "lowercase")]
 pub enum RelationKind {
     /// Finish-to-start (default): successor starts after predecessor finishes.

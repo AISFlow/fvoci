@@ -260,6 +260,7 @@
     class="pointer-events-none fixed right-[calc(0.75rem+var(--safe-right))] bottom-[calc(var(--transfers-lift)+var(--safe-bottom)+var(--keyboard))] left-[calc(0.75rem+var(--safe-left))] z-[60] data-writing:max-sm:hidden sm:right-[calc(1rem+var(--safe-right))] sm:left-auto sm:w-[22rem]"
     data-testid="transfers"
     data-transfers
+    data-print-hide
     data-writing={writing ? '' : undefined}
     data-reached={reached ? '' : undefined}
     onfocusout={(event) => {

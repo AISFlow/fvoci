@@ -2,9 +2,7 @@
 
 use axum::body::Bytes;
 use axum::extract::Path;
-use fvoci_model::{
-    ContainerMember, ContainerMemberPatch, ContainerRole, ContainerVisibility, WorkspaceRole,
-};
+use fvoci_model::{ContainerMember, ContainerMemberPatch, ContainerRole, ContainerVisibility};
 use serde::Deserialize;
 use serde_json::Value;
 use utoipa_axum::router::OpenApiRouter;
@@ -17,7 +15,7 @@ use super::workspace::InShared;
 
 use super::{ApiResult, json_response, no_content};
 use super::{decode_object_with, refusal, require_container_permission};
-use crate::app::App;
+use crate::app::{App, members_as_told};
 use crate::error::AppError;
 use crate::permissions::ContainerPermission;
 
@@ -77,13 +75,7 @@ async fn handle_get_members_for_container(
     .await?;
 
     let mut members = ws.app.effective_container_members(&container_id).await?;
-    if ws.actor().workspace == Some(WorkspaceRole::Guest) {
-        for member in &mut members {
-            member.role = member.effective_role();
-            member.inherited_role = None;
-            member.synthetic = false;
-        }
-    }
+    members_as_told(ws.role, &mut members);
     Ok(json_response(&members))
 }
 

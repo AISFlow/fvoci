@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use fvoci_model::{Container, ContainerVisibility};
-use fvoci_store::{Access, Call, DbType, Observer};
+use fvoci_store::{Access, Call, Observer};
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 
@@ -137,7 +137,7 @@ impl Observer for ReadCalls {
         }
     }
 
-    fn waited_for_connection(&self, _db: DbType, _waited: Duration) {}
+    fn waited_for_connection(&self, _waited: Duration) {}
 }
 
 /// Different database work can disclose existence despite identical HTTP 404s.

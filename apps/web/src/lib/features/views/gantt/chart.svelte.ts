@@ -23,6 +23,7 @@ import {
   dependencyProperty,
   edgeKey,
   groupOfCards,
+  isMilestoneSpan,
   onLoops,
   relationsOf,
   rowsOf,
@@ -58,6 +59,8 @@ export interface ChartSource {
   minDays: () => number;
   /** Days the axis shows besides the cards': where a bar is being dragged. */
   reach?: () => Days | undefined;
+  /** Whether single-day cards render as milestone diamonds (`true` by default). */
+  milestones?: () => boolean;
 }
 
 /** The row of a card as it is drawn. */
@@ -83,6 +86,8 @@ export interface CardLine {
   late: boolean;
   /** Following what the card comes after leads back to the card. */
   loop: boolean;
+  /** Single-day point rendered as a milestone diamond (`◆`). */
+  milestone: boolean;
   /** Nesting level in the visible chart (0, 1, or 2). */
   level: number;
   /** Whether this card has visible sub-cards below it in this chart. */
@@ -251,10 +256,12 @@ export class GanttChart {
     ];
   }
 
+  readonly #showMilestones = $derived.by(() => this.#source.milestones?.() ?? true);
+
   readonly rows = $derived.by<ChartRow[]>(() => rowsOf(this.#lists));
 
   readonly bars = $derived.by(() =>
-    barsOf(this.axis, this.rows, (cardId) => this.placed.span(cardId)),
+    barsOf(this.axis, this.rows, (cardId) => this.placed.span(cardId), this.#showMilestones),
   );
 
   /** The cards of the rows: a card of a group the view hides has days and no row. */
@@ -422,6 +429,7 @@ export class GanttChart {
           name: this.#name(card),
           late: this.#lateEdges(row.id).length > 0,
           loop: this.relations.loopCards.has(row.id),
+          milestone: this.#showMilestones && isMilestoneSpan(this.placed.span(row.id)),
           level: meta?.level ?? 0,
           hasChildren: meta?.hasChildren ?? false,
           collapsed: meta?.collapsed ?? false,

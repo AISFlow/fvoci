@@ -1,5 +1,5 @@
 //! End-to-end integration, adversarial security, SSRF, and atomicity tests for external
-//! imports (Trello JSON and Notion Markdown/CSV ZIP) across both SQLite and PostgreSQL.
+//! imports (Trello JSON and Notion Markdown/CSV ZIP).
 
 use std::collections::HashSet;
 use std::io::{Cursor, Write as _};

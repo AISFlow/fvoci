@@ -1,8 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/svelte';
-import { expect, waitFor, within } from 'storybook/test';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { m } from '$lib/i18n/paraglide/messages.js';
 import PeopleSample from './PeopleSample.svelte';
-import { clickStory, storyElement } from './interactions.ts';
+import { clickStory, storyElement, visibleStoryElement } from './interactions.ts';
 
 const meta = {
   title: 'Workspace/People',
@@ -73,6 +73,10 @@ export const ConfirmRemoval: Story = {
 export const RevokeLink: Story = {
   play: async ({ canvasElement }) => {
     await clickStory(canvasElement, '[data-testid="people-links"] button');
+    // Revoking is asked first: whoever has the link already can join by it no more.
+    const asked = await visibleStoryElement(canvasElement, '[data-testid="confirm-dialog"]');
+    await expect(asked).toHaveTextContent(m.people_link_revoke_title());
+    await userEvent.click(within(asked).getByRole('button', { name: m.people_link_revoke() }));
     await waitFor(() =>
       expect(canvasElement.querySelector('[data-testid="people-links"]')).toBeNull(),
     );

@@ -125,7 +125,7 @@ impl Store {
     /// organization as the server's own doing, and says how many there were: those of
     /// every organization for the handle with the system's reach, which the
     /// housekeeping holds; those of its own for a handle of one organization, and
-    /// none for a handle of none, on either database.
+    /// none for a handle of none.
     ///
     /// # Errors
     ///

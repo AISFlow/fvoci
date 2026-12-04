@@ -47,7 +47,11 @@ pub(crate) async fn change_member_of_deleted_containers(
     user_id: &str,
     roles: TrashedRoles,
 ) -> Result<(), StoreError> {
-    let _held = hold_deleted_containers(scope, workspace_id).await?;
+    let held = hold_deleted_containers(scope, workspace_id).await?;
+    if roles == TrashedRoles::Forget {
+        // Who leaves the workspace is the traveler of none of its trips any more.
+        crate::trips::forget_traveler_links(scope, held, workspace_id, user_id).await?;
+    }
     let mut sql = scope.sql("SELECT id, members FROM deleted_containers WHERE workspace_id = ");
     sql.bind(Id(workspace_id));
     for row in scope.fetch_all(sql).await? {

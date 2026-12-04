@@ -15,7 +15,7 @@
 
 use std::marker::PhantomData;
 
-use super::{Dialect, FromRow, Scope, Sql, SqlFragment, is_sql_ident};
+use super::{FromRow, Scope, Sql, SqlFragment, is_sql_ident};
 use crate::error::StoreError;
 
 /// The clause a lock of [`Scope::row_lock`], [`Scope::skipping_held`] or
@@ -43,6 +43,16 @@ pub(super) fn check_clause(sql: &Sql) {
         sql.may_lock || !holds_locking_clause(&sql.text),
         "a locking clause that no Scope::row_lock wrote: {}",
         sql.text
+    );
+}
+
+/// Fails, in a debug build, if `text`, a checked read's ([`super::CheckedSelect`]),
+/// holds a locking clause: a lock of a row is taken by a statement that
+/// [`Sql::push_lock`] ended, whose rank is recorded.
+pub(super) fn check_read(text: &str) {
+    debug_assert!(
+        !holds_locking_clause(text),
+        "a locking clause in a checked read: {text}"
     );
 }
 
@@ -119,8 +129,7 @@ pub(crate) enum Unranked {
     LinkOfRegistration,
 }
 
-/// How a statement holds the rows it reads, on PostgreSQL. SQLite has no row locks: a
-/// transaction that writes holds the whole database there (`BEGIN IMMEDIATE`).
+/// How a statement holds the rows it reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RowLock {
     /// `FOR UPDATE`: as a deletion, or a change of the row's key, holds it.
@@ -136,7 +145,7 @@ pub(crate) enum RowLock {
 }
 
 impl RowLock {
-    /// Where the lock stands by what it waits for, on PostgreSQL: each waits for all
+    /// Where the lock stands by what it waits for: each waits for all
     /// that those weaker than it wait for, and more (`KEY SHARE` for an `UPDATE` alone,
     /// `UPDATE` for any).
     #[cfg(debug_assertions)]
@@ -181,7 +190,7 @@ impl From<RowLock> for Locking {
 }
 
 impl Locking {
-    /// The clause, for the end of a `SELECT` on PostgreSQL.
+    /// The clause, for the end of a `SELECT`.
     fn clause(self) -> SqlFragment {
         let mut clause = SqlFragment::of(&[match self.lock {
             RowLock::Update => " FOR UPDATE",
@@ -202,19 +211,15 @@ impl Locking {
         clause
     }
 
-    /// The clause on PostgreSQL; nothing on SQLite.
-    fn in_dialect(self, dialect: Dialect, clause: fn(Self) -> SqlFragment) -> LockClause {
-        LockClause(match dialect {
-            Dialect::Postgres => clause(self),
-            Dialect::Sqlite => SqlFragment::new(),
-        })
+    /// The clause, ready to end a statement.
+    fn lock_clause(self) -> LockClause {
+        LockClause(self.clause())
     }
 }
 
 impl Scope<'_> {
     /// The clause by which the statement it ends holds the rows it reads under `lock`,
-    /// which is recorded as taken at `(rank, key)`: on PostgreSQL. On SQLite, nothing.
-    /// Pushed last, as the statement is about to run.
+    /// which is recorded as taken at `(rank, key)`. Pushed last, as the statement is about to run.
     ///
     /// The key of a lock on one row is the row's; of a lock on the rows of something
     /// (the files of a board), that something's.
@@ -226,13 +231,12 @@ impl Scope<'_> {
     ) -> LockClause {
         let lock = lock.into();
         self.record_lock(rank, key, lock.lock);
-        lock.in_dialect(self.dialect(), Locking::clause)
+        lock.lock_clause()
     }
 
     /// The clause by which the statement it ends holds the rows it reads under `lock`,
     /// each recorded as taken at `rank` under its own key, in the order of `keys`: the
-    /// order the statement takes them in, which its `ORDER BY` is to give. On
-    /// PostgreSQL; on SQLite, nothing.
+    /// order the statement takes them in, which its `ORDER BY` is to give.
     pub(crate) fn rows_lock<'k>(
         &mut self,
         rank: LockRank,
@@ -243,28 +247,33 @@ impl Scope<'_> {
         for key in keys {
             self.record_lock(rank, key, lock.lock);
         }
-        lock.in_dialect(self.dialect(), Locking::clause)
+        lock.lock_clause()
     }
 
     /// The clause by which the statement it ends holds, under `lock`, the rows it reads
-    /// that no other transaction holds, and leaves out those one does (`SKIP LOCKED`):
-    /// on PostgreSQL. On SQLite, nothing. Such a statement waits for nobody, so the lock
+    /// that no other transaction holds, and leaves out those one does (`SKIP LOCKED`).
+    /// Such a statement waits for nobody, so the lock
     /// has no place in the order of [`LockRank`] and is not recorded.
+    #[expect(
+        clippy::unused_self,
+        reason = "a statement is written in the scope that runs it"
+    )]
     pub(crate) fn skipping_held(&self, lock: impl Into<Locking>) -> LockClause {
-        lock.into()
-            .in_dialect(self.dialect(), Locking::skipping_clause)
+        LockClause(lock.into().skipping_clause())
     }
 
     /// The clause by which the statement it ends holds the rows it reads under `lock`,
-    /// recorded at no rank, for the reason [`Unranked`] gives: on PostgreSQL. On SQLite,
-    /// nothing.
+    /// recorded at no rank, for the reason [`Unranked`] gives.
+    #[expect(
+        clippy::unused_self,
+        reason = "a statement is written in the scope that runs it"
+    )]
     pub(crate) fn unranked_row_lock(&self, _: Unranked, lock: impl Into<Locking>) -> LockClause {
-        lock.into().in_dialect(self.dialect(), Locking::clause)
+        lock.into().lock_clause()
     }
 
     /// Holds the rows `sql` selects under `lock`, recorded at `(rank, key)` as
-    /// [`Scope::row_lock`] records it. Only PostgreSQL runs the statement; what it reads
-    /// is not looked at.
+    /// [`Scope::row_lock`] records it. What the statement reads is not looked at.
     ///
     /// # Errors
     ///
@@ -277,10 +286,8 @@ impl Scope<'_> {
         lock: impl Into<Locking>,
     ) -> Result<(), StoreError> {
         let clause = self.row_lock(rank, key, lock);
-        if self.dialect() == Dialect::Postgres {
-            sql.push_lock(clause);
-            self.fetch_all(sql).await?;
-        }
+        sql.push_lock(clause);
+        self.fetch_all(sql).await?;
         Ok(())
     }
 
@@ -300,7 +307,7 @@ impl Scope<'_> {
         lock: impl Into<Locking>,
     ) -> Result<Option<T>, StoreError> {
         let lock = lock.into();
-        sql.push_lock(lock.in_dialect(self.dialect(), Locking::clause));
+        sql.push_lock(lock.lock_clause());
         let Some(row) = self.fetch_optional(sql).await? else {
             return Ok(None);
         };
@@ -498,7 +505,7 @@ fn strengthen(locks: &mut [TakenLock], at: usize, lock: RowLock) {
 #[cfg(test)]
 mod clauses {
     use super::super::IntoSql as _;
-    use super::{Dialect, LockClause, Locking, RowLock, SqlFragment, holds_locking_clause};
+    use super::{Locking, RowLock, SqlFragment, holds_locking_clause};
 
     fn text(fragment: &SqlFragment) -> String {
         fragment.into_sql_string()
@@ -530,17 +537,6 @@ mod clauses {
             text(&RowLock::Update.of("files").skipping_clause()),
             " FOR UPDATE OF files SKIP LOCKED"
         );
-    }
-
-    #[test]
-    fn sqlite_gets_no_clause() {
-        let clause = |dialect| {
-            let LockClause(clause) =
-                Locking::from(RowLock::Update).in_dialect(dialect, Locking::clause);
-            text(&clause)
-        };
-        assert_eq!(clause(Dialect::Sqlite), "");
-        assert_eq!(clause(Dialect::Postgres), " FOR UPDATE");
     }
 
     #[test]
@@ -586,7 +582,7 @@ mod clauses {
 
 #[cfg(all(test, debug_assertions))]
 mod tests {
-    use super::super::{Dialect, Sql};
+    use super::super::Sql;
     use super::LockRank::{
         ApiToken, Block, Container, CourseItem, DeletedContainers, Instance, Invitation, LinkTurn,
         Organization, PendingProvider, Provider, Session, Users, Workspace, WorkspaceMembers,
@@ -598,12 +594,12 @@ mod tests {
     /// A statement of `text` as the scope starts one.
     fn statement(text: &str) -> Sql {
         Sql {
-            dialect: Dialect::Postgres,
             text: text.to_owned(),
             params: Vec::new(),
             invalid_id: None,
             invalid_time: None,
             changes_no_access: false,
+            declared: crate::revisions::Declared::default(),
             may_lock: false,
         }
     }

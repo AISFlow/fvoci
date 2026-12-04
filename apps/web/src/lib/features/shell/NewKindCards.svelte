@@ -7,6 +7,7 @@
   import GraduationCapIcon from '@lucide/svelte/icons/graduation-cap';
   import LayoutGridIcon from '@lucide/svelte/icons/layout-grid';
   import NotebookPenIcon from '@lucide/svelte/icons/notebook-pen';
+  import PlaneIcon from '@lucide/svelte/icons/plane';
   import type { Component } from 'svelte';
 
   import { m } from '$lib/i18n/paraglide/messages.js';
@@ -46,6 +47,12 @@
       name: m.new_kind_diary,
       hint: m.new_kind_diary_hint,
       testId: 'new-diary',
+    },
+    trip: {
+      icon: PlaneIcon,
+      name: m.new_kind_trip,
+      hint: m.new_kind_trip_hint,
+      testId: 'new-trip',
     },
   };
 </script>

@@ -21,10 +21,10 @@
   here (lib/layout/presentation.ts); heavy tool panels (`PropertiesPanel`,
   `FilterEditor`, `SortEditor`) and CSV/ICS exports load on demand.
 
-  A reader who may not edit the board can switch views and search. The
-  other tools change the view for everyone and are not shown. "…" also saves
-  the view as a CSV or iCalendar file (view-csv.ts, view-ics.ts), for every
-  reader but one who came by a public link: in both rows, after the tools.
+  A reader who may not edit the board can switch views, search, and open its
+  insights (an icon in the row, a line of "…" folded); the other tools change
+  the view for everyone and are not shown. "…" also saves the view as a CSV or
+  iCalendar file (view-csv.ts, view-ics.ts) after the tools, not on a public link.
   The view shown is said to a screen reader as it changes (a quiet status
   with its name): chosen from the list, added, copied, or reached by back.
 -->
@@ -63,7 +63,7 @@
   import { conditionCount } from './filter-edit.ts';
   import QuickFilters from './QuickFilters.svelte';
   import { asideTools, viewTitle, type Icon } from './texts.ts';
-  import { viewExportActions } from './view-export.ts';
+  import { INSIGHTS_ICON, viewMenuActions } from './view-export.ts';
   import {
     dependenciesChoices,
     dependenciesName,
@@ -95,6 +95,12 @@
     exportCards?: (() => readonly Card[]) | undefined;
     /** The address of a card, which an event of the calendar of the view links to. */
     cardHref?: ((cardId: string) => string) | undefined;
+    /** Opens the spreadsheet import; without it, "…" offers none. */
+    onImportSpreadsheet?: (() => void) | undefined;
+    /** Opens the journal R&R studio; without it, "…" offers none. */
+    onOpenRnrStudio?: (() => void) | undefined;
+    /** Opens the board's insights, for every reader; without it, there are none. */
+    onOpenInsights?: (() => void) | undefined;
   }
 
   let {
@@ -106,6 +112,9 @@
     onAddCard,
     exportCards,
     cardHref,
+    onImportSpreadsheet,
+    onOpenRnrStudio,
+    onOpenInsights,
   }: Props = $props();
 
   const pickers = new PickerPresentation();
@@ -255,11 +264,18 @@
     ),
   );
 
-  /** The lines of "…": the tools it holds for an editor, then the file of the view. */
-  const moreActions = $derived.by<MenuAction[]>(() => {
-    const tools = canEdit ? asideActions : [];
-    return [...tools, ...viewExportActions(board, view, exportCards, cardHref, tools.length > 0)];
-  });
+  /** The lines of "…": the tools it holds for an editor, the file of the view, the insights folded. */
+  const moreActions = $derived<MenuAction[]>(
+    viewMenuActions(board, view, canEdit ? asideActions : [], {
+      exportCards,
+      cardHref,
+      onImportSpreadsheet,
+      onOpenRnrStudio,
+      onOpenInsights: row ? undefined : onOpenInsights,
+    }),
+  );
+
+  const insightsTool = $derived({ onclick: onOpenInsights });
 
   /** A tool that is not drawn: an unseen element where "…" is in the row, for its popover to open at. */
   const ASIDE = 'invisible absolute top-1/2 size-8 -translate-y-1/2 roomy:size-touch';
@@ -426,6 +442,9 @@
   </div>
 
   <div class="contents" inert={searchBar}>
+    {#if row && onOpenInsights}
+      {@render tool(insightsTool, 'insights', INSIGHTS_ICON, m.insights_open(), 0, false)}
+    {/if}
     <!-- The tools without a button of their own in the row as it is (none, but in a Gantt chart, in the whole row), and the file of the view. -->
     {#if moreActions.length > 0}
       <ActionMenu

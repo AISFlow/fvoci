@@ -11,6 +11,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { primaryKey } from './keyboard.support.ts';
 import { screensDir } from './screens.ts';
 import {
+  barMenuLines,
   boardLink,
   FIRST_BOARD,
   hideSidebar,
@@ -354,7 +355,18 @@ test.describe('a wiki looked after', () => {
         'There is nothing on this page yet.',
       );
       await expect(body).toContainText('You can read this page but not change it.');
-      await expect(topBar(page).getByTestId('wiki-menu')).toHaveCount(0);
+      // The wiki's menu is there to save and print it; nothing in it changes the wiki.
+      const menu = await barMenuLines(page, 'wiki-menu');
+      expect(menu.actions).toEqual(expect.arrayContaining(['export', 'print']));
+      expect(menu.actions).not.toContain('edit-wiki');
+      expect(menu.actions).not.toContain('delete-wiki');
+      if (!menu.narrow) {
+        expect(
+          menu.actions.filter((id) => !['export', 'export-markdown', 'print'].includes(id)),
+        ).toEqual([]);
+      }
+      await expect(page.locator('[data-action="edit-wiki"]')).toHaveCount(0);
+      await expect(page.locator('[data-action="delete-wiki"]')).toHaveCount(0);
       await showTree(page);
       await expect(page.getByTestId('new-page')).toHaveCount(0);
       await expect(treeItem(page, 'Read me').getByRole('button', { name: /^Menu of/ })).toHaveCount(

@@ -28,7 +28,7 @@ export const CONTAINER_VISIBILITY_OPEN = 'open';
 export const CONTAINER_VISIBILITY_PRIVATE = 'private';
 export type ContainerVisibility =
   typeof CONTAINER_VISIBILITY_OPEN | typeof CONTAINER_VISIBILITY_PRIVATE;
-export type ContainerKind = 'board' | 'wiki' | 'diary' | 'course';
+export type ContainerKind = 'board' | 'wiki' | 'diary' | 'course' | 'trip';
 
 export function assertNeverContainerKind(kind: never): never {
   throw new Error(`unexpected container kind: ${String(kind)}`);

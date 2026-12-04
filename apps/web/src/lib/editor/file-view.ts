@@ -264,7 +264,9 @@ function nameOf(
 function draw(element: HTMLElement, fileId: string, details: FileDetails | null | undefined): void {
   const page = element.ownerDocument;
   const missing = details === null;
-  const name = details ? details.name : missing ? m.file_block_missing() : fileId;
+  const name = (details ? details.name : missing ? m.file_block_missing() : fileId).normalize(
+    'NFC',
+  );
   const size = details ? humanFileSize(details.size) : '';
   element.setAttribute('data-state', details ? 'shown' : missing ? 'missing' : 'pending');
   element.setAttribute('role', 'group');

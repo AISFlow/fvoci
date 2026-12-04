@@ -19,11 +19,16 @@ pub enum SearchKind {
     Entry,
     /// A unit of a course.
     Unit,
+    /// A trip container, stop, or booking.
+    Trip,
 }
 
 impl SearchKind {
     /// Every kind there is.
-    pub const ALL: [Self; 4] = [Self::Card, Self::Page, Self::Entry, Self::Unit];
+    pub const ALL: [Self; 5] = [Self::Card, Self::Page, Self::Entry, Self::Unit, Self::Trip];
+
+    /// Kinds backed by rows in the `blocks` table.
+    pub const BLOCK_KINDS: [Self; 4] = [Self::Card, Self::Page, Self::Entry, Self::Unit];
 
     /// The kind of thing a block of this type is to a search; `None` for a block a
     /// search never finds: a view, a comment, an attachment, a chapter.
@@ -38,14 +43,15 @@ impl SearchKind {
         }
     }
 
-    /// The type of the blocks that are of this kind.
+    /// The type of the blocks that are of this kind; `None` for non-block kinds (`Trip`).
     #[must_use]
-    pub fn block_type(self) -> BlockType {
+    pub fn block_type(self) -> Option<BlockType> {
         match self {
-            Self::Card => BlockType::Card,
-            Self::Page => BlockType::Page,
-            Self::Entry => BlockType::Entry,
-            Self::Unit => BlockType::Unit,
+            Self::Card => Some(BlockType::Card),
+            Self::Page => Some(BlockType::Page),
+            Self::Entry => Some(BlockType::Entry),
+            Self::Unit => Some(BlockType::Unit),
+            Self::Trip => None,
         }
     }
 
@@ -57,6 +63,7 @@ impl SearchKind {
             Self::Page => "page",
             Self::Entry => "entry",
             Self::Unit => "unit",
+            Self::Trip => "trip",
         }
     }
 }
@@ -129,10 +136,19 @@ mod tests {
         for kind in SearchKind::ALL {
             // A new kind is added to `ALL` too: the store reads the blocks of its kinds.
             match kind {
-                SearchKind::Card | SearchKind::Page | SearchKind::Entry | SearchKind::Unit => {}
+                SearchKind::Card | SearchKind::Page | SearchKind::Entry | SearchKind::Unit => {
+                    let block_type = kind.block_type().expect("block-backed kind");
+                    assert_eq!(
+                        SearchKind::of_block(&block_type),
+                        Some(kind),
+                        "round-trip {kind:?}"
+                    );
+                }
+                SearchKind::Trip => {
+                    assert_eq!(kind.block_type(), None, "trip is not backed by blocks");
+                }
             }
-            assert_eq!(SearchKind::of_block(&kind.block_type()), Some(kind));
-            assert_eq!(kind.as_str().parse(), Ok(kind));
+            assert_eq!(kind.as_str().parse(), Ok(kind), "parse {kind:?}");
         }
         assert_eq!(SearchKind::of_block(&BlockType::Comment), None);
         assert!("comment".parse::<SearchKind>().is_err());

@@ -147,7 +147,7 @@
       drop.index = index;
       drop.shown = target;
     }
-    if (cardIds.some((id) => selectedIds.includes(id))) selection.clear();
+    if (cardIds.some((id) => selection.has(id))) selection.clear();
     const place = index ?? sortedIndex(shownCardIds, target, cardIds[0] ?? '', cardIds);
     settling = listsAfterDrop(lists, cardIds, columnIdOf(optionId), place);
     try {

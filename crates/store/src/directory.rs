@@ -30,10 +30,12 @@ use crate::loose_objects::LooseState;
 use crate::uploads::{OpenUploads, UploadUsage};
 use crate::{body_versions, invitations, memberships_everywhere, users, users_by_id};
 
+mod board_forms;
 mod every_organization;
 mod session_taken;
 mod sign_in;
 
+pub use board_forms::OpenForm;
 pub(crate) use session_taken::{HAS_PASSWORD, memberships_of, taken};
 pub use session_taken::{Making, SessionTaken};
 
@@ -135,7 +137,7 @@ pub enum Sight<'a> {
 }
 
 /// Pushes the condition that the user `id` is one `sight` sees.
-fn push_seen(sql: &mut Sql, scope: &Scope<'_>, sight: Sight<'_>) {
+pub(crate) fn push_seen(sql: &mut Sql, scope: &Scope<'_>, sight: Sight<'_>) {
     match sight {
         Sight::InWorkspace {
             seer_id,
@@ -149,28 +151,37 @@ fn push_seen(sql: &mut Sql, scope: &Scope<'_>, sight: Sight<'_>) {
             )
             .bind(Id(workspace_id))
             .push_bind(" AND seer.user_id = ", Id(seer_id))
-            .push_bind(") AND (id = ", Id(seer_id))
-            // On a board of the workspace with the seer, and in the workspace still.
-            .push(
-                " OR id IN (SELECT other.user_id FROM container_members AS mine \
-                 JOIN containers AS b ON b.id = mine.container_id \
-                 JOIN ",
-            )
-            .push(&container_team_access::directory_members(scope))
-            .push(
-                " AS other ON other.container_id = mine.container_id \
-                 JOIN workspace_members AS them \
-                 ON them.workspace_id = b.workspace_id AND them.user_id = other.user_id \
-                 WHERE mine.user_id = ",
-            )
-            .bind(Id(seer_id))
-            .push_bind(" AND b.workspace_id = ", Id(workspace_id))
-            .push(&scope.same_organization(&[("mine", "b"), ("other", "b"), ("them", "b")]))
-            .push(")");
-            if reach == Reach::Workspace {
-                sql.push(" OR id IN (SELECT wm.user_id FROM workspace_members AS wm WHERE wm.workspace_id = ")
-                    .bind(Id(workspace_id))
+            .push_bind(") AND (id = ", Id(seer_id));
+            match reach {
+                // Every member of the workspace. Who is on a board of it with the seer
+                // and in it still is one of them: their boards' people are not read
+                // again, which made the planner walk every membership of the
+                // organization (a people list of 118,499 memberships: 471 ms, 7 ms
+                // without).
+                Reach::Workspace => {
+                    sql.push(" OR id IN (SELECT wm.user_id FROM workspace_members AS wm WHERE wm.workspace_id = ")
+                        .bind(Id(workspace_id))
+                        .push(")");
+                }
+                // On a board of the workspace with the seer, and in the workspace still.
+                Reach::SharedContainers => {
+                    sql.push(
+                        " OR id IN (SELECT other.user_id FROM container_members AS mine \
+                         JOIN containers AS b ON b.id = mine.container_id \
+                         JOIN ",
+                    )
+                    .push(&container_team_access::directory_members(scope))
+                    .push(
+                        " AS other ON other.container_id = mine.container_id \
+                         JOIN workspace_members AS them \
+                         ON them.workspace_id = b.workspace_id AND them.user_id = other.user_id \
+                         WHERE mine.user_id = ",
+                    )
+                    .bind(Id(seer_id))
+                    .push_bind(" AND b.workspace_id = ", Id(workspace_id))
+                    .push(&scope.same_organization(&[("mine", "b"), ("other", "b"), ("them", "b")]))
                     .push(")");
+                }
             }
             if looking == Looking::ByName {
                 push_writer(sql, scope, seer_id, Some((workspace_id, reach)));
@@ -308,6 +319,10 @@ impl Store {
     /// # Errors
     ///
     /// Returns [`StoreError::Database`] if a query fails.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "directory search spans visible orgs"
+    )]
     pub async fn search_users_in_sight(
         &self,
         sight: Sight<'_>,
@@ -330,6 +345,10 @@ impl Store {
     /// # Errors
     ///
     /// Returns [`StoreError::Database`] if the query fails.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "directory lookup spans visible orgs"
+    )]
     pub async fn get_users_in_sight(
         &self,
         sight: Sight<'_>,
@@ -352,8 +371,11 @@ impl Store {
     /// # Errors
     ///
     /// Returns [`StoreError::InvalidId`] if the workspace's identifier is not one, and
-    /// [`StoreError::Database`] if a statement fails, as it does on an SQLite database
-    /// that holds an organization already.
+    /// [`StoreError::Database`] if a statement fails.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "org creation writes global directory"
+    )]
     pub async fn create_organization(
         &self,
         name: &str,
@@ -372,6 +394,7 @@ impl Store {
     /// # Errors
     ///
     /// Returns [`StoreError::Database`] if the query fails.
+    #[expect(clippy::disallowed_methods, reason = "instance org lookup spans orgs")]
     pub async fn instance_organization(&self) -> Result<Option<String>, StoreError> {
         self.system()
             .with_conn(async |scope| oldest_organization(scope).await)
@@ -381,6 +404,7 @@ impl Store {
     /// Returns a pre-existing shared organization when the instance has not yet had its
     /// first user (`bootstrapped = false`), or `None` once bootstrapped or on a fresh
     /// multi-organization database.
+    #[expect(clippy::disallowed_methods, reason = "bootstrap checks unclaimed org")]
     pub(crate) async fn unclaimed_instance_organization(
         &self,
     ) -> Result<Option<String>, StoreError> {
@@ -408,6 +432,10 @@ impl Store {
     /// # Errors
     ///
     /// Returns [`StoreError::Database`] if the query fails.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "resolves user personal space org"
+    )]
     pub(crate) async fn space_of(&self, user_id: &str) -> Result<Option<String>, StoreError> {
         self.system()
             .with_conn(async |scope| space_of(scope, user_id).await)
@@ -422,6 +450,7 @@ impl Store {
     ///
     /// Returns [`StoreError::Database`] if the query fails, and [`StoreError::Corrupt`]
     /// if a stored role is none.
+    #[expect(clippy::disallowed_methods, reason = "resolves workspace org and role")]
     pub async fn resolve_workspace(
         &self,
         user_id: &str,
@@ -477,6 +506,10 @@ impl Store {
     ///
     /// Returns [`StoreError::Database`] if the query fails, and [`StoreError::Corrupt`]
     /// if a stored role is none.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "lists user workspaces across orgs"
+    )]
     pub async fn workspaces_of_user(
         &self,
         user_id: &str,
@@ -503,6 +536,7 @@ impl Store {
     /// # Errors
     ///
     /// Returns [`StoreError::Database`] if the query fails.
+    #[expect(clippy::disallowed_methods, reason = "resolves required OIDC provider")]
     pub async fn required_provider_for(
         &self,
         user_id: &str,
@@ -541,6 +575,10 @@ impl Store {
     /// # Errors
     ///
     /// Returns [`StoreError::Database`] if the query fails.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "counts active uploads across orgs"
+    )]
     pub async fn open_uploads(&self, now: i64) -> Result<OpenUploads, StoreError> {
         self.system()
             .with_conn(async |scope| {
@@ -570,6 +608,10 @@ impl Store {
     /// # Errors
     ///
     /// Returns [`StoreError::Database`] if the query fails.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "counts user upload usage across orgs"
+    )]
     pub async fn upload_usage(&self, user_id: &str, now: i64) -> Result<UploadUsage, StoreError> {
         self.system()
             .with_conn(async |scope| {
@@ -601,6 +643,10 @@ impl Store {
     /// # Errors
     ///
     /// Returns [`StoreError::Database`] if the query fails.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "checks legacy file path spellings"
+    )]
     pub async fn other_spellings_stored(&self) -> Result<bool, StoreError> {
         let found = self
             .inner
@@ -637,6 +683,10 @@ impl Store {
     /// # Errors
     ///
     /// Returns [`StoreError::Database`] if a query fails.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "checks held file paths across orgs"
+    )]
     pub async fn held_objects(
         &self,
         paths: &[&str],
@@ -697,6 +747,10 @@ impl Store {
     /// # Errors
     ///
     /// Returns [`StoreError::Database`] if the query fails.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "lists user containers across orgs"
+    )]
     pub async fn container_memberships_of_user(
         &self,
         user_id: &str,
@@ -717,6 +771,7 @@ impl Store {
     /// # Errors
     ///
     /// Returns [`StoreError::Database`] if either lookup fails.
+    #[expect(clippy::disallowed_methods, reason = "resolves shared block via token")]
     pub async fn board_of_shared_block(
         &self,
         workspace_id: &str,
@@ -760,6 +815,10 @@ impl Store {
     /// # Errors
     ///
     /// Returns [`StoreError::Database`] if the query fails.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "resolves shared container via token"
+    )]
     pub async fn shared_container(
         &self,
         container_id: &str,
@@ -768,7 +827,7 @@ impl Store {
         self.system()
             .with_conn(async |scope| {
                 let mut sql = scope.sql(
-                    "SELECT t.org_id, s.token, b.kind FROM public_links AS s \
+                    "SELECT t.org_id, s.token, b.kind, o.owner_id FROM public_links AS s \
                      JOIN containers AS b ON b.id = s.container_id \
                      JOIN workspaces AS t ON t.id = b.workspace_id \
                      JOIN organizations AS o ON o.id = t.org_id WHERE s.container_id = ",
@@ -796,6 +855,7 @@ impl Store {
                 Ok(Some(SharedContainer {
                     org_id: row.id(0)?,
                     kind,
+                    owner_id: row.id(3)?,
                 }))
             })
             .await
@@ -809,6 +869,9 @@ pub struct SharedContainer {
     pub org_id: String,
     /// Which of the two it is.
     pub kind: ContainerKind,
+    /// The account whose own space the organization is, whose going closes the link;
+    /// empty for an organization that is no account's space.
+    pub owner_id: String,
 }
 
 impl Store {
@@ -822,6 +885,7 @@ impl Store {
     /// # Errors
     ///
     /// Returns [`StoreError::Database`] if the query fails.
+    #[expect(clippy::disallowed_methods, reason = "resolves org of live invitation")]
     pub async fn org_of_live_invitation(
         &self,
         token_hash: &str,
@@ -852,6 +916,10 @@ impl Store {
     /// # Errors
     ///
     /// Returns [`StoreError::Database`] if the query fails.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "lists trashed workspaces across orgs"
+    )]
     pub async fn workspaces_to_purge(
         &self,
         deleted_before: i64,
@@ -877,6 +945,7 @@ impl Store {
     ///
     /// Returns [`StoreError::Database`] if the query fails, and [`StoreError::Corrupt`]
     /// if the stored role is none.
+    #[expect(clippy::disallowed_methods, reason = "resolves user role in named org")]
     pub async fn org_role_of_user(
         &self,
         user_id: &str,
@@ -909,6 +978,7 @@ impl Store {
     ///
     /// Returns [`StoreError::Database`] if the query fails, and [`StoreError::Corrupt`]
     /// if a stored role is none.
+    #[expect(clippy::disallowed_methods, reason = "lists organizations of caller")]
     pub async fn organizations_of_user(
         &self,
         user_id: &str,

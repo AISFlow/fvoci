@@ -7,7 +7,6 @@ use std::str::FromStr;
 use std::time::Duration;
 
 use anyhow::bail;
-use fvoci_store::DbType;
 
 use super::{
     Configuration, LegalLinks, ORG_CREATION_FIRST_USER_ONLY, ORG_CREATION_OPEN, TrustedProxies,
@@ -87,7 +86,6 @@ impl ServerUrl {
 pub struct Settings {
     config: Configuration,
     org_creation: OrgCreation,
-    database_kind: DbType,
     server_url: ServerUrl,
     origins: Origins,
     trusted_proxies: TrustedProxies,
@@ -100,7 +98,6 @@ pub struct Settings {
 /// What [`Configuration::check`] found the settings that are text to be.
 pub(super) struct Read {
     pub(super) org_creation: OrgCreation,
-    pub(super) database_kind: DbType,
     pub(super) server_url: ServerUrl,
     pub(super) origins: Origins,
     pub(super) trusted_proxies: TrustedProxies,
@@ -118,7 +115,6 @@ impl Settings {
         Self {
             config,
             org_creation: read.org_creation,
-            database_kind: read.database_kind,
             server_url: read.server_url,
             origins: read.origins,
             trusted_proxies: read.trusted_proxies,
@@ -145,12 +141,6 @@ impl Settings {
     #[must_use]
     pub fn takes_several_organizations(&self) -> bool {
         self.org_creation == OrgCreation::Open
-    }
-
-    /// The kind of the database.
-    #[must_use]
-    pub fn database_kind(&self) -> DbType {
-        self.database_kind
     }
 
     /// The public URL of the server.

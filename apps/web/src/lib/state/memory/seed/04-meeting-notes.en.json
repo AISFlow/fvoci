@@ -6,7 +6,7 @@
   "board": {
     "id": "e741751d-1205-5410-b6b6-396e6375c6c1",
     "title": "Meeting notes",
-    "description": "One card for each meeting. A new card starts from the “Notes form” card template, and the calendar shows the meetings behind and ahead.",
+    "description": "One card per meeting. New cards start from the “Notes form” template, and the calendar view shows past and upcoming meetings.",
     "icon": "📝",
     "showDescription": true,
     "dueDatePropertyId": "b905062a-b93a-5a21-ade3-c4a20972b7a7",
@@ -360,7 +360,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "The agenda went round beforehand. Press its name to open it."
+                "text": "The agenda was shared ahead of time. Click the file name below to open it."
               }
             ]
           },
@@ -604,7 +604,7 @@
                         "content": [
                           {
                             "type": "text",
-                            "text": "People who finish"
+                            "text": "Completion rate"
                           }
                         ]
                       }
@@ -623,7 +623,7 @@
                         "content": [
                           {
                             "type": "text",
-                            "text": "Today"
+                            "text": "Current"
                           }
                         ]
                       }
@@ -720,7 +720,7 @@
                         "content": [
                           {
                             "type": "text",
-                            "text": "We will measure the new screen for two weeks."
+                            "text": "Measure completion rate on the new screen for two weeks."
                           }
                         ]
                       }
@@ -869,7 +869,7 @@
                     "content": [
                       {
                         "type": "text",
-                        "text": "The rota is decided next week."
+                        "text": "Finalize the holiday on-call rotation next week."
                       }
                     ]
                   }

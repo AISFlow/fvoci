@@ -195,25 +195,11 @@ impl App {
         patch: &TimeEntryPatch,
     ) -> Result<TimeEntry, AppError> {
         patch.check_request()?;
-        match self
+        let outcome = self
             .store()
             .patch_time_entry(reader(session.into()), entry_id, patch, now_millis())
-            .await?
-        {
-            TimeEntryPatchOutcome::Updated(entry) => Ok(entry),
-            TimeEntryPatchOutcome::NotFound => Err(AppError::not_found("time entry")),
-            TimeEntryPatchOutcome::EndedBeforeStarted => {
-                let field = if patch.ended_at.is_some() {
-                    "endedAt"
-                } else {
-                    "startedAt"
-                };
-                Err(
-                    AppError::bad_request("endedAt must be greater than or equal to startedAt")
-                        .with_field(field),
-                )
-            }
-        }
+            .await?;
+        patch_outcome(outcome, patch)
     }
 
     /// Deletes one of the caller's time entries in an open organization.
@@ -229,6 +215,181 @@ impl App {
         if self
             .store()
             .delete_time_entry(reader(session.into()), entry_id)
+            .await?
+        {
+            Ok(())
+        } else {
+            Err(AppError::not_found("time entry"))
+        }
+    }
+
+    /// Lists one page of `user_id`'s time entries belonging to `workspace_id` through an
+    /// already-entered workspace handle, along with the matching aggregate summary.
+    ///
+    /// # Errors
+    ///
+    /// Returns 404 if this handle does not reach `workspace_id`, or the store's error if
+    /// the query fails.
+    pub async fn list_workspace_time_entries(
+        &self,
+        user_id: &str,
+        workspace_id: &str,
+        query: &TimeEntryQuery<'_>,
+        page: ListPage,
+    ) -> Result<TimeEntryList, AppError> {
+        if !self.reaches_workspace(workspace_id) {
+            return Err(AppError::not_found("target"));
+        }
+        let filter = TimeEntryFilter {
+            from: query.from,
+            to: query.to,
+            kind: query.kind,
+            block_id: query.block_id,
+            container_id: query.container_id,
+            now: Some(now_millis()),
+        };
+        Ok(self
+            .store()
+            .list_workspace_time_entries(user_id, workspace_id, &filter, page.paging())
+            .await?)
+    }
+
+    /// Creates a completed manual time entry scoped to `workspace_id` through an
+    /// already-entered workspace handle (enforcing `org_wall` RLS, workspace reach, and
+    /// container kind caps such as `ContainerKinds::SHARED`).
+    ///
+    /// # Errors
+    ///
+    /// Returns 400 for invalid timestamps or note, or 404 if the target is missing,
+    /// unreadable, a guest workspace-only request, a diary, a wiki, a template, or outside
+    /// `workspace_id`.
+    pub async fn create_workspace_time_entry(
+        &self,
+        user_id: &str,
+        workspace_id: &str,
+        role: WorkspaceRole,
+        request: &CreateTimeEntryRequest,
+    ) -> Result<TimeEntry, AppError> {
+        request.check_request()?;
+        if !self.reaches_workspace(workspace_id)
+            || request
+                .workspace_id
+                .as_deref()
+                .is_some_and(|ws| ws != workspace_id)
+        {
+            return Err(AppError::not_found("target"));
+        }
+        let org_id = self
+            .store()
+            .tenant()
+            .org_id()
+            .ok_or_else(|| AppError::internal("workspace handle stands in no organization"))?;
+        let ws_app = if self.reach.workspace.is_some() {
+            self.clone()
+        } else {
+            self.in_workspace(workspace_id)
+        };
+        let target = if let Some(bid) = request.block_id.as_deref() {
+            resolve_block_target(
+                ws_app,
+                self.clone(),
+                org_id,
+                workspace_id.to_owned(),
+                user_id,
+                request.container_id.as_deref(),
+                bid,
+            )
+            .await?
+        } else if let Some(cid) = request.container_id.as_deref() {
+            resolve_container_target(
+                ws_app,
+                self.clone(),
+                org_id,
+                workspace_id.to_owned(),
+                user_id,
+                cid,
+            )
+            .await?
+        } else {
+            if role == WorkspaceRole::Guest {
+                return Err(AppError::not_found("target"));
+            }
+            ResolvedTarget {
+                org_id,
+                workspace_id: Some(workspace_id.to_owned()),
+                container_id: None,
+                block_id: None,
+                target_kind: None,
+                target_title: None,
+                org_app: self.clone(),
+            }
+        };
+        let new = NewStoredTimeEntry {
+            workspace_id: target.workspace_id.as_deref(),
+            container_id: target.container_id.as_deref(),
+            block_id: target.block_id.as_deref(),
+            target_kind: target.target_kind,
+            target_title: target.target_title.as_deref(),
+            kind: request.kind,
+            note: &request.note,
+        };
+        Ok(target
+            .org_app
+            .store()
+            .create_time_entry(
+                user_id,
+                &new,
+                request.started_at,
+                request.ended_at,
+                now_millis(),
+            )
+            .await?)
+    }
+
+    /// Edits one of `user_id`'s time entries belonging to `workspace_id` through an
+    /// already-entered workspace handle.
+    ///
+    /// # Errors
+    ///
+    /// Returns 400 if fields are invalid or `endedAt < startedAt`, or 404 if this handle
+    /// does not reach `workspace_id` or no such entry belongs to `user_id` in `workspace_id`.
+    pub async fn patch_workspace_time_entry(
+        &self,
+        user_id: &str,
+        workspace_id: &str,
+        entry_id: &str,
+        patch: &TimeEntryPatch,
+    ) -> Result<TimeEntry, AppError> {
+        patch.check_request()?;
+        if !self.reaches_workspace(workspace_id) {
+            return Err(AppError::not_found("time entry"));
+        }
+        let outcome = self
+            .store()
+            .patch_workspace_time_entry(user_id, workspace_id, entry_id, patch, now_millis())
+            .await?;
+        patch_outcome(outcome, patch)
+    }
+
+    /// Deletes one of `user_id`'s time entries belonging to `workspace_id` through an
+    /// already-entered workspace handle.
+    ///
+    /// # Errors
+    ///
+    /// Returns 404 if this handle does not reach `workspace_id` or no such entry belongs
+    /// to `user_id` in `workspace_id`.
+    pub async fn delete_workspace_time_entry(
+        &self,
+        user_id: &str,
+        workspace_id: &str,
+        entry_id: &str,
+    ) -> Result<(), AppError> {
+        if !self.reaches_workspace(workspace_id) {
+            return Err(AppError::not_found("time entry"));
+        }
+        if self
+            .store()
+            .delete_workspace_time_entry(user_id, workspace_id, entry_id)
             .await?
         {
             Ok(())
@@ -405,6 +566,27 @@ async fn resolve_container_target(
         target_title: Some(access.container.title),
         org_app,
     })
+}
+
+fn patch_outcome(
+    outcome: TimeEntryPatchOutcome,
+    patch: &TimeEntryPatch,
+) -> Result<TimeEntry, AppError> {
+    match outcome {
+        TimeEntryPatchOutcome::Updated(entry) => Ok(entry),
+        TimeEntryPatchOutcome::NotFound => Err(AppError::not_found("time entry")),
+        TimeEntryPatchOutcome::EndedBeforeStarted => {
+            let field = if patch.ended_at.is_some() {
+                "endedAt"
+            } else {
+                "startedAt"
+            };
+            Err(
+                AppError::bad_request("endedAt must be greater than or equal to startedAt")
+                    .with_field(field),
+            )
+        }
+    }
 }
 
 fn reader(asker: Asker<'_>) -> TimeReader<'_> {

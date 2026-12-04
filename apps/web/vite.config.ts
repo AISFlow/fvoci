@@ -12,6 +12,7 @@ import { pdfjsData } from './tools/build/pdfjs-data.ts';
 import { rhwpWasm } from './tools/build/rhwp-wasm.ts';
 import { studioVersion } from './tools/build/rhwp-studio.ts';
 import { pptxRenderer } from './tools/build/pptx-renderer.ts';
+import { tidyWasm } from './tools/build/tidy-wasm.ts';
 import { thirdPartyNotices } from './tools/licenses/notices.ts';
 import { workerPackages } from './tools/licenses/worker-packages.ts';
 import { vitestWorkers } from './tools/test-cpus.ts';
@@ -85,6 +86,7 @@ export default defineConfig(({ command }) => ({
     svelteTesting(),
     pdfjsData(),
     rhwpWasm(),
+    tidyWasm(),
     pptxRenderer(),
     thirdPartyNotices(),
     checkChunkIsolation(),
@@ -162,7 +164,7 @@ export default defineConfig(({ command }) => ({
               // Merge tiny zero-import leaf modules (<150 B minified) so their combined chunk
               // shrinks under gzip as well as brotli/zstd (`fvoci:precompress` checks all three).
               name: 'leaf-constants',
-              test: /src[\\/](?:lib[\\/]state[\\/](?:file-versions|diary-types|course-types)|viewer-frame[\\/]yield-thread)\.ts$/,
+              test: /src[\\/](?:lib[\\/](?:state[\\/](?:file-versions|diary-types|course-types)|editor[\\/]body-editor)|viewer-frame[\\/]yield-thread)\.ts$/,
               minShareCount: 2,
               includeDependenciesRecursively: false,
             },
@@ -195,9 +197,51 @@ export default defineConfig(({ command }) => ({
               includeDependenciesRecursively: false,
             },
             {
+              // A file's versions (list, upload, compare, go back): shared by the viewer, the
+              // editor and the document studio, all fetched when first opened, so kept out of
+              // `i18n-docs`, which the board's own chunks import.
+              name: 'i18n-file-versions',
+              test: /src[\\/]lib[\\/]i18n[\\/]paraglide[\\/]messages[\\/]file_versions?_/i,
+              minShareCount: 2,
+              includeDependenciesRecursively: false,
+            },
+            {
               // Course, wiki, diary, personal time, Today hub, and file viewer/editor strings.
               name: 'i18n-docs',
               test: /src[\\/]lib[\\/]i18n[\\/]paraglide[\\/]messages[\\/](?:course|unit|exam|learning|today|wiki|page|diary|entry|time|viewer|editor|hangul|file)_/i,
+              minShareCount: 2,
+              includeDependenciesRecursively: false,
+            },
+            {
+              // The public link's own strings (`SharePublicLink`), shared by the share dialog
+              // and the trip page: kept out of the board's group, which the first board loads.
+              name: 'i18n-public-link',
+              test: /src[\\/]lib[\\/]i18n[\\/]paraglide[\\/]messages[\\/](?:share_public_|shareboard_(?:publishdescription|regenerate|confirmregeneratetoken)\d*\.)/i,
+              minShareCount: 2,
+              includeDependenciesRecursively: false,
+            },
+            {
+              // Trip strings, shared by the trip page, its map, and the page of a shared trip:
+              // kept out of the board's group, which the first board loads.
+              name: 'i18n-trip',
+              test: /src[\\/]lib[\\/]i18n[\\/]paraglide[\\/]messages[\\/]trip_/i,
+              minShareCount: 2,
+              includeDependenciesRecursively: false,
+            },
+            {
+              // The journal R&R studio's strings, shared by the studio and the module that
+              // makes an R&R board: kept out of the board's group, which the first board loads.
+              name: 'i18n-rnr',
+              test: /src[\\/]lib[\\/]i18n[\\/]paraglide[\\/]messages[\\/]rnr_/i,
+              minShareCount: 2,
+              includeDependenciesRecursively: false,
+            },
+            {
+              // The strings of intake forms, shared by a form's public page and the editor
+              // of a board's forms: kept out of the board's group, which a pre-auth page
+              // must not load.
+              name: 'i18n-forms',
+              test: /src[\\/]lib[\\/]i18n[\\/]paraglide[\\/]messages[\\/](?:intake|boardform)_/i,
               minShareCount: 2,
               includeDependenciesRecursively: false,
             },
@@ -219,7 +263,7 @@ export default defineConfig(({ command }) => ({
   worker: {
     format: 'iife',
     // What each worker bundles, for the notices (their step does not see inside a worker).
-    plugins: () => [rhwpWasm(), workerPackages()],
+    plugins: () => [rhwpWasm(), tidyWasm(), workerPackages()],
     rolldownOptions: { output: OUTPUT_NAMES },
   },
   test: {

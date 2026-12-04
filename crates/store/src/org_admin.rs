@@ -147,12 +147,16 @@ impl Store {
     }
 
     /// Records in the handle's organization's audit log that `actor_id` copied
-    /// `container_id` out to another organization or personal space (`detail`).
+    /// `container_id` out to another organization or personal space (`detail`). Locks the
+    /// organization row (`FOR SHARE`) and
+    /// re-checks `allow_copy_out` atomically so concurrent admin disabling blocks the copy.
     ///
     /// # Errors
     ///
-    /// Returns [`StoreError::NoOrganization`] if the handle names none, and
-    /// [`StoreError::Database`] if the statement fails.
+    /// Returns [`StoreError::CopyOutDisabled`] if `allow_copy_out` is currently disabled,
+    /// [`StoreError::NotFound`] if the organization is no longer live,
+    /// [`StoreError::NoOrganization`] if the handle names none, and
+    /// [`StoreError::Database`] if a statement fails.
     pub async fn record_container_copied_out(
         &self,
         actor_id: &str,
@@ -161,8 +165,21 @@ impl Store {
     ) -> Result<(), StoreError> {
         let entry = AuditEntry::new("", actor_id, AuditAction::ContainerCopiedOut, container_id)
             .with_detail(detail);
-        self.with_write_conn(async |scope| audit::record_entry(scope, &entry).await)
-            .await
+        self.transaction(async |scope| {
+            let org_key = scope.org_id().ok_or(StoreError::NoOrganization)?;
+            let mut sql = scope
+                .sql("SELECT allow_copy_out FROM organizations WHERE deleted_at IS NULL AND id = ");
+            sql.bind(scope.org()?);
+            sql.push_lock(scope.row_lock(LockRank::Organization, &org_key, RowLock::Share));
+            let Some(row) = scope.fetch_optional(sql).await? else {
+                return Err(StoreError::not_found("organization"));
+            };
+            if !row.bool(0)? {
+                return Err(StoreError::CopyOutDisabled);
+            }
+            audit::record_entry(scope, &entry).await
+        })
+        .await
     }
 
     /// One page of the members of the handle's organization, the oldest member first:
@@ -245,7 +262,8 @@ impl Store {
             // administers the instance, and who stops does not, or they would make
             // themselves, or anybody, its administrator again past this log. Of
             // another organization, a role is that organization's alone.
-            if the_instances && !users::follow_org_role(scope, held_instance, user_id, role).await?
+            if the_instances
+                && !users::follow_org_role(scope, held_instance, user_id, role, actor_id).await?
             {
                 return Ok(OrgRoleChange::LastAdmin);
             }
@@ -498,7 +516,7 @@ impl Store {
                 sql.bind(WorkspaceRole::Admin.as_str())
                     .push_bind(", via_org_admin = ", true)
                     .push_bind(", prior_role = ", prior.as_str())
-                    .push_bind(", prior_container_roles = ", held.as_str())
+                    .push_bind(", prior_container_roles = ", held)
                     .push_bind(" WHERE workspace_id = ", Id(workspace_id))
                     .push_bind(" AND user_id = ", Id(user_id));
                 scope.execute(sql).await?;
@@ -511,7 +529,7 @@ impl Store {
                     .push_bind(", ", Id(user_id))
                     .push_bind(", ", WorkspaceRole::Admin.as_str())
                     .push_bind(", ", true)
-                    .push_bind(", ", held.as_str())
+                    .push_bind(", ", held)
                     .push_bind(", ", Time(scope.now_millis()))
                     .push(")");
                 scope.execute(sql).await?;
@@ -660,8 +678,7 @@ pub(crate) async fn lock_organization<'c>(
 
 /// Holds the handle's organization's row to the end of the transaction, whether it is
 /// in use or not: the changes of who administers it, of its workspaces and of the
-/// boards they hold, are made one at a time. On SQLite a transaction that writes holds
-/// the whole database.
+/// boards they hold, are made one at a time.
 pub(crate) async fn hold_organization_row<'c>(
     scope: &mut Scope<'c>,
 ) -> Result<OrganizationHeld<'c>, StoreError> {
@@ -748,8 +765,9 @@ async fn another_admin(scope: &mut Scope<'_>, user_id: &str) -> Result<bool, Sto
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Joined {
     prior: Option<WorkspaceRole>,
-    /// Their roles on the workspace's boards then (`joinings::held_roles`).
-    held: String,
+    /// Their roles on the workspace's boards then (`joinings::held_roles`); `null` for
+    /// none kept.
+    held: serde_json::Value,
 }
 
 /// What the user is in the workspace and, if they joined it as the organization's
@@ -776,7 +794,7 @@ pub(crate) async fn membership(
             } else {
                 Some(role(&row, 2)?)
             },
-            held: row.text(3)?,
+            held: row.json(3, "workspace_members.prior_container_roles")?,
         })
     } else {
         None
@@ -852,7 +870,7 @@ async fn end_joinings(
             } else {
                 Some(role(row, 1)?)
             },
-            held: row.text(2)?,
+            held: row.json(2, "workspace_members.prior_container_roles")?,
         };
         end_joining(scope, &workspace_id, user_id, joined).await?;
         audit::record_entry(scope, &record(&workspace_id)).await?;
@@ -870,7 +888,7 @@ async fn end_joining(
     user_id: &str,
     joined: Joined,
 ) -> Result<(), StoreError> {
-    joinings::give_back_roles(scope, workspace_id, user_id, &joined.held).await?;
+    joinings::give_back_roles(scope, workspace_id, user_id, joined.held).await?;
     if joined.prior.is_none() || joined.prior == Some(WorkspaceRole::Guest) {
         crate::container_team_membership::remove_workspace_teams(scope, workspace_id, user_id)
             .await?;

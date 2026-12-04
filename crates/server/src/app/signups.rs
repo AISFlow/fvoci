@@ -12,15 +12,15 @@ use std::time::Instant;
 
 use fvoci_model::{ContainerKind, Registration, Session, User, new_id};
 use fvoci_store::{
-    Accepted, Confirmed, InvitedConfirmation, Proof, SIGNUP_LIFETIME_MILLIS, Signup, SignupStart,
-    Started, StoreError,
+    Accepted, Confirmed, InvitedConfirmation, NewOperatorAudit, Proof, SIGNUP_LIFETIME_MILLIS,
+    Signup, SignupLookup, SignupStart, Started, StoreError,
 };
 
 use super::auth::{PasswordHolder, account_error, incorrect_login};
 use super::language::Language;
 use super::mail::{Content, Letter, SecretLink, SecretPage};
 use super::{App, Device};
-use crate::auth::limiter::RetryAfter;
+use crate::auth::limiter::{LimitSubject, RetryAfter};
 use crate::auth::now_millis;
 use crate::auth::secret::{new_secret, token_digest};
 use crate::collab::AccessScope;
@@ -66,11 +66,12 @@ impl App {
         let replacing = self.replaced_by(browser);
         let replacing = replacing.as_deref();
         let user = self.new_account(request.account(), replacing).await?;
+        let skip_handle = request.account().skipped_handle();
         let now = now_millis();
         let marker = SignupMarker::new();
-        let signup = waiting(&user, request.language(), start, &marker, now);
+        let mut signup = waiting(&user, request.language(), start, &marker, now);
         self.store()
-            .create_signup(&signup, replacing, now)
+            .create_signup(&mut signup, replacing, now, skip_handle.as_deref())
             .await
             .map_err(account_error)?;
         tracing::info!(signup_id = %signup.id, "a registration waits for its address");
@@ -108,7 +109,7 @@ impl App {
     }
 
     /// Admits a request for a new confirmation link identically whether or not a
-    /// registration has the name or the address, and returns unstarted work: the HTTP
+    /// registration has the address, and returns unstarted work: the HTTP
     /// adapter releases it only after handing off its response. The registration's
     /// address is sent no more than an account's recovery messages
     /// (`mail_reset_per_account_hour`, the first link counted), and further requests are
@@ -118,22 +119,20 @@ impl App {
     ///
     /// # Errors
     ///
-    /// Returns 400 for a request that names neither a name nor an address, 404 where no
-    /// mail is sent, and 429 for too many requests from
-    /// `address`.
+    /// Returns 400 naming `email` for a request that names no address, 404 where no
+    /// mail is sent, and 429 for too many requests from `address`.
     pub fn prepare_signup_mail(
         &self,
-        username: &str,
         email: &str,
         language: &str,
         address: Option<IpAddr>,
     ) -> Result<impl Future<Output = ()> + Send + 'static + use<>, AppError> {
-        let (username, email) = (username.trim().to_owned(), email.trim().to_owned());
-        if username.is_empty() && email.is_empty() {
-            return Err(AppError::bad_request(
-                "the user name or the email address of the registration is required",
-            )
-            .with_field("email"));
+        let email = email.trim().to_owned();
+        if email.is_empty() {
+            return Err(
+                AppError::bad_request("the email address of the registration is required")
+                    .with_field("email"),
+            );
         }
         if !self.config().mail_enabled() {
             return Err(AppError::not_found("route"));
@@ -146,7 +145,7 @@ impl App {
         let app = self.clone();
         let requested = Language::written_in(language);
         Ok(async move {
-            match app.find_signup(&username, &email).await {
+            match app.find_signup(SignupLookup::Email(&email)).await {
                 Ok(Some(signup)) => app.mail_signup_link(&signup, requested).await,
                 Ok(None) => {}
                 Err(error) => tracing::warn!(%error, "a confirmation link was not resent"),
@@ -292,12 +291,12 @@ impl App {
                 return Err(password_required());
             }
             // The same turn of the address, now an attempt at the password of the
-            // registration's name, as a login's is.
+            // registration's address, as a login's is.
             let attempt = turn
-                .at_account(&signup.username, Instant::now())
+                .at_account(LimitSubject::Email(&signup.email), Instant::now())
                 .map_err(|RetryAfter(wait)| AppError::rate_limited(wait))?;
             let holder = PasswordHolder {
-                username: &signup.username,
+                limit_subject: LimitSubject::Email(&signup.email),
                 password_hash: &signup.password_hash,
                 locked: false,
             };
@@ -312,7 +311,7 @@ impl App {
         // Read again: checking a password takes a while, and a link that ended
         // meanwhile confirms nothing.
         let confirmed = self
-            .confirm(&signup, proof, device, now_millis())
+            .confirm(&signup, proof, device, now_millis(), None)
             .await?
             .ok_or_else(link_refused)?;
         let session_token = new_secret();
@@ -364,15 +363,60 @@ impl App {
     /// [`App::accept_invitation`] if its link lets nobody in any more (and the
     /// registration is removed), and as [`App::confirm_signup`] otherwise.
     pub async fn confirm_signup_by_operator(&self, username: &str) -> Result<String, AppError> {
+        self.confirm_signup_by_operator_with_audit(username, None)
+            .await
+    }
+
+    /// As [`App::confirm_signup_by_operator`], optionally committing `operator_audit`
+    /// (bound to the resulting `user_id`) in the same transaction.
+    ///
+    /// # Errors
+    ///
+    /// As [`App::confirm_signup_by_operator`].
+    pub(crate) async fn confirm_signup_by_operator_with_audit(
+        &self,
+        username: &str,
+        operator_audit: Option<&NewOperatorAudit<'_>>,
+    ) -> Result<String, AppError> {
         let proof = Proof::Operator(username);
         let now = now_millis();
         let gone = || AppError::not_found("registration");
         let signup = self.store().signup_of(proof, now).await?.ok_or_else(gone)?;
         let confirmed = self
-            .confirm(&signup, proof, &Device::default(), now)
+            .confirm(&signup, proof, &Device::default(), now, operator_audit)
             .await?
             .ok_or_else(gone)?;
         Ok(confirmed.user.id)
+    }
+
+    /// Confirms a pending registration bound directly to its exact `signup_id` inside the
+    /// consuming transaction, committing `operator_audit` (with `subject_user_id` bound
+    /// to the created account ID) atomically. Returns `Ok(None)` if no live pending signup
+    /// has `signup_id`.
+    ///
+    /// # Errors
+    ///
+    /// Returns invitation/account confirmation errors or a store error.
+    pub(crate) async fn confirm_signup_by_operator_id(
+        &self,
+        signup_id: &str,
+        now: i64,
+        operator_audit: &NewOperatorAudit<'_>,
+    ) -> Result<Option<String>, AppError> {
+        let proof = Proof::OperatorSignupId(signup_id);
+        let Some(signup) = self.store().signup_of(proof, now).await? else {
+            return Ok(None);
+        };
+        let confirmed = self
+            .confirm(
+                &signup,
+                proof,
+                &Device::default(),
+                now,
+                Some(operator_audit),
+            )
+            .await?;
+        Ok(confirmed.map(|c| c.user.id))
     }
 
     /// Confirms `signup`, which `proof` names at `now`: starts its organization, or
@@ -383,12 +427,19 @@ impl App {
         proof: Proof<'_>,
         device: &Device,
         now: i64,
+        operator_audit: Option<&NewOperatorAudit<'_>>,
     ) -> Result<Option<Confirmed>, AppError> {
         let confirmed = match &signup.start {
-            SignupStart::Organization(_) => self.confirm_founding(signup, proof, now).await?,
-            SignupStart::Alone => self.confirm_alone(signup, proof, now).await?,
+            SignupStart::Organization(_) => {
+                self.confirm_founding(signup, proof, now, operator_audit)
+                    .await?
+            }
+            SignupStart::Alone => {
+                self.confirm_alone(signup, proof, now, operator_audit)
+                    .await?
+            }
             SignupStart::Invitation { id, org_id } => {
-                self.confirm_invited(signup, proof, (id, org_id), now)
+                self.confirm_invited(signup, proof, (id, org_id), now, operator_audit)
                     .await?
             }
         };
@@ -470,6 +521,7 @@ impl App {
         signup: &Signup,
         proof: Proof<'_>,
         now: i64,
+        operator_audit: Option<&NewOperatorAudit<'_>>,
     ) -> Result<Option<Confirmed>, AppError> {
         let store = self.store();
         let one_organization = !self.settings().takes_several_organizations();
@@ -479,7 +531,7 @@ impl App {
             fvoci_store::FoundingPolicy::FirstOrNew
         };
         let confirmed = store
-            .confirm_signup_with_policy(signup, proof, policy, now)
+            .confirm_signup_with_policy_and_audit(signup, proof, policy, now, operator_audit)
             .await;
         if matches!(confirmed, Err(StoreError::NotFirstUser)) && one_organization {
             // Nobody else gets in without an invitation now: the registration is of
@@ -517,6 +569,7 @@ impl App {
         signup: &Signup,
         proof: Proof<'_>,
         now: i64,
+        operator_audit: Option<&NewOperatorAudit<'_>>,
     ) -> Result<Option<Confirmed>, AppError> {
         let store = self.store();
         if !self.settings().takes_several_organizations() {
@@ -526,7 +579,7 @@ impl App {
             return Err(AppError::invitation_required());
         }
         store
-            .confirm_signup_alone(signup, proof, now)
+            .confirm_signup_alone_with_audit(signup, proof, now, operator_audit)
             .await
             .map_err(account_error)
     }
@@ -544,6 +597,7 @@ impl App {
         proof: Proof<'_>,
         (link_id, org_id): (&str, &str),
         now: i64,
+        operator_audit: Option<&NewOperatorAudit<'_>>,
     ) -> Result<Option<Confirmed>, AppError> {
         let Some(app) = self.enter_org_for_sign_in(org_id) else {
             return Err(AppError::internal(
@@ -557,7 +611,7 @@ impl App {
                 .map(|(invitation, maker)| maker.inviter(&invitation.created_by));
             let outcome = app
                 .store()
-                .confirm_invited_signup(signup, proof, inviter, now)
+                .confirm_invited_signup_with_audit(signup, proof, inviter, now, operator_audit)
                 .await
                 .map_err(account_error)?;
             match outcome {
@@ -706,5 +760,12 @@ fn waiting(
         browser_hash: token_digest(marker.secret()),
         created_at: now,
         expires_at: now.saturating_add(SIGNUP_LIFETIME_MILLIS),
+        terms_version: user.terms_version.clone(),
+        privacy_version: user.privacy_version.clone(),
+        consented_at: user
+            .age_confirmed_at
+            .or(user.terms_accepted_at)
+            .or(user.privacy_accepted_at),
+        age_confirmed: user.age_confirmed_at.is_some(),
     }
 }

@@ -9,6 +9,7 @@ use fvoci_model::{AuditAction, OrgKind};
 use crate::audit::{self, AuditActor, AuditEntry};
 use crate::db::{Id, Scope};
 use crate::error::StoreError;
+use crate::operator_compliance::{self, NewOperatorAudit};
 use crate::sessions::PasswordSet;
 use crate::{Store, directory, password_reset, users};
 
@@ -29,6 +30,26 @@ impl Store {
         username: &str,
         password_hash: &str,
     ) -> Result<PasswordSet, StoreError> {
+        self.reset_user_password_with_audit(username, password_hash, None)
+            .await
+    }
+
+    /// As [`Store::reset_user_password`], optionally committing `operator_audit` (with
+    /// `subject_user_id` bound to the affected user ID) in the same transaction.
+    ///
+    /// # Errors
+    ///
+    /// As [`Store::reset_user_password`].
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "operator reset records per user org"
+    )]
+    pub async fn reset_user_password_with_audit(
+        &self,
+        username: &str,
+        password_hash: &str,
+        operator_audit: Option<&NewOperatorAudit<'_>>,
+    ) -> Result<PasswordSet, StoreError> {
         self.system()
             .transaction(async |scope| {
                 let set = users::reset_password(scope, username, password_hash).await?;
@@ -38,6 +59,11 @@ impl Store {
                 }
                 record_in_organizations_of(scope, user_id, AuditAction::PasswordSetByOperator)
                     .await?;
+                if let Some(audit) = operator_audit {
+                    let mut entry = audit.clone();
+                    entry.subject_user_id = Some(user_id.as_str());
+                    operator_compliance::record_operator_audit_in_tx(scope, &entry).await?;
+                }
                 Ok(set)
             })
             .await
@@ -60,6 +86,24 @@ impl Store {
         digest: &str,
         now: i64,
     ) -> Result<bool, StoreError> {
+        self.create_password_reset_by_operator_with_audit(user_id, digest, now, None)
+            .await
+    }
+
+    /// As [`Store::create_password_reset_by_operator`], optionally committing
+    /// `operator_audit` in the same transaction when a reset credential is stored.
+    ///
+    /// # Errors
+    ///
+    /// As [`Store::create_password_reset_by_operator`].
+    #[expect(clippy::disallowed_methods, reason = "password reset spans user orgs")]
+    pub async fn create_password_reset_by_operator_with_audit(
+        &self,
+        user_id: &str,
+        digest: &str,
+        now: i64,
+        operator_audit: Option<&NewOperatorAudit<'_>>,
+    ) -> Result<bool, StoreError> {
         // As create_password_reset: expired credentials go first, in their own
         // statement, before the user's row is taken.
         self.with_write_conn(async |scope| {
@@ -74,6 +118,9 @@ impl Store {
                 }
                 record_in_organizations_of(scope, user_id, AuditAction::PasswordResetLinkMade)
                     .await?;
+                if let Some(entry) = operator_audit {
+                    operator_compliance::record_operator_audit_in_tx(scope, entry).await?;
+                }
                 Ok(true)
             })
             .await

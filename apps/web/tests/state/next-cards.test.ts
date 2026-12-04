@@ -8,7 +8,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { cardProperty, cardRecurredTo, cardRecurrence } from '$lib/logic/wire.ts';
-import { nextCardNotices, setCardsProperty } from '$lib/state/index.ts';
+import { isBackendError, nextCardNotices, setCardsProperty } from '$lib/state/index.ts';
 
 import { settle, setup, STATUS } from './support.ts';
 
@@ -188,5 +188,144 @@ describe('the next card of a card that repeats, on a board', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+const monthly = { every: 1, unit: 'month', anchor: 'due', mode: 'advance_due' } as const;
+
+/** The small board as `chores` makes it, with a card due the 31st of January that advances itself monthly. */
+async function closing() {
+  const made = await chores();
+  const card = await made.board.createCard({
+    title: 'Close',
+    properties: { [STATUS]: 'todo', [DUE]: { from: '2099-01-31' } },
+    recurrence: monthly,
+  });
+  if (!card) throw new Error('the card was not made');
+  const due = () => {
+    const shown = made.board.card(card.id);
+    return shown && cardProperty(shown, DUE);
+  };
+  return { ...made, closing: card, due };
+}
+
+describe('a card that advances its own due date, on a board', () => {
+  it('is completed as it was read, given its due date back by the undo, and by the redo the date it was advanced to', async () => {
+    const { backend, board, closing: card, due, workspace } = await closing();
+    const sent: (number | undefined)[] = [];
+    const patching = backend.patchCard.bind(backend);
+    backend.patchCard = async (...args) => {
+      sent.push(args[2].readAt);
+      return patching(...args);
+    };
+    await board.setCardProperty(card.id, STATUS, 'done');
+    expect(due()).toEqual({ from: '2099-02-28' });
+    const read = board.card(card.id)?.updatedAt;
+    await board.setCardProperty(card.id, STATUS, 'done');
+    expect(due()).toEqual({ from: '2099-03-31' });
+    expect(sent).toEqual([card.updatedAt, read]);
+
+    await workspace.undoLast();
+    const undone = board.card(card.id);
+    expect(due()).toEqual({ from: '2099-02-28' });
+    expect(undone && cardProperty(undone, STATUS)).toBe('todo');
+    expect(undone && cardRecurrence(undone)).toEqual({ ...monthly, from: '2099-01-31' });
+
+    await workspace.redoLast();
+    expect(due()).toEqual({ from: '2099-03-31' });
+    const redone = board.card(card.id);
+    expect(redone && cardProperty(redone, STATUS)).toBe('todo');
+    expect(redone && cardRecurrence(redone)).toEqual({ ...monthly, from: '2099-01-31' });
+    // As the redo left it, sent as it was read then.
+    expect(sent.at(-1)).toBe(undone?.updatedAt);
+  });
+
+  it('is refused for a second completion of an occurrence read before the first', async () => {
+    const { backend, board, closing: card } = await closing();
+    await backend.patchCard(board.boardId, card.id, {
+      updatedProperties: { [STATUS]: 'done' },
+      readAt: card.updatedAt,
+    });
+    const refused = await backend
+      .patchCard(board.boardId, card.id, {
+        updatedProperties: { [STATUS]: 'done' },
+        readAt: card.updatedAt,
+      })
+      .catch((error: unknown) => error);
+    expect(isBackendError(refused) && refused.status).toBe(409);
+    const read = await backend.card(board.boardId, card.id);
+    expect(cardProperty(read, DUE)).toEqual({ from: '2099-02-28' });
+  });
+
+  it('is dropped into the column of done as it was read, and given its due date back by the undo', async () => {
+    const { backend, board, closing: card, due, workspace } = await closing();
+    const sent: (Readonly<Record<string, number>> | undefined)[] = [];
+    const moving = backend.moveViewCards.bind(backend);
+    backend.moveViewCards = async (...args) => {
+      sent.push(args[2].readAt);
+      return moving(...args);
+    };
+    const view = board.orderedViews[0];
+    if (!view) throw new Error('no view');
+    await board.dropCards({ viewId: view.id, cardIds: [card.id], optionId: 'done', index: 0 });
+    expect(due()).toEqual({ from: '2099-02-28' });
+    expect(sent).toEqual([{ [card.id]: card.updatedAt }]);
+    await workspace.undoLast();
+    expect(due()).toEqual({ from: '2099-01-31' });
+    const undone = board.card(card.id);
+    await workspace.redoLast();
+    expect(due()).toEqual({ from: '2099-02-28' });
+    expect(sent.at(-1)).toEqual({ [card.id]: undone?.updatedAt });
+  });
+
+  it('is completed with several cards as it was read, and given its due date back by the undo', async () => {
+    const { backend, board, closing: card, due, workspace } = await closing();
+    const sent: (Readonly<Record<string, number>> | undefined)[] = [];
+    const patching = backend.batchPatchCards.bind(backend);
+    backend.batchPatchCards = async (...args) => {
+      sent.push(args[2].readAt);
+      return patching(...args);
+    };
+    await board.setCardProperty(card.id, STATUS, 'done');
+    const read = board.card(card.id)?.updatedAt;
+    await setCardsProperty(board, [card.id], STATUS, 'done');
+    expect(due()).toEqual({ from: '2099-03-31' });
+    expect(sent).toEqual([{ [card.id]: read }]);
+    await workspace.undoLast();
+    expect(due()).toEqual({ from: '2099-02-28' });
+    const undone = board.card(card.id);
+    expect(undone && cardRecurrence(undone)).toEqual({ ...monthly, from: '2099-01-31' });
+    await workspace.redoLast();
+    expect(due()).toEqual({ from: '2099-03-31' });
+    expect(sent.at(-1)).toEqual({ [card.id]: undone?.updatedAt });
+  });
+
+  it('is completed once by two values set on several cards one after the other, the first under way', async () => {
+    const { board, closing: card, due } = await closing();
+    const first = setCardsProperty(board, [card.id], STATUS, 'done');
+    const second = setCardsProperty(board, [card.id], STATUS, 'done');
+    await Promise.all([first, second]);
+    expect(due()).toEqual({ from: '2099-02-28' });
+  });
+
+  it('is refused a second completion of an occurrence read before the first, in a batch or a move', async () => {
+    const { backend, board, closing: card } = await closing();
+    const view = board.orderedViews[0];
+    if (!view) throw new Error('no view');
+    const readAt = { [card.id]: card.updatedAt };
+    const done = { updatedProperties: { [STATUS]: 'done' }, readAt };
+    await backend.batchPatchCards(board.boardId, [card.id], done);
+    const refused = (sending: Promise<unknown>) =>
+      sending.then(
+        () => 200,
+        (error: unknown) => (isBackendError(error) ? error.status : error),
+      );
+    expect(await refused(backend.batchPatchCards(board.boardId, [card.id], done))).toBe(409);
+    const move = { cardIds: [card.id], groupPropertyId: STATUS, groupValue: 'done', readAt };
+    expect(await refused(backend.moveViewCards(board.boardId, view.id, move))).toBe(409);
+    const elsewhere = { ...done, readAt: { other: card.updatedAt } };
+    expect(await refused(backend.batchPatchCards(board.boardId, [card.id], elsewhere))).toBe(400);
+    const read = await backend.card(board.boardId, card.id);
+    expect(cardProperty(read, DUE)).toEqual({ from: '2099-02-28' });
   });
 });

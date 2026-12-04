@@ -326,7 +326,6 @@ test.describe('what the table shows', () => {
       const rowTitle = [...element.querySelectorAll('[data-kind="title"]')]
         .map((cell) => cell.getBoundingClientRect())
         .find((rect) => rect.top > box.top + 100);
-      const shadow = element.querySelector('[data-kind="title"]');
       return {
         left: box.left,
         top: box.top,
@@ -336,7 +335,6 @@ test.describe('what the table shows', () => {
         summary: of('[data-sticky="bottom"]'),
         summaryTitle: of('[data-sticky="bottom"] [data-pinned]'),
         rowTitle,
-        shadow: shadow ? getComputedStyle(shadow, '::after').opacity : '',
       };
     });
     // x = 0 of the table, wherever the shell puts the table on the page.
@@ -345,12 +343,18 @@ test.describe('what the table shows', () => {
     expect(places.summaryTitle?.left).toBeCloseTo(places.left, 0);
     expect(places.heading?.top).toBeCloseTo(places.top, 0);
     expect(places.summary?.bottom).toBeCloseTo(places.bottom, 0);
+    // Poll a visible title cell inside the scrollport: the first row is scrolled
+    // above the fold and skipped by `content-visibility: auto`, which stalls its
+    // `::after` opacity transition mid-flight in WebKit.
     await expect
       .poll(() =>
-        table(page)
-          .locator('[data-kind="title"]')
-          .first()
-          .evaluate((cell) => getComputedStyle(cell, '::after').opacity),
+        table(page).evaluate((element) => {
+          const box = element.getBoundingClientRect();
+          const visibleTitle = [...element.querySelectorAll('[data-kind="title"]')].find(
+            (cell) => cell.getBoundingClientRect().top > box.top + 100,
+          );
+          return visibleTitle ? getComputedStyle(visibleTitle, '::after').opacity : '';
+        }),
       )
       .toBe('1');
 

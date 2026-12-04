@@ -21,7 +21,7 @@ use serde_json::Value;
 use crate::block_derived::{self, Refreshing};
 use crate::blocks::{self, Paging};
 use crate::body_versions::BodyWrite;
-use crate::db::{Dialect, Id, Param, RowLock, Scope, Sql};
+use crate::db::{Id, Param, RowLock, Scope, Sql};
 use crate::notification_noting::Telling;
 use crate::trash::{
     self, block_from_json, block_not_in_trash, from_json, take_blocks_out_of_trash,
@@ -519,16 +519,11 @@ fn corrupt(column: &'static str, value: impl fmt::Debug, error: impl fmt::Displa
 /// holds in their order, each less its place in that order. That is the same number for
 /// the days of one run, which is how they are put together.
 fn runs_of(scope: &Scope<'_>, diary_id: &str) -> Sql {
-    let day_number = match scope.dialect() {
-        Dialect::Sqlite => "CAST(julianday(day) AS INTEGER)",
-        Dialect::Postgres => "day::date",
-    };
-    let mut sql = scope.sql([
-        "SELECT MIN(day), MAX(day), CAST(COUNT(*) AS BIGINT) FROM (SELECT day, ",
-        day_number,
-        " - CAST(ROW_NUMBER() OVER (ORDER BY day) AS INTEGER) AS run \
+    let mut sql = scope.sql(
+        "SELECT MIN(day), MAX(day), CAST(COUNT(*) AS BIGINT) FROM (SELECT day, \
+         day::date - CAST(ROW_NUMBER() OVER (ORDER BY day) AS INTEGER) AS run \
          FROM diary_days WHERE container_id = ",
-    ]);
+    );
     sql.bind(Id(diary_id))
         .push(") AS written GROUP BY run ORDER BY MIN(day)");
     sql
@@ -560,12 +555,8 @@ impl Store {
                 runs_of(scope, diary_id),
             ];
             for (plan, query) in plans.iter_mut().zip(queries) {
-                let line = match scope.dialect() {
-                    Dialect::Sqlite => 3,
-                    Dialect::Postgres => 0,
-                };
                 for row in &scope.fetch_all(query.explained()).await? {
-                    plan.push(row.text(line)?);
+                    plan.push(row.text(0)?);
                 }
             }
             Ok(plans)

@@ -94,6 +94,16 @@ struct UpdateContainerMessage<'a> {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+struct TripChangedMessage<'a> {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    workspace_id: &'a str,
+    container_id: &'a str,
+    area: &'a str,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct UpdateMemberMessage<'a> {
     #[serde(rename = "type")]
     kind: &'static str,
@@ -234,6 +244,7 @@ macro_rules! outgoing {
 
 outgoing!(
     UpdateContainerMessage,
+    TripChangedMessage,
     UpdateMemberMessage,
     RemoveMemberMessage,
     UpdateUserMessage,

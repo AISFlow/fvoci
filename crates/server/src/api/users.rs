@@ -4,8 +4,9 @@ use axum::body::Bytes;
 use axum::extract::{Extension, Path, State};
 use fvoci_model::InstanceRole;
 use fvoci_model::{
-    ClientStatePatch, ContainerMember, LinkedIdentity, Me, PersonNameChange, Problem,
-    UnlinkRequest, User, UserOrganization, UserSettings, UserSettingsPatch,
+    ClientStatePatch, ContainerMember, LinkedIdentity, Me, PersonNameChange, PersonalDataPackage,
+    Problem, ReconsentRequest, UnlinkRequest, User, UserOrganization, UserSettings,
+    UserSettingsPatch,
 };
 use serde::Deserialize;
 use utoipa_axum::router::OpenApiRouter;
@@ -17,8 +18,8 @@ use super::contract::tag;
 
 use super::auth::address_of;
 use super::{
-    ApiResult, RequiredSession, decode_json, decode_object, json_object, json_response, no_content,
-    require_admin,
+    ApiResult, RequiredSession, RightsSession, decode_json, decode_object, json_object,
+    json_response, no_content, require_admin,
 };
 use crate::app::App;
 use crate::client_address::ClientAddress;
@@ -27,6 +28,8 @@ use crate::error::AppError;
 pub(super) fn routes() -> OpenApiRouter<App> {
     OpenApiRouter::new()
         .routes(routes!(handle_get_me, handle_patch_me))
+        .routes(routes!(handle_reconsent))
+        .routes(routes!(handle_get_my_personal_data))
         .routes(routes!(handle_get_my_memberships))
         .routes(routes!(handle_get_my_organizations))
         .routes(routes!(handle_get_client_state, handle_patch_client_state))
@@ -65,17 +68,60 @@ fn user_not_found(error: AppError) -> AppError {
     tag = tag::USERS,
     responses((status = 200, description = "The user.", body = Me)),
 )]
-async fn handle_get_me(
-    State(app): State<App>,
-    RequiredSession(session): RequiredSession,
-) -> ApiResult {
+async fn handle_get_me(State(app): State<App>, RightsSession(session): RightsSession) -> ApiResult {
     let me = app.me(&session.user_id).await.map_err(user_not_found)?;
     Ok(json_response(&me))
 }
 
+/// Record re-consent to active policies
+///
+/// Records agreement to the currently active terms of service and privacy policy versions
+/// (and 14+ age confirmation) in `users` and `user_consent_log`. Remains accessible while
+/// the account's processing is suspended (`processing_suspended`).
+#[utoipa::path(
+    post,
+    path = "/users/me/consent",
+    operation_id = "reconsent",
+    tag = tag::USERS,
+    request_body = ReconsentRequest,
+    responses((status = 200, description = "The updated user account.", body = Me)),
+)]
+async fn handle_reconsent(
+    State(app): State<App>,
+    RightsSession(session): RightsSession,
+    body: Bytes,
+) -> ApiResult {
+    let request: ReconsentRequest = decode_object(&body)?;
+    let me = app.record_reconsent(&session.user_id, &request).await?;
+    Ok(json_response(&me))
+}
+
+/// Export own personal data package
+///
+/// Returns the caller's PIPA Article 35 personal data disclosure and portability package
+/// (account profile, email verification state, linked OIDC identities, active session
+/// metadata without token hashes, personal API token metadata without hashes, consent
+/// history, and shared organization/workspace memberships). Remains accessible while the
+/// account's processing is suspended (`processing_suspended`).
+#[utoipa::path(
+    get,
+    path = "/users/me/personal-data",
+    operation_id = "getMyPersonalData",
+    tag = tag::USERS,
+    responses((status = 200, description = "The caller's personal data package.", body = PersonalDataPackage)),
+)]
+async fn handle_get_my_personal_data(
+    State(app): State<App>,
+    RightsSession(session): RightsSession,
+) -> ApiResult {
+    let package = app.my_personal_data(&session.user_id).await?;
+    Ok(json_response(&package))
+}
+
 /// Change the user's account
 ///
-/// Changes what the body names of the user of the session's name: its parts
+/// Changes what the body names of the user of the session: its handle (`username`),
+/// which others @mention it by, and its name: the parts of its name
 /// (`firstName`, `lastName`, `latinFirstName`, `latinLastName`), the name they wrote to
 /// be shown by (`customName`), which of them they are shown by (`nameShown`), the title
 /// and the credentials. White space around a part is dropped, and empty or `null` is
@@ -85,9 +131,14 @@ async fn handle_get_me(
 /// U+2800, U+3164, U+FEFF, U+FFA0, U+FFF9–U+FFFB). `title` is a
 /// code of its list or `null`; `credentials` at most three codes of their list, each
 /// once, in the order they are written, or `null` for none. `displayName` follows: the
-/// server makes it from these (`contracts/name-vectors.json`). A member that is no such
-/// thing, or a value that breaks these rules, is refused (400 naming it) and changes
-/// nothing. Answers the user as `getMe` does.
+/// server makes it from these (`contracts/name-vectors.json`). The handle is a string
+/// without the white space around it, not blank, of at most 64 characters, without `@`,
+/// control characters and characters that show nothing, break a line or turn the text
+/// around; it is the account's in any letter case, and one that another account
+/// (deleted or not) or a registration that waits has is 409 with the reason
+/// `username_taken`, naming `username`. A member that is no such thing, or a value that
+/// breaks these rules, is refused (400 naming it) and changes nothing; all of the
+/// change is made, or none. Answers the user as `getMe` does.
 #[utoipa::path(
     patch,
     path = "/users/me",
@@ -101,12 +152,28 @@ async fn handle_patch_me(
     RequiredSession(session): RequiredSession,
     body: Bytes,
 ) -> ApiResult {
-    let members = json_object(decode_json(&body)?)?;
-    let change = PersonNameChange::from_members(&members)?;
-    let mut user = if change.is_empty() {
+    let mut members = json_object(decode_json(&body)?)?;
+    let handle = members
+        .remove("username")
+        .map(|value| fvoci_model::handle_member(&value))
+        .transpose();
+    let (handle, change) = match (handle, PersonNameChange::from_members(&members)) {
+        (Ok(handle), Ok(change)) => (handle, change),
+        (handle, change) => {
+            // Told in the order of the members' names, as the name's own are.
+            let mut each: Vec<fvoci_model::Refusal> = change.err().into_iter().flatten().collect();
+            each.extend(handle.err().map(Into::into));
+            each.sort_by(|one, other| one.pointer.cmp(&other.pointer));
+            let mut refused = fvoci_model::Refusals::new();
+            refused.extend(each);
+            return Err(refused.into());
+        }
+    };
+    let mut user = if change.is_empty() && handle.is_none() {
         app.user(&session.user_id).await?
     } else {
-        app.change_person_name(&session.user_id, &change).await?
+        app.change_account(&session.user_id, handle.as_deref(), &change)
+            .await?
     };
     crate::app::sanitize(&mut user);
     Ok(json_response(&user))
@@ -251,6 +318,7 @@ async fn handle_set_user_admin(
     State(app): State<App>,
     RequiredSession(session): RequiredSession,
     Path(user_id): Path<String>,
+    client: Option<Extension<ClientAddress>>,
     body: Bytes,
 ) -> ApiResult {
     // Who administers the instance administers its own organization too.
@@ -267,7 +335,9 @@ async fn handle_set_user_admin(
         }
     };
 
-    let mut user = app.set_user_admin(&user_id, role, &session.user_id).await?;
+    let mut user = app
+        .set_user_admin_with_ip(&user_id, role, &session.user_id, address_of(client))
+        .await?;
     if user.id == session.user_id {
         crate::app::sanitize(&mut user);
     } else {

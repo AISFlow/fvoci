@@ -18,6 +18,11 @@ pub struct FileRecord {
     pub stored_name: String,
     /// Creation time in milliseconds since the Unix epoch.
     pub created_at: i64,
+    /// When the current version was written, in milliseconds since the Unix epoch;
+    /// `None` while still on the initial upload (effective `Last-Modified` is `created_at`).
+    /// Never sent to clients in this record.
+    #[serde(skip)]
+    pub updated_at: Option<i64>,
     /// Where the file lives in the file storage. Never sent to clients.
     #[serde(skip)]
     pub path: String,
@@ -35,6 +40,19 @@ pub struct FileRecord {
     /// clients in this record; the file's first version names them.
     #[serde(skip)]
     pub created_by: String,
+    /// Extracted searchable plain text of the file's current version; empty when none.
+    /// Never sent to clients in this record.
+    #[serde(skip)]
+    pub search_text: String,
+    /// Whether text extraction completed for the file's current version (distinguishing a
+    /// confirmed empty/encrypted/unsupported file from an unextracted legacy record).
+    /// Never sent to clients in this record.
+    #[serde(skip)]
+    pub search_text_extracted: bool,
+    /// Whether text extraction or storage byte caps truncated `search_text`.
+    /// Never sent to clients in this record.
+    #[serde(skip)]
+    pub search_text_truncated: bool,
 }
 
 /// A file of a board or a wiki as a list of them gives it.
@@ -74,12 +92,16 @@ impl Default for FileRecord {
             container_id: String::new(),
             stored_name: String::new(),
             created_at: 0,
+            updated_at: None,
             path: String::new(),
             name: String::new(),
             extension: String::new(),
             size: 0,
             version: 1,
             created_by: String::new(),
+            search_text: String::new(),
+            search_text_extracted: false,
+            search_text_truncated: false,
         }
     }
 }
@@ -180,12 +202,16 @@ mod tests {
             container_id: "board".to_owned(),
             stored_name: "random.png".to_owned(),
             created_at: 1,
+            updated_at: Some(2),
             path: "org/board/random".to_owned(),
             name: "picture.png".to_owned(),
             extension: ".png".to_owned(),
             size: 4,
             version: 3,
             created_by: "somebody".to_owned(),
+            search_text: "secret extracted text".to_owned(),
+            search_text_extracted: true,
+            search_text_truncated: true,
         };
         let encoded = serde_json::to_value(&record).expect("a file record serializes");
         assert_eq!(

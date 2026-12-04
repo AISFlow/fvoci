@@ -134,7 +134,7 @@ pub struct UserWorkspace {
 pub struct WorkspaceMember {
     /// The identifier of the user.
     pub user_id: String,
-    /// The user's login name.
+    /// The user's handle.
     pub username: String,
     /// The name the user is shown by; empty if they have none.
     pub display_name: String,

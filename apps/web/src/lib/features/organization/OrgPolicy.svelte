@@ -62,7 +62,7 @@
       <Input
         id="{uid}-name"
         bind:value={name}
-        maxlength={100}
+        maxlength={64}
         autocomplete="off"
         disabled={admin.busy}
         class="text-base md:text-sm roomy:h-touch"

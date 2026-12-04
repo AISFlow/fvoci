@@ -616,6 +616,11 @@ fn free_port() -> Result<u16> {
 
 /// Writes `text` to a file only its owner can read.
 fn write_private(path: &Path, text: &str) -> Result<()> {
+    write_private_bytes(path, text.as_bytes())
+}
+
+/// Writes `bytes` to a file only its owner can read.
+fn write_private_bytes(path: &Path, bytes: &[u8]) -> Result<()> {
     use std::io::Write as _;
     use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
 
@@ -629,7 +634,7 @@ fn write_private(path: &Path, text: &str) -> Result<()> {
     // `mode` only takes effect when creating a new file; tighten an existing file too.
     file.set_permissions(fs::Permissions::from_mode(0o600))
         .with_context(|| format!("setting permissions on {}", path.display()))?;
-    file.write_all(text.as_bytes())
+    file.write_all(bytes)
         .with_context(|| format!("writing {}", path.display()))
 }
 

@@ -14,6 +14,7 @@
   import { m } from '$lib/i18n/paraglide/messages.js';
   import type { PagePlace, TreeRules } from '$lib/logic/page-moves.ts';
   import { withDescendants } from '$lib/logic/page-tree.ts';
+  import { forTrashDays } from '$lib/logic/trash-days.ts';
   import type { CourseLooks, CourseStore, CourseUnit, Trash, Workspace } from '$lib/state/index.ts';
 
   import type { Router } from './router.svelte.ts';
@@ -62,6 +63,8 @@
 
   const below = $derived(deleting ? withDescendants(store.units, deleting.id).size - 1 : 0);
   const isChapter = $derived(deleting?.kind === 'chapter');
+  /** How long what is deleted stays in the trash, which the questions say. */
+  const days = $derived(workspace.trashRetentionDays);
   const delTitle = $derived(
     deleting?.title || (isChapter ? m.course_chapter_untitled() : m.course_unit_untitled()),
   );
@@ -106,9 +109,16 @@
   title={isChapter ? m.course_delete_chapter_title() : m.course_delete_unit_title()}
   description={isChapter
     ? below > 0
-      ? m.course_delete_chapter_below({ title: delTitle, count: below })
-      : m.course_delete_chapter_alone({ title: delTitle })
-    : m.course_delete_unit_info({ title: delTitle })}
+      ? forTrashDays(days, m.course_delete_chapter_below_one, m.course_delete_chapter_below, {
+          title: delTitle,
+          count: below,
+        })
+      : forTrashDays(days, m.course_delete_chapter_alone_one, m.course_delete_chapter_alone, {
+          title: delTitle,
+        })
+    : forTrashDays(days, m.course_delete_unit_info_one, m.course_delete_unit_info, {
+        title: delTitle,
+      })}
   confirmLabel={m.shared_delete()}
   destructive
   onConfirm={() => {
@@ -162,7 +172,7 @@
 <ConfirmDialog
   bind:open={deleteCourseOpen}
   title={m.shell_delete_course_title()}
-  description={m.shell_delete_course_info({
+  description={forTrashDays(days, m.shell_delete_course_info_one, m.shell_delete_course_info, {
     title: store.course?.title || m.course_untitled(),
   })}
   confirmLabel={m['DeleteBoardDialog.confirm-delete']()}

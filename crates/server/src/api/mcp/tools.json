@@ -51,13 +51,13 @@
         "readOnlyHint": true,
         "title": "Find people"
       },
-      "description": "Up to ten people of the workspace whose login name or name holds q, as the caller sees them (no email): the ids to give a card's people property or mention in Markdown as @[name](fvoci-user://<id>).",
+      "description": "Up to ten people of the workspace whose handle or name holds q, as the caller sees them (no email): the ids to give a card's people property or mention in Markdown as @[name](fvoci-user://<id>).",
       "inputSchema": {
         "additionalProperties": false,
         "description": "People to find in a workspace.",
         "properties": {
           "q": {
-            "description": "Text their login name or name holds, in any case; left out, the ten oldest\naccounts.",
+            "description": "Text their handle or name holds, in any case; left out, the ten oldest\naccounts.",
             "type": [
               "string",
               "null"
@@ -481,6 +481,42 @@
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": true,
+        "title": "Read extracted file text"
+      },
+      "description": "Read the original filename and extracted searchable text (up to 32 KiB, cut at a UTF-8 character boundary) of an attachment in a readable board, wiki or course, by containerId and fileId from list_files or get_item.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "An uploaded file whose extracted text to read.",
+        "properties": {
+          "containerId": {
+            "description": "The board, wiki or course the file belongs to.",
+            "type": "string"
+          },
+          "fileId": {
+            "description": "The file's stored identifier (`fileId` from `list_files` or `get_item`, as in\n`fvoci-file://<fileId>`).",
+            "type": "string"
+          },
+          "workspaceId": {
+            "description": "The workspace, as `list_workspaces` names it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "containerId",
+          "fileId"
+        ],
+        "type": "object"
+      },
+      "name": "get_file_text",
+      "title": "Read extracted file text"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
         "title": "Today"
       },
       "description": "The caller's day in the workspace: their cards due or overdue, units scheduled, reviews due and meetings coming.",
@@ -500,6 +536,156 @@
       },
       "name": "get_today",
       "title": "Today"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "List time entries"
+      },
+      "description": "One page of the caller's own work and study time entries in the workspace, newest first, with aggregate duration totals (summary), optionally filtered by time window (from, to), activity kind, containerId or blockId.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "Personal time entries of a workspace to list.",
+        "properties": {
+          "blockId": {
+            "description": "Only entries linked to this card or unit.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "containerId": {
+            "description": "Only entries linked to this board or course.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "from": {
+            "description": "Inclusive start of the window, in milliseconds since the Unix epoch.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "kind": {
+            "description": "Only entries of this activity kind (`lecture`, `study`, `work`, `other`).",
+            "oneOf": [
+              {
+                "description": "What kind of activity a time entry records.",
+                "enum": [
+                  "lecture",
+                  "study",
+                  "work",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "page": {
+            "description": "The page, from 1.",
+            "format": "int32",
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "perPage": {
+            "description": "How many entries a page has, from 1 to 1000; 50 if left out.",
+            "format": "int32",
+            "maximum": 1000,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "to": {
+            "description": "Inclusive end of the window, in milliseconds since the Unix epoch (`>= from`).",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "workspaceId": {
+            "description": "The workspace, as `list_workspaces` names it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "type": "object"
+      },
+      "name": "list_time_entries",
+      "title": "List time entries"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "List unit reviews"
+      },
+      "description": "The caller's own spaced-repetition reviews for a course (optionally filtered by unitId and status: all, pending or completed; empty for an unjoined open course), or, when courseId is left out, pending reviews due today or overdue across every enrolled course of the workspace.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "Personal spaced-repetition reviews to list for one course, or due today across the\nworkspace.",
+        "properties": {
+          "courseId": {
+            "description": "The course whose reviews to list. Left out, returns the caller's pending reviews due\ntoday or overdue across every enrolled course of the workspace.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "description": "Filter by completion state (`all`, `pending`, `completed`); `all` if left out. Sent\nonly with `courseId`.",
+            "oneOf": [
+              {
+                "description": "Completion state filter for personal course reviews.",
+                "enum": [
+                  "all",
+                  "pending",
+                  "completed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unitId": {
+            "description": "Only reviews of this unit of `courseId`; sent only with `courseId`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "workspaceId": {
+            "description": "The workspace, as `list_workspaces` names it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "type": "object"
+      },
+      "name": "list_unit_reviews",
+      "title": "List unit reviews"
     },
     {
       "annotations": {
@@ -582,7 +768,7 @@
             ]
           },
           "recurrence": {
-            "description": "How the card repeats: `{\"every\": 1, \"unit\": \"week\", \"anchor\": \"due\"}` (`every`\n1 to 365; `unit` `day`, `week`, `month` or `year`; counted from the due date,\n`due`, or from the day it is completed, `done`); `null` makes it stop. When a\ncard that repeats is completed, the server makes the next card, due one period\non. Only on a board with a rule of done and a named due date property\n(`recurrence_needs_board_rules`). Left out, a card that is changed keeps its own.",
+            "description": "How the card repeats: `{\"every\": 1, \"unit\": \"week\", \"anchor\": \"due\"}` (`every`\n1 to 365; `unit` `day`, `week`, `month` or `year`; counted from the due date,\n`due`, or from the day it is completed, `done`; optional `byWeekday` for `week`,\noptional `until` as `YYYY-MM-DD`, optional `mode` `spawn_next` or `advance_due`);\n`null` makes it stop. When a card that repeats is completed, the server either\ncreates the next card (`spawn_next`, default) or advances this card's due date\nand reopens it (`advance_due`). Only on a board with a rule of done and a named\ndue date property (`recurrence_needs_board_rules`). Left out, a card that is\nchanged keeps its own.",
             "oneOf": [
               {
                 "description": "How a card repeats.",
@@ -595,11 +781,47 @@
                     ],
                     "type": "string"
                   },
+                  "byWeekday": {
+                    "description": "Weekdays (`mon`..`sun`) for weekly rules (`unit = \"week\"` only).",
+                    "items": {
+                      "description": "A day of the week in Monday-to-Sunday order for weekly recurrences (`byWeekday`).",
+                      "enum": [
+                        "mon",
+                        "tue",
+                        "wed",
+                        "thu",
+                        "fri",
+                        "sat",
+                        "sun"
+                      ],
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
                   "every": {
                     "format": "int32",
                     "maximum": 365,
                     "minimum": 1,
                     "type": "integer"
+                  },
+                  "mode": {
+                    "description": "What completing a card does (`spawn_next` default, or `advance_due`).",
+                    "oneOf": [
+                      {
+                        "description": "How a repeating card handles completion.",
+                        "enum": [
+                          "spawn_next",
+                          "advance_due"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "unit": {
                     "description": "The unit a card repeats by.",
@@ -610,6 +832,13 @@
                       "year"
                     ],
                     "type": "string"
+                  },
+                  "until": {
+                    "description": "Inclusive end date (`YYYY-MM-DD`) after which the series stops.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   }
                 },
                 "required": [
@@ -894,6 +1123,197 @@
       },
       "name": "post_comment",
       "title": "Post a comment"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Save a time entry"
+      },
+      "description": "Log a completed personal time entry in the workspace (optionally linked to a readable board, course, non-template card or unit), or edit an existing entry of the caller in this workspace by entryId (kind, startedAt, endedAt, note).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "A personal time entry to log or edit in a workspace.",
+        "properties": {
+          "blockId": {
+            "description": "The non-template card or course unit to link when creating; not sent with `entryId`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "containerId": {
+            "description": "The board or course to link when creating; not sent with `entryId`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "endedAt": {
+            "description": "End timestamp in milliseconds since the Unix epoch (`>= startedAt`); required when\ncreating. Setting this on a running timer stops it.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "entryId": {
+            "description": "An existing time entry of this workspace to change; left out, a new completed entry\nis created.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "description": "Activity kind (`lecture`, `study`, `work`, `other`); required when creating.",
+            "oneOf": [
+              {
+                "description": "What kind of activity a time entry records.",
+                "enum": [
+                  "lecture",
+                  "study",
+                  "work",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "note": {
+            "description": "Optional note, at most 1000 characters.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "startedAt": {
+            "description": "Start timestamp in milliseconds since the Unix epoch; required when creating.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "workspaceId": {
+            "description": "The workspace, as `list_workspaces` names it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId"
+        ],
+        "type": "object"
+      },
+      "name": "save_time_entry",
+      "title": "Save a time entry"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Delete a time entry"
+      },
+      "description": "Permanently delete one of the caller's own time entries in the workspace by entryId.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "A personal time entry to delete from a workspace.",
+        "properties": {
+          "entryId": {
+            "description": "The time entry to delete.",
+            "type": "string"
+          },
+          "workspaceId": {
+            "description": "The workspace, as `list_workspaces` names it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "entryId"
+        ],
+        "type": "object"
+      },
+      "name": "delete_time_entry",
+      "title": "Delete a time entry"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Record a unit review"
+      },
+      "description": "Record a personal spaced-repetition review in an enrolled course: complete an existing review by reviewId (optionally scheduling the follow-up with scheduleNextIntervalDays and returning suggestedNextIntervalDays), or schedule a new review on a live unit by unitId with intervalDays and/or scheduledDate.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "A personal spaced-repetition review to schedule on a unit or mark completed.",
+        "properties": {
+          "courseId": {
+            "description": "The course the unit or review belongs to.",
+            "type": "string"
+          },
+          "intervalDays": {
+            "description": "Review interval in days (`1..=3650`) when scheduling for `unitId`. Provide this,\n`scheduledDate`, or both. Not sent with `reviewId`.",
+            "format": "int32",
+            "maximum": 3650,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "reviewId": {
+            "description": "An existing review to mark completed; left out when scheduling for `unitId`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scheduleNextIntervalDays": {
+            "description": "Optional interval in days (`1..=3650`) to schedule the follow-up review atomically\nwhen completing `reviewId`. Not sent with `unitId`.",
+            "format": "int32",
+            "maximum": 3650,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "scheduledDate": {
+            "description": "Target calendar date (`YYYY-MM-DD`) when scheduling for `unitId`. Provide this,\n`intervalDays`, or both. Not sent with `reviewId`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "unitId": {
+            "description": "A live unit of `courseId` to schedule a new review for; left out when completing\n`reviewId`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "workspaceId": {
+            "description": "The workspace, as `list_workspaces` names it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "courseId"
+        ],
+        "type": "object"
+      },
+      "name": "record_unit_review",
+      "title": "Record a unit review"
     }
   ]
 }

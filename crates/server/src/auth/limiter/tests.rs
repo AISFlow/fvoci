@@ -1,3 +1,4 @@
+use super::LimitSubject::{Email, UserId};
 use super::*;
 
 #[test]
@@ -26,7 +27,7 @@ fn each_refusal_is_counted_under_its_limit() {
 
     // An attempt in progress holds its address up.
     let attempt = limiter
-        .admit_login(&["bob"], Some(address("192.0.2.9")), now)
+        .admit_login(&[Email("bob")], Some(address("192.0.2.9")), now)
         .expect("admitted");
     assert!(wait_of(&limiter, "carol", "192.0.2.9", now).is_some());
     assert_eq!(count(LoginLimit::AddressBusy), 1);
@@ -67,7 +68,7 @@ fn secs(seconds: u64) -> Duration {
 #[track_caller]
 fn fail(limiter: &LoginLimiter, account: &str, from: &str, now: Instant) {
     limiter
-        .admit_login(&[account], Some(address(from)), now)
+        .admit_login(&[Email(account)], Some(address(from)), now)
         .expect("the attempt is admitted")
         .failed(now);
 }
@@ -75,7 +76,7 @@ fn fail(limiter: &LoginLimiter, account: &str, from: &str, now: Instant) {
 #[track_caller]
 fn wait_of(limiter: &LoginLimiter, account: &str, from: &str, now: Instant) -> Option<u64> {
     limiter
-        .admit_login(&[account], Some(address(from)), now)
+        .admit_login(&[Email(account)], Some(address(from)), now)
         .err()
         .map(|RetryAfter(wait)| wait.as_secs())
 }
@@ -147,9 +148,9 @@ fn a_success_ends_the_failures_of_the_pair_and_of_the_account_only() {
         fail(&limiter, "alice", "198.51.100.1", now);
     }
     limiter
-        .admit_login(&["alice"], Some(address("198.51.100.1")), now)
+        .admit_login(&[Email("alice")], Some(address("198.51.100.1")), now)
         .expect("alice is admitted from her address")
-        .succeeded("alice");
+        .succeeded(Email("alice"));
 
     assert_eq!(
         wait_of(&limiter, "alice", "203.0.113.7", now),
@@ -217,10 +218,10 @@ fn an_address_makes_so_many_attempts_a_minute_and_one_at_a_time() {
     let from = Some(address("203.0.113.7"));
 
     let first = limiter
-        .admit_login(&["a"], from, start)
+        .admit_login(&[Email("a")], from, start)
         .expect("the first attempt");
     assert_eq!(
-        limiter.admit_login(&["b"], from, start).err(),
+        limiter.admit_login(&[Email("b")], from, start).err(),
         Some(RetryAfter(BUSY_RETRY)),
         "one at a time"
     );
@@ -233,20 +234,26 @@ fn an_address_makes_so_many_attempts_a_minute_and_one_at_a_time() {
     drop(first);
     // The refused attempt was not counted; successes are.
     limiter
-        .admit_login(&["b"], from, start + secs(10))
+        .admit_login(&[Email("b")], from, start + secs(10))
         .expect("the second attempt")
-        .succeeded("b");
+        .succeeded(Email("b"));
     drop(
         limiter
             .admit_registration(from, start + secs(20))
             .expect("a registration counts as the third"),
     );
     assert_eq!(
-        limiter.admit_login(&["c"], from, start + secs(30)).err(),
+        limiter
+            .admit_login(&[Email("c")], from, start + secs(30))
+            .err(),
         Some(RetryAfter(secs(30))),
         "three a minute: room when the first is a minute old"
     );
-    assert!(limiter.admit_login(&["c"], from, start + secs(60)).is_ok());
+    assert!(
+        limiter
+            .admit_login(&[Email("c")], from, start + secs(60))
+            .is_ok()
+    );
 }
 
 #[test]
@@ -290,12 +297,12 @@ fn an_attempt_without_an_address_is_counted_by_its_account_only() {
     let now = Instant::now();
     for _ in 0..3 {
         limiter
-            .admit_login(&["alice"], None, now)
+            .admit_login(&[Email("alice")], None, now)
             .expect("no address, no limit by address")
             .failed(now);
     }
     assert!(
-        limiter.admit_login(&["alice"], None, now).is_err(),
+        limiter.admit_login(&[Email("alice")], None, now).is_err(),
         "locked"
     );
 }
@@ -351,7 +358,7 @@ fn what_is_counted_does_not_depend_on_whether_there_is_an_account() {
     let from = Some(address("203.0.113.7"));
     for _ in 0..6 {
         limiter
-            .admit_login(&["Alice ", "alice@example.com"], from, now)
+            .admit_login(&[Email("Alice "), Email("alice@example.com")], from, now)
             .expect("the attempt is admitted")
             .failed(now);
     }
@@ -372,7 +379,7 @@ fn what_is_counted_does_not_depend_on_whether_there_is_an_account() {
     );
     assert!(
         limiter
-            .admit_login(&["bob", "alice@example.com"], from, now)
+            .admit_login(&[Email("bob"), Email("alice@example.com")], from, now)
             .is_err(),
         "one name that waits is enough"
     );
@@ -392,9 +399,13 @@ fn a_success_ends_the_failures_at_the_name_that_signed_in_only() {
     // Mallory signs in to her own account and names the victim's address beside it.
     let later = now + secs(31);
     limiter
-        .admit_login(&["mallory", "victim@example.com"], from, later)
+        .admit_login(
+            &[Email("mallory"), Email("victim@example.com")],
+            from,
+            later,
+        )
         .expect("the wait is over")
-        .succeeded("mallory");
+        .succeeded(Email("mallory"));
     for _ in 0..5 {
         fail(&limiter, "mallory", "203.0.113.7", later);
     }
@@ -451,7 +462,7 @@ fn forgetting_an_account_ends_its_lock_and_the_wait_of_one_address_only() {
         "locked"
     );
     limiter.forget_account(
-        &["Alice", "alice@example.com"],
+        &[Email("Alice"), Email("alice@example.com")],
         Some(address("203.0.113.200")),
     );
     assert_eq!(wait_of(&limiter, "alice", "198.51.100.1", now), None);
@@ -501,5 +512,37 @@ fn dummy_account_flood_does_not_evict_an_actively_locked_account() {
         wait_of(&limiter, "victim", "192.0.2.1", later),
         Some(3590),
         "locked account must never be evicted by unlocked dummy traffic"
+    );
+}
+
+/// An address a login sends and an account's identifier are counted apart, even where
+/// the text is the same: no login locks an account without an address of its own, by
+/// sending what names it, nor ends its lock.
+#[test]
+fn an_address_and_an_identifier_are_counted_apart() {
+    let limiter = LoginLimiter::new(Limits {
+        account_max_failures: 3,
+        ..LIMITS
+    });
+    let now = Instant::now();
+    let id = "0190a8c4-7f5e-7b3a-9d2e-4c1f0a6b8e21";
+    for last in 1..=3 {
+        fail(&limiter, id, &format!("203.0.113.{last}"), now);
+    }
+    assert!(
+        limiter
+            .admit_login(&[Email(id)], Some(address("198.51.100.1")), now)
+            .is_err(),
+        "the address is locked"
+    );
+    let attempt = limiter
+        .admit_login(&[UserId(id)], Some(address("198.51.100.2")), now)
+        .expect("the account's own sessions are not held up");
+    attempt.succeeded(UserId(id));
+    assert!(
+        limiter
+            .admit_login(&[Email(id)], Some(address("198.51.100.3")), now)
+            .is_err(),
+        "a success at the identifier ends no lock of the address"
     );
 }

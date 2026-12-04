@@ -121,7 +121,7 @@ test('an image pasted into the body is a file of the board, and is drawn from th
   await expect.poll(() => drawn(page.getByTestId('card-body'))).toEqual([3]);
   await expect(page.locator('[data-problem]')).toHaveCount(0);
   expect(files.length).toBeGreaterThan(0);
-  expect(files.every((status) => status === 200)).toBe(true);
+  expect(files.every((status) => status === 200 || status === 304)).toBe(true);
 
   // Somebody who may only look sees it in the read-only view.
   const look = await (await browser.newContext({ locale: 'en-US' })).newPage();

@@ -13,13 +13,13 @@
 use std::collections::BTreeSet;
 
 use fvoci_model::{
-    Block, BlockType, CardPropertyDefinition, NotificationKind, OrgKind, assigned_users,
+    Block, BlockType, CardPropertyDefinition, Container, NotificationKind, OrgKind, assigned_users,
 };
 
 use crate::body_docs::{self, TypedUpdate, TypingAgent};
 use crate::body_versions::AgentOfHandle;
 use crate::containers;
-use crate::db::{Dialect, Id, Noting, OptId, Param, Scope, Sql, Time};
+use crate::db::{Id, Noting, OptId, Param, Scope, Sql, Time};
 use crate::error::StoreError;
 use crate::{ByAgent, Store};
 
@@ -283,7 +283,10 @@ impl Noted<'_> {
         )
         .push_bind(" AND bo.is_template = ", false)
         .push_bind(" AND (o.kind = ", OrgKind::Shared.as_str())
-        .push_bind(" OR ", kind == NotificationKind::DueSoon)
+        .push_bind(
+            " OR ",
+            matches!(kind, NotificationKind::DueSoon | NotificationKind::DueToday),
+        )
         .push(")");
     }
 
@@ -367,38 +370,81 @@ impl Noted<'_> {
 /// wiki that is no template, of an organization people work in together, for users
 /// that are accounts, as [`Noted::push_noted`] narrows what is noted.
 async fn watch(scope: &mut Scope<'_>, block_id: &str, users: &[&str]) -> Result<(), StoreError> {
+    watch_all(scope, &[block_id], users).await
+}
+
+/// Makes `users` watchers of each of `block_ids`, as [`watch`] makes them of one.
+async fn watch_all(
+    scope: &mut Scope<'_>,
+    block_ids: &[&str],
+    users: &[&str],
+) -> Result<(), StoreError> {
     let users: Vec<&str> = users
         .iter()
         .copied()
         .filter(|user| fvoci_model::is_id(user))
         .collect();
     let now = scope.now_millis();
-    let postgres = scope.dialect() == Dialect::Postgres;
-    for batch in users.chunks(BATCH) {
-        let mut sql = scope.sql(if postgres {
-            "INSERT INTO subscriptions (org_id, block_type, block_id, \
-             user_id, notified_at, created_at) SELECT b.org_id, b.type, b.id, u.id, "
-        } else {
-            "INSERT INTO subscriptions (block_type, block_id, \
-             user_id, notified_at, created_at) SELECT b.type, b.id, u.id, "
-        });
-        sql.bind(Time(now))
-            .push_bind(", ", Time(now))
-            .push(" FROM blocks AS b JOIN containers AS bo ON bo.id = b.container_id")
-            .push(&scope.same_organization(&[("bo", "b")]))
-            .push(" JOIN workspaces AS w ON w.id = bo.workspace_id")
-            .push(&scope.same_organization(&[("w", "bo")]))
-            .push(" JOIN organizations AS o ON o.id = w.org_id")
-            .push(" JOIN users AS u ON u.id IN (")
-            .bind_list(batch.iter().map(|user| Id(user)))
-            .push(")")
-            .push_bind(" WHERE u.erased_at IS NULL AND b.id = ", Id(block_id))
-            .push_bind(" AND bo.is_template = ", false)
-            .push_bind(" AND o.kind = ", OrgKind::Shared.as_str())
-            .push(" ORDER BY u.id ON CONFLICT (block_id, user_id) DO NOTHING");
-        scope.execute(sql).await?;
+    for blocks in block_ids.chunks(BATCH) {
+        for batch in users.chunks(BATCH) {
+            let mut sql = scope.sql(
+                "INSERT INTO subscriptions (org_id, block_type, block_id, \
+                 user_id, notified_at, created_at) SELECT b.org_id, b.type, b.id, u.id, ",
+            );
+            sql.bind(Time(now))
+                .push_bind(", ", Time(now))
+                .push(" FROM blocks AS b JOIN containers AS bo ON bo.id = b.container_id")
+                .push(&scope.same_organization(&[("bo", "b")]))
+                .push(" JOIN workspaces AS w ON w.id = bo.workspace_id")
+                .push(&scope.same_organization(&[("w", "bo")]))
+                .push(" JOIN organizations AS o ON o.id = w.org_id")
+                .push(" JOIN users AS u ON u.id IN (")
+                .bind_list(batch.iter().map(|user| Id(user)))
+                .push(") WHERE u.erased_at IS NULL AND b.id IN (")
+                .bind_list(blocks.iter().map(|block_id| Id(block_id)))
+                .push_bind(") AND bo.is_template = ", false)
+                .push_bind(" AND o.kind = ", OrgKind::Shared.as_str())
+                // In one order, whoever watches: two writers of the same rows wait for
+                // one another's, and never each for the other's.
+                .push(" ORDER BY b.id, u.id ON CONFLICT (block_id, user_id) DO NOTHING");
+            scope.execute(sql).await?;
+        }
     }
     Ok(())
+}
+
+/// Notes whom the writing of `cards`, new ordinary cards of `board` that were just
+/// stored, names, as [`note_named`] notes each new block: a card whose body mentions
+/// somebody or whose values give it to somebody alone, the others' writer made their
+/// watcher in a few statements for them all.
+pub(crate) async fn note_new_cards(
+    scope: &mut Scope<'_>,
+    board: &Container,
+    cards: &[Block],
+    writer: &str,
+    telling: Telling,
+) -> Result<(), StoreError> {
+    if matches!(telling, Telling::Nobody) {
+        return Ok(());
+    }
+    let mut watched: Vec<&str> = Vec::with_capacity(cards.len());
+    for card in cards.iter().filter(|card| !card.is_template()) {
+        let names_people = || {
+            card.body
+                .as_ref()
+                .is_some_and(|body| !body.mention_ids().is_empty())
+                || card.card_values().is_some_and(|values| {
+                    !assigned_users(values, &board.card_properties).is_empty()
+                })
+        };
+        let named = matches!(telling, Telling::Written | Telling::Typed { .. }) && names_people();
+        if named {
+            note_named(scope, card, None, writer, telling).await?;
+        } else if matches!(telling, Telling::Quiet | Telling::Written) {
+            watched.push(&card.id);
+        }
+    }
+    watch_all(scope, &watched, &[writer]).await
 }
 
 /// Who added whom to which shared-organization container, for [`Store::note_added_to_container`].

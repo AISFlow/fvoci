@@ -8,11 +8,13 @@ import { cardIdOf, shownContainerId, workspaceIdOf, type Route } from './route-p
 export const SEARCH_STAMP_DELAY = 350;
 
 export interface PendingSearchStamp {
+  readonly entryKey: string;
   readonly path: string;
   readonly search: string;
   readonly userId: string | undefined;
 }
 
+export const ENTRY_KEY_STATE = 'fvociEntryKey';
 export const WORKSPACE_STATE = 'fvociWorkspaceId';
 export const WORKSPACE_USER_STATE = 'fvociWorkspaceUserId';
 export const CARD_DEPTH_STATE = 'fvociCardDepth';
@@ -21,6 +23,107 @@ export const BOARD_SEARCH_STATE = 'fvociBoardSearch';
 export const BOARD_SEARCH_USER_STATE = 'fvociBoardSearchUser';
 export const DIARY_REACH_STATE = 'fvociDiaryReach';
 export const DIARY_OPEN_YEAR_STATE = 'fvociDiaryOpenYear';
+
+const MAX_DEFERRED_SEARCH_ENTRIES = 64;
+let entryKeySeq = 0;
+
+/** Monotonic token identifying one browser history entry within this page session. */
+export function nextEntryKey(): string {
+  entryKeySeq += 1;
+  return `${Date.now().toString(36)}-${entryKeySeq.toString(36)}`;
+}
+
+/**
+ * Holds debounced board-search edits interrupted by Back/Forward (`popstate`)
+ * before the 350ms timer fired, keyed by history entry token (`fvociEntryKey`).
+ */
+export class DeferredBoardSearch {
+  readonly #entries = new Map<string, PendingSearchStamp>();
+
+  save(pending: PendingSearchStamp): void {
+    this.#entries.delete(pending.entryKey);
+    this.#entries.set(pending.entryKey, pending);
+    if (this.#entries.size > MAX_DEFERRED_SEARCH_ENTRIES) {
+      const oldest = this.#entries.keys().next().value;
+      if (oldest !== undefined) this.#entries.delete(oldest);
+    }
+  }
+
+  delete(entryKey: string): void {
+    this.#entries.delete(entryKey);
+  }
+
+  takeFor(entryKey: string | undefined, path: string): PendingSearchStamp | undefined {
+    const key = entryKey ?? `path:${path}`;
+    const found = this.#entries.get(key);
+    if (found?.path !== path) return undefined;
+    this.#entries.delete(key);
+    return found;
+  }
+
+  clear(): void {
+    this.#entries.clear();
+  }
+
+  /** Restores any deferred search edit onto `snapshot` and stamps it into `history.state`. */
+  restoreFor(
+    route: Route,
+    entryKey: string | undefined,
+    path: string,
+    snapshot: RouteHistorySnapshot,
+  ): void {
+    if (route.kind !== 'board' && route.kind !== 'shared') return;
+    const deferred = this.takeFor(entryKey, path);
+    if (!deferred) return;
+    snapshot.boardSearch = deferred.search;
+    snapshot.boardSearchUser = deferred.search ? deferred.userId : undefined;
+    safePatchCurrentHistoryState(boardSearchPatch(deferred.search, deferred.userId));
+  }
+}
+
+export function boardSearchPatch(
+  search: string,
+  userId: string | undefined,
+): Record<string, unknown> {
+  return {
+    [BOARD_SEARCH_STATE]: search || undefined,
+    [BOARD_SEARCH_USER_STATE]: search ? userId : undefined,
+  };
+}
+
+/** Ensures the initial history entry carries a unique entry key and no stale inline diary year. */
+export function stampInitialHistoryEntry(route: Route): string {
+  const existingKey = readStringField(history.state, ENTRY_KEY_STATE);
+  const key = existingKey ?? nextEntryKey();
+  const patch: Record<string, unknown> = {};
+  if (!existingKey) patch[ENTRY_KEY_STATE] = key;
+  if (route.kind === 'diary' && readYearField(history.state, DIARY_OPEN_YEAR_STATE)) {
+    patch[DIARY_OPEN_YEAR_STATE] = undefined;
+  }
+  if (Object.keys(patch).length > 0) safePatchCurrentHistoryState(patch);
+  return key;
+}
+
+/** Returns a `history.state` patch when staying on the same diary URL changes reach or inline year. */
+export function samePathDiaryPatch(
+  next: Route,
+  before: RouteHistorySnapshot,
+  after: RouteHistorySnapshot,
+  options: RouteTransitionOptions,
+): Record<string, unknown> | undefined {
+  if (next.kind !== 'diary') return undefined;
+  if (
+    after.diaryReach === before.diaryReach &&
+    after.diaryOpenYear === before.diaryOpenYear &&
+    options.diaryReach === undefined
+  ) {
+    return undefined;
+  }
+  return {
+    [DIARY_REACH_STATE]: after.diaryReach,
+    [DIARY_OPEN_YEAR_STATE]: after.diaryOpenYear,
+  };
+}
 
 export interface RouteHistorySnapshot {
   workspaceId: string | undefined;
@@ -122,8 +225,20 @@ export function transitionRouteHistoryState(
   options: RouteTransitionOptions,
 ): RouteHistorySnapshot {
   const nonSpace = next.kind === 'todayHub' || next.kind === 'meTime';
-  const workspaceId = nonSpace ? (workspaceIdOf(previous) ?? current.workspaceId) : undefined;
-  const workspaceUserId = workspaceId ? (activeUserId ?? current.workspaceUserId) : undefined;
+  const fromPrevious = nonSpace ? workspaceIdOf(previous) : undefined;
+  const canInheritWorkspace =
+    nonSpace &&
+    fromPrevious === undefined &&
+    current.workspaceId !== undefined &&
+    current.workspaceUserId !== undefined &&
+    activeUserId !== undefined &&
+    current.workspaceUserId === activeUserId;
+  const workspaceId = fromPrevious ?? (canInheritWorkspace ? current.workspaceId : undefined);
+  const workspaceUserId = fromPrevious
+    ? activeUserId
+    : canInheritWorkspace
+      ? current.workspaceUserId
+      : undefined;
 
   const keepSearch = sameBoardView(next, previous);
   const boardSearch = keepSearch ? current.boardSearch : '';
@@ -169,8 +284,10 @@ export function transitionRouteHistoryState(
 export function buildRouteHistoryState(
   route: Route,
   snapshot: RouteHistorySnapshot,
+  entryKey?: string,
 ): Record<string, unknown> | null {
   const state: Record<string, unknown> = {};
+  if (entryKey) state[ENTRY_KEY_STATE] = entryKey;
   if (route.kind === 'todayHub' || route.kind === 'meTime') {
     if (snapshot.workspaceId) state[WORKSPACE_STATE] = snapshot.workspaceId;
     if (snapshot.workspaceUserId) state[WORKSPACE_USER_STATE] = snapshot.workspaceUserId;

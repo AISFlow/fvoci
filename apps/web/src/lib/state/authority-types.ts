@@ -68,6 +68,13 @@ export interface CardMovesInput {
   groupPropertyId?: string | null;
   groupValue?: PropertyValue | null;
   afterCardId?: string | null;
+  /**
+   * The `updatedAt` of moved cards as they were read, by card: where the move gives
+   * them the group's value, it is refused (409) if one changed since. Sent for the cards
+   * it completes that advance their own due date, so that one occurrence is not
+   * completed twice.
+   */
+  readAt?: Readonly<Record<string, number>>;
 }
 
 export interface CardMovesOutput {
@@ -80,7 +87,10 @@ export interface CardMovesOutput {
 /**
  * One card an undo sets back (`revertCards`): values it gets back and loses,
  * its place back (`''` for none), and the next card a completion made, which
- * goes again while the card repeats as it did.
+ * goes again while the card repeats as it did; or the rule a completion of its
+ * last occurrence took away (`recurrence`, not with `takeBackNext`); and the
+ * body before a completion that advanced it in place unchecked its task items
+ * (`restoreTasks`), given back only while nothing was written in it since.
  */
 export interface CardRevertInput {
   cardId: string;
@@ -88,12 +98,19 @@ export interface CardRevertInput {
   deletedProperties?: readonly string[];
   order?: string;
   takeBackNext?: { nextId: string; recurrence: Recurrence };
+  recurrence?: Recurrence;
+  restoreTasks?: boolean;
 }
 
-/** What `revertCards` set back: the cards, and the next cards it took back. */
+/**
+ * What `revertCards` set back: the cards, the next cards it took back, and the
+ * cards asked to have their task items back whose body stays (it was written
+ * since the completion).
+ */
 export interface CardRevertOutput {
   cards: CardSummary[];
   deletedNextIds: string[];
+  tasksNotRestored: string[];
 }
 
 /** The most cards one request of the board's batch routes takes (`batchPatchCards`, `batchDeleteCards`, card moves). */
@@ -101,6 +118,15 @@ export const CARD_BATCH_LIMIT = 200;
 
 /** What `batchPatchCards` sets and clears on every card it is given alike: property values only. */
 export type CardPropertiesPatch = Pick<CardPatch, 'updatedProperties' | 'deletedProperties'>;
+
+/**
+ * What `batchPatchCards` sends: the values, and the `updatedAt` of cards as they were
+ * read, by card, refused (409) if one changed since. Sent for the cards it completes
+ * that advance their own due date, so that one occurrence is not completed twice.
+ */
+export interface CardBatchWrite extends CardPropertiesPatch {
+  readAt?: Readonly<Record<string, number>>;
+}
 
 /** Request and response for `POST /w/{ws}/containers/{containerId}/copy-to-workspace`. */
 export interface CopyToWorkspaceInput {
@@ -133,6 +159,9 @@ export interface TodayCardItem {
   dueDate: string;
   dueAtMillis?: number | null;
   overdueDays: number;
+  recurrence?: Recurrence | undefined;
+  /** When the card last changed: the `readAt` of its completion from here. */
+  updatedAt: number;
 }
 
 export type TodayUnitEntry = LearningTodayItem & { workspace: TodayWorkspaceMeta };
@@ -149,6 +178,44 @@ export interface TodayMeetingItem {
   location: string;
 }
 
+/** A trip under way or soon, on the hub of today. */
+export interface TodayTripItem {
+  workspace: TodayWorkspaceMeta;
+  containerId: string;
+  tripTitle: string;
+  tripIcon: string;
+  startDate: string;
+  endDate: string;
+  /** 0 or less: under way. */
+  daysUntilStart: number;
+  todayStops: {
+    stopId: string;
+    title: string;
+    placeName: string;
+    arriveTime?: string | null;
+    departTime?: string | null;
+  }[];
+  todayCheckins: {
+    bookingId: string;
+    bookingKind: string;
+    provider: string;
+    confirmationNo: string;
+    startAt: string;
+  }[];
+}
+
+/** A booking whose free cancellation ends soon. */
+export interface TodayTripCancelWarning {
+  workspace: TodayWorkspaceMeta;
+  containerId: string;
+  tripTitle: string;
+  bookingId: string;
+  bookingKind: string;
+  provider: string;
+  freeCancelUntil: string;
+  daysLeft: number;
+}
+
 export interface AccountToday {
   today: string;
   lockedWorkspaceCount: number;
@@ -160,6 +227,12 @@ export interface AccountToday {
   hasMoreReviews: boolean;
   meetings: TodayMeetingItem[];
   hasMoreMeetings: boolean;
+  /** Trips under way or starting within a week. */
+  trips: TodayTripItem[];
+  hasMoreTrips: boolean;
+  /** Bookings whose free cancellation ends within three days. */
+  tripCancelWarnings: TodayTripCancelWarning[];
+  hasMoreTripCancelWarnings: boolean;
 }
 
 export interface WorkspaceToday {
@@ -173,6 +246,10 @@ export interface WorkspaceToday {
   hasMoreReviews: boolean;
   meetings: TodayMeetingItem[];
   hasMoreMeetings: boolean;
+  trips: TodayTripItem[];
+  hasMoreTrips: boolean;
+  tripCancelWarnings: TodayTripCancelWarning[];
+  hasMoreTripCancelWarnings: boolean;
 }
 
 /** Server-authority endpoints on `Backend`. */
@@ -219,7 +296,7 @@ export interface ServerAuthorityOfBackend {
   batchPatchCards(
     boardId: string,
     cardIds: readonly string[],
-    patch: CardPropertiesPatch,
+    patch: CardBatchWrite,
     telling?: CardTelling,
   ): Promise<CardSummary[]>;
   /**

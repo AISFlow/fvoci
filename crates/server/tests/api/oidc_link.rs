@@ -569,7 +569,7 @@ async fn the_password_is_not_guessed_at_through_linking_or_removing() {
         .check_status(StatusCode::TOO_MANY_REQUESTS);
     let mut login = ts.anonymous();
     login
-        .login(USER1_USERNAME, PASSWORD)
+        .login("user1@sample.com", PASSWORD)
         .await
         .check_status(StatusCode::TOO_MANY_REQUESTS);
     assert_eq!(identities(&ts.client).await, [mine], "nothing was removed");
@@ -582,12 +582,6 @@ async fn the_password_is_not_guessed_at_through_linking_or_removing() {
 /// though a sign-in through that provider would.
 #[tokio::test]
 async fn a_link_joins_no_organization() {
-    use fvoci_store::DbType;
-    use fvoci_store::testing::db_type_of_the_tests;
-    if db_type_of_the_tests() != DbType::Postgres {
-        // An SQLite database holds one organization.
-        return;
-    }
     let fake = FakeProvider::start().await;
     let crate::sso::Two { ts, theirs, .. } = crate::sso::two_organizations(&fake).await;
     let user2: User = ts.client2.me().await;

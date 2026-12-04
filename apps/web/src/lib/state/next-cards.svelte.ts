@@ -4,6 +4,9 @@
  * (`revertCards`: the next card goes and the completed card repeats again; a
  * next card done already stays, and the chain goes on from it), and the
  * notice that tells the one who made it, with its number, with a way to undo it.
+ * The same notice tells the one who undid completions that advanced cards in
+ * place that the task items of some stay unchecked: their bodies were written
+ * since.
  */
 import type { Recurrence } from '../logic/recurrence.ts';
 import { cardRecurredTo, cardRecurredToNumber, cardRecurrence, type Card } from '../logic/wire.ts';
@@ -48,6 +51,8 @@ export function noteNextCards(
 export interface NextCardNotice {
   /** Tells one notice from the next. */
   id: number;
+  /** Of next cards made (`made`, with a way to undo the change), or of task items left unchecked by an undo (`tasksKept`). */
+  kind: 'made' | 'tasksKept';
   /** The number of the next card on its board; unknown when it could not be read. */
   number: number | undefined;
   /** How many next cards the change made: more than one when several cards were moved at once. */
@@ -76,9 +81,19 @@ export class NextCardNotices {
     if (!first) return;
     // The completed card names the next card's number: nothing more is read.
     const { number } = first;
+    this.#show({ kind: 'made', number, count: made.length, step });
+  }
+
+  /** Says that the undo of completions left the task items of `count` cards unchecked: their bodies were written since. */
+  sayTasksKept(count: number): void {
+    if (count < 1) return;
+    this.#show({ kind: 'tasksKept', number: undefined, count, step: -1 });
+  }
+
+  #show(notice: Omit<NextCardNotice, 'id'>): void {
     noticeCounter += 1;
     const id = noticeCounter;
-    this.notice = { id, number, count: made.length, step };
+    this.notice = { id, ...notice };
     setTimeout(() => {
       this.dismiss(id);
     }, NOTICE_MS);
@@ -94,7 +109,7 @@ export class NextCardNotices {
    */
   async undo(): Promise<void> {
     const notice = this.notice;
-    if (!notice) return;
+    if (notice?.kind !== 'made') return;
     this.notice = undefined;
     const undo = this.#workspace.undo;
     if (undo.canUndo && undo.currentStep === notice.step) {

@@ -40,7 +40,8 @@ export async function storeUpload(
   options: UploadOptions,
   enter: (signal?: AbortSignal) => Promise<void>,
 ): Promise<UploadedFile> {
-  if (!fitsAFile(file.name)) fail(400, 'the name is none of a file');
+  const normalizedName = file.name.normalize('NFC');
+  if (!fitsAFile(normalizedName)) fail(400, 'the name is none of a file');
   if (file.size > LIMITS.fileBytes) {
     fail(413, 'the file is too large', { limit: LIMITS.fileBytes, reason: 'file_too_large' });
   }
@@ -55,8 +56,8 @@ export async function storeUpload(
   const stored = {
     fileId: world.newId(),
     containerId,
-    // What the server keeps of a name: what follows its last `/`.
-    name: file.name.slice(file.name.lastIndexOf('/') + 1),
+    // What the server keeps of a name: what follows its last `/`, normalized to NFC.
+    name: normalizedName.slice(normalizedName.lastIndexOf('/') + 1),
     size: file.size,
     contentType: file.type || 'application/octet-stream',
     blob: file as Blob,

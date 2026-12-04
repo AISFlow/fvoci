@@ -8,11 +8,10 @@ use fvoci_model::{
     ReviewStatusFilter, UnitKind, UnitNoteChange, UnitNoteKind, new_id,
 };
 use fvoci_store::{
-    DbType, Joining, Making, MembershipChange, NotificationReader, Paging, Store, StoreError,
-    Tenant,
+    Joining, Making, MembershipChange, NotificationReader, Paging, Store, StoreError, Tenant,
 };
 
-use crate::common::{self, db_type};
+use crate::common;
 
 async fn create_course(
     store: &Store,
@@ -630,7 +629,7 @@ async fn notify_due_review_is_atomic_and_deduplicated() {
     test.teardown().await;
 }
 
-/// Cross-organization RLS isolation on PostgreSQL and cleanup on workspace removal and
+/// Cross-organization RLS isolation and cleanup on workspace removal and
 /// org-admin unjoining.
 #[tokio::test]
 async fn cross_org_rls_and_workspace_removal_cleanup() {
@@ -680,15 +679,13 @@ async fn cross_org_rls_and_workspace_removal_cleanup() {
         .expect("note");
     }
 
-    if db_type() == DbType::Postgres {
-        let (other_org, _) = common::organization(&test.system(), "other-org").await;
-        let other = test.for_org(&other_org).expect("other org");
-        assert_eq!(other.count_rows("unit_reviews").await.expect("rls"), 0);
-        assert_eq!(other.count_rows("unit_notes").await.expect("rls"), 0);
-        let unset = test.scoped(Tenant::Unset);
-        assert_eq!(unset.count_rows("unit_reviews").await.expect("unset"), 0);
-        assert_eq!(unset.count_rows("unit_notes").await.expect("unset"), 0);
-    }
+    let (other_org, _) = common::organization(&test.system(), "other-org").await;
+    let other = test.for_org(&other_org).expect("other org");
+    assert_eq!(other.count_rows("unit_reviews").await.expect("rls"), 0);
+    assert_eq!(other.count_rows("unit_notes").await.expect("rls"), 0);
+    let unset = test.scoped(Tenant::Unset);
+    assert_eq!(unset.count_rows("unit_reviews").await.expect("unset"), 0);
+    assert_eq!(unset.count_rows("unit_notes").await.expect("unset"), 0);
 
     // Org admin ends joining: admin's rows are removed, Alice's stay.
     assert!(

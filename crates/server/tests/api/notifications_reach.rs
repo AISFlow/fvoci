@@ -6,8 +6,6 @@
 
 use fvoci_model::{BlockType, Card, ContainerVisibility, Subscription};
 use fvoci_server::app::tend_notifications;
-use fvoci_store::DbType;
-use fvoci_store::testing::db_type_of_the_tests;
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 
@@ -155,15 +153,13 @@ async fn nobody_watches_or_is_listed_what_they_do_not_read() {
     set_role(&th, &ws_admin_id, "admin").await;
     let elsewhere = th.stranger_in(HIDDEN_WORKSPACE_ID).await;
     let mut given = vec![outsider_id.clone(), ws_admin_id.clone(), elsewhere];
-    if db_type_of_the_tests() == DbType::Postgres {
-        let (theirs, _, their_board) = another_organization(&th).await;
-        let owner = theirs
-            .get_container(&their_board)
-            .await
-            .expect("their board")
-            .created_by;
-        given.push(owner);
-    }
+    let (theirs, _, their_board) = another_organization(&th).await;
+    let owner = theirs
+        .get_container(&their_board)
+        .await
+        .expect("their board")
+        .created_by;
+    given.push(owner);
 
     let card = card_with(&th.client, &board.id, &Value::Null).await;
     for user in &given {

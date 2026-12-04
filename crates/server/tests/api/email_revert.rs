@@ -185,11 +185,9 @@ async fn the_link_gives_the_address_back_and_ends_every_session() {
         )
         .await
         .check_status(StatusCode::BAD_REQUEST);
-    let locked = th.anonymous().login(USER1_USERNAME, PASSWORD).await;
-    let wrong = th
-        .anonymous()
-        .login(USER1_USERNAME, "not the password")
-        .await;
+    let address = th.email_of(USER1_USERNAME).await;
+    let locked = th.anonymous().login(&address, PASSWORD).await;
+    let wrong = th.anonymous().login(&address, "not the password").await;
     locked.check_unauthorized();
     assert_eq!(
         locked.problem(),
@@ -478,7 +476,7 @@ async fn a_locked_password_is_refused_as_a_wrong_one_and_the_provider_still_sign
     client.get("/users/me").await.check_unauthorized();
 
     th.anonymous()
-        .login("ada", "Ada-password-1")
+        .login("ada@example.org", "Ada-password-1")
         .await
         .check_unauthorized();
     let client = th.client_with_token(browser.sign_in(&org_id).await.token());
@@ -747,7 +745,9 @@ async fn when_the_old_address_is_held_revert_clears_email_and_blocks_reset() {
         .await
         .check_unauthorized();
 
-    // Operator recovery by username still works and shows an empty email on /users/me.
+    // Operator recovery by handle still sets the password and ends its lock. The
+    // account has no address left to sign in at: its password signs it in once it has
+    // one again.
     let url = th
         .app
         .password_reset_link(USER1_USERNAME)
@@ -761,10 +761,14 @@ async fn when_the_old_address_is_held_revert_clears_email_and_blocks_reset() {
         )
         .await
         .check_no_content();
-    let recovered = th.login(USER1_USERNAME, "Recovered-by-op-1").await;
-    let me: Value = recovered.get("/users/me").await.ok_json();
-    assert_eq!(me["email"], "");
-    assert!(me["pendingEmail"].is_null(), "pendingEmail cleared: {me}");
+    let recovered = th
+        .app
+        .store()
+        .get_user_by_id(&user1_id)
+        .await
+        .expect("account");
+    assert_eq!(recovered.email, "");
+    assert!(!recovered.password_is_locked(), "the lock ends");
 
     th.teardown().await;
     smtp.stop().await;

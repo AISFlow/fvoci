@@ -132,6 +132,11 @@ impl App {
                 AppError::bad_request(ContainerError::WikiIsTemplate).with_parameter("asTemplate")
             );
         }
+        if kind == ContainerKind::Trip && duplicate_as == DuplicateAs::Template {
+            return Err(
+                AppError::bad_request(ContainerError::TripIsTemplate).with_parameter("asTemplate")
+            );
+        }
         self.write_container_bodies(container_id).await?;
         let to_workspace_named = Some(to_workspace).filter(|workspace| !workspace.is_empty());
         let (copies, members) = match kind {
@@ -169,6 +174,20 @@ impl App {
                         changes,
                     )
                     .await?
+            }
+            ContainerKind::Trip => {
+                let copy_title = (titles.copy_of)(&source.title);
+                let (copy, members) = self
+                    .store()
+                    .duplicate_trip(container_id, user_id, to_workspace_named, copy_title)
+                    .await?;
+                (
+                    ContainersAndBlocks {
+                        containers: vec![copy],
+                        blocks: Vec::new(),
+                    },
+                    members,
+                )
             }
             ContainerKind::Diary => {
                 return Err(AppError::not_found("board"));
@@ -328,6 +347,7 @@ pub(super) fn counted_as(kind: ContainerKind) -> Module {
         ContainerKind::Wiki => Module::Wiki,
         ContainerKind::Diary => Module::Diary,
         ContainerKind::Course => Module::Course,
+        ContainerKind::Trip => Module::Trip,
     }
 }
 

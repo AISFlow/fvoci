@@ -390,6 +390,9 @@ pub enum BlockError {
     /// A block that is no entry is stored on a diary: a diary has its entries only.
     #[error("the blocks of a diary are its entries")]
     NotEntryOnDiary,
+    /// A block is stored on a trip: trips store structured itinerary records instead of blocks.
+    #[error("a trip has no blocks")]
+    BlockOnTrip,
     /// An entry is stored below a block: an entry is directly on its diary.
     #[error("an entry is below no block")]
     EntryBelowBlock,

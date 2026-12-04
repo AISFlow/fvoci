@@ -29,11 +29,26 @@ import type {
 export type { CourseLooks };
 import { TreeContainer } from './tree-container.svelte.ts';
 import type { TreeSource } from './tree-source.ts';
+import { courseReviewIntervals } from './unit-review-types.ts';
 import { UnitStore } from './unit.svelte.ts';
 import type { Workspace } from './workspace.svelte.ts';
 import { take } from './write.ts';
 
 export type CourseStoreTab = 'units' | 'meetings' | 'exams';
+
+/** Where a unit was marked complete: the toggle in its head, or the bar at its foot. */
+export type UnitCompletePlace = 'head' | 'foot';
+
+/**
+ * A unit the reader just marked complete on its page, offered a first review where it
+ * was marked (`at`): the days suggested, and once one is planned, its date.
+ */
+export interface ReviewOffer {
+  unitId: string;
+  at: UnitCompletePlace;
+  days: number;
+  scheduledDate?: string | undefined;
+}
 
 export class CourseStore
   extends TreeContainer<CourseUnit, CourseUnitDetail, UnitDraft, UnitStore>
@@ -43,6 +58,12 @@ export class CourseStore
   readonly courseId: string;
 
   readonly canTrackProgress = $derived(this.status === 'ready' && this.role !== '');
+
+  /**
+   * The first review offered for the unit just marked complete here, by either toggle: gone
+   * once skipped, when the unit is marked incomplete again, or when another unit is shown.
+   */
+  reviewOffer = $state.raw<ReviewOffer | undefined>(undefined);
 
   #activeTab: CourseStoreTab = 'units';
   #watchingIds: Set<string> | undefined;
@@ -308,6 +329,7 @@ export class CourseStore
     unitId: string | undefined,
     options: { speculative?: boolean } = {},
   ): UnitStore | undefined {
+    if (this.reviewOffer && this.reviewOffer.unitId !== unitId) this.reviewOffer = undefined;
     return this.showItem(
       unitId,
       Boolean(options.speculative),
@@ -380,8 +402,35 @@ export class CourseStore
     return this.progress.progressSummary;
   }
 
-  toggleUnitComplete(unitId: string): Promise<boolean> {
-    return this.progress.toggleComplete(unitId);
+  /**
+   * Marks the unit complete, or incomplete again. Marked complete on the unit shown, its
+   * first review is offered where it was marked (`at`); marked incomplete, the offer goes.
+   */
+  async toggleUnitComplete(unitId: string, at: UnitCompletePlace = 'head'): Promise<boolean> {
+    const wasCompleted = this.progress.isCompleted(unitId);
+    const ok = await this.progress.toggleComplete(unitId);
+    if (!ok) return false;
+    if (!wasCompleted && this.progress.isCompleted(unitId)) {
+      // The reader went to another unit meanwhile: nothing is offered there.
+      if (this.openUnit && this.openUnit.unitId !== unitId) return true;
+      const intervals = courseReviewIntervals(this.course?.properties);
+      const days = this.progress.of(unitId)?.suggestedNextIntervalDays ?? intervals[0] ?? 1;
+      this.reviewOffer = { unitId, at, days };
+    } else if (this.reviewOffer?.unitId === unitId) {
+      this.reviewOffer = undefined;
+    }
+    return true;
+  }
+
+  /** The offered review was planned for `scheduledDate`: told where it was offered. */
+  reviewScheduled(unitId: string, scheduledDate: string): void {
+    const offer = this.reviewOffer;
+    if (offer?.unitId === unitId) this.reviewOffer = { ...offer, scheduledDate };
+  }
+
+  /** The offered review was declined. */
+  dismissReviewOffer(unitId: string): void {
+    if (this.reviewOffer?.unitId === unitId) this.reviewOffer = undefined;
   }
 
   setUnitLastPosition(unitId: string, position: string | null): Promise<boolean> {

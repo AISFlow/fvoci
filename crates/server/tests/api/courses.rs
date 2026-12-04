@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use crate::board_broadcasts::WorkspaceSocket;
 use crate::boards::another_workspace;
-use crate::common::{Client, PASSWORD, Setup, TEST_WORKSPACE_ID, TEST_WS, USER1_USERNAME};
+use crate::common::{Client, PASSWORD, Setup, TEST_WORKSPACE_ID, TEST_WS};
 use crate::export::import;
 use crate::files::{upload, uploaded_id};
 use crate::rooms::{PATIENCE, Peer, give, lines_of, paragraphs};
@@ -434,7 +434,7 @@ async fn two_connections_coedit_a_unit_in_workspace_and_in_own_space() {
     .await;
 
     let mut session_b = th.anonymous();
-    let logged_in = session_b.login(USER1_USERNAME, PASSWORD).await;
+    let logged_in = session_b.login("user1@sample.com", PASSWORD).await;
     assert!(logged_in.status.is_success(), "{}", logged_in.text());
 
     let mut tab_a = Peer::connect(&th.client, 601).await;

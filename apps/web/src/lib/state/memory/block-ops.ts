@@ -21,7 +21,7 @@ import { applyCardPatch, applyViewPatch } from '../patches.ts';
 import type { WithReactions } from '../reaction-types.ts';
 
 import { checkedComment, checkedWhole, flushCard } from './bodies.ts';
-import { writtenWhole } from './body-versions.ts';
+import { keptAround, writtenWhole } from './body-versions.ts';
 import { noteCardChanged, noteCardMade } from './card-activity.ts';
 import { checkCardParent, storeNewCard } from './card-hierarchy.ts';
 import { makeNextCard, settleCardChange } from './card-recurrence.ts';
@@ -129,6 +129,9 @@ export function patchMemoryCard(
 ): CardSummary {
   mayManageCards(ctx.world, ctx.userId, boardId, 'access denied to patch card');
   const before = blockInBoard(ctx.world, boardId, cardId, 'card') as StoredCard;
+  if (patch.readAt !== undefined && before.updatedAt !== patch.readAt) {
+    fail(409, 'the card changed since it was read');
+  }
   const card = applyCardPatch(before, patch);
   const board = containerInWorld(ctx.world, boardId);
   checkCardParent(ctx.world, boardId, card, card.parentId, false, before);
@@ -136,6 +139,7 @@ export function patchMemoryCard(
   const next = settleCardChange(ctx, board, before, card);
   ctx.world.blocks.set(cardId, card);
   touchBlock(ctx, card);
+  keptAround(ctx.world, before, card, ctx.userId);
   noteCardChanged(ctx.world, before, card, ctx.userId);
   const made = next ? [makeNextCard(ctx, board, card, next)] : [];
   tellBlocks(ctx.world, boardId, [card, ...made]);

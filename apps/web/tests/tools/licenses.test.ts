@@ -14,6 +14,7 @@ import {
   rhwpDataNotices,
   rhwpWasmLicenses,
 } from '../../tools/licenses/rhwp-wasm.ts';
+import { tidyWasmLicenses } from '../../tools/licenses/tidy-wasm.ts';
 import { packageDirectoryOf } from '../../tools/licenses/worker-packages.ts';
 
 describe('licence policy', () => {
@@ -147,5 +148,25 @@ describe("the notices of the HWP renderer's WebAssembly", () => {
     } finally {
       rmSync(folder, { recursive: true, force: true });
     }
+  });
+});
+
+describe("the notices of the code formatter's WebAssembly", () => {
+  const allowed = new Set(readAllowedLicenses());
+
+  it('includes tidyrs-wasm MIT text and Rust crate notices allowed by deny.toml alone', () => {
+    expect(tidyWasmLicenses(['/w/src/other.ts'])).toEqual([]);
+    const [own, crates] = tidyWasmLicenses(['\0virtual:tidy-wasm']);
+    if (!own || !crates) throw new Error('an item is missing');
+    expect(own.name).toBe('tidyrs-wasm');
+    expect(own.identifier).toBe('MIT');
+    expect(own.text).toContain('The MIT License');
+    expect(own.text).toContain('Luke Edwards');
+    expect(crates.name).toBe('tidyrs-wasm WebAssembly (Rust crates)');
+    expect(crates.accepted).toBeUndefined();
+    expect(isAllowed(crates.identifier, allowed)).toBe(true);
+    expect(crates.text).toContain(`tidy ${own.version} `);
+    expect(crates.text).toContain(`tidy_wasm ${own.version} `);
+    expect(crates.text).toContain('oxc_parser');
   });
 });

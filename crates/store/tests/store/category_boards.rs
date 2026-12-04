@@ -475,8 +475,7 @@ async fn sort_orders_of_added_reordered_and_moved_boards() {
     test.teardown().await;
 }
 
-/// A board of the category that a new order leaves out keeps its sort order on both
-/// SQLite and PostgreSQL.
+/// A board of the category that a new order leaves out keeps its sort order.
 #[tokio::test]
 async fn reorder_category_containers_keeps_the_sort_order_of_unlisted_boards() {
     let test = common::setup().await;
@@ -500,7 +499,7 @@ async fn reorder_category_containers_keeps_the_sort_order_of_unlisted_boards() {
     );
 
     // The boards have the sort orders 10, 11 and 12. An order that names the first two
-    // gives them 10 and 11 again, and the third stays behind them on both databases.
+    // gives them 10 and 11 again, and the third stays behind them.
     store
         .reorder_category_containers(&category_id, ids(&[&y, &x]))
         .await

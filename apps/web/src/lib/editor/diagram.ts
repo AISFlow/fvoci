@@ -138,7 +138,8 @@ const SERIES = [
 export type DiagramFailure = 'too-long' | 'not-allowed' | 'invalid' | 'timeout' | 'failed';
 
 export type DiagramResult =
-  { ok: true; picture: SVGSVGElement } | { ok: false; reason: DiagramFailure; detail?: string };
+  | { ok: true; picture: SVGSVGElement; dark?: boolean }
+  | { ok: false; reason: DiagramFailure; detail?: string };
 
 interface Library {
   initialize: (config: MermaidConfig) => void;
@@ -152,6 +153,7 @@ interface Library {
 
 let loading: Promise<Library> | undefined;
 let configuredFor: string | undefined;
+let configuredDark = false;
 let queue: Promise<unknown> = Promise.resolve();
 let serial = 0;
 
@@ -253,16 +255,18 @@ function themeOfPage(page: Document): Record<string, string | boolean> | undefin
 }
 
 /** Sets the library up for the page as it looks now; again only when the look has changed. */
-function configure(library: Library, page: Document): void {
+function configure(library: Library, page: Document): boolean {
   const themeVariables = themeOfPage(page);
   const signature = JSON.stringify(themeVariables ?? null);
-  if (signature === configuredFor) return;
+  if (signature === configuredFor) return configuredDark;
   configuredFor = signature;
+  configuredDark = Boolean(themeVariables?.darkMode);
   library.initialize({
     ...CONFIG,
     ...(themeVariables ? { themeVariables } : { theme: 'neutral' }),
     secure: [...new Set([...Object.keys(library.mermaidAPI.defaultConfig), ...ALSO_SECURE])],
   });
+  return configuredDark;
 }
 
 /**
@@ -296,7 +300,7 @@ async function draw(source: string, width: number, page: Document): Promise<Diag
   if (fetchesWhileDrawing(source)) return { ok: false, reason: 'not-allowed' };
 
   const library = await loadLibrary();
-  configure(library, page);
+  const dark = configure(library, page);
 
   let held: unknown;
   try {
@@ -324,7 +328,7 @@ async function draw(source: string, width: number, page: Document): Promise<Diag
   try {
     const { svg } = await library.render(diagramId, source, stage);
     const picture = safeSvg(svg, { document: page, expectedId: diagramId });
-    return picture ? { ok: true, picture } : { ok: false, reason: 'failed' };
+    return picture ? { ok: true, picture, dark } : { ok: false, reason: 'failed' };
   } catch (error) {
     return { ok: false, reason: 'failed', detail: messageOf(error) };
   } finally {

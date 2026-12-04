@@ -8,10 +8,13 @@
 export {
   BackendError,
   CARD_BATCH_LIMIT,
+  isAdminRequired,
   isBackendError,
   isConflict,
   isOwnSpace,
+  isPasswordConfirmationRequired,
   isPasswordSignInRequired,
+  isProcessingSuspended,
   isSignedOut,
   permissionsOfRole,
   READ_ONLY_PERMISSIONS,
@@ -20,6 +23,9 @@ export {
   type AccountSettings,
   type AccountSettingsPatch,
   type AccountToday,
+  type AdminPrivilegeChannel,
+  type AdminPrivilegeEntry,
+  type AdminPrivilegePage,
   type Attachment,
   type Backend,
   type BoardDraft,
@@ -28,12 +34,44 @@ export {
   type CardMovesOutput,
   type CardRevertInput,
   type CardRevertOutput,
+  type ConsentRecord,
+  type ConsentSource,
   type ContainerPermissions,
   type ContainerRole,
   type CopiedContainerOutput,
   type CopyToWorkspaceInput,
+  type OperatorAdminApi,
+  type OperatorAuditChannel,
+  type OperatorAuditEntry,
+  type OperatorAuditInspectResult,
+  type OperatorAuditOutcome,
+  type OperatorAuditPage,
+  type OperatorAuditQuery,
+  type OperatorOverview,
+  type OperatorPolicies,
+  type OperatorPoliciesRequest,
+  type OperatorRegisterQuery,
+  type OperatorSuspensionResult,
+  type OperatorUserOrganization,
+  type OperatorUserSearchResponse,
+  type OperatorUserSummary,
+  type PersonalDataAccount,
+  type PersonalDataApiToken,
+  type PersonalDataIdentity,
+  type PersonalDataOrganization,
+  type PersonalDataPackage,
+  type PersonalDataSession,
+  type PersonalDataWorkspace,
+  type PersonalPrivacy,
+  type PrivacyDestructionChannel,
+  type PrivacyDestructionEntry,
+  type PrivacyDestructionKind,
+  type PrivacyDestructionPage,
+  type ReconsentRequest,
   type TodayCardItem,
   type TodayMeetingItem,
+  type TodayTripCancelWarning,
+  type TodayTripItem,
   type TodayReviewEntry,
   type TodayUnitEntry,
   type TodayWorkspaceMeta,
@@ -112,8 +150,21 @@ export { CommentThreadStore } from './comment-thread.svelte.ts';
 export type { CommentThreadStore as PageComments } from './comment-thread.svelte.ts';
 export { WikiStore, type PageLooks, type WikiLooks } from './wiki.svelte.ts';
 export { createWiki } from './wiki-parts.ts';
-export type { PageDraft, PageMove, WikiDraft, WikiPage, WikiPageDetail } from './wiki-types.ts';
-export { CourseStore, type CourseLooks, type CourseStoreTab } from './course.svelte.ts';
+export type {
+  ImportPageOptions,
+  PageDraft,
+  PageMove,
+  WikiDraft,
+  WikiPage,
+  WikiPageDetail,
+} from './wiki-types.ts';
+export {
+  CourseStore,
+  type CourseLooks,
+  type CourseStoreTab,
+  type ReviewOffer,
+  type UnitCompletePlace,
+} from './course.svelte.ts';
 export { CourseMeetingsState, type CourseEventWriteResult } from './course-meetings.svelte.ts';
 export { CourseScheduleState, type ScheduleWriteResult } from './course-schedule.svelte.ts';
 export { DeviceToday } from './device-today.svelte.ts';
@@ -128,7 +179,12 @@ export {
 export { UnitStore } from './unit.svelte.ts';
 export type { CommentThreadStore as UnitComments } from './comment-thread.svelte.ts';
 export { createCourse } from './course-parts.ts';
-export { createFromTemplate, type ContainerDraft, type NewKind } from './new-container.ts';
+export {
+  createFromTemplate,
+  newKinds,
+  type ContainerDraft,
+  type NewKind,
+} from './new-container.ts';
 export {
   AMOUNT_UNITS,
   ATTENDANCE_STATUSES,
@@ -230,6 +286,7 @@ export {
   changeName,
   confirmPassword,
   passwordChanged,
+  recordReconsent,
   setFirstPassword,
   rereadEmail,
 } from './account.ts';
@@ -244,6 +301,7 @@ export type {
   NewApiToken,
   OrgApiTokens,
 } from './api-tokens.ts';
+export type { CalendarFeed, CalendarFeedStatus, IssuedCalendarFeed } from './calendar-feed.ts';
 export { newCardDraft } from './card-drafts.ts';
 export { whileHere } from './here.ts';
 export { administers, isGuest, peopleOf, providePeople, type PeopleAccess } from './people.ts';
@@ -340,6 +398,7 @@ export type {
 export {
   Workspace,
   type ActiveContainer,
+  type ActiveTrip,
   type LoadStatus,
   type Problem,
   type ProblemAction,

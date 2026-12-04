@@ -78,8 +78,8 @@ async fn replacing_the_built_in_templates_hands_back_the_old_files() {
 }
 
 /// Two replacements of the built-in templates that start at once, each finding none,
-/// store them once between them: the second decides after the first has committed. On
-/// PostgreSQL that is the advisory lock, on SQLite the write transaction.
+/// store them once between them: the second decides after the first has committed,
+/// under the advisory lock.
 #[tokio::test]
 async fn replacements_of_the_built_in_templates_at_once_store_them_once() {
     let test = common::setup().await;

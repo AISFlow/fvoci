@@ -6,9 +6,7 @@
 //! else's tokens stay.
 
 use fvoci_model::{ApiTokenScope, Block, BlockPatch, BlockType, Body, BodyChange, new_id};
-use fvoci_store::{
-    ByAgent, DbType, Erasing, GrantedWorkspace, Issuance, Store, Tenant, TokenToIssue,
-};
+use fvoci_store::{ByAgent, Erasing, GrantedWorkspace, Issuance, Store, Tenant, TokenToIssue};
 use serde_json::json;
 
 use crate::account_erasure::{NOBODY, T0, board_of, erase, founder, holding};
@@ -92,7 +90,7 @@ enum Document {
 
 /// Stores, in the organization of `store`, the version `written` names, the
 /// notification sent of it and the one to come, and the card's document if it waits.
-/// (The bodies' tables name their organization on PostgreSQL alone, by the handle's.)
+/// (The bodies' tables name their organization, by the handle's.)
 async fn store_written(store: &Store, written: &Written<'_>) {
     let Written {
         board,
@@ -110,10 +108,7 @@ async fn store_written(store: &Store, written: &Written<'_>) {
         .org_id()
         .expect("a handle of an organization");
     let t0 = time_sql(T0);
-    let digest = match common::db_type() {
-        DbType::Postgres => "'\\x00'::bytea",
-        DbType::Sqlite => "x'00'",
-    };
+    let digest = "'\\x00'::bytea";
     let mut statements = vec![
         format!(
             "INSERT INTO body_versions (block_id, version, body_digest, files, kept_at, cause, \
@@ -282,23 +277,22 @@ async fn an_erased_account_leaves_no_name_of_its_tokens() {
         (&founder, &founders),
     )
     .await;
-    // On PostgreSQL, an organization the leaver had left before they were erased,
+    // An organization the leaver had left before they were erased,
     // where their agent wrote on a card and its people were told.
-    if common::db_type() == DbType::Postgres {
-        let (other_org, other_workspace) =
-            common::organization(&test.scoped(Tenant::Unset), "Other").await;
-        let other = test.for_org(&other_org).expect("an identifier");
-        let their_founder = common::user(&other, "their-founder").await;
-        common::works_in(&other, &other_workspace, &their_founder).await;
-        let (their_board, their_card) = board_of(&other, &other_workspace, &their_founder).await;
-        let there = Written {
-            board: &their_board,
-            card: &their_card,
-            recipient_id: &their_founder,
-            ..by_the_leaver
-        };
-        store_written(&other, &there).await;
-    }
+    let (other_org, other_workspace) =
+        common::organization(&test.scoped(Tenant::Unset), "Other").await;
+    let other = test.for_org(&other_org).expect("an identifier");
+    let their_founder = common::user(&other, "their-founder").await;
+    common::works_in(&other, &other_workspace, &their_founder).await;
+    let (their_board, their_card) = board_of(&other, &other_workspace, &their_founder).await;
+    let there = Written {
+        board: &their_board,
+        card: &their_card,
+        recipient_id: &their_founder,
+        ..by_the_leaver
+    };
+    store_written(&other, &there).await;
+
     let mut before = [
         &["api_tokens.name", "blocks.fields", "deleted_blocks.block"][..],
         &COPIES,

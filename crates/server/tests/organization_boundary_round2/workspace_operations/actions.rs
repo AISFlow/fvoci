@@ -1,11 +1,49 @@
 //! Successful operations on real objects, with destructive cases after their reads.
 
+use fvoci_server::file_text::fixtures::build_simple_docx;
+use reqwest::multipart::{Form, Part};
 use serde_json::json;
 
 use super::{Case, files};
 
 /// 👍 as a path gives it.
 const THUMBS_UP: &str = "%F0%9F%91%8D";
+
+/// A spreadsheet's preview for the board, its rows added to the board, and a board made
+/// of it. The row leaves its new property empty: a card's values are keyed by the ids of
+/// properties, which no two organizations share, and `getCards` is compared between them.
+async fn spreadsheets(case: &mut Case, board: &str) {
+    let csv = format!("Title,Status\nsecret {} row,\n", case.label);
+    let form = || {
+        Form::new().part(
+            "file",
+            Part::bytes(csv.clone().into_bytes()).file_name("rows.csv"),
+        )
+    };
+    let preview = case
+        .request("previewSpreadsheet", &[])
+        .multipart(form().text("boardId", board.to_owned()));
+    let previewed = case.send("previewSpreadsheet", preview).await.value();
+    assert_eq!(previewed["totalRows"], 1, "the row is previewed");
+    let options = json!({"columns": [
+        {"column": 0, "target": "title"},
+        {"column": 1, "target": "newProperty", "propertyType": "select"},
+    ]});
+    let cards = case
+        .request("importSpreadsheetCards", &[("boardId", board)])
+        .multipart(form().text("options", options.to_string()));
+    let added = case.send("importSpreadsheetCards", cards).await.value();
+    let card = added["createdCardIds"][0]
+        .as_str()
+        .expect("a card was made");
+    case.identifiers.push(card.to_owned());
+    let options = json!({"boardTitle": format!("secret {} sheet", case.label)});
+    let made = case
+        .request("importSpreadsheetBoard", &[])
+        .multipart(form().text("options", options.to_string()));
+    let made = case.send("importSpreadsheetBoard", made).await.value();
+    let _ = case.remember(&made, "boardId");
+}
 
 pub(super) async fn exercise(case: &mut Case) {
     let workspace = case.workspace.clone();
@@ -70,6 +108,8 @@ async fn boards(case: &mut Case, board: &str) {
     case.present("getWorkspaceBoards", &[], board).await;
     case.present("listWorkspaceContainers", &[], board).await;
     case.present("getWorkspaceOverview", &[], board).await;
+    case.present("getWorkspaceEntry", &[], board).await;
+    case.present("getWorkspaceGraph", &[], board).await;
     case.present("getContainer", at, board).await;
     case.run("getMyContainerPermissions", at, json!({})).await;
     let ws = case.workspace.clone();
@@ -104,6 +144,7 @@ async fn boards(case: &mut Case, board: &str) {
         json!(["second", "first"]),
         "nonempty properties are reordered"
     );
+    spreadsheets(case, board).await;
     case.run("setPublicLink", at, json!({"enabled": true}))
         .await;
     let sharing = case.run("getPublicLink", at, json!({})).await.value();
@@ -416,6 +457,15 @@ async fn pages(case: &mut Case, wiki: &str) {
         .await
         .value();
     let below = case.remember(&below, "id");
+    let doc_bytes = build_simple_docx(&[&format!("secret {} imported doc", case.label)]);
+    let import_request = case.request("importPage", at).multipart(
+        Form::new()
+            .part("file", Part::bytes(doc_bytes).file_name("note.docx"))
+            .text("title", format!("secret {} imported", case.label))
+            .text("parentId", page.clone()),
+    );
+    let imported = case.send("importPage", import_request).await.value();
+    let _ = case.remember(&imported, "id");
     case.present("getPageTree", at, &page).await;
     let of_page = &[("wikiId", wiki), ("pageId", page.as_str())];
     case.present("getPage", of_page, &page).await;
@@ -620,6 +670,7 @@ async fn board_views_and_card_ops(case: &mut Case, board: &str, card: &str) {
     let view = case.remember(&created_view["view"], "id");
     let of_view = &[("boardId", board), ("viewId", view.as_str())];
     case.present("getBoardViews", at, &view).await;
+    case.present("getBoardSnapshot", at, &view).await;
     case.present("getBoardView", of_view, &view).await;
     case.run(
         "patchBoardView",

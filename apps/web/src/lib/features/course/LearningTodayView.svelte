@@ -26,6 +26,8 @@
     unitHref: (item: LearningTodayItem) => string;
     onOpenUnit: (item: LearningTodayItem) => void;
     onRefresh: () => void;
+    /** A unit was completed from the list. */
+    onChanged?: (() => void) | undefined;
     /** Rendered inside `TodayHubPage`'s tab panel without outer scroll or duplicate heading. */
     embedded?: boolean;
   }
@@ -37,6 +39,7 @@
     unitHref,
     onOpenUnit,
     onRefresh,
+    onChanged,
     embedded = false,
   }: Props = $props();
 
@@ -57,6 +60,7 @@
     const title = item.title || m.course_unit_untitled();
     const ok = await store.completeUnit(item, workspaceId);
     if (!ok) return;
+    onChanged?.();
     announcement = `${title}: ${m.course_unit_completed()}`;
     await tick();
     const nextButton = rootEl?.querySelector<HTMLElement>('[data-testid="learning-item-complete"]');

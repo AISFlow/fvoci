@@ -1,12 +1,12 @@
 //! A session made through a provider makes a token only while the provider is as it
 //! was when the session was made, and a change of the provider takes back the token a
-//! session was making as it changed: on PostgreSQL the test stops the token before it
+//! session was making as it changed: the test stops the token before it
 //! is stored, changes the provider, and lets the token go once the change waits for it.
 
 use std::time::Duration;
 
 use fvoci_model::{ApiTokenScope, LoginOrigin, Session, new_id};
-use fvoci_store::{DbType, Issuance, ProviderPut, Store, StoredProvider, TokenToIssue};
+use fvoci_store::{Issuance, ProviderPut, Store, StoredProvider, TokenToIssue};
 
 use crate::common;
 use crate::lock_gate::{Gate, ended};
@@ -213,13 +213,9 @@ enum Change {
 
 /// A token is stopped before it is stored, by a session made through the provider; the
 /// provider changes meanwhile. The change waits for the token and takes it back once it
-/// is stored, whichever the change. PostgreSQL only: on SQLite writers take turns.
+/// is stored, whichever the change.
 async fn a_change_of_the_provider_takes_back_the_token_under_way(change: Change) {
     let test = common::setup().await;
-    if common::db_type() != DbType::Postgres {
-        test.teardown().await;
-        return;
-    }
     let alice = common::user(&test, "alice").await;
     let workspace = common::workspace_of(&test, &[&alice]).await;
     let first = put(&test, &provider("https://one.example"), None, &alice).await;

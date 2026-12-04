@@ -43,8 +43,9 @@ export function sortedIndex(
 ): number {
   const position = new Map(order.map((id, at) => [id, at]));
   const own = position.get(cardId) ?? Number.POSITIVE_INFINITY;
+  const away = new Set(carried);
   return column.filter(
-    (id) => !carried.includes(id) && (position.get(id) ?? Number.POSITIVE_INFINITY) < own,
+    (id) => !away.has(id) && (position.get(id) ?? Number.POSITIVE_INFINITY) < own,
   ).length;
 }
 
@@ -60,9 +61,10 @@ export function listsAfterDrop(
   index: number,
 ): ListOrder[] {
   if (lists.some((list) => list.id === listId)) return moveItems(lists, cardIds, { listId, index });
+  const leaving = new Set(cardIds);
   return lists.map((list) => ({
     ...list,
-    items: list.items.filter((id) => !cardIds.includes(id)),
+    items: list.items.filter((id) => !leaving.has(id)),
   }));
 }
 

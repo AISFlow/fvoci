@@ -1,11 +1,17 @@
 /**
- * The sidebar's search on the real server: it narrows the list at once, and
- * the server adds what the list does not show: a board with the words in
- * another order, and a hidden one, which can be shown again from there.
+ * The search of the workspace on the real server: the titles of the
+ * workspace are offered at once, and the server adds what they do not hold:
+ * a board with the words in another order, and a hidden one, said hidden.
  */
 import { expect, test } from '@playwright/test';
 
-import { boardMenu, chooseFromMenu, sidebar } from '../e2e/shell.support.ts';
+import {
+  boardMenu,
+  chooseFromMenu,
+  searchFromSidebar,
+  searchPlace,
+  sidebar,
+} from '../e2e/shell.support.ts';
 
 import {
   boardPath,
@@ -36,28 +42,33 @@ test('the search finds boards on the server beyond what the sidebar shows', asyn
   await signInOnPage(page, owner);
   await chooseFromMenu(page, boardMenu(page, `Hidden ${word} notes`), 'hide');
 
-  const field = sidebar(page).getByTestId('sidebar-search');
-  const more = sidebar(page).getByTestId('search-more');
+  const field = page.getByTestId('search-field');
 
-  // The words in another order: the list's own filter finds nothing, the server does.
+  // The words in another order: no title holds them, the server finds the board.
   const answered = page.waitForResponse((answer) => answer.url().includes('/boards/search?q=plan'));
-  await field.fill(`plan ${word.toUpperCase()}`);
+  await searchFromSidebar(page, `plan ${word.toUpperCase()}`);
   await answered;
-  await expect(more.getByRole('link', { name: `Orchard ${word} plan` })).toBeVisible();
+  await expect(searchPlace(page, 'jumps', word)).toHaveCount(0);
+  await expect(searchPlace(page, 'more', `Orchard ${word} plan`)).toBeVisible();
 
-  // A hidden board is found, marked, and shown again from there.
+  // A hidden board is found by its title, and said to be hidden.
+  await field.fill(`hidden ${word}`);
+  const hidden = searchPlace(page, 'jumps', `Hidden ${word} notes`);
+  await expect(hidden.locator('[data-place-note]')).toHaveText('Hidden');
+  await expect(hidden).toHaveAttribute('aria-label', `Hidden ${word} notes, Hidden`);
+  // And in another order, by the server, said hidden as well.
   await field.fill(`notes ${word}`);
-  const hidden = more.getByRole('link', { name: new RegExp(`Hidden ${word} notes`) });
-  await expect(hidden).toContainText('Hidden');
-  await more.getByRole('button', { name: `Show Hidden ${word} notes in the sidebar` }).click();
-  await field.fill('');
+  await expect(
+    searchPlace(page, 'more', `Hidden ${word} notes`).locator('[data-place-note]'),
+  ).toHaveText('Hidden');
   await expect(
     sidebar(page).getByRole('link', { name: `Hidden ${word} notes`, exact: true }),
-  ).toBeVisible();
+  ).toHaveCount(0);
 
   // Opened from the results.
   await field.fill(`plan ${word}`);
-  await more.getByRole('link', { name: `Orchard ${word} plan` }).click();
+  await searchPlace(page, 'more', `Orchard ${word} plan`).click();
+  await expect(page.getByTestId('search-dialog')).toHaveCount(0);
   await expect(page).toHaveURL(new RegExp(boardPath(shown)));
   await expect(page.locator('[data-problem]')).toHaveCount(0);
 

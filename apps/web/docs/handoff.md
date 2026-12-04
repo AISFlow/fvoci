@@ -59,10 +59,10 @@
 
 - 아카이브 검사에 `unzip`을 쓴다.
 - 먼저 저장소 루트에서 `cargo build -p fvoci-server --bins --examples`와 `pnpm --filter web run build`를 한다. 지어 둔 `dist/`를 서빙하므로, 웹을 바꾼 뒤에는 `build`부터 다시 한다.
-- `FVOCI_STORE_TEST_CONN_STRING`에 CREATE 권한이 있는 NOSUPERUSER·NOBYPASSRLS PostgreSQL URL을 주고 `pnpm --filter web run e2e:live`를 실행한다.
-- `target/web-live/`에 띄우는 것: SQLite 서버와 다음 포트의 가짜 OIDC 공급자(조직이 옮겨 가는 두 번째 공급자는 다섯 칸 뒤), 두·세 칸 뒤 포트의 가짜 SMTP와 그 받은편지함, 네 칸 뒤 포트의 열린 가입 PostgreSQL 서버, 여덟 칸 뒤 포트의 가입 주소를 메일로 확인하는 SQLite 서버(`email_verification`; 두 서버의 가짜 SMTP는 저마다 두·세 칸 뒤), 아홉 칸 뒤 포트의 가짜 검색 서버(`tools/live-server.ts`). 그래서 묶음마다의 `FVOCI_LIVE_PORT`는 서로 열두 칸 이상 띄운다.
+- `FVOCI_STORE_TEST_CONN_STRING`에 아무것도 갖지 않은 NOSUPERUSER·NOBYPASSRLS 역할의 PostgreSQL URL을, `FVOCI_STORE_TEST_SUPERUSER_CONN_STRING`에 같은 서버의 슈퍼유저 URL을 주고(`cargo xtask test`의 컨테이너면 `docs/handoff.md` 2절의 값) `pnpm --filter web run e2e:live`를 실행한다. 서버마다 슈퍼유저가 틀에서 복제한 데이터베이스 하나를 쓰고, 서버는 그 역할로 붙는다.
+- `target/web-live/`에 띄우는 것: 첫 사용의 서버와 다음 포트의 가짜 OIDC 공급자(조직이 옮겨 가는 두 번째 공급자는 다섯 칸 뒤), 두·세 칸 뒤 포트의 가짜 SMTP와 그 받은편지함, 네 칸 뒤 포트의 열린 가입 서버, 여덟 칸 뒤 포트의 가입 주소를 메일로 확인하는 서버(`email_verification`; 두 서버의 가짜 SMTP는 저마다 두·세 칸 뒤), 아홉 칸 뒤 포트의 가짜 검색 서버(`tools/live-server.ts`). 그래서 묶음마다의 `FVOCI_LIVE_PORT`는 서로 열두 칸 이상 띄운다.
 - 일꾼은 하나다(`playwright.live.config.ts`의 `workers: 1`). 테스트들이 서버 하나의 SSO 상태를 함께 쓴다.
-- 끝나면 서버와 전용 PostgreSQL 스키마를 정리한다. 테스트는 `e2e-live/`에 있다.
+- 끝나면 서버와 전용 PostgreSQL 데이터베이스를 정리한다. 테스트는 `e2e-live/`에 있다.
 
 `look`에 관해:
 

@@ -1,6 +1,8 @@
 <!--
   The frame of the workspace: the sidebar (`SidebarStrip` / `Sidebar`), the top
   bar (`TopBar`), and the pane (`children`), with dialogs in `ShellDialogs.svelte`.
+  What the drawer opens over the page (the settings, the search) opens once
+  the drawer has closed and given its entry of the history back.
 -->
 <script module lang="ts">
   import type { Workspace } from '$lib/state/index.ts';
@@ -14,22 +16,21 @@
 </script>
 
 <script lang="ts">
-  import { tick, untrack, type Snippet } from 'svelte';
+  import { onDestroy, tick, untrack, type Snippet } from 'svelte';
 
   import { m } from '$lib/i18n/paraglide/messages.js';
   import type { ContainerPlace } from '$lib/logic/urls.ts';
-  import type { Container } from '$lib/logic/wire.ts';
-  import { closeOnBack } from '$lib/layout/back.svelte.ts';
+  import type { Container, ContainerKind } from '$lib/logic/wire.ts';
+  import { closeOnBack, overlayOpen } from '$lib/layout/back.svelte.ts';
   import { focusRevealed, Opener } from '$lib/focus.ts';
   import { sidebarShape } from '$lib/layout/presentation.ts';
-  import { paneCovered } from '$lib/layout/over-pane.svelte.ts';
+  import { paneWidths, SIDEBAR_WIDTH } from '$lib/layout/pane-widths.svelte.ts';
+  import PaneResizer from '$lib/layout/PaneResizer.svelte';
+  import { paneCovered, shellCovered } from '$lib/layout/over-pane.svelte.ts';
   import { page, pane } from '$lib/layout/room.svelte.ts';
   import {
-    createCourse,
     createFromTemplate,
-    createWiki,
     isGuest,
-    newDiary,
     whileHere,
     type ContainerDraft,
     type Favorite,
@@ -38,8 +39,13 @@
   import type { AuditRecord } from '$lib/state/organization.ts';
 
   import { devReadout } from './dev.svelte.ts';
+  import { DrawerHandoff } from './drawer-handoff.ts';
   import { shellLayout } from './layout.ts';
+  import { makeNew } from './new-container.ts';
   import ShellDialogs from './ShellDialogs.svelte';
+  import { providePeopleOpener } from './people-opener.svelte.ts';
+  import { provideSearchOpener } from './search-opener.svelte.ts';
+  import { togglesShortcuts } from './shortcuts-keys.ts';
   import { SidebarState } from './sidebar-state.svelte.ts';
   import Sidebar from './Sidebar.svelte';
   import type { FavoritePlaces } from './favorite-places.ts';
@@ -55,6 +61,7 @@
     timeHref?: string | undefined;
     onOpenTime?: (() => void) | undefined;
     todayHub?: { active: boolean; onOpen: () => void } | undefined;
+    graph?: { active: boolean; onOpen: () => void } | undefined;
     reviewsToday?: boolean;
     learningToday?: boolean;
     containerHref: (container: ContainerPlace) => string;
@@ -70,11 +77,17 @@
     onChangePassword?: (oldPassword: string, newPassword: string) => Promise<void>;
     accountSettings?: Snippet;
     settingsOpen?: boolean;
+    shortcutsOpen?: boolean;
     orgHref?: string;
+    adminHref?: string | undefined;
+    onOpenOperatorAdmin?: (() => void) | undefined;
+    banner?: Snippet | undefined;
     onSwitchWorkspace?: (workspaceId: string) => void;
     onCreateOrganization?: (name: string) => Promise<void>;
     readRecords?: (workspaceId: string) => Promise<AuditRecord[]>;
     search?: Snippet<[Workspace]>;
+    /** Fetches ahead the page of a kind of container, of Today or of the graph. */
+    onWarm?: ((page: ContainerKind | 'today' | 'graph') => void) | undefined;
     children: Snippet<[PaneTools]>;
   }
 
@@ -86,6 +99,7 @@
     timeHref,
     onOpenTime,
     todayHub,
+    graph,
     reviewsToday = false,
     learningToday = false,
     containerHref,
@@ -100,11 +114,16 @@
     onChangePassword,
     accountSettings,
     settingsOpen = $bindable(false),
+    shortcutsOpen = $bindable(false),
     orgHref,
+    adminHref,
+    onOpenOperatorAdmin,
+    banner,
     onSwitchWorkspace,
     onCreateOrganization,
     readRecords,
     search,
+    onWarm,
     children,
   }: Props = $props();
 
@@ -113,6 +132,8 @@
   });
 
   const sidebar = new SidebarState();
+  providePeopleOpener();
+  const searching = provideSearchOpener();
   const stage = $derived(page.stage);
   const layout = $derived(shellLayout(sidebarShape(stage), sidebar.collapsed));
   const drawerOut = $derived(layout.drawer && sidebar.drawerOpen);
@@ -155,6 +176,7 @@
   });
 
   function openDrawer(event: Event): void {
+    handoff.cancel();
     opener.remember(event);
     sidebar.drawerOpen = true;
   }
@@ -195,20 +217,39 @@
       onOpen: () => void (entry.onOpen(), (sidebar.drawerOpen = false)),
     };
   const todayHubEntry = $derived(drawerEntry(todayHub));
+  const graphEntry = $derived(drawerEntry(graph));
 
-  function openSettings(): void {
+  const handoff = new DrawerHandoff();
+  onDestroy(() => void handoff.cancel());
+
+  /**
+   * Closes the drawer, then does `then` (`DrawerHandoff`) unless something
+   * else was opened while it waited; at once where the drawer is not out.
+   */
+  function afterDrawerClosed(then: () => void): void {
+    handoff.cancel();
     if (!drawerOut) {
-      settingsOpen = true;
+      then();
       return;
     }
-    const open = (): void => {
-      window.removeEventListener('popstate', open);
-      clearTimeout(fallback);
+    handoff.start(
+      () => (sidebar.drawerOpen = false),
+      () => {
+        if (!otherOverlayOpen()) then();
+      },
+    );
+  }
+
+  function openSettings(): void {
+    afterDrawerClosed(() => {
       settingsOpen = true;
-    };
-    const fallback = setTimeout(open, 2000);
-    window.addEventListener('popstate', open);
-    sidebar.drawerOpen = false;
+    });
+  }
+
+  /** From a drawer the focus goes back to what opened the drawer: the button is gone with it. */
+  function openSearch(from: HTMLElement): void {
+    if (drawerOut) afterDrawerClosed(() => void searching.open());
+    else searching.open(from);
   }
 
   let picking = $state(false);
@@ -217,24 +258,8 @@
   };
   /** Makes a new board, wiki, course or diary as the window of new things asked, and opens it. */
   async function addNew(kind: NewKind, draft: ContainerDraft): Promise<void> {
-    const made = await whileHere(workspace, () => makeNew(kind, draft));
+    const made = await whileHere(workspace, () => makeNew(workspace, kind, draft));
     if (made) openContainer(made);
-  }
-  function makeNew(kind: NewKind, draft: ContainerDraft): Promise<Container | undefined> {
-    switch (kind) {
-      case 'board':
-        return workspace.createBoard(
-          { ...draft, scaffold: true },
-          m['View.NewBoardTitle'](),
-          m.shell_new_board_status(),
-        );
-      case 'wiki':
-        return createWiki(workspace, draft);
-      case 'course':
-        return createCourse(workspace, { ...draft, minimumRole: 'commenter' });
-      case 'diary':
-        return newDiary(workspace, draft.title);
-    }
   }
   async function addFromTemplate(template: Container, draft: ContainerDraft): Promise<void> {
     const made = await whileHere(workspace, () =>
@@ -243,11 +268,40 @@
     if (made) openContainer(made);
   }
 
+  $effect(() => {
+    if (shortcutsOpen && (workspace.entered !== 'ready' || !workspace.info)) {
+      shortcutsOpen = false;
+    }
+  });
+
+  function otherOverlayOpen(): boolean {
+    const other =
+      '[aria-modal="true"]:not([data-card-dialog], [data-state="closed"]), [role="alertdialog"]:not([data-state="closed"])';
+    return overlayOpen() || document.querySelector(other) !== null;
+  }
+
   function onkeydown(event: KeyboardEvent): void {
+    if (event.key === 'Escape' && handoff.pending && !event.defaultPrevented) {
+      event.preventDefault();
+      handoff.cancel();
+      return;
+    }
     if (event.key === 'Escape' && drawerOut && !event.defaultPrevented) {
       if (event.target instanceof Node && panel?.contains(event.target)) {
         event.preventDefault();
         sidebar.drawerOpen = false;
+      }
+      return;
+    }
+    if (togglesShortcuts(event)) {
+      if (shortcutsOpen) {
+        event.preventDefault();
+        shortcutsOpen = false;
+        return;
+      }
+      if (workspace.entered === 'ready' && workspace.info && !otherOverlayOpen()) {
+        event.preventDefault();
+        shortcutsOpen = true;
       }
       return;
     }
@@ -271,6 +325,7 @@
   <a
     href="#main-content"
     data-testid="skip-to-main"
+    data-print-hide
     inert={drawerOut || paneCovered() || undefined}
     class="sr-only focus:not-sr-only focus:fixed focus:top-[calc(var(--safe-top)+0.5rem)] focus:left-[calc(var(--safe-left)+0.5rem)] focus:z-50 focus:inline-flex focus:items-center focus:rounded-md focus:border focus:border-border focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-foreground focus:shadow-md focus:ring-2 focus:ring-ring focus:outline-none roomy:focus:min-h-touch"
     onclick={skipToMain}
@@ -299,6 +354,7 @@
       type="button"
       tabindex="-1"
       data-testid="sidebar-scrim"
+      data-print-hide
       aria-label={m.shell_close_sidebar()}
       class="fixed inset-0 z-40 animate-in cursor-default scrim duration-200 fade-in-0"
       onclick={() => (sidebar.drawerOpen = false)}
@@ -308,15 +364,17 @@
   <div
     bind:this={panel}
     data-testid="sidebar"
+    data-print-hide
     role={drawerOut ? 'dialog' : undefined}
     aria-modal={drawerOut ? 'true' : undefined}
     aria-label={m.ui_sidebar_title()}
     tabindex="-1"
-    inert={layout.list === 'over' && !drawerOut}
+    inert={(layout.list === 'over' && !drawerOut) || shellCovered()}
+    style:width={layout.list === 'beside' ? `${paneWidths.sidebar}px` : undefined}
     class={[
       'flex flex-col bg-sidebar text-sidebar-foreground outline-none',
       layout.list === 'beside'
-        ? 'w-64 shrink-0 border-r'
+        ? 'shrink-0 border-r'
         : 'fixed inset-y-0 left-0 z-40 w-[calc(min(18rem,75vw)+var(--safe-left))] border-r pt-(--safe-top) pl-(--safe-left) shadow-lg',
       layout.list === 'over' &&
         (drawerOut
@@ -331,6 +389,7 @@
       {timeHref}
       onOpenTime={closeDrawerThen(onOpenTime)}
       todayHub={todayHubEntry}
+      graph={graphEntry}
       {containerHref}
       favoritePlaces={favoritePlaces && {
         href: favoritePlaces.href,
@@ -343,10 +402,33 @@
       onAddBoard={addBoard}
       onOpenSettings={openSettings}
       {orgHref}
+      onOpenOperatorAdmin={closeDrawerThen(onOpenOperatorAdmin)}
       {onSwitchWorkspace}
       {onCreateOrganization}
+      onOpenSearch={searching.attached ? openSearch : undefined}
+      onWarmSearch={() => {
+        searching.warm();
+      }}
+      {onWarm}
     />
   </div>
+
+  <!-- Not while something covers the shell (the document studio): it would take the focus. -->
+  {#if layout.list === 'beside' && !shellCovered()}
+    <PaneResizer
+      testId="sidebar-resizer"
+      label={m.shell_resize_sidebar()}
+      value={paneWidths.sidebar}
+      min={SIDEBAR_WIDTH.min}
+      max={SIDEBAR_WIDTH.max}
+      onChange={(px: number) => {
+        paneWidths.setSidebarWidth(px);
+      }}
+      onReset={() => {
+        paneWidths.resetSidebarWidth();
+      }}
+    />
+  {/if}
 
   <main
     bind:this={mainPane}
@@ -367,8 +449,16 @@
       menuButton={layout.menuButton}
       onOpenSidebar={openDrawer}
       {search}
+      onOpenShortcuts={workspace.entered === 'ready' && workspace.info
+        ? () => {
+            shortcutsOpen = true;
+          }
+        : undefined}
       inert={paneCovered()}
     />
+    {#if banner}
+      {@render banner()}
+    {/if}
     <div class="relative min-h-0 flex-1">
       {@render children({ workspace, addBoard: isGuest(workspace) ? undefined : addBoard })}
     </div>
@@ -380,6 +470,7 @@
   bind:picking
   bind:settingsOpen
   bind:recordsOpen
+  bind:shortcutsOpen
   {worksHere}
   {locales}
   {language}
@@ -388,6 +479,8 @@
   {onSignOut}
   {onChangePassword}
   {accountSettings}
+  {adminHref}
+  {onOpenOperatorAdmin}
   {containerHref}
   onOpenContainer={openContainer}
   onCreate={(kind: NewKind, draft: ContainerDraft) => void addNew(kind, draft)}

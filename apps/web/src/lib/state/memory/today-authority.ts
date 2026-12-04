@@ -3,7 +3,13 @@
  * `memoryWorkspaceToday`) for `MemoryBackend` (`state/memory/backend.ts`).
  */
 import { dateOfInstant } from '../../logic/dates.ts';
-import { cardProperty, parseDateValue, type Card, type Container } from '../../logic/wire.ts';
+import {
+  cardProperty,
+  cardRecurrence,
+  parseDateValue,
+  type Card,
+  type Container,
+} from '../../logic/wire.ts';
 import type {
   AccountToday,
   TodayCardItem,
@@ -19,6 +25,7 @@ import type { MemoryContainerContext } from './container-ops.ts';
 import { memoryGetWorkspaceLearningToday } from './course-schedules.ts';
 import { summaryOf } from './shapes.ts';
 import * as spaces from './spaces.ts';
+import { memoryTodayTrips } from './today-trips.ts';
 import { MemoryUnitReviews } from './unit-reviews.ts';
 import type { StoredCard, World } from './world.ts';
 
@@ -81,6 +88,7 @@ function memoryTodayCards(
               (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${dueDate}T00:00:00Z`)) / 86_400_000,
             )
           : 0;
+      const recurrence = cardRecurrence(card);
       cards.push({
         workspace: meta,
         boardId: board.id,
@@ -93,6 +101,8 @@ function memoryTodayCards(
         dueDate,
         dueAtMillis: point.instant ?? null,
         overdueDays,
+        updatedAt: raw.updatedAt,
+        ...(recurrence ? { recurrence } : {}),
       });
     }
   }
@@ -161,6 +171,7 @@ export async function memoryWorkspaceToday(
     hasMoreReviews: false,
     meetings,
     hasMoreMeetings: false,
+    ...memoryTodayTrips(ctx, workspaceId, meta, today),
   };
 }
 
@@ -183,5 +194,15 @@ export async function memoryAccountToday(ctx: MemoryContainerContext): Promise<A
     hasMoreReviews: false,
     meetings: perWs.flatMap((w) => w.meetings).sort((a, b) => a.startsAt - b.startsAt),
     hasMoreMeetings: false,
+    trips: perWs
+      .flatMap((w) => w.trips)
+      .sort(
+        (a, b) => a.daysUntilStart - b.daysUntilStart || a.containerId.localeCompare(b.containerId),
+      ),
+    hasMoreTrips: perWs.some((w) => w.hasMoreTrips),
+    tripCancelWarnings: perWs
+      .flatMap((w) => w.tripCancelWarnings)
+      .sort((a, b) => a.freeCancelUntil.localeCompare(b.freeCancelUntil)),
+    hasMoreTripCancelWarnings: perWs.some((w) => w.hasMoreTripCancelWarnings),
   };
 }

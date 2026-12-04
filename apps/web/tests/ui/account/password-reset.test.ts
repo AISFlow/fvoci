@@ -1,12 +1,14 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import ResetPasswordPage from '$lib/features/account/ResetPasswordPage.svelte';
+import { setLocale } from '$lib/i18n/paraglide/runtime.js';
 import { BackendError } from '$lib/state/index.ts';
 import { parseRoute } from '../../../src/app/router.svelte.ts';
 
 afterEach(() => {
   cleanup();
+  void setLocale('en', { reload: false });
   history.replaceState(null, '', '/');
 });
 
@@ -22,8 +24,13 @@ it('sets the new password, forgets the secret and offers sign in', async () => {
   await fireEvent.input(screen.getByLabelText('New password'), {
     target: { value: 'New-password' },
   });
+  await fireEvent.input(screen.getByLabelText('Confirm password'), {
+    target: { value: 'New-password' },
+  });
   await fireEvent.submit(screen.getByTestId('reset-password-form'));
-  expect(complete).toHaveBeenCalledExactlyOnceWith('secret', 'New-password');
+  await waitFor(() => {
+    expect(complete).toHaveBeenCalledExactlyOnceWith('secret', 'New-password');
+  });
   expect(await screen.findByRole('status')).toHaveTextContent('Your password has been reset');
   expect(location.hash).toBe('');
   expect(screen.getByRole('link', { name: 'Back to sign in' })).toHaveAttribute('href', '/');
@@ -42,9 +49,41 @@ it('explains an unavailable link without showing the server detail', async () =>
   await fireEvent.input(screen.getByLabelText('New password'), {
     target: { value: 'New-password' },
   });
+  await fireEvent.input(screen.getByLabelText('Confirm password'), {
+    target: { value: 'New-password' },
+  });
   await fireEvent.submit(screen.getByTestId('reset-password-form'));
   expect(await screen.findByRole('alert')).toHaveTextContent('invalid or has expired');
   expect(screen.getByRole('alert')).not.toHaveTextContent('internal value');
+});
+
+it('blocks mismatched confirmation and maps PIPA format errors on reset page', async () => {
+  void setLocale('ko', { reload: false });
+  const complete = vi.fn(() =>
+    Promise.reject(
+      new BackendError(400, {
+        errors: [{ pointer: '/password', reason: 'invalid_format', detail: 'bad' }],
+      }),
+    ),
+  );
+  render(ResetPasswordPage, { token: 'secret', homeHref: '/', complete });
+  const next = screen.getByLabelText('새 비밀번호');
+  const confirm = screen.getByLabelText('비밀번호 확인');
+
+  await fireEvent.input(next, { target: { value: 'Pa$$word1' } });
+  await fireEvent.submit(screen.getByTestId('reset-password-form'));
+  expect(await screen.findByRole('alert')).toHaveTextContent('비밀번호가 일치하지 않습니다.');
+  await waitFor(() => {
+    expect(confirm).toHaveFocus();
+  });
+  expect(complete).not.toHaveBeenCalled();
+
+  await fireEvent.input(confirm, { target: { value: 'Pa$$word1' } });
+  await fireEvent.submit(screen.getByTestId('reset-password-form'));
+  expect(await screen.findByTestId('problem-password')).toHaveTextContent('3종 조합 8자 이상');
+  await waitFor(() => {
+    expect(next).toHaveFocus();
+  });
 });
 
 it('offers no email form when SMTP is unavailable', async () => {

@@ -43,6 +43,8 @@ pub struct Entered {
     /// What the workspace's organization is: one that people work in together, or the
     /// user's own space.
     pub kind: OrgKind,
+    /// Where the revisions of the store stood before the membership was read.
+    pub read_after: fvoci_store::Fence,
 }
 
 impl App {
@@ -166,7 +168,7 @@ impl App {
         asker: Asker<'_>,
         workspace_id: &str,
     ) -> Result<Option<Entered>, AppError> {
-        let Some(access) = self.admit_to_workspace(asker, workspace_id).await? else {
+        let Some((access, read_after)) = self.admit_to_workspace(asker, workspace_id).await? else {
             return Ok(None);
         };
         let mut app = self
@@ -183,12 +185,14 @@ impl App {
             role: access.workspace_role,
             org_role: access.org_role,
             kind: access.kind,
+            read_after,
         }))
     }
 
     /// Who is let into the workspace `workspace_id`, as [`Self::enter_workspace_as`] asks
-    /// it and before it counts anything: the user's membership as the store has it,
-    /// `None` unless they are a member (and, for a token, unless the token reaches it).
+    /// it and before it counts anything: the user's membership as the store has it, and
+    /// where the store's revisions stood before it was read; `None` unless they are a
+    /// member (and, for a token, unless the token reaches it).
     ///
     /// # Errors
     ///
@@ -197,23 +201,24 @@ impl App {
         &self,
         asker: Asker<'_>,
         workspace_id: &str,
-    ) -> Result<Option<WorkspaceAccess>, AppError> {
-        let Some(access) = self
-            .store()
-            .resolve_workspace(asker.user_id, workspace_id)
-            .await?
-        else {
+    ) -> Result<Option<(WorkspaceAccess, fvoci_store::Fence)>, AppError> {
+        let (access, read_after) = self
+            .inner
+            .request_wall
+            .resolve_workspace(self.cached_reads(), asker.user_id, workspace_id)
+            .await?;
+        let Some(access) = access else {
             return Ok(None);
         };
         if let Some(delegation) = asker.delegation
             && !self
-                .delegation_reaches(delegation, workspace_id, &access)
+                .delegation_reaches((asker.user_id, delegation), workspace_id, &access)
                 .await?
         {
             return Ok(None);
         }
         sso::require_session_opens(asker, &access.org_id, &access.takes)?;
-        Ok(Some(access))
+        Ok(Some((access, read_after)))
     }
 
     /// The workspaces the user of `asker` is a member of that it is let into, in the
@@ -269,7 +274,7 @@ impl App {
     /// and the store's error.
     async fn delegation_reaches(
         &self,
-        delegation: &Delegation,
+        (owner_id, delegation): (&str, &Delegation),
         workspace_id: &str,
         access: &WorkspaceAccess,
     ) -> Result<bool, AppError> {
@@ -279,10 +284,16 @@ impl App {
         if access.kind == OrgKind::Personal {
             return Ok(delegation.allow_personal_space);
         }
+        let org_app = self.in_organization(&access.org_id)?;
         let reach = self
-            .in_organization(&access.org_id)?
-            .store()
-            .api_token_reach(&delegation.token_id, workspace_id)
+            .inner
+            .request_wall
+            .api_token_reach(
+                org_app.store(),
+                self.cached_reads(),
+                (owner_id, &delegation.token_id),
+                workspace_id,
+            )
             .await?;
         let Some(reach) = reach else {
             return Ok(false);
@@ -369,7 +380,7 @@ impl App {
         }
         let shared = self
             .authenticator()
-            .shared_by_read_token(container_id, read_token)
+            .shared_by_read_token(container_id, read_token, self.cached_reads())
             .await?;
         shared
             .map(|shared| {
@@ -378,6 +389,36 @@ impl App {
                     .reaching(shared.kind.into()))
             })
             .transpose()
+    }
+
+    /// The application as whoever holds the address of an intake form reaches the form's
+    /// board, with the form: behind the wall of its organization, whichever the request
+    /// came in for, and reaching boards alone. `None` if the token opens no form that
+    /// takes cards ([`fvoci_store::Store::open_board_form`]), and for every token while
+    /// the server is configured without public links. The token is looked up each
+    /// time: a form turned off or given a new token opens nothing from the next request.
+    ///
+    /// # Errors
+    ///
+    /// Returns the store's error if the form cannot be looked up.
+    pub async fn enter_board_form(
+        &self,
+        token: &str,
+    ) -> Result<Option<(Self, super::OpenBoardForm)>, AppError> {
+        if !self.config().allow_public_links {
+            return Ok(None);
+        }
+        let Some(form) = self.store().open_board_form(token).await? else {
+            return Ok(None);
+        };
+        let app = self
+            .in_organization(&form.org_id)?
+            .reaching(ContainerKinds::BOARDS);
+        let form = super::OpenBoardForm {
+            form_id: form.form_id,
+            container_id: form.container_id,
+        };
+        Ok(Some((app, form)))
     }
 
     /// Tells, in each workspace the user is a member of in any organization, whoever
@@ -579,11 +620,7 @@ impl App {
         workspace_id: &str,
         role: WorkspaceRole,
     ) -> Result<Vec<Container>, AppError> {
-        let public_containers = match role {
-            WorkspaceRole::Guest => PublicContainers::Exclude,
-            WorkspaceRole::Admin | WorkspaceRole::Member => PublicContainers::Include,
-        };
-        self.containers_for_user_and_workspace(user_id, workspace_id, public_containers)
+        self.containers_for_user_and_workspace(user_id, workspace_id, public_containers_of(role))
             .await
     }
 
@@ -641,19 +678,31 @@ impl App {
     }
 }
 
+/// Whether one of `role` in a workspace reads its open containers besides those they
+/// are on: who works there does, a guest does not.
+pub(super) const fn public_containers_of(role: WorkspaceRole) -> PublicContainers {
+    match role {
+        WorkspaceRole::Guest => PublicContainers::Exclude,
+        WorkspaceRole::Admin | WorkspaceRole::Member => PublicContainers::Include,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use fvoci_model::ContainerKinds;
 
     use super::AGENT_KINDS;
 
-    /// An agent reaches every kind but the diary: a kind that comes later is named
-    /// for it, or left out, by a change of this test too.
+    /// An agent reaches boards, wikis and courses, and never a diary (personal-only)
+    /// or a trip (session-only to protect paid geo proxy operations).
     #[test]
     fn an_agent_reaches_every_kind_of_container_but_a_diary() {
         assert!(AGENT_KINDS.intersection(ContainerKinds::DIARIES).is_empty());
+        assert!(AGENT_KINDS.intersection(ContainerKinds::TRIPS).is_empty());
         assert_eq!(
-            AGENT_KINDS.union(ContainerKinds::DIARIES),
+            AGENT_KINDS
+                .union(ContainerKinds::DIARIES)
+                .union(ContainerKinds::TRIPS),
             ContainerKinds::EVERY
         );
     }

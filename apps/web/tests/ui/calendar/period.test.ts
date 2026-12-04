@@ -122,4 +122,71 @@ describe('what the row calls it', () => {
       'Dec 28, 2026 – Jan 3, 2027',
     );
   });
+
+  it('names a single day in day-time mode and a 3-day slice in narrow week-time mode', () => {
+    const period = new Period('view-title-time', TODAY);
+    period.scale = 'day-time';
+    expect(periodTitle('day-time', period.weeks(7), period.month, 'en-US', TODAY)).toBe(
+      'Tue, Nov 10',
+    );
+    expect(periodTitle('day-time', period.weeks(7), period.month, 'en-US', day('2027-01-01'))).toBe(
+      'Tue, Nov 10, 2026',
+    );
+
+    period.scale = 'week-time';
+    expect(
+      plain(periodTitle('week-time', period.weeks(7, true), period.month, 'en-US', TODAY)),
+    ).toBe('Nov 10 – 12');
+  });
+});
+
+describe('time-grid scales (week-time & day-time)', () => {
+  it('remembers week-time and day-time scales per view in localStorage', () => {
+    const period = new Period('view-tg', TODAY);
+    period.scale = 'week-time';
+    expect(localStorage.getItem('fvoci.calendar.scale.view-tg')).toBe('week-time');
+    expect(scales.get('view-tg')).toBe('week-time');
+    period.scale = 'day-time';
+    expect(localStorage.getItem('fvoci.calendar.scale.view-tg')).toBe('day-time');
+    expect(new Period('view-tg', TODAY).scale).toBe('day-time');
+  });
+
+  it('adapts week-time to 3 days on narrow panes and steps by 3 days, keeping window stable on inside clicks', () => {
+    const period = new Period('view-tg-3', TODAY);
+    period.scale = 'week-time';
+    expect(period.weeks(7, false)[0]).toHaveLength(7);
+    expect(period.weeks(7, true)).toEqual([
+      [day('2026-11-10'), day('2026-11-11'), day('2026-11-12')],
+    ]);
+
+    // Selecting a day already inside the 3-day window does not shift the columns.
+    period.select(day('2026-11-12'));
+    expect(period.weeks(7, true)).toEqual([
+      [day('2026-11-10'), day('2026-11-11'), day('2026-11-12')],
+    ]);
+
+    // Moving past the right edge slides the 3-day window by one day.
+    period.select(day('2026-11-13'));
+    expect(period.weeks(7, true)).toEqual([
+      [day('2026-11-11'), day('2026-11-12'), day('2026-11-13')],
+    ]);
+
+    // Stepping forward moves by 3 days cleanly.
+    period.step(1, TODAY, true);
+    expect(period.weeks(7, true)).toEqual([
+      [day('2026-11-14'), day('2026-11-15'), day('2026-11-16')],
+    ]);
+    expect(period.selected).toBe(day('2026-11-14'));
+  });
+
+  it('steps day-time by single days across month boundaries', () => {
+    const period = new Period('view-tg-1', day('2026-11-30'));
+    period.scale = 'day-time';
+    expect(period.weeks(7)).toEqual([[day('2026-11-30')]]);
+    period.step(1, TODAY);
+    expect(period.selected).toBe(day('2026-12-01'));
+    expect(period.month).toEqual({ year: 2026, month: 12 });
+    period.step(-1, TODAY);
+    expect(period.selected).toBe(day('2026-11-30'));
+  });
 });

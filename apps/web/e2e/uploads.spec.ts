@@ -405,6 +405,33 @@ test('many files at once are one card, with each behind a button', async ({ page
   expect(overlap(box, composer)).toBe(false);
 });
 
+test('macOS NFD Korean attachment uploads and downloads with NFC filename', async ({ page }) => {
+  await openTaskCard(page);
+  const section = page.getByTestId('card-attachments');
+  const nfdName = '\u1112\u116C\u110B\u1174\u1105\u1169\u11A8_\u110E\u1169\u110B\u1161\u11AB.txt';
+  const nfcName = '회의록_초안.txt';
+  expect(nfdName).not.toBe(nfcName);
+
+  await page.getByTestId('attach-input').setInputFiles([
+    {
+      name: nfdName,
+      mimeType: 'text/plain',
+      buffer: Buffer.from('macOS NFD upload test'),
+    },
+  ]);
+
+  const row = section.locator('[data-attachment]').filter({ hasText: nfcName });
+  await expect(row).toHaveCount(1);
+  await expect(row.getByRole('link', { name: nfcName })).toHaveAttribute('download', nfcName);
+
+  const downloading = page.waitForEvent('download');
+  await row.getByRole('button', { name: `Download ${nfcName}` }).click();
+  const download = await downloading;
+  const suggested = download.suggestedFilename();
+  expect(suggested).toBe(nfcName);
+  expect(/[\u1100-\u11FF]/.test(suggested)).toBe(false);
+});
+
 if (process.env.FVOCI_SCREENS) {
   const SCREENS = path.resolve(import.meta.dirname, '../../../target/web-pair/screens');
 

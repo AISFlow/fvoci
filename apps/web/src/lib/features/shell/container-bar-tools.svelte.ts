@@ -8,7 +8,9 @@
  */
 import ClipboardCheckIcon from '@lucide/svelte/icons/clipboard-check';
 import InfoIcon from '@lucide/svelte/icons/info';
+import KeyboardIcon from '@lucide/svelte/icons/keyboard';
 import PencilIcon from '@lucide/svelte/icons/pencil';
+import PrinterIcon from '@lucide/svelte/icons/printer';
 import Redo2Icon from '@lucide/svelte/icons/redo-2';
 import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
 import Share2Icon from '@lucide/svelte/icons/share-2';
@@ -20,6 +22,22 @@ import { SvelteMap } from 'svelte/reactivity';
 import type { MenuAction } from '$lib/components/menu/actions.ts';
 import { m } from '$lib/i18n/paraglide/messages.js';
 import type { Workspace } from '$lib/state/index.ts';
+
+import { exportActions } from './container-export.ts';
+
+function printAction(onPrint: (() => void) | undefined, separated: boolean): MenuAction {
+  return {
+    id: 'print',
+    label: m.shell_print_pdf(),
+    icon: PrinterIcon,
+    separated,
+    afterClose:
+      onPrint ??
+      (() => {
+        if (typeof window !== 'undefined') window.print();
+      }),
+  };
+}
 
 export interface ContainerBarShareTool {
   readonly testId: 'share-wiki' | 'share-course';
@@ -98,12 +116,58 @@ export function wikiBarTools(options: {
   title: string;
   canEdit: boolean;
   canManage: boolean;
+  workspace?: Workspace | undefined;
+  containerId?: string | undefined;
+  joinable?: boolean | undefined;
   onShare: () => void;
   onTrash: () => void;
   onEdit: () => void;
   onDelete: () => void;
+  onPrint?: (() => void) | undefined;
 }): ContainerBarTools {
-  const { title, canEdit, canManage, onShare, onTrash, onEdit, onDelete } = options;
+  const {
+    title,
+    canEdit,
+    canManage,
+    workspace,
+    containerId,
+    joinable,
+    onShare,
+    onTrash,
+    onEdit,
+    onDelete,
+    onPrint,
+  } = options;
+  const exporting =
+    workspace && containerId && !joinable
+      ? exportActions(workspace, { id: containerId, kind: 'wiki' }, canManage)
+      : [];
+  const actions: MenuAction[] = [
+    ...(canManage
+      ? [
+          {
+            id: 'edit-wiki',
+            label: m.wiki_settings_title(),
+            icon: PencilIcon,
+            afterClose: onEdit,
+          },
+        ]
+      : []),
+    ...exporting,
+    printAction(onPrint, canManage && exporting.length === 0),
+    ...(canManage
+      ? [
+          {
+            id: 'delete-wiki',
+            label: m.shell_delete_wiki(),
+            icon: Trash2Icon,
+            destructive: true,
+            separated: true,
+            afterClose: onDelete,
+          },
+        ]
+      : []),
+  ];
   return {
     share: {
       testId: 'share-wiki',
@@ -118,71 +182,62 @@ export function wikiBarTools(options: {
           onOpen: onTrash,
         }
       : undefined,
-    menu: canManage
-      ? {
-          testId: 'wiki-menu',
-          title,
-          label: m.wiki_menu({ title }),
-          actions: [
-            {
-              id: 'edit-wiki',
-              label: m.wiki_settings_title(),
-              icon: PencilIcon,
-              afterClose: onEdit,
-            },
-            {
-              id: 'delete-wiki',
-              label: m.shell_delete_wiki(),
-              icon: Trash2Icon,
-              destructive: true,
-              separated: true,
-              afterClose: onDelete,
-            },
-          ],
-        }
-      : undefined,
+    menu: {
+      testId: 'wiki-menu',
+      title,
+      label: m.wiki_menu({ title }),
+      actions,
+    },
   };
 }
 
-/** Builds container-bar tools for an open course. */
-export function courseBarTools(options: {
+interface CourseBarOptions {
   title: string;
   canEdit: boolean;
   canManage: boolean;
+  workspace?: Workspace | undefined;
+  containerId?: string | undefined;
+  joinable?: boolean | undefined;
   onShare?: (() => void) | undefined;
   onTrash: () => void;
   onNewMeeting?: (() => void) | undefined;
   onNewExam?: (() => void) | undefined;
   onEdit: () => void;
   onDelete: () => void;
-}): ContainerBarTools {
-  const { title, canEdit, canManage, onShare, onTrash, onNewMeeting, onNewExam, onEdit, onDelete } =
-    options;
-  const making: MenuAction[] = canEdit
-    ? [
-        ...(onNewMeeting
-          ? [
-              {
-                id: 'add-meeting',
-                label: m.course_menu_new_meeting(),
-                icon: UsersIcon,
-                afterClose: onNewMeeting,
-              },
-            ]
-          : []),
-        ...(onNewExam
-          ? [
-              {
-                id: 'add-exam',
-                label: m.course_exams_new(),
-                icon: ClipboardCheckIcon,
-                afterClose: onNewExam,
-              },
-            ]
-          : []),
-      ]
-    : [];
-  const managing: MenuAction[] = canManage
+  onPrint?: (() => void) | undefined;
+}
+
+function courseMenuActions(options: CourseBarOptions): MenuAction[] {
+  const {
+    canEdit,
+    canManage,
+    workspace,
+    containerId,
+    joinable,
+    onNewMeeting,
+    onNewExam,
+    onEdit,
+    onDelete,
+    onPrint,
+  } = options;
+  const making: MenuAction[] = [];
+  if (canEdit && onNewMeeting) {
+    making.push({
+      id: 'add-meeting',
+      label: m.course_menu_new_meeting(),
+      icon: UsersIcon,
+      afterClose: onNewMeeting,
+    });
+  }
+  if (canEdit && onNewExam) {
+    making.push({
+      id: 'add-exam',
+      label: m.course_exams_new(),
+      icon: ClipboardCheckIcon,
+      afterClose: onNewExam,
+    });
+  }
+  const editing: MenuAction[] = canManage
     ? [
         {
           id: 'edit-course',
@@ -191,6 +246,15 @@ export function courseBarTools(options: {
           separated: making.length > 0,
           afterClose: onEdit,
         },
+      ]
+    : [];
+  const hasAbove = making.length > 0 || editing.length > 0;
+  const exporting =
+    workspace && containerId && !joinable
+      ? exportActions(workspace, { id: containerId, kind: 'course' }, hasAbove)
+      : [];
+  const deleting: MenuAction[] = canManage
+    ? [
         {
           id: 'delete-course',
           label: m.shell_delete_course(),
@@ -201,7 +265,18 @@ export function courseBarTools(options: {
         },
       ]
     : [];
-  const actions = [...making, ...managing];
+  return [
+    ...making,
+    ...editing,
+    ...exporting,
+    printAction(onPrint, hasAbove && exporting.length === 0),
+    ...deleting,
+  ];
+}
+
+/** Builds container-bar tools for an open course. */
+export function courseBarTools(options: CourseBarOptions): ContainerBarTools {
+  const { title, canEdit, canManage, onShare, onTrash } = options;
   return {
     share: onShare
       ? {
@@ -218,27 +293,31 @@ export function courseBarTools(options: {
           onOpen: onTrash,
         }
       : undefined,
-    menu:
-      actions.length > 0
-        ? {
-            testId: 'course-menu',
-            title,
-            label: m.course_menu({ title }),
-            actions,
-          }
-        : undefined,
+    menu: {
+      testId: 'course-menu',
+      title,
+      label: m.course_menu({ title }),
+      actions: courseMenuActions(options),
+    },
   };
 }
 
 /** Builds container-bar tools for an open diary. */
 export function diaryBarTools(options: {
   title: string;
+  workspace?: Workspace | undefined;
+  containerId?: string | undefined;
   onRename: () => void;
   onTrash: () => void;
   onDelete: () => void;
+  onPrint?: (() => void) | undefined;
 }): ContainerBarTools {
-  const { title, onRename, onTrash, onDelete } = options;
+  const { title, workspace, containerId, onRename, onTrash, onDelete, onPrint } = options;
   const label = m.diary_menu({ title });
+  const exporting =
+    workspace && containerId
+      ? exportActions(workspace, { id: containerId, kind: 'diary' }, true)
+      : [];
   return {
     menu: {
       testId: 'diary-menu',
@@ -252,6 +331,8 @@ export function diaryBarTools(options: {
           icon: RotateCcwIcon,
           afterClose: onTrash,
         },
+        ...exporting,
+        printAction(onPrint, exporting.length === 0),
         {
           id: 'delete',
           label: m.shell_delete_diary(),
@@ -296,6 +377,7 @@ export function buildTopBarNarrowActions(options: {
   canRestoreCards: boolean;
   onOpenCardTrash: () => void;
   containerTools: ContainerBarTools | undefined;
+  onOpenShortcuts?: (() => void) | undefined;
 }): MenuAction[] {
   const {
     workspace,
@@ -307,6 +389,7 @@ export function buildTopBarNarrowActions(options: {
     canRestoreCards,
     onOpenCardTrash,
     containerTools,
+    onOpenShortcuts,
   } = options;
   const list: MenuAction[] = [
     {
@@ -353,5 +436,14 @@ export function buildTopBarNarrowActions(options: {
     });
   }
   list.push(...narrowContainerActions(containerTools));
+  if (onOpenShortcuts) {
+    list.push({
+      id: 'shortcuts',
+      label: m.shell_shortcuts(),
+      icon: KeyboardIcon,
+      separated: true,
+      afterClose: onOpenShortcuts,
+    });
+  }
   return list;
 }

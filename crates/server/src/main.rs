@@ -22,7 +22,7 @@ struct Cli {
     /// The port number; overrides the config file.
     #[arg(long)]
     port: Option<u16>,
-    /// The database kind (sqlite or postgres); overrides `database_kind`.
+    /// The database kind (postgres, the one fvoci runs on); overrides `database_kind`.
     #[arg(long)]
     database_kind: Option<String>,
     /// The database connection; overrides `database_connection`.
@@ -170,6 +170,9 @@ async fn serve() -> anyhow::Result<()> {
         tracing::info!(port, "the port is given on the command line");
         config.port = port;
     }
+    // Before anything is opened, served or migrated: a kind the server does not run on
+    // (`sqlite` of old) says so in one line.
+    config.check_database_kind()?;
 
     let base_path = std::env::var(BASE_PATH_ENV).unwrap_or_default();
     // A server that starts says it with the other warnings of its configuration.

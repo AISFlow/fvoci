@@ -13,7 +13,9 @@
  */
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
+import { primaryKey } from '../e2e/keyboard.support.ts';
 import { nameThePage, newWiki } from '../e2e/wiki.support.ts';
+import { HWP_TEXT, koreanHwpx } from '../tests/support/hwp-files.ts';
 
 import {
   ADMIN,
@@ -158,6 +160,91 @@ test('the assistant: turned on by the administrator, streamed on a card and a pa
     await page.getByTestId('ai-assist-insert').click();
     await expect(page.getByTestId('page-body')).toContainText('배포 준비');
     expect(JSON.stringify((await providerRequests(base)).at(-1)?.body)).toContain('Launch notes');
+
+    // Course unit with attached `.hwpx`: attachment text is included by default, omitted when
+    // toggled off, and `quiz` inserts 3 collapsible `details` blocks undone in one Mod+Z.
+    const course = (await (
+      await api.post(`/api/v1/w/${board.workspaceId}/courses`, {
+        data: { title: 'Rust Ownership', visibility: 'open' },
+      })
+    ).json()) as Schemas['Container'];
+    const uploadedHwpx = (await (
+      await api.post(`/api/v1/w/${board.workspaceId}/containers/${course.id}/files`, {
+        multipart: {
+          file: { name: '강의안.hwpx', mimeType: 'application/hwp+zip', buffer: koreanHwpx() },
+        },
+      })
+    ).json()) as { fileId: string };
+    const unit = (await (
+      await api.post(`/api/v1/w/${board.workspaceId}/courses/${course.id}/units`, {
+        data: { kind: 'unit', parentId: '', title: 'Ownership Rules' },
+      })
+    ).json()) as { id: string; updatedAt: number };
+    const patchUnit = await api.patch(
+      `/api/v1/w/${board.workspaceId}/courses/${course.id}/units/${unit.id}`,
+      {
+        data: {
+          readAt: unit.updatedAt,
+          body: {
+            type: 'doc',
+            content: [
+              { type: 'paragraph', content: [{ type: 'text', text: 'Unit lecture summary' }] },
+              { type: 'file', attrs: { fileId: uploadedHwpx.fileId } },
+            ],
+          },
+        },
+      },
+    );
+    expect(patchUnit.ok()).toBe(true);
+
+    await page.goto(`/w/${board.workspaceId}/courses/${course.id}/${unit.id}`);
+    await expect(page.getByTestId('unit-body')).toHaveAttribute('data-editor', 'ready');
+    await page.getByTestId('ai-assist').click();
+    const panel = page.getByTestId('ai-assist-panel');
+    await expect(panel.getByTestId('ai-assist-include-attachments')).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await panel.getByTestId('ai-assist-quiz').click();
+    await expect(panel.getByTestId('ai-assist-result')).toContainText('Q1. 핵심 소유권 규칙');
+    await expect(panel.getByTestId('ai-assist-result')).toHaveAttribute('aria-busy', 'false');
+    const quizRequestJson = JSON.stringify((await providerRequests(base)).at(-1)?.body);
+    expect(quizRequestJson).toContain('[강의안.hwpx]');
+    expect(quizRequestJson).toContain(HWP_TEXT.body);
+    expect(quizRequestJson).toContain(HWP_TEXT.second);
+
+    // Insert collapsible details quiz into live Yjs unit body, expand answer, then single Mod+Z undo.
+    await panel.getByTestId('ai-assist-insert').click();
+    await expect(panel.getByRole('status')).toHaveText('Added to the end of the body.');
+    await page.keyboard.press('Escape');
+    const quizToggles = page.getByTestId('unit-body').locator('[data-details]');
+    await expect(quizToggles).toHaveCount(3);
+    await expect(quizToggles.first().locator('[data-details-summary]')).toContainText(
+      'Q1. 핵심 소유권 규칙',
+    );
+    const chevron = quizToggles.first().locator('button.doc-details-button');
+    await chevron.click();
+    await expect(chevron).toHaveAttribute('aria-expanded', 'true');
+    await expect(quizToggles.first().locator('[data-details-content]')).toContainText(
+      '각 값은 하나의 소유자만 가집니다.',
+    );
+    await page.getByTestId('unit-body').locator('[contenteditable] p').first().click();
+    await page.keyboard.press(await primaryKey(page, 'z'));
+    await expect(quizToggles).toHaveCount(0);
+
+    // Turning off `includeAttachments` omits the attached `.hwpx` text from the AI request.
+    await page.getByTestId('ai-assist').click();
+    await panel.getByTestId('ai-assist-include-attachments').click();
+    await expect(panel.getByTestId('ai-assist-include-attachments')).toHaveAttribute(
+      'aria-checked',
+      'false',
+    );
+    await panel.getByTestId('ai-assist-summarize').click();
+    await expect(panel.getByTestId('ai-assist-result')).toHaveText('- [ ] 배포 준비');
+    const withoutAttJson = JSON.stringify((await providerRequests(base)).at(-1)?.body);
+    expect(withoutAttJson).not.toContain('[강의안.hwpx]');
+    expect(withoutAttJson).not.toContain(HWP_TEXT.body);
+    await page.keyboard.press('Escape');
 
     // A diary: no assistant on its page, and nothing of it sent, however it is named.
     const workspaces = (await (

@@ -214,8 +214,7 @@ impl Store {
 
 /// Holds what a write of the stars of `user_id` in the workspace writes under: the
 /// workspace, against its deletion, and their membership of it, against another such
-/// write meanwhile, in the order of their ranks. Only PostgreSQL has rows to hold: on
-/// SQLite a transaction that writes holds the whole database.
+/// write meanwhile, in the order of their ranks.
 async fn hold_stars_of(
     scope: &mut Scope<'_>,
     workspace_id: &str,

@@ -19,6 +19,7 @@ import {
   barsOf,
   DAY_WIDTH,
   GANTT_ZOOMS,
+  isMilestoneSpan,
   MAX_AXIS_DAYS,
   MIN_BAR_WIDTH,
   rowsOf,
@@ -400,5 +401,12 @@ describe('a bar', () => {
     expect([...bars.keys()]).toEqual(['a', 'b']);
     expect(bars.get('a')).toMatchObject({ id: 'a', row: 1, x: 2 * DAY_WIDTH.day });
     expect(bars.get('b')?.row).toBe(3);
+  });
+
+  it('identifies single-day point spans as milestones and multi-day or undated spans as non-milestones', () => {
+    expect(isMilestoneSpan(undefined)).toBe(false);
+    expect(isMilestoneSpan(days('2026-11-12'))).toBe(true);
+    expect(isMilestoneSpan(days('2026-11-12', '2026-11-12'))).toBe(true);
+    expect(isMilestoneSpan(days('2026-11-12', '2026-11-13'))).toBe(false);
   });
 });

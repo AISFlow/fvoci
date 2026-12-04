@@ -18,6 +18,9 @@ import { on } from 'svelte/events';
 import { primaryModifier } from '$lib/keys.ts';
 import { CARD_BATCH_LIMIT } from '$lib/state/index.ts';
 
+/** Cards to look up rather than search: never changed, a new one replaces it. */
+const setOf = (ids: Iterable<string>): ReadonlySet<string> => new Set(ids);
+
 /** What a press on a card asks for: the card opened, taken into the selection, or the range up to it. */
 export type Activation = 'open' | 'toggle' | 'range';
 
@@ -52,7 +55,16 @@ export function withRange(
   const to = order.indexOf(cardId);
   if (to === -1) return [...selected];
   const range = from === -1 ? [cardId] : order.slice(Math.min(from, to), Math.max(from, to) + 1);
-  return [...selected, ...range.filter((id) => !selected.includes(id))];
+  const taken = setOf(selected);
+  return [...selected, ...range.filter((id) => !taken.has(id))];
+}
+
+/**
+ * Where each card stands in `order`: its first place, as `indexOf` finds it
+ * (built from the end, so that an earlier place overwrites a later one).
+ */
+function placesIn(order: readonly string[]): ReadonlyMap<string, number> {
+  return new Map(order.map((id, at): [string, number] => [id, at]).reverse());
 }
 
 /**
@@ -66,9 +78,12 @@ function nearAnchor(
   grown: readonly string[],
   anchor: string | undefined,
 ): string[] {
-  const at = anchor === undefined ? -1 : order.indexOf(anchor);
-  const away = (id: string): number => Math.abs(order.indexOf(id) - at);
-  const added = grown.filter((id) => !selected.includes(id)).sort((a, b) => away(a) - away(b));
+  // Looked up, not searched: a range past the limit holds hundreds of cards, sorted by distance.
+  const places = placesIn(order);
+  const at = anchor === undefined ? -1 : (places.get(anchor) ?? -1);
+  const away = (id: string): number => Math.abs((places.get(id) ?? -1) - at);
+  const taken = setOf(selected);
+  const added = grown.filter((id) => !taken.has(id)).sort((a, b) => away(a) - away(b));
   const kept = new Set([...selected, ...added].slice(0, CARD_BATCH_LIMIT));
   return grown.filter((id) => kept.has(id));
 }
@@ -89,9 +104,12 @@ export class Selection {
 
   /** The selected cards the view shows. One that left the view (deleted, filtered out) is not counted. */
   readonly ids = $derived.by(() => {
-    const shown = this.#shown();
-    return this.#selected.filter((id) => shown.includes(id));
+    const shown = setOf(this.#shown());
+    return this.#selected.filter((id) => shown.has(id));
   });
+
+  /** `ids` to look a card up in: every row and card of the view asks `has` as it is drawn. */
+  readonly #taken = $derived(setOf(this.ids));
 
   /**
    * A plain press selects instead of opening: after "Select", while a card
@@ -103,7 +121,7 @@ export class Selection {
   }
 
   has(cardId: string): boolean {
-    return this.ids.includes(cardId);
+    return this.#taken.has(cardId);
   }
 
   /** `cut`: more were asked for than fit, though `next` may have been cut to fit already. */
@@ -175,7 +193,8 @@ export class Selection {
   /** Drops the selected cards that `shown` has not. */
   #keep(shown: readonly string[]): void {
     untrack(() => {
-      const kept = this.#selected.filter((id) => shown.includes(id));
+      const visible = setOf(shown);
+      const kept = this.#selected.filter((id) => visible.has(id));
       if (kept.length < this.#selected.length) this.#set(kept);
     });
   }

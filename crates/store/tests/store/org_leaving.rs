@@ -9,8 +9,8 @@ use fvoci_model::{
     UnitProgressChange, UserOrganization, ValidatedMyExamScore, Workspace, WorkspaceRole, new_id,
 };
 use fvoci_store::{
-    AuditPlace, DbType, Departure, DepartureRefused, FavoriteAdded, Joining, MemberRemoval,
-    NewLink, Paging, RemovalRefused, Store, StoredFavorite, Tenant,
+    AuditPlace, Departure, DepartureRefused, FavoriteAdded, Joining, MemberRemoval, NewLink,
+    Paging, RemovalRefused, Store, StoredFavorite, Tenant,
 };
 
 use crate::common::{self, TestStore};
@@ -687,9 +687,8 @@ async fn what_stands_in_the_way_of_leaving_changes_nothing() {
 
 /// Of two administrators who leave an organization that has other people in it at
 /// once, one leaves and the other, asked once the first is out, is its only
-/// administrator and stays. On PostgreSQL the first is stopped as it leaves the
-/// organization, the second is started and seen to wait for it, and then the first goes
-/// on; on SQLite, whose writers take turns, the two run one after the other.
+/// administrator and stays. The first is stopped as it leaves the organization, the
+/// second is started and seen to wait for it, and then the first goes on.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn of_two_administrators_who_leave_at_once_one_stays() {
     let test = common::setup().await;
@@ -703,7 +702,7 @@ async fn of_two_administrators_who_leave_at_once_one_stays() {
     let operator = common::user(&test.scoped(Tenant::Unset), "operator").await;
     administers_the_instance(&test, &operator).await;
 
-    let (first_left, second_left) = if common::db_type() == DbType::Postgres {
+    let (first_left, second_left) = {
         let mut gate = Gate::before(
             &test,
             "DELETE",
@@ -721,11 +720,6 @@ async fn of_two_administrators_who_leave_at_once_one_stays() {
         gate.waits_for(held, &also).await;
         gate.open().await;
         (ended(leaving).await, ended(also).await)
-    } else {
-        (
-            test.leave_organization(&first).await,
-            test.leave_organization(&second).await,
-        )
     };
 
     assert!(
@@ -1110,7 +1104,7 @@ async fn of_two_administrators_who_remove_each_other_at_once_one_stays() {
     let operator = common::user(&test.scoped(Tenant::Unset), "operator").await;
     administers_the_instance(&test, &operator).await;
 
-    let (first_res, second_res) = if common::db_type() == DbType::Postgres {
+    let (first_res, second_res) = {
         let mut gate = Gate::before(
             &test,
             "DELETE",
@@ -1128,11 +1122,6 @@ async fn of_two_administrators_who_remove_each_other_at_once_one_stays() {
         gate.waits_for(held, &task_b).await;
         gate.open().await;
         (ended(task_a).await, ended(task_b).await)
-    } else {
-        (
-            test.remove_org_member(&second, &first).await,
-            test.remove_org_member(&first, &second).await,
-        )
     };
 
     assert!(
@@ -1170,7 +1159,7 @@ async fn concurrent_remove_and_leave_serialize_so_one_admin_stays() {
     let operator = common::user(&test.scoped(Tenant::Unset), "operator").await;
     administers_the_instance(&test, &operator).await;
 
-    let (remove_res, leave_res) = if common::db_type() == DbType::Postgres {
+    let (remove_res, leave_res) = {
         let mut gate = Gate::before(
             &test,
             "DELETE",
@@ -1188,11 +1177,6 @@ async fn concurrent_remove_and_leave_serialize_so_one_admin_stays() {
         gate.waits_for(held, &task_l).await;
         gate.open().await;
         (ended(task_r).await, ended(task_l).await)
-    } else {
-        (
-            test.remove_org_member(&second, &first).await,
-            test.leave_organization(&first).await,
-        )
     };
     assert!(matches!(
         remove_res.expect("removed"),
@@ -1268,58 +1252,56 @@ async fn organizations_of_user_lists_shared_orgs_including_zero_workspace_orgs()
         "guest-only org excluded"
     );
 
-    // Multi-org ordering (oldest first) and exclusion of deleted orgs (SQLite holds
-    // one shared organization; PostgreSQL holds several).
-    if common::db_type() == DbType::Postgres {
-        let second_ws = Workspace {
-            id: new_id(),
-            ..Workspace::default()
-        };
-        let second_org = test
-            .create_organization("Second Org", &second_ws)
-            .await
-            .expect("second org");
-        test.for_org(&second_org)
-            .expect("org")
-            .execute_unchecked(&joins(&second_org, &founder, "member", 2))
-            .await
-            .expect("member of second org");
-        let third_ws = Workspace {
-            id: new_id(),
-            ..Workspace::default()
-        };
-        let deleted_org = test
-            .create_organization("Deleted Org", &third_ws)
-            .await
-            .expect("deleted org");
-        test.for_org(&deleted_org)
-            .expect("org")
-            .execute_unchecked(&joins(&deleted_org, &founder, "admin", 3))
-            .await
-            .expect("member of deleted org");
-        test.system()
-            .execute_unchecked(&format!(
-                "UPDATE organizations SET deleted_at = {} WHERE id = '{deleted_org}'",
-                time_sql(T0)
-            ))
-            .await
-            .expect("deleted");
-        assert_eq!(
-            test.organizations_of_user(&founder).await.expect("listed"),
-            vec![
-                UserOrganization {
-                    id: test.org_id.clone(),
-                    name: "First Org".to_owned(),
-                    role: OrgRole::Admin,
-                },
-                UserOrganization {
-                    id: second_org,
-                    name: "Second Org".to_owned(),
-                    role: OrgRole::Member,
-                },
-            ],
-            "oldest first, deleted org excluded"
-        );
-    }
+    // Multi-org ordering (oldest first) and exclusion of deleted orgs.
+    let second_ws = Workspace {
+        id: new_id(),
+        ..Workspace::default()
+    };
+    let second_org = test
+        .create_organization("Second Org", &second_ws)
+        .await
+        .expect("second org");
+    test.for_org(&second_org)
+        .expect("org")
+        .execute_unchecked(&joins(&second_org, &founder, "member", 2))
+        .await
+        .expect("member of second org");
+    let third_ws = Workspace {
+        id: new_id(),
+        ..Workspace::default()
+    };
+    let deleted_org = test
+        .create_organization("Deleted Org", &third_ws)
+        .await
+        .expect("deleted org");
+    test.for_org(&deleted_org)
+        .expect("org")
+        .execute_unchecked(&joins(&deleted_org, &founder, "admin", 3))
+        .await
+        .expect("member of deleted org");
+    test.system()
+        .execute_unchecked(&format!(
+            "UPDATE organizations SET deleted_at = {} WHERE id = '{deleted_org}'",
+            time_sql(T0)
+        ))
+        .await
+        .expect("deleted");
+    assert_eq!(
+        test.organizations_of_user(&founder).await.expect("listed"),
+        vec![
+            UserOrganization {
+                id: test.org_id.clone(),
+                name: "First Org".to_owned(),
+                role: OrgRole::Admin,
+            },
+            UserOrganization {
+                id: second_org,
+                name: "Second Org".to_owned(),
+                role: OrgRole::Member,
+            },
+        ],
+        "oldest first, deleted org excluded"
+    );
+
     test.teardown().await;
 }

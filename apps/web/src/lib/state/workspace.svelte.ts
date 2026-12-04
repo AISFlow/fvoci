@@ -50,11 +50,11 @@ import {
   runUndoAction,
   type WorkspaceChangeTarget,
 } from './workspace-sync.ts';
-import type { LoadStatus, Problem, ProblemAction } from './workspace-types.ts';
+import type { ActiveTrip, LoadStatus, Problem, ProblemAction } from './workspace-types.ts';
 import { openOrResumeBoard } from './workspace-visit.ts';
 
-export type { LoadStatus, Problem, ProblemAction };
-export type ActiveContainer = BoardStore | WikiStore | CourseStore | DiaryStore;
+export type { ActiveTrip, LoadStatus, Problem, ProblemAction };
+export type ActiveContainer = BoardStore | WikiStore | CourseStore | DiaryStore | ActiveTrip;
 export interface WorkspaceOptions {
   backend: Backend;
   locale: () => string;
@@ -161,7 +161,7 @@ export class Workspace {
   onClose(dispose: () => void): () => void {
     return this.#session.onClose(dispose);
   }
-  activateContainer(store: WikiStore | CourseStore | DiaryStore): () => void {
+  activateContainer(store: WikiStore | CourseStore | DiaryStore | ActiveTrip): () => void {
     this.closeBoard();
     this.activeContainer = store;
     return () => {

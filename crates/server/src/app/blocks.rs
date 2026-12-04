@@ -357,16 +357,20 @@ impl App {
     ) -> Result<Block, AppError> {
         let old_block = self.store().get_block(block_id).await?;
         let container = self.store().get_container(&old_block.container_id).await?;
-        // A whole body is written around the document of a body edited together.
-        let whole_body_cards = if patch.body.is_keep() || !old_block.block_type.has_room() {
-            Vec::new()
-        } else {
+        // A whole body is written around the document of a body edited together: one
+        // the patch sets, and one a completion that advances the card in place unchecks.
+        let whole_body_cards = if crate::collab::writes_body_whole(&old_block, patch) {
             vec![(block_id.to_owned(), old_block.container_id.clone())]
+        } else {
+            Vec::new()
         };
+        // An agent that sets no body writes nothing over what people type: they are
+        // sent the body the server unchecked, after what they typed was written to it.
         let over = match agent {
-            Some(_) => OverEditors::Refuse,
-            None => OverEditors::Replace,
+            Some(_) if !patch.body.is_keep() => OverEditors::Refuse,
+            _ => OverEditors::Replace,
         };
+        let read = (!whole_body_cards.is_empty()).then(|| old_block.clone());
         let agent = agent.map(|agent| {
             (
                 agent.token_id.to_owned(),
@@ -384,6 +388,10 @@ impl App {
                     token_name,
                     notify_self: *notify_self,
                 });
+            let patch = match read {
+                Some(read) => app.read_past_body_writes(&read, patch).await?,
+                None => patch,
+            };
             Ok(app
                 .store_telling(notification)
                 .patch_block_renumbering(&block_id, &patch, &modified_by, agent)
@@ -417,6 +425,59 @@ impl App {
         Ok(block)
     }
 
+    /// `patch`, which sets no body, with its `readAt` moved past what was written of the
+    /// body of `read` alone since it was read: what its editors typed, written to the card
+    /// before a write around its document. Such a patch holds nothing of the body, and is
+    /// refused only where something else of the card changed since its writer read it
+    /// (another completion that advanced it, a value, its title): the store checks the
+    /// `readAt` against the card as it is then, under the board's lock.
+    ///
+    /// # Errors
+    ///
+    /// Returns a not-found error if the card is gone.
+    pub(super) async fn read_past_body_writes(
+        &self,
+        read: &Block,
+        mut patch: BlockPatch,
+    ) -> Result<BlockPatch, AppError> {
+        if !patch.body.is_keep() || patch.read_at != Some(read.updated_at) {
+            return Ok(patch);
+        }
+        let now = self.store().get_block(&read.id).await?;
+        let body_alone = (&now.title, &now.parent_id, &now.fields, &now.container_id)
+            == (
+                &read.title,
+                &read.parent_id,
+                &read.fields,
+                &read.container_id,
+            );
+        if body_alone {
+            patch.read_at = Some(now.updated_at);
+        }
+        Ok(patch)
+    }
+
+    /// `batch` with the `readAt` of each patch of a block of `read` moved past what was
+    /// written of its body alone since it was read ([`App::read_past_body_writes`]).
+    ///
+    /// # Errors
+    ///
+    /// Returns a not-found error if one of the blocks is gone.
+    async fn read_batch_past_body_writes(
+        &self,
+        read: &[Block],
+        mut batch: BlockPatchBatch,
+    ) -> Result<BlockPatchBatch, AppError> {
+        for (block_id, patch) in batch.block_ids.iter().zip(&mut batch.block_patches) {
+            if let Some(block) = read.iter().find(|block| block.id == *block_id) {
+                *patch = self
+                    .read_past_body_writes(block, std::mem::take(patch))
+                    .await?;
+            }
+        }
+        Ok(batch)
+    }
+
     /// Applies each patch of a batch to the block at the same position, all or none;
     /// websocket listeners in `workspace_id` and webhooks are told in the background.
     ///
@@ -446,12 +507,19 @@ impl App {
             .iter()
             .map(|block| block.container_id.clone())
             .collect();
+        // As they were read, the blocks written around their documents.
+        let read: Vec<Block> = blocks
+            .iter()
+            .filter(|block| card_ids.iter().any(|(card_id, _)| *card_id == block.id))
+            .cloned()
+            .collect();
         let (owned_batch, modified_by) = (batch.clone(), modified_by.to_owned());
         let renumbered = self
             .write_blocks(containers, card_ids, async move |app| {
+                let batch = app.read_batch_past_body_writes(&read, owned_batch).await?;
                 Ok(app
                     .store_telling(notification)
-                    .patch_blocks_renumbering(&owned_batch, &modified_by)
+                    .patch_blocks_renumbering(&batch, &modified_by)
                     .await?)
             })
             .await?;

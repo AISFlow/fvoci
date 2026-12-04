@@ -9,8 +9,7 @@ import { m } from '$lib/i18n/paraglide/messages.js';
 import { isBackendError, type InvalidInput } from '$lib/state/index.ts';
 
 /** A field of the forms: what is typed to sign in, to start an organization, to make an account. */
-export type AccountField =
-  'login' | 'organizationName' | 'username' | 'displayName' | 'email' | 'password';
+export type AccountField = 'login' | 'organizationName' | 'displayName' | 'email' | 'password';
 
 /** What is wrong with each field, where the server said so of the field. */
 export type FieldProblems = Partial<Record<AccountField, string>>;
@@ -19,9 +18,8 @@ export type FieldProblems = Partial<Record<AccountField, string>>;
 const FIELD_ORDER: readonly AccountField[] = [
   'login',
   'organizationName',
-  'username',
-  'displayName',
   'email',
+  'displayName',
   'password',
 ];
 
@@ -33,18 +31,20 @@ function fieldProblemOf(entry: InvalidInput, field: AccountField): string {
     case 'too_short':
       return field === 'password' ? m.account_password_too_short() : m.account_field_invalid();
     case 'too_long':
-      if (field === 'username') return m.account_username_too_long();
       if (field === 'displayName') return m.account_display_name_too_long();
       return field === 'organizationName'
         ? m.account_organization_name_too_long()
         : m.account_field_too_long();
     case 'invalid_characters':
-      if (field === 'username') return m.account_username_invalid_characters();
+      if (field === 'password') return m.account_password_invalid_characters();
       return field === 'organizationName'
         ? m.account_organization_name_invalid_characters()
         : m.account_display_name_invalid_characters();
     case 'invalid_format':
-      return field === 'email' ? m.account_email_invalid() : m.account_field_invalid();
+      if (field === 'password') return m.account_password_invalid_format();
+      return field === 'email' || field === 'login'
+        ? m.account_email_invalid()
+        : m.account_field_invalid();
     case 'username_taken':
       return m.account_username_taken();
     case 'email_taken':
@@ -119,7 +119,6 @@ export function formProblemsOf(
 /** The fields of a new account by the members of the account, under `prefix` in the request. */
 export function accountFieldsUnder(prefix: string): Record<string, AccountField> {
   return {
-    [`${prefix}/username`]: 'username',
     [`${prefix}/displayName`]: 'displayName',
     [`${prefix}/email`]: 'email',
     [`${prefix}/password`]: 'password',

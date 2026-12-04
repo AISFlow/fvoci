@@ -205,6 +205,9 @@ async fn handle_start(
                 }
             };
             let session = app.authenticator().find_session(&token).await?;
+            if session.processing_suspended_at.is_some() {
+                return Err(AppError::processing_suspended());
+            }
             app.start_oidc_link(&org_id, &session, &password, address)
                 .await?
         }

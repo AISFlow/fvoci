@@ -4,8 +4,6 @@
 use std::time::Duration;
 
 use fvoci_model::{Block, new_id};
-use fvoci_store::DbType;
-use fvoci_store::testing::db_type_of_the_tests;
 use serde_json::{Value, json};
 
 use crate::common::{Client, ROOT_WORKSPACE_ID, Setup, TEST_WORKSPACE_ID, TestServer};
@@ -267,10 +265,6 @@ async fn a_subscription_checked_before_the_wall_is_not_made_after_it() {
 /// only another organization is left alone.
 #[tokio::test]
 async fn the_session_of_another_organizations_provider_follows_nothing() {
-    if db_type_of_the_tests() != DbType::Postgres {
-        // An SQLite database holds one organization.
-        return;
-    }
     let fake = FakeProvider::start().await;
     let Two {
         ts,

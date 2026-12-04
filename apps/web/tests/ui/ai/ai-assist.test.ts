@@ -74,10 +74,13 @@ describe('the AI assistant of a card or a page', () => {
     await open();
     expect(screen.queryByTestId('ai-assist-improve')).toBeNull();
     expect(screen.queryByTestId('ai-assist-checklist')).toBeNull();
+    expect(screen.queryByTestId('ai-assist-quiz')).toBeNull();
     await fireEvent.click(screen.getByTestId('ai-assist-summarize'));
     await screen.findByTestId('ai-assist-copy');
     expect(screen.queryByTestId('ai-assist-insert')).toBeNull();
-    expect(assistant.asks).toEqual([{ target: TARGET, action: 'summarize', prompt: '' }]);
+    expect(assistant.asks).toEqual([
+      { target: TARGET, action: 'summarize', prompt: '', includeAttachments: true },
+    ]);
   });
 
   it('shows the answer as it comes and puts it at the end of the body for one who may edit', async () => {
@@ -87,6 +90,7 @@ describe('the AI assistant of a card or a page', () => {
       props: { assistant, workspaceId: 'w1', target: TARGET, canEdit: true, insert },
     });
     await open();
+    expect(screen.queryByTestId('ai-assist-quiz')).toBeNull();
     await fireEvent.input(screen.getByTestId('ai-assist-prompt'), {
       target: { value: '배포 일정' },
     });
@@ -99,7 +103,29 @@ describe('the AI assistant of a card or a page', () => {
       expect(insert).toHaveBeenCalledWith('- [ ] 배포 준비');
     });
     expect(await screen.findByRole('status')).toHaveTextContent(/end of the body/);
-    expect(assistant.asks[0]).toEqual({ target: TARGET, action: 'checklist', prompt: '배포 일정' });
+    expect(assistant.asks[0]).toEqual({
+      target: TARGET,
+      action: 'checklist',
+      prompt: '배포 일정',
+      includeAttachments: true,
+    });
+  });
+
+  it('lets the reader toggle attached documents off before asking', async () => {
+    const assistant = assistantOf(true, ['요약 결과']);
+    render(AiAssist, {
+      props: { assistant, workspaceId: 'w1', target: TARGET, canEdit: true },
+    });
+    await open();
+    const toggle = screen.getByTestId('ai-assist-include-attachments');
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    await fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+    await fireEvent.click(screen.getByTestId('ai-assist-summarize'));
+    await screen.findByTestId('ai-assist-result');
+    expect(assistant.asks).toEqual([
+      { target: TARGET, action: 'summarize', prompt: '', includeAttachments: false },
+    ]);
   });
 
   it('offers nothing of an answer the model declined, and says so', async () => {
@@ -423,6 +449,83 @@ describe('the AI assistant of a card or a page', () => {
     const statusNode = document.querySelector('[role="status"]');
     expect(statusNode).not.toBeNull();
     expect(statusNode).toHaveTextContent(/end of the body/);
+  });
+
+  it('targets a course unit with self-check quiz for both editor and read-only reader', async () => {
+    const unitTarget = { kind: 'unit', courseId: 'cr1', unitId: 'u1' } as const;
+    const rawQuiz = [
+      '```markdown',
+      '<details>',
+      '<summary>Q1. 소유권이란?</summary>',
+      '각 값은 하나의 소유자를 가집니다.',
+      '</details>',
+      '<details>',
+      '<summary>Q2. 빌림 규칙은?</summary>',
+      '가변 참조는 하나만 존재합니다.',
+      '</details>',
+      '```',
+    ].join('\n');
+    const editorAssistant = assistantOf(true, [rawQuiz]);
+    const insert = vi.fn(() => Promise.resolve(true));
+    const editorView = render(AiAssist, {
+      props: {
+        assistant: editorAssistant,
+        workspaceId: 'w1',
+        target: unitTarget,
+        canEdit: true,
+        insert,
+      },
+    });
+    await open();
+    expect(screen.getByTestId('ai-assist-include-attachments')).toHaveAttribute(
+      'aria-label',
+      m.ai_assist_include_attachments(),
+    );
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+    await fireEvent.click(screen.getByTestId('ai-assist-quiz'));
+    await fireEvent.click(await screen.findByTestId('ai-assist-copy'));
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledTimes(1);
+    });
+    const copiedArg = (writeText.mock.calls[0] as unknown as [string])[0];
+    expect(copiedArg).not.toContain('```');
+    expect(copiedArg).toContain('<details>\n<summary>Q1. 소유권이란?</summary>\n\n');
+    expect(copiedArg).toContain('</details>\n\n<details>');
+    await fireEvent.click(screen.getByTestId('ai-assist-insert'));
+    await waitFor(() => {
+      expect(insert).toHaveBeenCalledTimes(1);
+    });
+    const insertedArg = (insert.mock.calls[0] as unknown as [string])[0];
+    expect(insertedArg).toBe(copiedArg);
+    expect(editorAssistant.asks).toEqual([
+      { target: unitTarget, action: 'quiz', prompt: '', includeAttachments: true },
+    ]);
+    editorView.unmount();
+
+    const viewerAssistant = assistantOf(true, ['핵심 요약']);
+    render(AiAssist, {
+      props: {
+        assistant: viewerAssistant,
+        workspaceId: 'w1',
+        target: unitTarget,
+        canEdit: false,
+        insert,
+      },
+    });
+    await open();
+    expect(screen.queryByTestId('ai-assist-improve')).toBeNull();
+    expect(screen.queryByTestId('ai-assist-checklist')).toBeNull();
+    expect(screen.getByTestId('ai-assist-quiz')).toBeInTheDocument();
+    await fireEvent.click(screen.getByTestId('ai-assist-summarize'));
+    await screen.findByTestId('ai-assist-copy');
+    expect(screen.queryByTestId('ai-assist-insert')).toBeNull();
+    expect(viewerAssistant.asks).toEqual([
+      { target: unitTarget, action: 'summarize', prompt: '', includeAttachments: true },
+    ]);
   });
 });
 

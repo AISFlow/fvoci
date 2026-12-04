@@ -1,7 +1,7 @@
 /** A focus that is on nothing: the page, or a box that only holds it around where it would go. */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { focusAdrift, focusRevealed } from '$lib/focus.ts';
+import { focusAdrift, focusBack, focusRevealed } from '$lib/focus.ts';
 
 function page(): { box: HTMLElement; home: HTMLElement; other: HTMLElement; aside: HTMLElement } {
   document.body.innerHTML =
@@ -48,6 +48,33 @@ describe('a focus that is adrift', () => {
     const { box } = page();
     box.focus();
     expect(focusAdrift(undefined)).toBe(false);
+  });
+});
+
+describe('where the focus goes back to once a refused form is open again', () => {
+  it('is where it was, once it is adrift or still there', () => {
+    const { home, other } = page();
+    expect(focusBack(other, home)).toBe(other);
+    other.focus();
+    expect(focusBack(other, home)).toBe(other);
+  });
+
+  it('is home where it was adrift or is gone', () => {
+    const { box, home, other } = page();
+    expect(focusBack(document.body, home)).toBe(home);
+    expect(focusBack(null, home)).toBe(home);
+    // Safari leaves a pressed button's focus on the box around it.
+    expect(focusBack(box, home)).toBe(home);
+    other.remove();
+    expect(focusBack(other, home)).toBe(home);
+  });
+
+  it('is nowhere where the focus went on elsewhere meanwhile', () => {
+    const { home, other, aside } = page();
+    aside.focus();
+    expect(focusBack(other, home)).toBeNull();
+    home.focus();
+    expect(focusBack(other, home)).toBeNull();
   });
 });
 

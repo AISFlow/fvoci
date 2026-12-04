@@ -58,6 +58,7 @@
         data-kind={arrow.kind}
         data-lag={arrow.lagDays}
         data-late={arrow.late ? '' : undefined}
+        data-violated={arrow.late ? '' : undefined}
         data-loop={arrow.loop ? '' : undefined}
         data-active={active ? '' : undefined}
         class={[
@@ -69,7 +70,7 @@
           d={arrow.path}
           fill="none"
           stroke="currentColor"
-          stroke-width={active ? 2.5 : 1.5}
+          stroke-width={active ? 2.5 : arrow.late ? 1.75 : 1.5}
           stroke-linejoin="round"
           stroke-linecap={arrow.loop ? 'round' : undefined}
           stroke-dasharray={dashes(arrow)}

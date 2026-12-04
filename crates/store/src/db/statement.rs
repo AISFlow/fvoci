@@ -2,7 +2,7 @@
 
 use std::fmt::Write as _;
 
-use super::{Bound, Dialect, IntoSql, Param, Sql};
+use super::{Bound, IntoSql, Param, Sql};
 
 impl Sql {
     /// Marks a statement that writes only what no check of access reads, such as the
@@ -14,15 +14,30 @@ impl Sql {
         self
     }
 
+    /// Says that every row of an account's credentials (`sessions`, `api_tokens`,
+    /// `api_token_workspaces`, `users`) the statement writes is of `account`, which its
+    /// own text holds it to (`WHERE user_id = …`, the inserted row's `user_id`): only
+    /// that account's cached sessions and tokens are read anew after it. A statement
+    /// that does not say so moves the reads of every account
+    /// ([`crate::revisions`]).
+    pub(crate) fn of_account(&mut self, account: &str) -> &mut Self {
+        self.declared.account = sqlx::types::Uuid::try_parse(account).ok();
+        self
+    }
+
+    /// Says that the statement moves only `counter`, which no cached read holds: its
+    /// text is held to that ([`crate::revisions::Counter`]), and a statement that sets
+    /// anything more is a write as any other.
+    pub(crate) fn moving_only(&mut self, counter: crate::revisions::Counter) -> &mut Self {
+        self.declared.counter = Some(counter);
+        self
+    }
+
     /// The statement that asks the database how it would answer this one, which is a
-    /// query: its plan, a line a row. PostgreSQL runs the query to say what it read.
+    /// query: its plan, a line a row. The query runs, to say what it read.
     #[cfg(any(test, feature = "test-util"))]
     pub(crate) fn explained(mut self) -> Self {
-        let asked = match self.dialect {
-            Dialect::Sqlite => "EXPLAIN QUERY PLAN ",
-            Dialect::Postgres => "EXPLAIN (ANALYZE, BUFFERS) ",
-        };
-        self.text.insert_str(0, asked);
+        self.text.insert_str(0, "EXPLAIN (ANALYZE, BUFFERS) ");
         self
     }
 
@@ -46,10 +61,9 @@ impl Sql {
             self.invalid_time = invalid_time;
         }
         let index = self.params.len() + 1;
-        // PostgreSQL needs the type of a JSON parameter spelled out; SQLite stores JSON as
-        // plain text and would mangle the value if asked to cast it.
-        let cast = match (&param, self.dialect) {
-            (Param::Jsonb(_) | Param::OptJsonb(_), Dialect::Postgres) => "::jsonb",
+        // PostgreSQL needs the type of a JSON parameter spelled out.
+        let cast = match &param {
+            Param::Jsonb(_) | Param::OptJsonb(_) => "::jsonb",
             _ => "",
         };
         // Writing to a String cannot fail.

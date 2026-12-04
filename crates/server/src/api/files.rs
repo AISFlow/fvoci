@@ -3,20 +3,22 @@
 use axum::body::Body;
 use std::io;
 use std::sync::atomic::{AtomicU8, Ordering};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use axum::extract::multipart::{Field, MultipartRejection};
 use axum::extract::{Multipart, Path};
 use axum::http::header::{
     ACCEPT_RANGES, CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE,
-    IF_MODIFIED_SINCE, IF_NONE_MATCH, IF_RANGE, IF_UNMODIFIED_SINCE, LAST_MODIFIED, RANGE,
+    ETAG, IF_MODIFIED_SINCE, IF_NONE_MATCH, IF_RANGE, IF_UNMODIFIED_SINCE, LAST_MODIFIED, RANGE,
 };
-use axum::http::{HeaderMap, HeaderValue, StatusCode};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::response::IntoResponse;
 use futures_util::stream;
 use fvoci_model::{FileRecord, Problem};
 use serde::Serialize;
+use sha2::{Digest as _, Sha256};
 use tokio_util::io::StreamReader;
+use unicode_normalization::UnicodeNormalization as _;
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -33,6 +35,7 @@ use crate::app::App;
 use crate::app::{FILE, MAX_UPLOAD_NAME_CHARS, check_file_name};
 use crate::error::{AppError, Reason};
 use crate::permissions::ContainerPermission;
+use crate::storage::StorageError;
 
 /// Content types that must not be served as themselves, because a browser would run
 /// them; they are served as plain text instead.
@@ -98,11 +101,15 @@ pub(super) fn upload_routes() -> OpenApiRouter<App> {
 /// (`Content-Disposition: attachment`) under the name it was uploaded with, which
 /// `getFileRecord` has: `filename*` carries that name, and `filename` the `fileId` for a
 /// reader that knows no `filename*`. A file whose record has no name, or one of more
-/// than 255 characters, is offered under its `fileId`. The answer honours `Range` with one range,
-/// unless the request has `If-Range`. It may be cached by the browser of who asked but
-/// must be revalidated (`Cache-Control: private, no-cache`), and revalidating saves no
-/// download: the `Last-Modified` of an answer is the time of that answer, so a request
-/// with the `If-Modified-Since` of an earlier answer gets the whole file again.
+/// than 255 characters, is offered under its `fileId`. The answer honours `Range` with one
+/// range, subject to `If-Range` (strong `ETag` or HTTP-date match; a mismatch serves the
+/// full file). It carries a strong `ETag` derived from the stored version and a
+/// `Last-Modified` from when the current version was written, and may be cached by the browser of who
+/// asked but must be revalidated (`Cache-Control: private, no-cache`): an authorised request
+/// whose `If-None-Match` matches the `ETag` (or whose `If-Modified-Since` is not before
+/// `Last-Modified` when `If-None-Match` is absent) receives `304 Not Modified` with no body.
+/// A `HEAD` is answered from the record without reading the file: the headers of the
+/// whole file, whatever `Range` it carries.
 #[utoipa::path(
     get,
     path = "/w/{workspaceId}/containers/{containerId}/files/{fileId}",
@@ -112,18 +119,33 @@ pub(super) fn upload_routes() -> OpenApiRouter<App> {
     responses(
         (status = 200, description = "The file.", body = inline(Binary), content_type = "application/octet-stream"),
         (status = 206, description = "The range of the file that was asked for.", body = inline(Binary), content_type = "application/octet-stream"),
-        (status = 304, description = "Only for a request with `If-None-Match: *`, or with an `If-Modified-Since` that is not before the time of the answer. No body."),
-        (status = 412, description = "The request has an `If-Unmodified-Since` before the time of the answer.", body = Problem, content_type = "application/problem+json"),
+        (status = 304, description = "The request's `If-None-Match` matches the file's `ETag` (or is `*`), or `If-None-Match` is absent and `If-Modified-Since` is not before `Last-Modified`. No body."),
+        (status = 412, description = "The request has an `If-Unmodified-Since` before `Last-Modified`.", body = Problem, content_type = "application/problem+json"),
         (status = 416, description = "The range is not in the file, or is no range. A range that is not in the file is answered with a `Content-Range` that tells the file's length.", body = Problem, content_type = "application/problem+json"),
     ),
 )]
 async fn handle_serve_file(
     Delegated(InContainer(ws), ..): Delegated<Read, InContainer>,
     Path((_, container_id, file_id)): Path<(String, String, String)>,
+    method: Method,
     headers: HeaderMap,
 ) -> ApiResult {
     require_file_reader(&ws.app, &ws.caller.user_id, &container_id).await?;
-    serve_container_file(&ws.app, &container_id, &file_id, &headers).await
+    let asked = FileRequest {
+        method: &method,
+        headers: &headers,
+    };
+    serve_container_file(&ws.app, &container_id, &file_id, asked).await
+}
+
+/// What a request for the bytes of a file asks besides the file: its method (a `HEAD`
+/// reads none) and its headers (the conditions and the `Range`).
+#[derive(Debug, Clone, Copy)]
+pub(super) struct FileRequest<'a> {
+    /// The method, `GET` or `HEAD`.
+    pub(super) method: &'a Method,
+    /// The headers of the request.
+    pub(super) headers: &'a HeaderMap,
 }
 
 /// Checks that the user may read the files of the board.
@@ -141,69 +163,86 @@ pub(super) async fn serve_container_file(
     app: &App,
     container_id: &str,
     file_id: &str,
-    headers: &HeaderMap,
+    asked: FileRequest<'_>,
 ) -> ApiResult {
     // A file is its board's. Through another board it is as missing as a file that
     // does not exist: the answers must not tell the two apart.
     let Some(record) = app.file_record(container_id, file_id).await? else {
         return Err(AppError::not_found(FILE));
     };
-    serve_stored(app, &record, &record.path, headers).await
+    let modified_at = record.updated_at.unwrap_or(record.created_at);
+    serve_stored(app, &record, &record.path, record.size, modified_at, asked).await
 }
 
 /// Answers with the bytes stored at `path`, as the file `record`: its newest version, or
-/// an older one. 404 if the storage has nothing there.
+/// an older one. Validates the storage path and DB-recorded byte size in memory so
+/// `HEAD`, conditional (`304`, `412`) and invalid `Range` (`416`) requests answer without
+/// touching object storage, issuing a single `GET` only when streaming bytes (`200`,
+/// `206`). Returns 404 if the path is invalid, the size is negative, or the object is
+/// absent, and 500 if the object is not as long as the record says.
 pub(super) async fn serve_stored(
     app: &App,
     record: &FileRecord,
     path: &str,
-    headers: &HeaderMap,
+    db_size: i64,
+    created_at: i64,
+    asked: FileRequest<'_>,
 ) -> ApiResult {
-    if !app.files().exists(path).await? {
+    if !fvoci_model::is_storage_path(path) {
         return Err(AppError::not_found(FILE));
     }
-    let size = app.files().size(path).await?.unwrap_or(0);
+    let Ok(size) = u64::try_from(db_size) else {
+        return Err(AppError::not_found(FILE));
+    };
     let name = DownloadName::of(&record.stored_name, &record.name);
-    serve_content(app, name, path, size, "", headers).await
+    serve_content(app, &name, path, size, created_at, "", asked).await
 }
 
 /// What a download is called.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct DownloadName<'a> {
     /// The stored name: plain letters, for a reader that knows only `filename`.
     stored: &'a str,
-    /// The name the file is saved under by a reader that knows `filename*`.
-    saved_as: &'a str,
+    /// The NFC-normalized name the file is saved under by a reader that knows `filename*`.
+    saved_as: String,
 }
 
 impl<'a> DownloadName<'a> {
-    /// The download of the file stored as `stored`, saved under the name it was
-    /// `uploaded` with: its last segment, whichever way its directories are parted. A
+    /// The download of the file stored as `stored`, saved under the NFC-normalized name it
+    /// was `uploaded` with: its last segment, whichever way its directories are parted. A
     /// name that is none (blank, `.` or `..`) leaves the stored name, and so does one
     /// longer than [`MAX_UPLOAD_NAME_CHARS`], whose encoding would be a header longer
     /// than a proxy passes on: no upload takes such a name now, and a record made
     /// before the uploads refused them may hold one.
-    fn of(stored: &'a str, uploaded: &'a str) -> Self {
-        let name = uploaded.rsplit(['/', '\\']).next().unwrap_or_default();
+    fn of(stored: &'a str, uploaded: &str) -> Self {
+        let normalized: String = uploaded.nfc().collect();
+        let name = normalized.rsplit(['/', '\\']).next().unwrap_or_default();
         let is_name = !name.trim().is_empty()
             && name != "."
             && name != ".."
             && name.chars().count() <= MAX_UPLOAD_NAME_CHARS;
         Self {
             stored,
-            saved_as: if is_name { name } else { stored },
+            saved_as: if is_name {
+                name.to_owned()
+            } else {
+                stored.to_owned()
+            },
         }
     }
 
     /// The value of `Content-Disposition`. Both names are percent-encoded, so nothing of
     /// a name ends the header or begins another parameter of it.
-    fn disposition(self, content_type: &str) -> String {
+    fn disposition(&self, content_type: &str) -> String {
         let kind = if is_media(content_type) {
             "inline"
         } else {
             "attachment"
         };
-        let (stored, saved_as) = (percent_encoded(self.stored), percent_encoded(self.saved_as));
+        let (stored, saved_as) = (
+            percent_encoded(self.stored),
+            percent_encoded(&self.saved_as),
+        );
         format!("{kind};filename=\"{stored}\"; filename*=UTF-8''{saved_as}")
     }
 }
@@ -237,9 +276,12 @@ pub(super) async fn container_file_record(
     container_id: &str,
     file_id: &str,
 ) -> Result<FileRecord, AppError> {
-    app.file_record(container_id, file_id)
+    let mut record = app
+        .file_record(container_id, file_id)
         .await?
-        .ok_or_else(|| AppError::not_found(FILE))
+        .ok_or_else(|| AppError::not_found(FILE))?;
+    record.name = record.name.nfc().collect();
+    Ok(record)
 }
 
 /// Upload a file
@@ -305,7 +347,7 @@ async fn handle_upload_file(
         if field.name() != Some(UPLOAD_FIELD) {
             continue;
         }
-        let Some(filename) = field.file_name().map(str::to_owned) else {
+        let Some(filename) = field.file_name().map(|name| name.nfc().collect::<String>()) else {
             break Err(AppError::bad_request(NO_FILE_PART).with_parameter(UPLOAD_FIELD));
         };
         if let Err(unfit) = check_file_name(&filename) {
@@ -475,18 +517,21 @@ impl limits::Leftover for &mut Multipart {
 }
 
 /// Serves a file's contents with the download headers, answering a range request and a
-/// conditional one (RFC 9110 §14 and §13).
+/// conditional one (RFC 9110 §14 and §13), and a `HEAD` from `size` alone.
 async fn serve_content(
     app: &App,
-    name: DownloadName<'_>,
+    name: &DownloadName<'_>,
     path: &str,
     size: u64,
+    created_at: i64,
     mime_type: &str,
-    request_headers: &HeaderMap,
+    asked: FileRequest<'_>,
 ) -> ApiResult {
-    let modtime = SystemTime::now();
+    let request_headers = asked.headers;
+    let modtime = millis_to_system_time(created_at);
+    let etag = strong_etag(path);
     let content_type = content_type_for(mime_type);
-    let mut headers = base_headers(name, &content_type, modtime);
+    let mut headers = base_headers(name, &content_type, modtime, &etag);
 
     // Preconditions, in the order RFC 9110 §13.2.2 evaluates them.
     if let Some(since) = http_date(request_headers, &IF_UNMODIFIED_SINCE)
@@ -497,31 +542,38 @@ async fn serve_content(
         )
         .with_header("If-Unmodified-Since"));
     }
-    if if_none_match_star(request_headers) || not_modified(request_headers, modtime) {
+    if if_none_match_matches(request_headers, &etag) || not_modified(request_headers, modtime) {
         headers.remove(CONTENT_TYPE);
         return Ok((StatusCode::NOT_MODIFIED, headers, Body::empty()).into_response());
     }
 
     headers.insert(ACCEPT_RANGES, HeaderValue::from_static("bytes"));
 
+    if *asked.method == Method::HEAD {
+        // The headers of a GET of the whole file, without its bytes (RFC 9110 §9.3.2):
+        // a range is defined for a GET alone (§14.2), so `Range` is not read.
+        headers.insert(CONTENT_LENGTH, header_value(&size.to_string()));
+        return Ok((StatusCode::OK, headers, Body::empty()).into_response());
+    }
+
     let range_header = request_headers
         .get(RANGE)
         .and_then(|value| value.to_str().ok())
-        .filter(|_| request_headers.get(IF_RANGE).is_none());
+        .filter(|_| if_range_allows_range(request_headers, &etag, modtime));
     match range_header.map(|header| parse_range(header, size)) {
         None | Some(RangeResult::Full) => {
+            let stream = read_stored(app, path, None, size).await?;
             headers.insert(CONTENT_LENGTH, header_value(&size.to_string()));
-            let stream = app.files().read(path, None).await?;
             Ok((StatusCode::OK, headers, Body::from_stream(stream)).into_response())
         }
         Some(RangeResult::Satisfiable { start, end }) => {
+            let stream = read_stored(app, path, Some(start..end + 1), size).await?;
             let length = end - start + 1;
             headers.insert(CONTENT_LENGTH, header_value(&length.to_string()));
             headers.insert(
                 CONTENT_RANGE,
                 header_value(&format!("bytes {start}-{end}/{size}")),
             );
-            let stream = app.files().read(path, Some(start..end + 1)).await?;
             Ok((
                 StatusCode::PARTIAL_CONTENT,
                 headers,
@@ -541,13 +593,51 @@ async fn serve_content(
     }
 }
 
+/// Opens a stored object stream, mapping missing or invalid paths to 404, and refuses
+/// with a 500 an object that is not `size` bytes long, the length its record gives and
+/// the answer's headers promise: its bytes would end before the body does, or go on past
+/// it, and the client would get a cut file.
+async fn read_stored(
+    app: &App,
+    path: &str,
+    range: Option<std::ops::Range<u64>>,
+    size: u64,
+) -> Result<crate::storage::FileStream, AppError> {
+    let opened = app
+        .files()
+        .open(path, range)
+        .await
+        .map_err(|error| match error {
+            StorageError::NotFound(_) | StorageError::InvalidPath(_) => AppError::not_found(FILE),
+            other => other.into(),
+        })?;
+    if opened.size != size {
+        tracing::error!(
+            path,
+            recorded = size,
+            stored = opened.size,
+            "the stored file is not as long as its record says"
+        );
+        return Err(AppError::internal(format_args!(
+            "the stored file at {path} is {} bytes long, its record says {size}",
+            opened.size
+        )));
+    }
+    Ok(opened.stream)
+}
+
 /// The 416 for a `Range` the file cannot be served by.
 fn range_error(message: &str) -> AppError {
     AppError::range_not_satisfiable(message).with_header("Range")
 }
 
 /// The headers every download carries before range and conditional handling.
-fn base_headers(name: DownloadName<'_>, content_type: &str, modtime: SystemTime) -> HeaderMap {
+fn base_headers(
+    name: &DownloadName<'_>,
+    content_type: &str,
+    modtime: SystemTime,
+    etag: &str,
+) -> HeaderMap {
     let disposition = name.disposition(content_type);
     let mut headers = HeaderMap::new();
     headers.insert(CACHE_CONTROL, HeaderValue::from_static("private, no-cache"));
@@ -565,6 +655,7 @@ fn base_headers(name: DownloadName<'_>, content_type: &str, modtime: SystemTime)
         "content-security-policy",
         HeaderValue::from_static("sandbox; frame-ancestors 'none'"),
     );
+    headers.insert(ETAG, header_value(etag));
     headers.insert(
         LAST_MODIFIED,
         header_value(&httpdate::fmt_http_date(modtime)),
@@ -676,12 +767,74 @@ fn satisfiable(start: u64, end: u64, size: u64) -> RangeResult {
     }
 }
 
-/// Whether an `If-None-Match: *` is present, which a GET answers with 304.
-fn if_none_match_star(headers: &HeaderMap) -> bool {
+/// Converts a Unix timestamp in milliseconds to a [`SystemTime`], clamping negative or
+/// out-of-range values to [`SystemTime::UNIX_EPOCH`].
+fn millis_to_system_time(created_at: i64) -> SystemTime {
+    u64::try_from(created_at)
+        .ok()
+        .and_then(|millis| SystemTime::UNIX_EPOCH.checked_add(Duration::from_millis(millis)))
+        .unwrap_or(SystemTime::UNIX_EPOCH)
+}
+
+/// Builds a strong quoted `ETag` from the SHA-256 digest of the immutable storage `path`
+/// without exposing the raw path itself.
+fn strong_etag(path: &str) -> String {
+    let digest = Sha256::digest(path.as_bytes());
+    let mut tag = String::with_capacity(2 + digest.len() * 2);
+    tag.push('"');
+    for byte in digest {
+        tag.push(lower_hex_digit(byte >> 4));
+        tag.push(lower_hex_digit(byte & 0x0f));
+    }
+    tag.push('"');
+    tag
+}
+
+/// The lower-case hexadecimal digit of a nibble.
+fn lower_hex_digit(nibble: u8) -> char {
+    char::from_digit(u32::from(nibble), 16).unwrap_or('0')
+}
+
+/// Whether `If-None-Match` matches `current_etag` under RFC 9110 §13.1.2 (weak
+/// comparison over comma-separated entity-tags, or `*`).
+fn if_none_match_matches(headers: &HeaderMap, current_etag: &str) -> bool {
     headers
-        .get(IF_NONE_MATCH)
-        .and_then(|value| value.to_str().ok())
-        .is_some_and(|value| value.trim() == "*")
+        .get_all(IF_NONE_MATCH)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .any(|value| {
+            let trimmed = value.trim();
+            if trimmed == "*" {
+                return true;
+            }
+            trimmed.split(',').any(|part| {
+                let candidate = part.trim();
+                let opaque = candidate.strip_prefix("W/").unwrap_or(candidate);
+                opaque == current_etag
+            })
+        })
+}
+
+/// Whether `If-Range` (RFC 9110 §13.1.5) permits honouring `Range`: true when absent,
+/// when a strong `ETag` matches exactly, or when an HTTP-date matches `modtime` to the
+/// second. Weak `ETag` values or mismatches cause the full representation to be sent.
+fn if_range_allows_range(headers: &HeaderMap, current_etag: &str, modtime: SystemTime) -> bool {
+    let mut values = headers.get_all(IF_RANGE).iter();
+    let Some(first) = values.next() else {
+        return true;
+    };
+    if values.next().is_some() {
+        return false;
+    }
+    let Ok(value) = first.to_str() else {
+        return false;
+    };
+    let trimmed = value.trim();
+    if trimmed.starts_with('"') {
+        return trimmed == current_etag;
+    }
+    httpdate::parse_http_date(trimmed)
+        .is_ok_and(|date| truncate_to_seconds(modtime) == truncate_to_seconds(date))
 }
 
 /// Whether the file counts as not modified since the request's `If-Modified-Since`.
@@ -740,154 +893,4 @@ fn hex_digit(nibble: u8) -> char {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parse_range_single_range() {
-        assert_eq!(
-            parse_range("bytes=0-7", 33),
-            RangeResult::Satisfiable { start: 0, end: 7 },
-            "a leading range"
-        );
-    }
-
-    #[test]
-    fn parse_range_past_the_end_is_not_satisfiable() {
-        assert_eq!(
-            parse_range("bytes=1000-2000", 33),
-            RangeResult::NotSatisfiable,
-            "a range past the end"
-        );
-    }
-
-    #[test]
-    fn parse_range_suffix_and_open_ends() {
-        assert_eq!(
-            parse_range("bytes=-5", 33),
-            RangeResult::Satisfiable { start: 28, end: 32 },
-            "the last five bytes"
-        );
-        assert_eq!(
-            parse_range("bytes=10-", 33),
-            RangeResult::Satisfiable { start: 10, end: 32 },
-            "from an offset to the end"
-        );
-    }
-
-    #[test]
-    fn parse_range_clamps_the_end() {
-        assert_eq!(
-            parse_range("bytes=0-99999", 33),
-            RangeResult::Satisfiable { start: 0, end: 32 },
-            "an end past the file is clamped"
-        );
-    }
-
-    #[test]
-    fn parse_range_rejects_a_bad_unit_and_serves_multiple_whole() {
-        assert_eq!(
-            parse_range("lines=0-1", 33),
-            RangeResult::Invalid,
-            "a bad unit"
-        );
-        assert_eq!(
-            parse_range("bytes=0-1,4-5", 33),
-            RangeResult::Full,
-            "more than one range serves the whole file"
-        );
-    }
-
-    #[test]
-    fn a_name_is_percent_encoded_but_for_plain_letters() {
-        assert_eq!(percent_encoded("My Pic.PNG"), "My%20Pic.PNG", "a space");
-        assert_eq!(percent_encoded("plain-1_2~.png"), "plain-1_2~.png", "plain");
-        assert_eq!(percent_encoded(r#"a"b.png"#), "a%22b.png", "a quote");
-        assert_eq!(
-            percent_encoded("보고서.pdf"),
-            "%EB%B3%B4%EA%B3%A0%EC%84%9C.pdf",
-            "the bytes of UTF-8"
-        );
-        // What `filename*` does not take as it is, and what would end a parameter.
-        assert_eq!(
-            percent_encoded("a:b=c@d;e'f*g%h\r\n"),
-            "a%3Ab%3Dc%40d%3Be%27f%2Ag%25h%0D%0A"
-        );
-    }
-
-    #[test]
-    fn a_download_is_saved_under_the_name_it_was_uploaded_with() {
-        let stored = "7a.pdf";
-        let disposition = |uploaded: &str| DownloadName::of(stored, uploaded).disposition("");
-        assert_eq!(
-            disposition("보고서 1.pdf"),
-            "attachment;filename=\"7a.pdf\"; \
-             filename*=UTF-8''%EB%B3%B4%EA%B3%A0%EC%84%9C%201.pdf"
-        );
-        // Nothing of a name ends the header, a parameter of it or its quotes.
-        let hostile = disposition("a\"; filename*=UTF-8''evil.sh\r\nSet-Cookie: x=1");
-        assert!(
-            hostile
-                .bytes()
-                .all(|byte| byte.is_ascii_graphic() || byte == b' '),
-            "{hostile}"
-        );
-        assert_eq!(hostile.matches('"').count(), 2, "{hostile}");
-        assert_eq!(hostile.matches(';').count(), 2, "{hostile}");
-        assert_eq!(hostile.matches("filename*=").count(), 1, "{hostile}");
-        // Only the last segment is a name, whichever way the directories are parted.
-        for (uploaded, saved_as) in [
-            ("../../etc/passwd", "passwd"),
-            (r"..\..\boot.ini", "boot.ini"),
-            (r"c:\dir/x.png", "x.png"),
-        ] {
-            assert_eq!(
-                DownloadName::of(stored, uploaded).saved_as,
-                saved_as,
-                "{uploaded}"
-            );
-        }
-        // A record without a name, or with one that is none, leaves the stored name.
-        for uploaded in ["", "  ", ".", "..", "dir/", r"dir\", "a/.."] {
-            assert_eq!(
-                disposition(uploaded),
-                "attachment;filename=\"7a.pdf\"; filename*=UTF-8''7a.pdf",
-                "{uploaded:?}"
-            );
-        }
-        // The longest name an upload in parts takes is the longest a download is saved under.
-        let longest = "가".repeat(MAX_UPLOAD_NAME_CHARS);
-        assert_eq!(DownloadName::of(stored, &longest).saved_as, longest);
-        assert!(
-            disposition(&longest).len() < 2400,
-            "a header a proxy passes on"
-        );
-        let longer = "가".repeat(MAX_UPLOAD_NAME_CHARS + 1);
-        assert_eq!(DownloadName::of(stored, &longer).saved_as, stored);
-        assert!(
-            DownloadName::of(stored, "a.png")
-                .disposition("image/png")
-                .starts_with("inline;"),
-            "what a browser shows is shown"
-        );
-    }
-
-    #[test]
-    fn content_type_rules() {
-        assert_eq!(
-            content_type_for(""),
-            "application/octet-stream",
-            "unknown is octet-stream"
-        );
-        assert_eq!(
-            content_type_for("text/html; charset=utf-8"),
-            "text/plain",
-            "an unsafe type is plain text"
-        );
-        assert_eq!(
-            content_type_for("image/png"),
-            "image/png",
-            "a safe type is kept"
-        );
-    }
-}
+mod tests;

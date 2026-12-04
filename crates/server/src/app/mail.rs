@@ -25,7 +25,7 @@ use crate::config::mail::{MailSettings, Way, is_loopback_url};
 use crate::config::smtp::SmtpSettings;
 use crate::metrics::{MailFailure, MailKind, Metrics, ResetMailDrop};
 
-pub(super) use content::{Content, Invited, Place};
+pub(super) use content::{Content, DueReminderMail, Invited, Place};
 use outbound::{Mailbox, Outbound, Outcome, Outgoing};
 pub(super) use secret_link::{SecretLink, SecretPage};
 pub(super) use share::Organizations;
@@ -48,6 +48,10 @@ const LONGEST_RETRY_WAIT: Duration = Duration::from_mins(15);
 /// attempts the way refused so: a reset link is good for an hour, and the queue's
 /// places are for mail that may still go. Invitations wait as long as it stays closed.
 const LONGEST_PATH_WAIT: Duration = Duration::from_mins(15);
+
+/// Maximum due-reminder emails queued per user per hour so bulk deadlines do not flood
+/// mailboxes or starve invitations.
+const DUE_REMINDER_MAIL_PER_USER_HOUR: u32 = 60;
 
 /// How many messages are queued and not yet delivered or given up, as
 /// [`App::unsent_mail`](super::App::unsent_mail) counts them.
@@ -116,6 +120,8 @@ pub(super) struct Mailer {
     /// Notices of a changed address, per account and hour, up to the same number:
     /// counted apart, so that the links an account asked for never use up its notice.
     notice_quota: Arc<quota::HourlyQuota>,
+    /// Automated due-reminder emails per user and hour.
+    due_reminder_quota: Arc<quota::HourlyQuota>,
     reset_per_hour: u32,
     pace: Arc<pace::Pace>,
     metrics: Metrics,
@@ -208,10 +214,40 @@ impl Mailer {
             verification_quota: Arc::default(),
             change_quota: Arc::default(),
             notice_quota: Arc::default(),
+            due_reminder_quota: Arc::default(),
             reset_per_hour: settings.mail_reset_per_account_hour,
             pace: Arc::new(pace::Pace::new(settings.mail_per_second)),
             metrics,
         })
+    }
+
+    /// Whether outgoing mail transport is configured.
+    pub(super) fn is_enabled(&self) -> bool {
+        self.sender.is_some()
+    }
+
+    /// Takes a non-blocking place for one automated due-reminder email to `user_id`,
+    /// sharing the lower-priority invitation queue so account-recovery mail always goes
+    /// first. Returns `None` when outgoing mail is disabled, the user hit their hourly
+    /// reminder quota, or the queue is full.
+    pub(super) fn queue_due_reminder(&self, user_id: &str) -> Option<Queued> {
+        if !self.is_enabled() {
+            return None;
+        }
+        self.due_reminder_quota
+            .take(
+                user_id,
+                1,
+                DUE_REMINDER_MAIL_PER_USER_HOUR,
+                Instant::now(),
+                || Arc::clone(&self.invitation_queue).try_acquire_owned(),
+            )
+            .ok()
+            .map(|place| Queued {
+                kind: MailKind::DueReminder,
+                place,
+                org: None,
+            })
     }
 
     /// The messages that hold a place in a queue now: waiting for their turn or for
@@ -462,7 +498,9 @@ impl Queued {
     /// when it refuses; while the way is closed, the message waits for the pace's next
     /// attempt at it, which counts against none of the three (a recovery message for
     /// up to [`LONGEST_PATH_WAIT`]). Each attempt after the first asks `still` whether the
-    /// message stands, and stops if not. What became of the message is logged and counted here,
+    /// message stands, and stops if not ([`Delivered::Withdrawn`]); so does the first, of
+    /// a kind asked before it is written (`MailKind::is_asked_before_written`), once its
+    /// turn came and before `write` is asked. What became of the message is logged and counted here,
     /// without a reply text, an address or a token.
     ///
     /// # Errors
@@ -498,10 +536,10 @@ impl Queued {
                     .closed_since
                     .get_or_insert_with(tokio::time::Instant::now);
             }
-            // An invitation's sendings first, its organization's and the invitations':
-            // they keep waiting only invitations, and an invitation that has its turn
-            // has them, so it neither spends a turn waiting nor uses one after a pause.
-            let held = mailer.invitation_sendings(self.org.as_ref()).await;
+            // An invitation's or a due reminder's sendings first: they keep waiting only
+            // those, and one that has its turn has them, so it neither spends a turn
+            // waiting nor uses one after a pause.
+            let held = mailer.invitation_sendings(kind, self.org.as_ref()).await;
             if !mailer.turn(kind, tried.closed_since).await {
                 delivered = Delivered::GivenUp;
                 tracing::warn!(
@@ -514,18 +552,18 @@ impl Queued {
                 break;
             }
             let sending = mailer.sending(held).await;
+            // What it was written of may have changed while it waited: asked before each
+            // attempt after the first, and before the first of a due reminder.
+            if (message.is_some() || kind.is_asked_before_written()) && !still().await? {
+                delivered = Delivered::Withdrawn;
+                tracing::info!(
+                    kind = kind.as_str(),
+                    attempt,
+                    "mail withdrawn: it no longer stands"
+                );
+                break;
+            }
             let ready: Option<&Outgoing> = if let Some(ref message) = message {
-                // What it was written of may have changed while it waited (a closed way
-                // holds an invitation for as long as it stays closed).
-                if !still().await? {
-                    delivered = Delivered::Withdrawn;
-                    tracing::info!(
-                        kind = kind.as_str(),
-                        attempt,
-                        "mail withdrawn: it no longer stands"
-                    );
-                    break;
-                }
                 Some(message)
             } else {
                 let write = write
@@ -677,7 +715,8 @@ pub(super) enum Delivered {
     /// The way asked for later at every attempt, or for longer than it may wait.
     GivenUp,
     /// Its next attempt found that it no longer stands (its link revoked or ended,
-    /// its sender no longer allowed): nothing more was sent.
+    /// its sender no longer allowed, the card of a due reminder no longer its
+    /// recipient's to be reminded of): nothing more was sent.
     Withdrawn,
     /// Nothing was sent: mail is off.
     Unwritten,
@@ -700,26 +739,33 @@ struct Sending {
 }
 
 impl Mailer {
-    /// Waits for what an invitation of the organization's share `org` holds before its
-    /// turn; a recovery message (no `org`) waits for nothing.
-    async fn invitation_sendings(&self, org: Option<&share::OrgPlace>) -> Held {
-        let Some(org) = org else {
+    /// Waits for what a message of `kind` holds before its turn: an invitation its
+    /// organization's share `org` and one of the invitations' sendings; a due reminder
+    /// (no `org`) one of the invitations' sendings, so that reminders too leave one
+    /// connection for recovery; any other message without `org` (recovery) nothing.
+    async fn invitation_sendings(&self, kind: MailKind, org: Option<&share::OrgPlace>) -> Held {
+        let org = match org {
+            Some(org) => Some(
+                Arc::clone(&org.sending)
+                    .acquire_owned()
+                    .await
+                    .expect(CLOSED),
+            ),
+            None => None,
+        };
+        if org.is_none() && kind != MailKind::DueReminder {
             return Held {
                 _invitations: None,
                 _org: None,
             };
-        };
-        let org = Arc::clone(&org.sending)
-            .acquire_owned()
-            .await
-            .expect(CLOSED);
+        }
         let invitations = Arc::clone(&self.invitation_connections)
             .acquire_owned()
             .await
             .expect(CLOSED);
         Held {
             _invitations: Some(invitations),
-            _org: Some(org),
+            _org: org,
         }
     }
 

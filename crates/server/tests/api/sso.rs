@@ -2,7 +2,9 @@
 //! which sessions open what is the organization's, what keeps the organization from
 //! locking itself out, and that nothing of it is reached around the wall.
 
-use fvoci_model::{Container, ContainerVisibility, OidcProvider, UserWorkspace, new_id};
+use fvoci_model::{
+    Container, ContainerVisibility, IssuedCalendarFeed, OidcProvider, UserWorkspace, new_id,
+};
 use fvoci_server::auth::secret::token_digest;
 use fvoci_store::Identity;
 use reqwest::{Method, StatusCode};
@@ -560,9 +562,14 @@ const OPEN_TO_ANY_SESSION: &[&str] = &[
     // organization the session does not open is given to none
     // (`api_tokens::an_organization_that_takes_no_password_gives_its_workspaces_to_tokens_while_it_lets`).
     "createApiToken",
+    // The account's personal `.ics` calendar feed management is the account's own, and
+    // the secret-token `.ics` endpoint skips SSO-walled organizations and personal spaces
+    // (checked live below).
+    "createCalendarFeed",
     // Starting an organization is the account's own: the new one is no part of the
     // organization the session does not open, and nothing of that one is read for it.
     "createOrganization",
+    "deleteCalendarFeed",
     // Personal time entries live across organizations, leaving out any organization the
     // session does not open (`time_entries_obey_the_sso_wall`, `time_entries_isolation`):
     // `startTimeEntry` and `createTimeEntry` stay in the sweep below targeting the walled
@@ -579,6 +586,8 @@ const OPEN_TO_ANY_SESSION: &[&str] = &[
     "getAccountToday",
     "getActiveTimeEntry",
     "getApiTokens",
+    "getCalendarFeed",
+    "getCalendarFeedIcs",
     "getClientState",
     "getLoginOptions",
     "getMe",
@@ -589,6 +598,10 @@ const OPEN_TO_ANY_SESSION: &[&str] = &[
     // Listing the account's organizations is the account's own, so settings can show
     // and leave an organization even when it takes only sessions through its provider.
     "getMyOrganizations",
+    // PIPA Article 35 self-service personal data export carries account metadata,
+    // consent history, and shared organization/workspace membership names only (zero
+    // organization content, matching `getMyOrganizations` and `getMyWorkspaces`).
+    "getMyPersonalData",
     "getMyWorkspaces",
     // What the account was told, in every organization its session opens: those of
     // one it does not open are left out of the list and of the count, and are not
@@ -604,8 +617,13 @@ const OPEN_TO_ANY_SESSION: &[&str] = &[
     "getSharedFileRecord",
     "getSharedPage",
     "getSharedPageTree",
+    "getSharedTrip",
     "getSharedUnit",
     "getSharedUnitTree",
+    // A board's intake form is filled in by anyone with its link, and asks for no
+    // session; a token that opens no form answers as nothing (`board_form_submissions`).
+    "getPublicForm",
+    "submitPublicForm",
     "getUserSettings",
     "hello",
     // Leaving an organization is the account's own, as deleting the account takes it
@@ -614,6 +632,22 @@ const OPEN_TO_ANY_SESSION: &[&str] = &[
     "listTimeEntries",
     "login",
     "logout",
+    // Instance SaaS operator compliance endpoints require `users.is_admin` + recent
+    // `confirmPassword` step-up, read only global account metadata and immutable PIPA
+    // registers (zero customer content or personal spaces), and include emergency SSO
+    // recovery (`operatorReleaseOrgSso`).
+    "operatorEraseUser",
+    "operatorGetPersonalDataPackage",
+    "operatorInspectAuditRegister",
+    "operatorListAuditRegister",
+    "operatorListDestructionRegister",
+    "operatorListPrivilegeRegister",
+    "operatorOverview",
+    "operatorReleaseOrgSso",
+    "operatorSearchUsers",
+    "operatorSetUserSuspension",
+    "operatorUpdatePolicies",
+    "operatorVerifyUserEmail",
     "patchClientState",
     "patchMe",
     "patchTimeEntry",
@@ -637,6 +671,8 @@ const OPEN_TO_ANY_SESSION: &[&str] = &[
     "unarchiveNotification",
     "unreadNotification",
     "ready",
+    // Recording updated terms/privacy/age consent is the account's own (`user_consent_log`).
+    "reconsent",
     "register",
     "requestAccountDeletion",
     "requestEmailChange",
@@ -694,7 +730,18 @@ impl Named {
             .replace("{commentId}", &self.unit_comment_id)
             .replace("{reviewId}", &self.review_id)
             .replace("{noteId}", &self.note_id)
+            .replace("{tripId}", &self.board.id)
+            .replace("{travelerId}", &self.board.id)
+            .replace("{stopId}", &self.board.id)
+            .replace("{dayDate}", "2026-07-10")
+            .replace("{itemId}", &self.board.id)
+            .replace("{bookingId}", &self.board.id)
+            .replace("{expenseId}", &self.board.id)
+            .replace("{taskId}", &self.board.id)
+            .replace("{contactId}", &self.board.id)
             .replace("{version}", "1")
+            .replace("{fromVersion}", "1")
+            .replace("{toVersion}", "1")
             .replace("{fileId}", &self.file_id)
             .replace("{uploadId}", &self.upload_id)
             .replace("{userId}", &self.user_id)
@@ -1035,8 +1082,92 @@ async fn nothing_of_the_organization_is_reached_around_the_wall() {
         "refused the session made through the provider:\n{}",
         stopped.join("\n")
     );
+    assert_calendar_feed_excludes_walled_org(&ts, &admin, &named).await;
     ts.teardown().await;
     fake.stop();
+}
+
+/// Minting a personal `.ics` feed with a password session and fetching it unauthenticated
+/// never exports a due card, course meeting, dated exam, or unit review from an
+/// organization behind the SSO wall.
+async fn assert_calendar_feed_excludes_walled_org(ts: &TestServer, admin: &Client, named: &Named) {
+    let me = admin.me().await;
+    let today = fvoci_model::utc_date(fvoci_server::auth::now_millis()).expect("today");
+    let due_day = fvoci_model::add_days(&today, 3).expect("due_day");
+    let board = admin
+        .post(
+            &format!("/w/{ROOT_WORKSPACE_ID}/boards"),
+            &json!({
+                "visibility": "open",
+                "title": "Walled Due Board",
+                "dueDatePropertyId": "due",
+                "cardProperties": [
+                    {"id": "assignee", "name": "Assignee", "type": "person", "options": []},
+                    {"id": "due", "name": "Due", "type": "date", "options": []}
+                ]
+            }),
+        )
+        .await;
+    board.check_created();
+    let due_board_id = board.value()["id"].as_str().expect("board id").to_owned();
+    admin
+        .post(
+            &format!("/w/{ROOT_WORKSPACE_ID}/boards/{due_board_id}/cards"),
+            &json!({
+                "title": "Walled Secret Due Card",
+                "properties": {"assignee": me.id, "due": {"from": due_day}}
+            }),
+        )
+        .await
+        .check_created();
+    admin
+        .post(
+            &format!("/w/{ROOT_WORKSPACE_ID}/courses/{}/exams", named.course_id),
+            &json!({
+                "title": "Walled Secret Exam",
+                "examDate": due_day,
+                "maxScore": 100.0
+            }),
+        )
+        .await
+        .check_created();
+
+    let issued: IssuedCalendarFeed = ts
+        .client
+        .post("/users/me/calendar-feed", &json!({}))
+        .await
+        .created_json();
+    let idx = issued
+        .https_url
+        .find("/api/v1/calendar/")
+        .expect("calendar path");
+    let feed_path = &issued.https_url[idx..];
+    let resp = reqwest::Client::new()
+        .get(format!("{}{feed_path}", ts.base_url))
+        .send()
+        .await
+        .expect("fetch .ics");
+    assert_eq!(resp.status(), StatusCode::OK, "feed responds 200");
+    let ics = resp.text().await.expect("ics body");
+    assert!(
+        !ics.contains("BEGIN:VEVENT"),
+        "SSO-walled org must export zero VEVENTs, got:\n{ics}"
+    );
+    for forbidden in [
+        "Walled Secret Due Card",
+        "A meeting",
+        "Walled Secret Exam",
+        "A unit of the organization",
+    ] {
+        assert!(
+            !ics.contains(forbidden),
+            "SSO-walled org item {forbidden:?} leaked into .ics:\n{ics}"
+        );
+    }
+    ts.client
+        .delete("/users/me/calendar-feed")
+        .await
+        .check_no_content();
 }
 
 /// An import looks at no upload for a session that does not open the workspace's
@@ -1232,12 +1363,6 @@ pub(crate) async fn two_organizations(fake: &FakeProvider) -> Two {
 /// told nothing of its taking no password.
 #[tokio::test]
 async fn one_organizations_wall_is_not_anothers() {
-    use fvoci_store::DbType;
-    use fvoci_store::testing::db_type_of_the_tests;
-    if db_type_of_the_tests() != DbType::Postgres {
-        // An SQLite database holds one organization.
-        return;
-    }
     let fake = FakeProvider::start().await;
     let Two {
         ts,
@@ -1309,12 +1434,6 @@ async fn one_organizations_wall_is_not_anothers() {
 /// told of what is not theirs: that it is not there.
 #[tokio::test]
 async fn who_has_no_place_in_the_organization_learns_nothing_of_its_wall() {
-    use fvoci_store::DbType;
-    use fvoci_store::testing::db_type_of_the_tests;
-    if db_type_of_the_tests() != DbType::Postgres {
-        // An SQLite database holds one organization.
-        return;
-    }
     let fake = FakeProvider::start().await;
     let Two {
         ts,
@@ -1379,12 +1498,6 @@ async fn who_has_no_place_in_the_organization_learns_nothing_of_its_wall() {
 #[tokio::test]
 async fn a_link_into_an_organization_that_takes_no_password_lets_no_password_in() {
     use fvoci_model::User;
-    use fvoci_store::DbType;
-    use fvoci_store::testing::db_type_of_the_tests;
-    if db_type_of_the_tests() != DbType::Postgres {
-        // An SQLite database holds one organization.
-        return;
-    }
     let fake = FakeProvider::start().await;
     let Two {
         ts, ours, theirs, ..

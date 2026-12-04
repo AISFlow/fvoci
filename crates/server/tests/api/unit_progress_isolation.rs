@@ -131,9 +131,7 @@ async fn own_space_progress_isolation_sso_password_and_deletion_grace() {
         .trusting_oidc_provider(&fake.certificate_der)
         .configure(|cfg| {
             with_key_and_private_addresses(cfg);
-            if fvoci_store::testing::db_type_of_the_tests() == fvoci_store::DbType::Postgres {
-                "open".clone_into(&mut cfg.org_creation);
-            }
+            "open".clone_into(&mut cfg.org_creation);
         })
         .start()
         .await
@@ -216,22 +214,20 @@ async fn check_own_space_blocked_for_other_admins(
     assert_all_three_not_found(&th.client2, own_ws, course, unit_id).await;
     assert_all_three_not_found(&th.client2, ROOT_WS, course, unit_id).await;
 
-    if fvoci_store::testing::db_type_of_the_tests() == fvoci_store::DbType::Postgres {
-        th.anonymous()
-            .post(
-                "/register",
-                &json!({
-                    "organizationName": "Other Org",
-                    "username": "otherorgadmin",
-                    "email": "otherorgadmin@example.com",
-                    "password": PASSWORD,
-                }),
-            )
-            .await
-            .check_created();
-        let outsider = th.login("otherorgadmin", PASSWORD).await;
-        assert_all_three_not_found(&outsider, own_ws, course, unit_id).await;
-    }
+    th.anonymous()
+        .post(
+            "/register",
+            &json!({
+                "organizationName": "Other Org",
+                "username": "otherorgadmin",
+                "email": "otherorgadmin@example.com",
+                "password": PASSWORD,
+            }),
+        )
+        .await
+        .check_created();
+    let outsider = th.login("otherorgadmin", PASSWORD).await;
+    assert_all_three_not_found(&outsider, own_ws, course, unit_id).await;
 }
 
 async fn check_own_space_blocked_for_sso_and_deletion_grace(

@@ -48,6 +48,19 @@ pub struct CardRevertItem {
     /// The next card to take back, where the change completed the card.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub take_back_next: Option<TakeBackNext>,
+    /// How the card repeats again, where the change completed its last occurrence (the
+    /// next would have been past its `until`) and so took its rule away; it keeps the
+    /// first date of its chain (`from`). Not with `takeBackNext`, whose `recurrence`
+    /// says how the card repeats once its next card is gone.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recurrence: Option<Recurrence>,
+    /// Whether the body the card had before a completion that advanced it in place
+    /// (`advance_due`), which unchecked its task items, is given back to it: only while
+    /// its body is still the one that completion wrote, nothing written in it since.
+    /// Otherwise the body stays, and the card is named in
+    /// [`RevertedCards::tasks_not_restored`].
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub restore_tasks: bool,
 }
 
 /// `1..=200` cards of a board set back at once, all or none (`revertCards`).
@@ -104,6 +117,13 @@ impl CardRevertBatch {
                     ),
                 );
             }
+            if item.recurrence.is_some() && item.take_back_next.is_some() {
+                refused.refuse_at(
+                    format!("/cards/{index}/recurrence"),
+                    RefusalReason::Invalid,
+                    "a card that takes its next card back repeats as takeBackNext says",
+                );
+            }
             let member = format!("cards/{index}/updatedProperties");
             if let Err(values) = check_card_property_values(&item.updated_properties, &member) {
                 for refusal in values {
@@ -124,6 +144,9 @@ pub struct RevertedCards {
     pub cards: Vec<Card>,
     /// The next cards taken back, now in the trash.
     pub deleted_next_ids: Vec<String>,
+    /// The cards asked to have their task items back (`restoreTasks`) whose body was
+    /// written since the completion: it stays as it is, and so do its task items.
+    pub tasks_not_restored: Vec<String>,
 }
 
 #[cfg(test)]
@@ -191,5 +214,33 @@ mod tests {
             }],
         };
         assert!(batch.check_request().is_err());
+    }
+
+    /// A rule given back with the next card taken back is one too many: the card
+    /// repeats as `takeBackNext` says.
+    #[test]
+    fn a_rule_given_back_comes_alone_or_with_no_next_card() {
+        let rule: Recurrence =
+            serde_json::from_value(json!({"every": 1, "unit": "month", "anchor": "due"}))
+                .expect("a rule");
+        let ended = CardRevertBatch {
+            cards: vec![CardRevertItem {
+                recurrence: Some(rule.clone()),
+                restore_tasks: true,
+                ..item("c1")
+            }],
+        };
+        assert_eq!(ended.check_request(), Ok(()));
+        let both = CardRevertBatch {
+            cards: vec![CardRevertItem {
+                recurrence: Some(rule.clone()),
+                take_back_next: Some(TakeBackNext {
+                    next_id: "n1".to_owned(),
+                    recurrence: rule,
+                }),
+                ..item("c1")
+            }],
+        };
+        assert!(both.check_request().is_err());
     }
 }

@@ -495,6 +495,13 @@ impl ScanAccum {
                 "invalid container in archive line {line_number}: {error}"
             ))
         })?;
+        // A trip's plan is not blocks, and an archive has none: a trip comes in by its
+        // workbook.
+        if container.kind == ContainerKind::Trip {
+            return Err(AppError::bad_request(format_args!(
+                "a trip cannot be imported from an archive (line {line_number}): import its workbook"
+            )));
+        }
         let extras: ArchiveContainerExtras = serde_json::from_str(raw_data).unwrap_or_default();
         if let Some(file_names) = extras.file_names {
             let wrapper = serde_json::json!({ "fileNames": file_names });

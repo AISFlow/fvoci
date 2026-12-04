@@ -175,15 +175,18 @@ export function containerActions(
             label:
               kind === 'course'
                 ? m.shell_duplicate_course()
-                : wiki
-                  ? m.shell_duplicate_wiki()
-                  : m['Sidebar.duplicate-board'](),
+                : kind === 'trip'
+                  ? m.shell_duplicate_trip()
+                  : wiki
+                    ? m.shell_duplicate_wiki()
+                    : m['Sidebar.duplicate-board'](),
             icon: CopyIcon,
             run: () => {
               menus.onDuplicateContainer(container.id);
             },
           },
-          ...(menus.onCopyToWorkspace && hasOtherWorkspace
+          // A trip is duplicated in its workspace, never copied to another.
+          ...(menus.onCopyToWorkspace && hasOtherWorkspace && kind !== 'trip'
             ? [
                 {
                   id: 'copy-to-workspace',
@@ -215,6 +218,7 @@ export function containerActions(
         wiki: m.shell_hide_wiki,
         diary: m.shell_hide_diary,
         course: m.shell_hide_course,
+        trip: m.shell_hide_trip,
       }[kind](),
       icon: EyeOffIcon,
       run: () => void workspace.hideContainer(container.id),
@@ -226,6 +230,7 @@ export function containerActions(
         wiki: m.shell_delete_wiki,
         diary: m.shell_delete_diary,
         course: m.shell_delete_course,
+        trip: m.shell_delete_trip,
       }[kind](),
       icon: Trash2Icon,
       destructive: true,

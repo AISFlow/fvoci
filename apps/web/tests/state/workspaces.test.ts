@@ -41,6 +41,10 @@ function twoWorkspaces(made: Setup = setup()): Setup & {
   vi.spyOn(backend.course, 'courses').mockImplementation((id) =>
     id === OTHER.id ? Promise.resolve([]) : courses(id),
   );
+  const trips = backend.tripList.bind(backend);
+  vi.spyOn(backend, 'tripList').mockImplementation((id) =>
+    id === OTHER.id ? Promise.resolve([]) : trips(id),
+  );
   return { ...made, first, readBoards };
 }
 

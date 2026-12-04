@@ -81,12 +81,20 @@ pub enum Acceptor<'a> {
     /// The account with this identifier.
     Account(&'a str),
     /// A new account, stored with the acceptance and updated to what was stored.
-    NewAccount(&'a mut User),
+    NewAccount {
+        /// The account.
+        user: &'a mut User,
+        /// A handle not to give it if it chose none (its password; see
+        /// `handles::settle`).
+        skip_handle: Option<&'a str>,
+    },
     /// A new account, made from the browser of a registration that waits for its
     /// address, which it replaces.
     Replacing {
         /// The account, stored with the acceptance and updated to what was stored.
         user: &'a mut User,
+        /// A handle not to give it if it chose none, as of [`Acceptor::NewAccount`].
+        skip_handle: Option<&'a str>,
         /// The digest of the marker of the browser's registration: removed with the
         /// acceptance, its name and address free for the account and its use of a
         /// link given back, of this link too.
@@ -368,7 +376,7 @@ impl Store {
                 Acceptor::Replacing { browser, .. } => {
                     Some((*browser, link_locks::take_turn(scope).await?))
                 }
-                Acceptor::Account(_) | Acceptor::NewAccount(_) => None,
+                Acceptor::Account(_) | Acceptor::NewAccount { .. } => None,
             };
             let held = hold_live_link(scope, token_hash, now, inviter.standing, replacing);
             let link = match held.await? {
@@ -377,15 +385,31 @@ impl Store {
             };
             let user_id = match acceptor {
                 Acceptor::Account(user_id) => user_id.to_owned(),
-                Acceptor::NewAccount(user) => {
-                    accounts::insert_account(scope, user, InstanceRole::User).await?;
+                Acceptor::NewAccount { user, skip_handle } => {
+                    accounts::insert_account_with_consent_source(
+                        scope,
+                        user,
+                        InstanceRole::User,
+                        fvoci_model::ConsentSource::InviteAccept,
+                        skip_handle,
+                    )
+                    .await?;
                     user.id.clone()
                 }
-                Acceptor::Replacing { user, .. } => {
+                Acceptor::Replacing {
+                    user, skip_handle, ..
+                } => {
                     if let Some((browser, turn)) = replacing {
                         signups::discard_of_browser(scope, browser, turn).await?;
                     }
-                    accounts::insert_account(scope, user, InstanceRole::User).await?;
+                    accounts::insert_account_with_consent_source(
+                        scope,
+                        user,
+                        InstanceRole::User,
+                        fvoci_model::ConsentSource::InviteAccept,
+                        skip_handle,
+                    )
+                    .await?;
                     user.id.clone()
                 }
             };

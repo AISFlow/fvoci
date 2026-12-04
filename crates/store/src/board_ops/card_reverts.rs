@@ -4,16 +4,19 @@
 use std::collections::HashMap;
 
 use fvoci_model::{
-    Block, BlockPatch, BlockType, CardRevertBatch, CardRevertItem, PropertyChanges,
-    RECURRED_TO_FIELD, RECURRENCE_FIELD, RefusalReason, Refusals,
+    Block, BlockPatch, BlockType, CardRevertBatch, CardRevertItem, Container, PropertyChanges,
+    RECURRED_TO_FIELD, RECURRENCE_FIELD, Recurrence, RecurrenceMode, RefusalReason, Refusals,
+    is_card_done,
 };
 use serde_json::Value;
 
 use super::{blocks_in_order, lock_live_board};
 use crate::blocks::{self, patch_block, patch_block_naming};
 use crate::body_versions::BodyWrite;
+use crate::card_recurrence::{moves_off_chain, repeats_on};
 use crate::card_room;
-use crate::card_values;
+use crate::card_values::{self, NamedCards};
+use crate::containers;
 use crate::db::{Id, Scope};
 use crate::error::StoreError;
 use crate::notification_noting::Telling;
@@ -33,6 +36,10 @@ pub struct RevertedCardBlocks {
     /// set back to completed makes its next card again, which goes last
     /// ([`Store::insert_blocks_renumbering`]).
     pub renumbered: Vec<Block>,
+    /// The next cards made by the cards set back to done that make their next card
+    /// (`spawn_next`), in the order of the request: a card that names another next card
+    /// (`recurredTo`) than it did before.
+    pub made_next_ids: Vec<String>,
 }
 
 impl Store {
@@ -46,6 +53,10 @@ impl Store {
     /// that made it, which then does not repeat again; one already gone leaves the card
     /// repeating again. The values are checked as `patchCard` checks them, the Gantt
     /// dependencies too, once every card is set back.
+    ///
+    /// A card set back to done is no completion where it advances its own due date
+    /// (`advance_due`): it is done again as it was, its due date, body and rule as they
+    /// are (`write_back`).
     ///
     /// # Errors
     ///
@@ -62,6 +73,7 @@ impl Store {
         batch.check_request()?;
         self.transaction(async |scope| {
             lock_live_board(scope, board_id).await?;
+            let board = containers::get_container(scope, board_id).await?;
             let live = live_cards(scope, board_id, &batch.cards).await?;
             let mut reverted = RevertedCardBlocks::default();
             let mut placed: Vec<(String, String)> = Vec::new();
@@ -83,16 +95,14 @@ impl Store {
                 .await?;
                 let patch = patch_of(item, repeats);
                 if patch != BlockPatch::default() {
-                    let (_, cards_named) = patch_block_naming(
-                        scope,
-                        &item.card_id,
-                        &patch,
+                    let back = WriteBack {
+                        board: &board,
+                        existing,
+                        patch: &patch,
                         user_id,
-                        BodyWrite::Whole,
                         telling,
-                    )
-                    .await?;
-                    named.extend(cards_named);
+                    };
+                    named.extend(write_back(scope, back).await?);
                 }
                 if let Some(order) = &item.order {
                     placed.push((item.card_id.clone(), order.clone()));
@@ -109,12 +119,131 @@ impl Store {
                 .map(|item| item.card_id.clone())
                 .collect();
             reverted.cards = blocks_in_order(scope, board_id, &ids).await?;
+            reverted.made_next_ids = next_cards_made(&live, &reverted.cards);
             reverted.renumbered =
                 card_room::take_renumbered(scope, ids.iter().map(String::as_str)).await?;
             Ok(reverted)
         })
         .await
     }
+}
+
+/// One card's patch set back by [`Store::revert_cards`].
+struct WriteBack<'a> {
+    /// The board, as the batch read it under its lock.
+    board: &'a Container,
+    /// The card as it is before the patch.
+    existing: &'a Block,
+    /// What sets it back.
+    patch: &'a BlockPatch,
+    /// Who sets it back.
+    user_id: &'a str,
+    /// Who is told of whom its values newly name.
+    telling: Telling,
+}
+
+/// Writes `back.patch` on its card, and gives the cards its values newly name.
+///
+/// A patch that makes done a card that advances its own due date (`advance_due`) sets
+/// back a state the card was in, not a completion of it: written as such, the store
+/// would advance its due date and uncheck the task items of its body, outside the
+/// documents its editors have open. So it is written without the card's rule, which no
+/// write completes, and the rule goes back in a second write of the same transaction,
+/// to a card done already: the rule as the patch gives it back, or as the card has it,
+/// its chain settled as one write of both would settle it: anew where the patch moves
+/// the due date off the chain the card repeats on ([`moves_off_chain`]).
+async fn write_back(
+    scope: &mut Scope<'_>,
+    back: WriteBack<'_>,
+) -> Result<Vec<NamedCards>, StoreError> {
+    let WriteBack {
+        board,
+        existing,
+        patch,
+        user_id,
+        telling,
+    } = back;
+    let card_id = existing.id.as_str();
+    let mut after = existing.clone();
+    after.drop_malformed_fields();
+    patch.apply(&mut after);
+    if !completes_in_place(board, existing, &after) {
+        let (_, named) =
+            patch_block_naming(scope, card_id, patch, user_id, BodyWrite::Whole, telling).await?;
+        return Ok(named);
+    }
+    let mut rule = patch
+        .updated_fields
+        .get(RECURRENCE_FIELD)
+        .or_else(|| existing.fields.get(RECURRENCE_FIELD))
+        .cloned();
+    let due = board.effective_due_date_property_id();
+    if moves_off_chain(scope, existing, &after, due, user_id).await? {
+        rule = Recurrence::of_fields(&after.fields).map(|given| given.anew().to_value());
+    }
+    let mut without_rule = patch.clone();
+    without_rule.updated_fields.remove(RECURRENCE_FIELD);
+    without_rule
+        .deleted_fields
+        .push(RECURRENCE_FIELD.to_owned());
+    let (_, named) = patch_block_naming(
+        scope,
+        card_id,
+        &without_rule,
+        user_id,
+        BodyWrite::Whole,
+        telling,
+    )
+    .await?;
+    if let Some(rule) = rule {
+        let mut rule_back = BlockPatch::default();
+        rule_back
+            .updated_fields
+            .insert(RECURRENCE_FIELD.to_owned(), rule);
+        patch_block(
+            scope,
+            card_id,
+            &rule_back,
+            user_id,
+            BodyWrite::Whole,
+            Telling::Nobody,
+        )
+        .await?;
+    }
+    Ok(named)
+}
+
+/// Whether a patch that leaves `existing` as `after` completes it, a card that advances
+/// its own due date (`advance_due`, as it has it or as the patch gives it back) on a board
+/// whose cards repeat: it is not done, and the patch makes it done.
+fn completes_in_place(board: &Container, existing: &Block, after: &Block) -> bool {
+    if !repeats_on(board) {
+        return false;
+    }
+    let done = |card: &Block| {
+        card.card_values().is_some_and(|values| {
+            is_card_done(values, &board.card_properties, board.done_when.as_ref())
+        })
+    };
+    Recurrence::of_fields(&after.fields).is_some_and(|rule| rule.mode == RecurrenceMode::AdvanceDue)
+        && !done(existing)
+        && done(after)
+}
+
+/// The next cards `cards` made as they were set back: those each names (`recurredTo`)
+/// where it named another or none before (`live`).
+fn next_cards_made(live: &HashMap<String, Block>, cards: &[Block]) -> Vec<String> {
+    fn next_of(card: &Block) -> Option<&str> {
+        card.fields.get(RECURRED_TO_FIELD).and_then(Value::as_str)
+    }
+    cards
+        .iter()
+        .filter_map(|card| {
+            let next = next_of(card)?;
+            let was = live.get(&card.id)?;
+            (next_of(was) != Some(next)).then(|| next.to_owned())
+        })
+        .collect()
 }
 
 /// The live cards of the board the items name, by identifier. An item that names a
@@ -230,8 +359,10 @@ async fn take_back_next(
 }
 
 /// The patch that sets `item` back: its values, and how it `repeats` where it repeats
-/// again.
+/// again, as its next card taken back says or as the rule given back
+/// (`CardRevertItem::recurrence`) does.
 fn patch_of(item: &CardRevertItem, repeats: Option<Value>) -> BlockPatch {
+    let repeats = repeats.or_else(|| item.recurrence.as_ref().map(Recurrence::to_value));
     let mut patch = BlockPatch {
         property_changes: PropertyChanges {
             updated: item.updated_properties.clone(),

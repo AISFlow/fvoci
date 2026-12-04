@@ -853,7 +853,7 @@ async fn starting_anew_keeps_the_rules_of_a_first_sign_in() {
 
 /// A sign-in held while the organization moves keeps the texts of the token as the
 /// sign-in takes them: an address or a name with U+0000 is none, so that the sign-in is
-/// held in PostgreSQL, which keeps U+0000 in no text, as it is in SQLite.
+/// held in PostgreSQL, which keeps U+0000 in no text.
 #[tokio::test]
 async fn a_held_sign_in_keeps_no_text_with_u0000() {
     let (old, new) = (FakeProvider::start().await, FakeProvider::start().await);

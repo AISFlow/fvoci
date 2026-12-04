@@ -120,7 +120,7 @@ fn source(lines: &[&str]) -> String {
 /// organization like another to the wall: `Tenant::org(SYSTEM_ORG_ID)` is not this.)
 #[test]
 fn the_systems_reach_is_asked_for_in_few_places() {
-    const ALLOWED: [&str; 15] = [
+    const ALLOWED: [&str; 18] = [
         "store/src/lib.rs",
         "store/src/db.rs",
         "store/src/api_tokens.rs",
@@ -130,11 +130,15 @@ fn the_systems_reach_is_asked_for_in_few_places() {
         "store/src/account_deletion.rs",
         "store/src/account_erasure.rs",
         "store/src/directory.rs",
+        "store/src/directory/board_forms.rs",
         "store/src/directory/every_organization.rs",
         "store/src/directory/sign_in.rs",
+        "store/src/operator_compliance.rs",
         "store/src/operator_records.rs",
         "store/src/signups.rs",
         "store/src/visibility.rs",
+        // Its unit tests, in a file of their own: writes of no organization's handle.
+        "store/src/visibility/tests.rs",
         "server/src/app/housekeeping.rs",
     ];
     let crates = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -590,10 +594,13 @@ fn the_wall_of_a_transaction_is_moved_in_one_place() {
 #[test]
 fn the_server_names_an_organization_for_a_handle_in_few_places() {
     const NAMING: &str = ".scoped( for_org( Tenant::org( Tenant::Org( .in_organization(";
-    const ALLOWED: [&str; 8] = [
+    const ALLOWED: [&str; 9] = [
         // The space of the account that asks what goes with it: named by its owner.
         "app/account_deletion.rs",
         "app/account_erasure.rs",
+        // The organization of a card whose assignee is reminded of its due date, as
+        // the sweep of the housekeeping's reach read it.
+        "app/due_reminders.rs",
         "app/housekeeping.rs",
         "app/mod.rs",
         "app/notifications.rs",
@@ -636,7 +643,8 @@ fn the_server_names_an_organization_for_a_handle_in_few_places() {
 /// which is the system's, behind a name `the_systems_reach_is_asked_for_in_few_places`
 /// does not look for: the jobs the server runs by itself (the start and the schedule
 /// in `lib.rs`, the housekeeping, the upkeep of the search index, the list of whom to
-/// tell and the notifications read long ago, the meetings that come up), the erasing
+/// tell and the notifications read long ago, the meetings that come up, the reminders
+/// of due dates), the erasing
 /// of an account, which is of several organizations, and the operator's command on the
 /// administration socket. Nothing that answers the request of a session or a token is
 /// among them: a handler that took it would read every organization for whoever asked.
@@ -647,11 +655,12 @@ fn the_server_names_an_organization_for_a_handle_in_few_places() {
 /// be as a handler's: it fails here, to be counted in by whoever read it.
 #[test]
 fn the_housekeepings_reach_is_taken_in_few_places() {
-    const TAKEN: [(&str, usize); 7] = [
+    const TAKEN: [(&str, usize); 8] = [
         ("api/admin.rs", 1),
         ("app/account_erasure.rs", 2),
         ("app/course_events.rs", 1),
-        ("app/housekeeping.rs", 3),
+        ("app/due_reminders.rs", 1),
+        ("app/housekeeping.rs", 2),
         ("app/notifications.rs", 2),
         ("lib.rs", 7),
         ("search/upkeep.rs", 3),
@@ -756,35 +765,80 @@ fn the_takings_of_a_file_are_those_a_server_compiles() {
 /// took that connection for convenience would show nothing of the wall.
 #[test]
 fn few_tests_connect_as_a_superuser() {
-    // The last is this file, which names what it looks for.
-    const ALLOWED: [&str; 8] = [
+    // The harnesses that make the databases, the tests of a role that owns the tables or
+    // is past the wall and of the databases the store refuses (`common::empty_database`),
+    // and this file, which names what it looks for.
+    const ALLOWED: [&str; 10] = [
         "server/tests/api/common.rs",
         "server/tests/api/organizations.rs",
         "server/tests/api/table_owner.rs",
         "store/src/testing.rs",
+        "store/src/testing/databases.rs",
+        "store/tests/store/common.rs",
         "store/tests/store/postgres_catalog_security.rs",
         "store/tests/store/table_owner.rs",
         "store/tests/store/tenancy_sources.rs",
         "store/tests/store/tenancy_tables.rs",
     ];
+    let connecting = files_naming(&[
+        "create_as_superuser",
+        "create_as_role_with_bypassrls",
+        "create_owned_apart",
+        "connecting_as_superuser",
+        "SUPERUSER_CONN_STRING_ENV",
+    ]);
+    assert_eq!(connecting, ALLOWED, "the files that connect as a superuser");
+}
+
+/// The tests that act as the owner of a test database's tables (a superuser, whom no
+/// policy holds) beside the role of the tests: for what that role may not do, such as
+/// changing or analyzing a table, installing a trigger or writing the record of the
+/// migrations, and never to read or write rows past the wall.
+#[test]
+fn few_tests_act_as_the_owner_of_the_tables() {
+    // The harnesses that hand the owner's connection out, the tests named in
+    // `few_tests_connect_as_a_superuser`, and those that make a database fail or wait on
+    // purpose, analyze it, or read its catalog past the wall; and this file.
+    const ALLOWED: [&str; 19] = [
+        "server/tests/api/common.rs",
+        "server/tests/api/email_verification_again.rs",
+        "server/tests/api/metrics_work.rs",
+        "server/tests/api/readiness.rs",
+        "server/tests/api/rooms_access.rs",
+        "server/tests/api/rooms_review.rs",
+        "server/tests/api/table_owner.rs",
+        "store/src/testing/databases.rs",
+        "store/tests/store/body_versions_budget.rs",
+        "store/tests/store/common.rs",
+        "store/tests/store/diary_schema.rs",
+        "store/tests/store/lock_gate.rs",
+        "store/tests/store/oidc_audit.rs",
+        "store/tests/store/postgres_catalog_security.rs",
+        "store/tests/store/setup.rs",
+        "store/tests/store/table_owner.rs",
+        "store/tests/store/tenancy_sources.rs",
+        "store/tests/store/tenancy_tables.rs",
+        "store/tests/store/trash_file_race.rs",
+    ];
+    let acting = files_naming(&["owner_database_connection", "execute_as_owner"]);
+    assert_eq!(
+        acting, ALLOWED,
+        "the files that act as the owner of the tables"
+    );
+}
+
+/// The source files under `crates/` that name any of `names`, by their paths from there.
+fn files_naming(names: &[&str]) -> Vec<String> {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .expect("the crates directory");
     let mut files = Vec::new();
     rust_sources(crates, &mut files);
-    let mut connecting: Vec<String> = files
+    let mut naming: Vec<String> = files
         .iter()
         .filter(|file| {
             let text = std::fs::read_to_string(file).expect("a source file");
-            [
-                "create_as_superuser",
-                "create_as_role_with_bypassrls",
-                "create_owned_apart",
-                "connecting_as_superuser",
-                "SUPERUSER_CONN_STRING_ENV",
-            ]
-            .iter()
-            .any(|name| text.contains(name))
+            names.iter().any(|name| text.contains(name))
         })
         .map(|file| {
             file.strip_prefix(crates)
@@ -793,8 +847,8 @@ fn few_tests_connect_as_a_superuser() {
                 .replace('\\', "/")
         })
         .collect();
-    connecting.sort();
-    assert_eq!(connecting, ALLOWED, "the files that connect as a superuser");
+    naming.sort();
+    naming
 }
 
 /// What leaves the server for an address its operator chose, the webhooks of
@@ -839,18 +893,21 @@ fn the_operators_webhooks_are_posted_from_one_place() {
 /// reads from an organization-scoped table (`ORG_TABLES`) must explicitly bind a scoping
 /// predicate (`org_id`, `workspace_id`, `container_id`, `recipient_id`, `user_id`,
 /// `owner_id`, `actor_id`, `subject_id`, `created_by`, `written_by`, or `token`) so
-/// SQLite personal spaces and shared organizations cannot mix (`1.4.3 H-5`).
+/// personal spaces and shared organizations cannot mix (`1.4.3 H-5`).
 #[test]
 fn system_queries_on_org_tables_scope_by_caller_or_open_organization() {
-    const SYSTEM_READERS: [&str; 10] = [
+    const SYSTEM_READERS: [&str; 13] = [
         "notifications.rs",
         "notification_triage.rs",
         "time_entries.rs",
         "account_deletion.rs",
         "account_erasure.rs",
         "directory.rs",
+        "directory/board_forms.rs",
         "directory/every_organization.rs",
         "directory/sign_in.rs",
+        "operator_compliance.rs",
+        "operator_compliance/package.rs",
         "operator_records.rs",
         "visibility.rs",
     ];

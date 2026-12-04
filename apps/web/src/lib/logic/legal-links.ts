@@ -17,6 +17,21 @@ export interface LegalLinks {
   privacy?: string;
 }
 
+/** Active terms/privacy links together with the operator-set policy version tags. */
+export interface LegalPolicy extends LegalLinks {
+  /** Active terms of service version tag; empty when unversioned. */
+  termsVersion: string;
+  /** Active privacy policy version tag; empty when unversioned. */
+  privacyVersion: string;
+}
+
+/** Whether the active policy versions differ from what the signed-in account accepted. */
+export interface ReconsentStatus {
+  readonly required: boolean;
+  readonly termsChanged: boolean;
+  readonly privacyChanged: boolean;
+}
+
 /**
  * What RFC 3986 lets a URI hold, a character or a `%` and two hex digits: no
  * spaces, controls, backslashes, quotes, angle or curly brackets, and nothing
@@ -55,4 +70,41 @@ export function legalLinksOf(config: {
 /** Whether the server names a page of its terms: a registration then agrees to them. */
 export function hasLegalLinks(links: LegalLinks): boolean {
   return links.terms !== undefined || links.privacy !== undefined;
+}
+
+/** Extracts safe legal links and active version tags from `getClientConfig`. */
+export function legalPolicyOf(config: {
+  termsUrl?: string | null;
+  privacyUrl?: string | null;
+  termsVersion?: string | null;
+  privacyVersion?: string | null;
+}): LegalPolicy {
+  return {
+    ...legalLinksOf(config),
+    termsVersion: (config.termsVersion ?? '').trim(),
+    privacyVersion: (config.privacyVersion ?? '').trim(),
+  };
+}
+
+/**
+ * Determines whether the signed-in user must re-consent because the server
+ * configures terms/privacy links AND at least one active version tag is
+ * non-empty and differs from the account's recorded accepted version.
+ */
+export function reconsentStatusOf(
+  policy: LegalPolicy | undefined,
+  accepted: { termsVersion?: string | undefined; privacyVersion?: string | undefined } | undefined,
+): ReconsentStatus {
+  if (!policy || !accepted || !hasLegalLinks(policy)) {
+    return { required: false, termsChanged: false, privacyChanged: false };
+  }
+  const activeTerms = policy.termsVersion.trim();
+  const activePrivacy = policy.privacyVersion.trim();
+  const termsChanged = activeTerms !== '' && (accepted.termsVersion ?? '') !== activeTerms;
+  const privacyChanged = activePrivacy !== '' && (accepted.privacyVersion ?? '') !== activePrivacy;
+  return {
+    required: termsChanged || privacyChanged,
+    termsChanged,
+    privacyChanged,
+  };
 }

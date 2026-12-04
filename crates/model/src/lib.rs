@@ -14,10 +14,13 @@ mod archive;
 mod auth;
 mod block;
 mod block_ids;
+mod board_form;
 mod board_ops;
+mod board_snapshot;
 mod body;
 mod body_markdown;
 mod body_version;
+mod calendar_feed;
 mod card;
 mod card_event;
 mod card_order;
@@ -26,6 +29,7 @@ mod card_revert;
 mod category;
 mod client_config;
 mod comment_version;
+mod compliance;
 mod container;
 mod container_copy;
 mod container_teams;
@@ -41,6 +45,9 @@ mod favorite;
 mod file_lease;
 mod file_version;
 mod files;
+mod geo;
+mod graph;
+mod handle;
 mod id;
 mod invitation;
 mod linked;
@@ -64,29 +71,35 @@ mod relation;
 mod search;
 mod serde_util;
 mod settings;
+mod spreadsheet_import;
 mod subscription;
 mod table_grid;
 mod team;
 mod time_entry;
 mod today;
+mod trip;
+mod trip_geo;
+mod trip_settlement;
 mod unit;
 mod unit_progress;
 mod unit_review;
 mod upload;
 mod user;
+mod view_canvas;
 mod view_fields;
 mod workspace;
+mod workspace_entry;
 
 pub use account_deletion::{
     ACCOUNT_DELETION_GRACE_DAYS, AccountDeletion, AccountDeletionAsked, DeleteAccountRequest,
     DeletionProof, Leaving, LeavingOrganization, OrganizationName,
 };
 pub use ai::{
-    AI_KEY_HINT_CHARS, AI_MAX_API_KEY_CHARS, AI_MAX_CONTEXT_CHARS, AI_MAX_LANGUAGE_CHARS,
-    AI_MAX_MODEL_CHARS, AI_MAX_OUTPUT_TOKENS, AI_MAX_PROMPT_CHARS, AiAction, AiAssistRequest,
-    AiAssistResult, AiKeySource, AiStatus, AiTestOutcome, AiUsage, DEFAULT_AI_MODEL,
-    OrgAiSettingsChange, OrgAiSettingsView, OrgAiTestRequest, OrgAiTestResult, ai_key_hint,
-    is_ai_api_key, is_ai_model_name,
+    AI_KEY_HINT_CHARS, AI_MAX_API_KEY_CHARS, AI_MAX_ATTACHMENTS_BYTES, AI_MAX_CONTEXT_CHARS,
+    AI_MAX_LANGUAGE_CHARS, AI_MAX_MODEL_CHARS, AI_MAX_OUTPUT_TOKENS, AI_MAX_PROMPT_CHARS, AiAction,
+    AiAssistRequest, AiAssistResult, AiKeySource, AiStatus, AiTestOutcome, AiUsage,
+    DEFAULT_AI_MODEL, OrgAiSettingsChange, OrgAiSettingsView, OrgAiTestRequest, OrgAiTestResult,
+    ai_key_hint, is_ai_api_key, is_ai_model_name,
 };
 pub use allowlist::{
     NodeRule, body_node_types, check_node_attributes, check_text_node, is_allowed_href, is_file_id,
@@ -103,7 +116,8 @@ pub use auth::{
     DISPLAY_NAME_MAX_LENGTH, LoginRequest, MAXIMUM_EMAIL_BYTES, MAXIMUM_PASSWORD_BYTES,
     MINIMUM_PASSWORD_LENGTH, NewAccount, NewOrganization, ORGANIZATION_NAME_MAX_LENGTH,
     RegisterRequest, Registration, SetPasswordRequest, USERNAME_MAX_LENGTH, check_new_password,
-    display_name, is_email_valid, is_invisible_or_control, organization_name,
+    check_new_password_for, display_name, is_email_valid, is_invisible_or_control,
+    organization_name,
 };
 pub use block::{
     ATTACHMENT_FILE_FIELD, ATTACHMENT_SIZE_FIELD, BLOCK_FIELDS_MAX_CHARS, BLOCK_TITLE_MAX_CHARS,
@@ -117,13 +131,21 @@ pub use block_ids::{
     UnmatchedRelation, collect_block_references, generate_block_ids, renew_block_ids,
     rewrite_block_ids,
 };
+pub use board_form::{
+    ASKED_TYPES, ASSIGNMENT_OPTIONS_MAX, AssignmentStrategy, BoardForm, BoardFormPatch,
+    BoardFormSettings, FORM_ANSWER_MAX_CHARS, FORM_FIELDS_MAX, FORM_HELP_MAX_CHARS,
+    FORM_LABEL_MAX_CHARS, FORM_NOTE_MAX_CHARS, FORM_TEXT_MAX_CHARS, FORMS_PER_BOARD,
+    FieldCondition, FormField, FormSubmission, FormSubmitted, PublicBoardForm, PublicFormField,
+    RandomAssignment, is_asked_type, pick_index, submitted_values,
+};
 pub use board_ops::{
     BlankBoardScaffolding, BoardLocale, BoardViewPatch, CardBatchIds, CardBatchPatch, CardDuePoint,
     CardMovesRequest, CardMovesResult, CategoryContainerUpdate, CategoryPatch,
     ContainerPermissions, CopiedContainerResult, CopyContainerToWorkspaceRequest, DoneWhen,
     DuplicateAs, MAX_CARD_BATCH, NewCardAttachment, RestoredCards, default_blank_board_scaffolding,
-    extract_card_due_point, is_card_done,
+    extract_card_due_first_date, extract_card_due_point, is_card_done,
 };
+pub use board_snapshot::BoardSnapshot;
 pub use body::{
     BODY_MAX_BOARD_VIEWS, BODY_MAX_BYTES, BODY_MAX_DEPTH, BODY_MAX_NODES, BODY_VERSION, Body,
     BodyChange, BodyError, BodySummary, TaskCount,
@@ -133,6 +155,7 @@ pub use body_version::{
     BodyVersion, BodyVersionCause, BodyVersionContent, KeptBodyVersion, KeptOutcome,
     ParseBodyVersionCauseError,
 };
+pub use calendar_feed::{CALENDAR_FEED_MAX_ITEMS, CalendarFeedStatus, IssuedCalendarFeed};
 pub use card::{
     CARD_ICON_FIELD, CARD_PREVIEW_TEXT_LENGTH, CARDS_PER_BOARD, Card, CardError, CardPatch,
     CardPreview, CardPreviewEntry, CompactCard, MAX_CARD_DEPTH,
@@ -157,11 +180,26 @@ pub use category::{
 };
 pub use client_config::ClientConfig;
 pub use comment_version::CommentVersion;
+pub use compliance::{
+    AdminPrivilegeChannel, AdminPrivilegeEntry, AdminPrivilegePage, ConsentRecord, ConsentSource,
+    OPERATOR_NOTE_MAX_CHARS, OPERATOR_REASON_MAX_CHARS, OPERATOR_REGISTER_DEFAULT_LIMIT,
+    OPERATOR_REGISTER_MAX_LIMIT, OPERATOR_SEARCH_MAX_RESULTS, OPERATOR_SEARCH_QUERY_MAX_CHARS,
+    OperatorAuditChannel, OperatorAuditEntry, OperatorAuditInspectRequest,
+    OperatorAuditInspectResult, OperatorAuditOutcome, OperatorAuditPage, OperatorOverview,
+    OperatorPolicies, OperatorPoliciesRequest, OperatorReasonRequest, OperatorSuspensionRequest,
+    OperatorSuspensionResult, OperatorUserOrganization, OperatorUserSearchRequest,
+    OperatorUserSearchResponse, OperatorUserSummary, POLICY_VERSION_MAX_CHARS,
+    ParseComplianceValueError, PersonalDataAccount, PersonalDataApiToken, PersonalDataIdentity,
+    PersonalDataOrganization, PersonalDataPackage, PersonalDataSession, PersonalDataWorkspace,
+    PrivacyDestructionChannel, PrivacyDestructionEntry, PrivacyDestructionKind,
+    PrivacyDestructionPage, ReconsentRequest, operator_note, operator_reason,
+    operator_search_query, policy_version,
+};
 pub use container::{
     Container, ContainerError, ContainerKind, ContainerKinds, ContainerMember,
     ContainerMemberPatch, ContainerPatch, ContainerRole, ContainerSearchField, ContainerVisibility,
     MemberRef, MinimumRole, ParseContainerKindError, ParseContainerSearchFieldError,
-    ParseContainerVisibilityError,
+    ParseContainerVisibilityError, due_date_property_of,
 };
 pub use container_copy::{
     ContainerCopy, CopiedSchedule, CopyTitle, ScheduleNote, move_copied_days,
@@ -211,8 +249,28 @@ pub use diary::{
 };
 pub use favorite::{Favorite, FavoriteKind, MAX_FAVORITES, UnknownFavoriteKind};
 pub use file_lease::{FileLease, FileLeaseRequest, HeldFileLease};
-pub use file_version::{FileVersion, FileVersionBase, NewFileVersion};
+pub use file_version::{
+    FileVersion, FileVersionBase, FileVersionDiff, FileVersionDiffHunk, FileVersionDiffLine,
+    FileVersionDiffLineKind, NewFileVersion,
+};
 pub use files::{FileKey, FileRecord, ListedFile, is_storage_path};
+pub use geo::{
+    GEO_KEY_HINT_CHARS, GEO_MAX_API_KEY_CHARS, GEO_MAX_LANGUAGE_CHARS, GEO_MAX_PLACES_RESULTS,
+    GEO_MAX_QUERY_CHARS, GEO_MAX_REGION_CHARS, GeoKeySource, GeoPoint, OrgGeoSettingsChange,
+    OrgGeoSettingsView, TripComputeRouteRequest, TripComputeRouteResponse, TripGeoStatus,
+    TripLocationParseRequest, TripLocationSource, TripParsedLocation, TripPlaceCandidate,
+    TripPlacesSearchRequest, TripPlacesSearchResponse, TripRouteSource, geo_key_hint,
+    is_geo_api_key,
+};
+pub use graph::{
+    GRAPH_DEFAULT_LIMIT, GRAPH_MAX_LIMIT, GraphContainerKind, GraphEdge, GraphEdgeKind, GraphKinds,
+    GraphNode, GraphNodeKind, ParseGraphNodeKindError, WorkspaceGraph,
+};
+pub use handle::{
+    FALLBACK_HANDLE, HANDLE_BASE_MAX_LENGTH, LAST_NUMBERED_HANDLE, chooses_handle,
+    derive_handle_base, handle, handle_member, made_handle_in_password, numbered_handles,
+    random_handle,
+};
 pub use id::{is_id, new_id};
 pub use invitation::{
     AcceptInvitation, AcceptedInvitation, GUEST_INVITATION_USES, INVITATION_LIFETIME_MILLIS,
@@ -221,8 +279,9 @@ pub use invitation::{
 pub use linked::{LinkedBlock, LinkedKind};
 pub use name::{Named, required_name};
 pub use notification::{
-    Notification, NotificationFilter, NotificationKind, NotificationSubject,
-    UnknownNotificationKind, UnreadNotifications,
+    DueReminderKind, DueReminderTarget, Notification, NotificationFilter, NotificationKind,
+    NotificationSubject, UnknownDueReminderKind, UnknownNotificationKind, UnreadNotifications,
+    classify_due_reminder,
 };
 pub use oidc::{
     LinkedIdentity, LoginOptions, LoginOrganization, OIDC_CLIENT_FIELD_MAX_BYTES,
@@ -258,7 +317,8 @@ pub use reaction::{
 };
 pub use recurrence::{
     InvalidRecurrence, MOST_PERIODS, RECURRED_TO_FIELD, RECURRED_TO_NUMBER_FIELD, RECURRENCE_FIELD,
-    Recurrence, RecurrenceAnchor, RecurrenceUnit, not_done_value, with_tasks_unchecked,
+    Recurrence, RecurrenceAnchor, RecurrenceMode, RecurrenceUnit, RecurrenceWeekday,
+    not_done_value, with_tasks_unchecked,
 };
 pub use refusal::{NAME_SHOWN_CHARS, Refusal, RefusalReason, Refusals, shown_name};
 pub use relation::{
@@ -274,6 +334,19 @@ pub use settings::{
     Theme, TimeZone, UserSettings, UserSettingsPatch, WeekStart, check_client_state_name,
     check_client_state_value,
 };
+pub use spreadsheet_import::{
+    CardsPlan, ColumnMapping, ColumnTarget, ImportColumn, ImportRow, InferredColumn, InferredKind,
+    NewOptions, SPREADSHEET_INFERENCE_ROWS, SPREADSHEET_MAX_BYTES, SPREADSHEET_MAX_CARD_BYTES,
+    SPREADSHEET_MAX_CELL_BYTES, SPREADSHEET_MAX_CHOICES_PER_CELL, SPREADSHEET_MAX_COLUMNS,
+    SPREADSHEET_MAX_NEW_OPTIONS, SPREADSHEET_MAX_ROWS, SPREADSHEET_MAX_SHEETS,
+    SPREADSHEET_MAX_TEXT_BYTES, SPREADSHEET_MAX_UNPACKED_BYTES, SPREADSHEET_MAX_WARNINGS,
+    SPREADSHEET_PREVIEW_ROWS, SPREADSHEET_SELECT_MAX_LABEL_CHARS, SPREADSHEET_SELECT_MAX_LABELS,
+    SpreadsheetBoardImported, SpreadsheetCards, SpreadsheetCardsImported, SpreadsheetEncoding,
+    SpreadsheetFormat, SpreadsheetImportOptions, SpreadsheetPlanError, SpreadsheetPreview,
+    SpreadsheetWarning, SpreadsheetWarningCode, SpreadsheetWarnings, choose_title_column,
+    infer_column, is_email_address, is_importable_type, is_web_address, json_bytes, parse_checkbox,
+    parse_day, parse_number, plan_cards, split_choices,
+};
 pub use subscription::{Subscriber, Subscription, SubscriptionError};
 pub use table_grid::{
     CellFit, Reach, RowFit, TABLE_MAX_COLUMNS, TABLE_MAX_ROWS, TableGrid, TableTooLarge,
@@ -287,7 +360,34 @@ pub use time_entry::{
 };
 pub use today::{
     AccountToday, TODAY_SECTION_LIMIT, TodayCardItem, TodayMeetingItem, TodayReviewEntry,
+    TodayTripCancelWarning, TodayTripCheckinSummary, TodayTripItem, TodayTripStopSummary,
     TodayUnitEntry, TodayWorkspaceMeta, WorkspaceToday,
+};
+pub use trip::{
+    NewTripBooking, NewTripContact, NewTripExpense, NewTripPackingItem, NewTripStop, NewTripTask,
+    NewTripTraveler, NewTripWishlistItem, ParseTripEnumError, SharedTripSnapshot,
+    TRIP_MAX_AMOUNT_MINOR, TRIP_MAX_CURRENCY_CHARS, TRIP_MAX_FILE_IDS, TRIP_MAX_NOTE_CHARS,
+    TRIP_MAX_POLYLINE_CHARS, TRIP_MAX_PRINCIPLES, TRIP_MAX_SHORT_CHARS, TRIP_MAX_SORT_ORDER,
+    TRIP_MAX_SPLITS_PER_EXPENSE, TRIP_MAX_TITLE_CHARS, TRIP_MAX_URL_CHARS, TripBooking,
+    TripBookingKind, TripBookingPatch, TripContact, TripContactPatch, TripDayShiftRequest,
+    TripDayShiftResult, TripExpense, TripExpenseCategory, TripExpensePatch, TripExpenseSplit,
+    TripExpenseSplitInput, TripExpenseSplitMode, TripImportCounts, TripImportResult, TripList,
+    TripPackingItem, TripPackingItemPatch, TripPackingScope, TripSettings, TripSettingsUpdate,
+    TripSnapshot, TripStop, TripStopDemoteRequest, TripStopPatch, TripTask, TripTaskPatch,
+    TripTransitMode, TripTraveler, TripTravelerPatch, TripWishlistCategory, TripWishlistItem,
+    TripWishlistItemPatch, TripWishlistPromoteRequest, is_trip_date_time, is_web_url,
+    validate_expense_splits,
+};
+pub use trip_geo::{
+    LONG_DRIVE_FUEL_THRESHOLD_KM, ShiftedStopTimes, TripDaySummary, TripShiftError,
+    build_trip_days_and_enrich_stops, compute_stay_minutes, decode_polyline,
+    estimate_route_haversine, format_hhmm, haversine_km, parse_hhmm, parse_location_text,
+    plan_day_shift,
+};
+pub use trip_settlement::{
+    TripCategoryTotal, TripCurrencyTotal, TripDayExpenseTotal, TripSettlementSummary,
+    TripSettlementTransfer, TripTravelerBalance, compute_trip_settlement, convert_to_home_minor,
+    currency_minor_exponent, is_traveler_active_on, split_equal_minor,
 };
 pub use unit::{
     CHAPTERS_PER_COURSE, COURSE_DEPTH, CourseLimits, DeletedUnit, NewUnit, NotUnitBlockError,
@@ -307,6 +407,10 @@ pub use unit_review::{
 };
 pub use upload::{MAX_UPLOAD_PARTS, Upload, UploadPart, UploadPurpose};
 pub use user::{ClientStatePatch, EndedSessionScope, InstanceRole, LoginOrigin, Me, Session, User};
+pub use view_canvas::{
+    CANVAS_COORDINATE_MAX, CANVAS_POSITIONS_FIELD, CANVAS_POSITIONS_MAX, CANVAS_VIEWPORT_FIELD,
+    CANVAS_ZOOM_MAX, CANVAS_ZOOM_MIN, CanvasPoint, CanvasViewport,
+};
 pub use view_fields::{
     BoardViewDuplicate, BoardViewMove, BoardViewWrite, FILTER_DATE_TODAY, FILTER_PERSON_ME,
     GanttZoom, NewBoardView, ParseViewTypeError, SHARED_VIEW_MEMBERS, VIEW_ORDER_MAX_CHARS,
@@ -315,6 +419,7 @@ pub use view_fields::{
     validate_view_filter_values, view_order_of,
 };
 pub use workspace::{GuestInvitationsChange, Workspace};
+pub use workspace_entry::WorkspaceEntry;
 
 /// A JSON object with free-form keys, as used for block fields and board properties.
 pub type JsonMap = serde_json::Map<String, serde_json::Value>;

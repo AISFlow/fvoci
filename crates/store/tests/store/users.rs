@@ -8,7 +8,7 @@ use fvoci_model::{
     ClientStatePatch, Density, Session, Theme, User, UserSettings, UserSettingsPatch,
     WorkspaceRole, new_id,
 };
-use fvoci_store::{AdminChange, DbType, Founding, Looking, Reach, Sight, Store, StoreError, Taken};
+use fvoci_store::{AdminChange, Founding, Looking, Reach, Sight, Store, StoreError, Taken};
 use serde_json::{Value, json};
 
 use crate::common;
@@ -533,13 +533,9 @@ async fn a_name_or_an_address_in_another_letter_case_is_taken() {
     test.teardown().await;
 }
 
-/// Lookups by name and by email address ignore the case of ASCII letters on both
-/// databases, and find the user as stored.
+/// Lookups by name and by email address ignore the case of ASCII letters, and find the
+/// user as stored.
 #[tokio::test]
-#[expect(
-    clippy::too_many_lines,
-    reason = "one store, looked up by every name and address in every letter case"
-)]
 async fn user_lookups_ignore_ascii_case() {
     let test = common::setup().await;
     let store = &test.store;
@@ -616,48 +612,13 @@ async fn user_lookups_ignore_ascii_case() {
         "another user's password stays"
     );
 
-    // SQLite folds the ASCII letters only, so there a name that differs in the case of
-    // another letter is another name. What PostgreSQL makes of it follows the locale of
+    // A name that differs in the case of a letter beyond ASCII follows the locale of
     // the database, and is not pinned here.
-    if common::db_type() == DbType::Sqlite {
-        let zoe = create_user(
-            store,
-            User {
-                id: new_id(),
-                username: "ZOË".to_owned(),
-                email: "ZOË@example.com".to_owned(),
-                ..User::default()
-            },
-        )
-        .await;
-        let found = store.get_user_by_username("zoË").await.unwrap();
-        assert_eq!(found.id, zoe.id, "the ASCII letters are folded");
-        let found = store.get_user_by_email("zoË@EXAMPLE.COM").await.unwrap();
-        assert_eq!(found.id, zoe.id, "the ASCII letters are folded");
-        let error = store.get_user_by_username("zoë").await.unwrap_err();
-        assert!(error.is_not_found(), "Ë is not folded: got {error:?}");
-        let error = store
-            .get_user_by_email("zoë@example.com")
-            .await
-            .unwrap_err();
-        assert!(error.is_not_found(), "Ë is not folded: got {error:?}");
-        create_user(
-            store,
-            User {
-                id: new_id(),
-                username: "zoë".to_owned(),
-                email: "zoë@example.com".to_owned(),
-                ..User::default()
-            },
-        )
-        .await;
-    }
-
     test.teardown().await;
 }
 
 /// The search is a substring match on the user name of at most ten users, ignoring the
-/// case of every letter on both databases, in which `%` and `_` are characters.
+/// case of every letter, in which `%` and `_` are characters.
 #[tokio::test]
 async fn a_search_of_users_matches_substrings_of_the_user_name() {
     let test = common::setup().await;
@@ -748,7 +709,7 @@ async fn a_search_of_users_matches_substrings_of_the_user_name() {
     )
     .await;
     let found = store.search_users_in_sight(sight, "öDÖN").await.unwrap();
-    assert_eq!(found.len(), 1, "on every letter, on both databases");
+    assert_eq!(found.len(), 1, "on every letter");
 
     // A query is data, whatever it contains.
     let found = store

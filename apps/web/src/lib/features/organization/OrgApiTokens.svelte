@@ -104,6 +104,7 @@
           </span>
           <Button
             size="sm"
+            class="roomy:min-h-touch"
             variant="outline"
             aria-label="{m.org_api_tokens_revoke()}: {token.name}"
             onclick={() => {

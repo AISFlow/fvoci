@@ -1,15 +1,22 @@
 /** Signing in and out and making an account, where a backend has accounts (part of `backend.ts`). */
 import type { ContainerKind } from '../logic/wire.ts';
 
-import type { EmailChange } from './email-change.ts';
+import type { LegalLinks, LegalPolicy } from '../logic/legal-links.ts';
+
 import type { ApiTokens } from './api-tokens.ts';
+import type { User } from './backend-model.ts';
+import type { CalendarFeed } from './calendar-feed.ts';
+import type { PersonalDataPackage, ReconsentRequest } from './compliance-types.ts';
+import type { EmailChange } from './email-change.ts';
 import type { OrgKind } from './workspace-types.ts';
-import type { LegalLinks } from '../logic/legal-links.ts';
 
 /** What an account is made with. */
 export interface NewAccount {
-  /** The name to sign in with. */
-  username: string;
+  /**
+   * The handle the account is @mentioned by; left out or empty, the server makes one
+   * of the email address (`young`, `young-2` where somebody has it).
+   */
+  username?: string;
   email: string;
   password: string;
   /** The name to be shown by; empty or left out for none. */
@@ -29,7 +36,7 @@ export interface Registration extends NewAccount {
 export interface InvitationPreview {
   /** The name of the workspace the link leads into; empty if it was given none. */
   workspaceName: string;
-  /** Who made the link: the name they are shown by, or the one they sign in with. */
+  /** Who made the link: the name they are shown by, or their handle. */
   inviterName: string;
   /** For a guest: the title of the board or the wiki they are invited to. */
   containerTitle?: string;
@@ -123,6 +130,7 @@ export interface LeavingOrganization {
    */
   boards?: number;
   wikis?: number;
+  courses?: number;
   /** Only the own space has any. */
   diaries?: number;
   files?: number;
@@ -154,8 +162,8 @@ export interface AccountDeletion {
  * with accounts is refused with 401.
  */
 export interface Account {
-  /** `login` is the name to sign in with, or the email address. */
-  signIn(login: string, password: string): Promise<void>;
+  /** Signs in at the account's email address, in any letter case. */
+  signIn(email: string, password: string): Promise<void>;
   /**
    * Makes an account and the organization it starts. It does not sign in.
    * Where the server confirms addresses it makes nothing yet (`waiting`): the
@@ -203,6 +211,12 @@ export interface Account {
    * them (`termsUrl`, `privacyUrl` of `getClientConfig`).
    */
   legalLinks(): Promise<LegalLinks>;
+  /** Active terms/privacy links together with operator-managed policy versions. */
+  legalPolicy(): Promise<LegalPolicy>;
+  /** Exports the caller's PIPA Article 35 personal data package. */
+  personalData(): Promise<PersonalDataPackage>;
+  /** Records explicit re-consent to active policies and returns the updated `Me`. */
+  reconsent(request: ReconsentRequest): Promise<User>;
   /**
    * Starts a sign-in through the organization's provider for this browser:
    * the provider's address the browser is then sent to. With `linkPassword`,
@@ -260,4 +274,6 @@ export interface Account {
   readonly emailChange: EmailChange;
   /** The personal API tokens the reader gives agents. */
   readonly apiTokens: ApiTokens;
+  /** The reader's subscribable `.ics` calendar feed. */
+  readonly calendarFeed: CalendarFeed;
 }

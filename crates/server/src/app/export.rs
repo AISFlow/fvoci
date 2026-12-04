@@ -18,6 +18,7 @@ use futures_util::StreamExt as _;
 use fvoci_model::{ArchiveHeader, Block, Container, ContainerKind};
 use serde::Serialize;
 use tokio::fs;
+use unicode_normalization::UnicodeNormalization as _;
 use zip::write::{SimpleFileOptions, ZipWriter};
 
 use super::App;
@@ -279,7 +280,7 @@ impl App {
         let mut names = BTreeMap::new();
         for record in records {
             if wanted.contains(record.stored_name.as_str()) {
-                names.insert(record.stored_name, record.name);
+                names.insert(record.stored_name, record.name.nfc().collect());
             }
         }
         Ok(names)
@@ -337,10 +338,10 @@ impl ArchiveWriter {
         })
     }
 
-    /// Starts a new entry, compressed with DEFLATE.
+    /// Starts a new entry, compressed with DEFLATE, normalizing its path to Unicode NFC.
     pub(super) async fn start_entry(&mut self, name: &str) -> Result<(), AppError> {
         self.flush().await?;
-        let name = name.to_owned();
+        let name: String = name.nfc().collect();
         self.blocking(move |zip| {
             let options =
                 SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);

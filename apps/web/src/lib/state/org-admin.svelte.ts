@@ -5,6 +5,7 @@
  * lists stay as they were.
  */
 import type { OrgAiChange, OrgAiSettings, OrgAiTest } from './assistant.ts';
+import type { OrgGeoChange, OrgGeoSettings } from './trip-types.ts';
 import type { MemberApiToken } from './api-tokens.ts';
 import { isBackendError, isSignedOut, ssoOrgOf } from './backend.ts';
 import { noteCopyOut } from './copy-out.svelte.ts';
@@ -316,5 +317,28 @@ export class OrgAdmin {
   /** Tries `apiKey` with the provider, or without it the key a request would use now. */
   testAi(apiKey?: string, model?: string): Promise<OrgAiTest> {
     return this.#api.ai.test(this.orgId, apiKey, model);
+  }
+
+  /** The organization's map service for trips: whether it is on, and whose key it uses. */
+  geoSettings(): Promise<OrgGeoSettings> {
+    return this.#api.geo.settings(this.orgId);
+  }
+
+  /** Turns the map service on or off, stores a new key or takes the stored one away. */
+  async saveGeoSettings(change: OrgGeoChange): Promise<OrgGeoSettings> {
+    try {
+      return await this.#api.geo.save(this.orgId, change);
+    } finally {
+      await this.load();
+    }
+  }
+
+  /** Turns the map service off and forgets the organization's key. */
+  async removeGeoSettings(): Promise<OrgGeoSettings> {
+    try {
+      return await this.#api.geo.remove(this.orgId);
+    } finally {
+      await this.load();
+    }
   }
 }

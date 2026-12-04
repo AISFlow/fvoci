@@ -13,7 +13,7 @@ use fvoci_model::{Block, BlockType, Body, CommentVersion};
 use serde_json::Value;
 
 use crate::Store;
-use crate::db::{Id, OptId, Param, Scope, SqlFragment, Time, to_json_text};
+use crate::db::{Id, OptId, Param, Scope, SqlFragment, Time};
 use crate::error::StoreError;
 
 /// How many earlier versions of a comment the store keeps unless told otherwise.
@@ -151,7 +151,6 @@ async fn insert(
     written_at: i64,
 ) -> Result<(), StoreError> {
     let files: Vec<&str> = block.body.as_ref().map_or_default(Body::file_ids);
-    let files = to_json_text(&files)?;
     let mut sql = scope.sql(
         "INSERT INTO comment_versions (block_id, version, body, files, written_by, written_at) \
          VALUES (",
@@ -162,7 +161,7 @@ async fn insert(
             ", ",
             Param::opt_jsonb(block.body.as_ref().map(Body::document))?,
         )
-        .push_bind(", ", files)
+        .push_bind(", ", Param::jsonb(&files)?)
         .push_bind(", ", OptId(written_by))
         .push_bind(", ", Time(written_at))
         .push(")");
@@ -179,9 +178,9 @@ pub(crate) async fn files_of(
     sql.bind(Id(block_id));
     let mut names = Vec::new();
     for row in scope.fetch_all(sql).await? {
-        let files: Vec<String> =
-            serde_json::from_str(&row.text(0)?).map_err(|error| StoreError::Corrupt {
-                column: "files",
+        let files: Vec<String> = serde_json::from_value(row.json(0, "comment_versions.files")?)
+            .map_err(|error| StoreError::Corrupt {
+                column: "comment_versions.files",
                 reason: error.to_string(),
             })?;
         names.extend(files);

@@ -195,7 +195,7 @@ describe('what stands for a board', () => {
 });
 
 describe('the sidebar over a workspace', () => {
-  async function mount(): Promise<{
+  async function mount(more: Record<string, unknown> = {}): Promise<{
     workspace: ReturnType<typeof setup>['workspace'];
     onOpenContainer: ReturnType<typeof vi.fn>;
     onOpenSettings: ReturnType<typeof vi.fn>;
@@ -219,6 +219,7 @@ describe('the sidebar over a workspace', () => {
           routePath({ workspaceId: container.workspaceId, boardId: container.id }, ''),
         beside: true,
         ...handlers,
+        ...more,
       },
     });
     return { workspace, ...handlers };
@@ -306,36 +307,56 @@ describe('the sidebar over a workspace', () => {
     expect(onOpenContainer).toHaveBeenCalledTimes(1);
   });
 
-  it('the search narrows the boards and leaves out the categories without a match', async () => {
-    await mount();
-    const search = screen.getByRole('textbox', { name: 'Find a board, wiki, or course' });
-    await fireEvent.input(search, { target: { value: 'notes' } });
-    expect(titles()).toEqual(['Meeting notes', 'Study notes']);
-
-    await fireEvent.input(search, { target: { value: 'nothing like this' } });
-    expect(screen.queryAllByRole('link')).toHaveLength(0);
-    // Said once the backend's search has found nothing either.
-    await vi.waitFor(() => {
-      expect(screen.getByRole('status')).toHaveTextContent(
-        'No board or wiki has that in its title.',
-      );
-    });
-
-    // Escape empties the field first.
-    await fireEvent.keyDown(search, { key: 'Escape' });
-    expect(search).toHaveValue('');
-    expect(screen.getAllByRole('link')).toHaveLength(8);
-  });
-
-  it('a board can be picked up only while the list is not narrowed', async () => {
-    await mount();
+  it('the button of the search opens the workspace’s search, says its keys, and fetches it ahead', async () => {
+    const onOpenSearch = vi.fn();
+    const onWarmSearch = vi.fn();
+    await mount({ onOpenSearch, onWarmSearch });
+    const button = screen.getByTestId('sidebar-open-search');
+    expect(button).toHaveAttribute('aria-haspopup', 'dialog');
+    expect(button).toHaveAttribute('aria-keyshortcuts', 'Control+K');
+    expect(button).toHaveTextContent(/Search\s*Ctrl\+K/);
+    await fireEvent.pointerEnter(button);
+    expect(onWarmSearch).toHaveBeenCalledOnce();
+    await fireEvent.click(button);
+    expect(onOpenSearch).toHaveBeenCalledWith(button);
+    // The sidebar narrows nothing itself: every board can be picked up.
     expect(document.querySelectorAll('[data-drag-item]')).toHaveLength(8);
     expect(document.querySelectorAll('[data-drag-list]')).toHaveLength(4);
-    await fireEvent.input(screen.getByRole('textbox', { name: 'Find a board, wiki, or course' }), {
-      target: { value: 'notes' },
-    });
-    expect(document.querySelectorAll('[data-drag-item]')).toHaveLength(0);
-    expect(document.querySelectorAll('[data-drag-list]')).toHaveLength(0);
+  });
+
+  it('in a drawer the search is a button at its head, and without a search there is none', async () => {
+    const onOpenSearch = vi.fn();
+    await mount({ onOpenSearch, beside: false });
+    const button = screen.getByTestId('sidebar-open-search');
+    expect(button).toHaveAccessibleName('Search');
+    expect(button.querySelector('kbd')).toBeNull();
+    expect(button.compareDocumentPosition(screen.getByTestId('close-sidebar'))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    cleanup();
+    await mount();
+    expect(screen.queryByTestId('sidebar-open-search')).toBeNull();
+  });
+
+  it('a board, a star, Today and the graph under the pointer or the focus fetch their page ahead', async () => {
+    const onWarm = vi.fn();
+    const todayHub = { active: false, onOpen: vi.fn() };
+    const graph = { active: false, onOpen: vi.fn() };
+    const { workspace } = await mount({ onWarm, todayHub, graph });
+    const board = workspace.sidebar.flatMap((entry) => entry.containers)[0];
+    const link = document.querySelector(`[data-board="${board?.id ?? ''}"] a`);
+    if (!link) throw new Error('no board in the sidebar');
+    await fireEvent.pointerOver(link);
+    expect(onWarm).toHaveBeenLastCalledWith(board?.kind);
+    await fireEvent.focusIn(link);
+    expect(onWarm).toHaveBeenCalledTimes(2);
+    await fireEvent.pointerEnter(screen.getByTestId('open-today-hub'));
+    expect(onWarm).toHaveBeenLastCalledWith('today');
+    await fireEvent.focus(screen.getByTestId('open-graph'));
+    expect(onWarm).toHaveBeenLastCalledWith('graph');
+    // Over the list but no board: nothing.
+    await fireEvent.pointerOver(screen.getByTestId('sidebar-list'));
+    expect(onWarm).toHaveBeenCalledTimes(4);
   });
 
   it('folding a category hides its boards, saves the fold, and makes its heading a place to drop on', async () => {
@@ -362,9 +383,9 @@ describe('the sidebar over a workspace', () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
-  it('the foot has "Add board, wiki, or course" and the reader’s account, named by the reader', async () => {
+  it('the foot has "Add board, wiki, course, or trip" and the reader’s account, named by the reader', async () => {
     const { onAddBoard, onOpenSettings } = await mount();
-    await fireEvent.click(screen.getByRole('button', { name: 'Add board, wiki, or course' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Add board, wiki, course, or trip' }));
     expect(onAddBoard).toHaveBeenCalledOnce();
     await fireEvent.click(
       screen.getByRole('button', { name: '김하나 (@hana): account and settings' }),

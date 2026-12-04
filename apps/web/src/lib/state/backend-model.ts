@@ -41,6 +41,18 @@ export interface User extends UserNames {
    * An account that was erased has an empty `username`, `createdAt` and `updatedAt` 0, and no `deletedAt`.
    */
   deletedAt?: number;
+  /** Only on the reader's own user (`Me`): accepted terms of service version tag. */
+  termsVersion?: string | undefined;
+  /** Only on the reader's own user (`Me`): when terms of service were accepted (ms). */
+  termsAcceptedAt?: number | undefined;
+  /** Only on the reader's own user (`Me`): accepted privacy policy version tag. */
+  privacyVersion?: string | undefined;
+  /** Only on the reader's own user (`Me`): when the privacy policy was accepted (ms). */
+  privacyAcceptedAt?: number | undefined;
+  /** Only on the reader's own user (`Me`): when 14+ age confirmation was recorded (ms). */
+  ageConfirmedAt?: number | undefined;
+  /** Only on the reader's own user (`Me`): when processing was suspended under PIPA Art. 37 (ms). */
+  processingSuspendedAt?: number | undefined;
 }
 
 /**
@@ -144,6 +156,12 @@ export interface CardPatch extends RecurrenceChange {
   updatedProperties?: Card['fields']['properties'];
   /** Properties to clear. */
   deletedProperties?: string[];
+  /**
+   * The `updatedAt` of the card as it was read: the change is refused (409) if the card
+   * changed since. Sent with the completion of a card that advances its own due date, so
+   * that two completions of one occurrence advance it once.
+   */
+  readAt?: number;
 }
 
 export interface ViewDraft {

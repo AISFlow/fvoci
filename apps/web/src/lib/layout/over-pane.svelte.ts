@@ -35,3 +35,28 @@ export function coverPane(isOut: () => boolean): void {
     };
   });
 }
+
+/** How many screens are out over the whole shell, its sidebar included (the document studio). */
+let whole = $state(0);
+
+/** Whether a screen is out over the whole shell: the sidebar takes no focus either. */
+export function shellCovered(): boolean {
+  return whole > 0;
+}
+
+/**
+ * Call while a component is being set up: `isOut` says whether it is over the
+ * whole window, the shell's sidebar included. Counted while it is and the
+ * component is there; `coverPane` covers the rest of the shell.
+ */
+export function coverShell(isOut: () => boolean): void {
+  $effect.pre(() => {
+    if (!isOut()) return;
+    untrack(() => {
+      whole += 1;
+    });
+    return () => {
+      whole -= 1;
+    };
+  });
+}

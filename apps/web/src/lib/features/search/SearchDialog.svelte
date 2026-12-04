@@ -1,13 +1,14 @@
 <!--
-  The search of what cards and pages say: a field, the kind to find (all,
-  cards, pages, units, and in the reader's own space diary entries), what to
-  go to at once (`jumps`, drawn by who opens it), and the list of what was
-  found. In the middle of the page; on a compact page it fills the screen.
+  The search: a field, the kind to find (all, cards, pages, units, and in the
+  reader's own space diary entries), and one list of the places to go to at
+  once (`places`, said and drawn by who opens it) and what the search of
+  bodies found. In the middle of the page; on a compact page it fills the
+  screen.
 
   The field is a combobox and keeps the focus: the arrow keys choose a row
-  of the list, Enter goes to it, ⌘/Ctrl+Enter opens it in a new tab, and
-  Escape (or the back button) closes the dialog, the focus going back to
-  where it was (`returnTo`). While an input method puts letters together,
+  of the list, from the places into what was found and around, Enter goes to
+  it, ⌘/Ctrl+Enter opens it in a new tab, and Escape (or the back button)
+  closes the dialog, the focus going back to where it was (`returnTo`). While an input method puts letters together,
   Enter and the arrows are its own. How many were found, and that a search
   is on its way or found nothing, is read out as it changes.
 
@@ -15,18 +16,14 @@
   `SearchDialogBody.svelte` so the workspace shell downloads the combobox,
   hit renderer, and keyboard navigation only when search is opened.
 -->
-<script lang="ts" module>
-  import { LazyChunk } from '$lib/chunk-reload.svelte.ts';
-
-  const searchDialogBodyChunk = new LazyChunk(() => import('./SearchDialogBody.svelte'));
-</script>
-
 <script lang="ts">
   import type { Snippet } from 'svelte';
 
   import LazyDialog from '$lib/components/lazy-dialog/LazyDialog.svelte';
   import type { SearchHit } from '$lib/state/content-search.ts';
 
+  import { searchDialogBodyChunk } from './search-chunk.ts';
+  import type { SearchPlace } from './search-rows.ts';
   import type { SearchSession } from './search-session.svelte.ts';
 
   interface Props {
@@ -43,8 +40,14 @@
     withEntries?: boolean;
     /** The reader's language, for the day an entry is of. */
     locale: string;
-    /** What to go to at once for what is typed, above what was found. */
-    jumps?: Snippet<[string]> | undefined;
+    /** What to go to at once for what is typed, above what was found, in their sections. */
+    places?: readonly SearchPlace[];
+    /** More places are being asked for (the boards of every workspace). */
+    placesPending?: boolean;
+    /** Draws the mark of a place. */
+    placeIcon?: Snippet<[SearchPlace]> | undefined;
+    /** Optional chunk override for deterministic lazy-loading tests. */
+    chunk?: typeof searchDialogBodyChunk | undefined;
   }
 
   let {
@@ -56,7 +59,10 @@
     returnTo,
     withEntries = false,
     locale,
-    jumps,
+    places = [],
+    placesPending = false,
+    placeIcon,
+    chunk = searchDialogBodyChunk,
   }: Props = $props();
 
   let inner = $state<{ focusField: () => void; leaving: () => void }>();
@@ -70,7 +76,7 @@
   }
 </script>
 
-<LazyDialog chunk={searchDialogBodyChunk} bind:open>
+<LazyDialog {chunk} bind:open>
   {#snippet children(SearchDialogBody)}
     <SearchDialogBody
       bind:open
@@ -82,7 +88,9 @@
       {returnTo}
       {withEntries}
       {locale}
-      {jumps}
+      {places}
+      {placesPending}
+      {placeIcon}
     />
   {/snippet}
 </LazyDialog>

@@ -149,6 +149,9 @@
   // gap in another column.
   const gap = $derived(gapAt);
   const dragged = $derived(draggedIds);
+  // Looked up by every card drawn: a selection holds up to 200 of them.
+  const away = $derived(new Set(dragged));
+  const chosen = $derived(new Set(selectedIds));
 
   // ------------------------------------------------------------- window
 
@@ -182,7 +185,7 @@
 
   /** The cards that are not on their way: what the drag counts and the list stacks. */
   const staying = $derived(
-    dragged.length === 0 ? group.cards : group.cards.filter((card) => !dragged.includes(card.id)),
+    dragged.length === 0 ? group.cards : group.cards.filter((card) => !away.has(card.id)),
   );
   const guesses = $derived(
     windowed
@@ -238,7 +241,7 @@
   }
 
   const targetsOf = (cardId: string): readonly string[] =>
-    selectedIds.includes(cardId) ? selectedIds : [cardId];
+    chosen.has(cardId) ? selectedIds : [cardId];
   /** The other columns, and this one marked as where the card is. */
   const moveTargets = $derived(
     columns.map((column) => ({ ...column, current: column.optionId === option.id })),
@@ -422,8 +425,8 @@
           position={entry.position}
           count={group.cards.length}
           measure={windowed ? cardHeights.measure : undefined}
-          dragged={draggedIds.includes(entry.card.id)}
-          selected={selectedIds.includes(entry.card.id)}
+          dragged={away.has(entry.card.id)}
+          selected={chosen.has(entry.card.id)}
           {targetsOf}
           columns={settable ? moveTargets : NO_COLUMNS}
           describedBy={editable ? cardHelpId : undefined}
@@ -455,6 +458,7 @@
           <CardFace
             card={carried}
             templates={face.templates}
+            dueDatePropertyId={face.dueDatePropertyId}
             shownProperties={face.shownProperties}
             hasBody={badges.hasBody}
             tasksTotal={badges.tasksTotal}

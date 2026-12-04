@@ -1621,7 +1621,7 @@
                     "content": [
                       {
                         "type": "text",
-                        "text": "Press “Add board or wiki” in the sidebar and choose “New wiki”"
+                        "text": "Press “Add board, wiki, or course” in the sidebar and choose “Wiki”"
                       }
                     ]
                   }
@@ -1638,7 +1638,7 @@
                     "content": [
                       {
                         "type": "text",
-                        "text": "Give the first page a title and make another page below it"
+                        "text": "Give the first page a title and add a subpage below it"
                       }
                     ]
                   }
@@ -1681,7 +1681,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "“Add board or wiki” in the sidebar offers an empty board and the templates. Each template shows another side of fvoci."
+                "text": "“Add board, wiki, or course” in the sidebar offers an empty board alongside built-in templates. Each template shows another side of fvoci."
               }
             ]
           },
@@ -1973,7 +1973,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "Create a Course from the sidebar to structure onboarding lessons or shared study plans into chapters and units, track completion, schedule meetings, and leave unit questions."
+                "text": "Choose “Add board, wiki, or course” in the sidebar and pick “Course” to structure onboarding lessons or study plans into chapters and units, track completion, schedule meetings, and leave unit questions."
               }
             ]
           }

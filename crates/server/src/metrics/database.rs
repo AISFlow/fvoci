@@ -4,26 +4,9 @@
 
 use std::time::Duration;
 
-use prometheus::{HistogramOpts, HistogramVec, IntCounterVec, Opts, Registry};
+use prometheus::{Histogram, HistogramOpts, HistogramVec, IntCounterVec, Opts, Registry};
 
 use super::{Metrics, PREFIX};
-
-/// The kind of database a call was made on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Database {
-    Sqlite,
-    Postgres,
-}
-
-impl Database {
-    /// The value of the `db` label: the name of the `database_kind` setting.
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Sqlite => "sqlite",
-            Self::Postgres => "postgres",
-        }
-    }
-}
 
 /// Whether a call of the database wrote.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,7 +55,7 @@ const WAIT_BUCKETS: [f64; 12] = [
 pub(super) struct DatabaseMetrics {
     calls: HistogramVec,
     failures: IntCounterVec,
-    pool_wait: HistogramVec,
+    pool_wait: Histogram,
 }
 
 impl DatabaseMetrics {
@@ -81,18 +64,16 @@ impl DatabaseMetrics {
         let calls = HistogramVec::new(
             HistogramOpts::new(
                 "db_call_duration_seconds",
-                "How long calls of the database took, each one transaction (or one \
-                 connection for a read on SQLite) from its start to its end, the wait for \
-                 a connection and on SQLite a writer's turn included, and also of the \
-                 calls given up (a scrape's or a readiness check's timeout, a shutdown); \
-                 by db (sqlite, postgres) and access \
-                 (read, write: a transaction that may write, or a call in which a \
-                 statement that may write started, also one given up); its count is \
-                 the number of calls.",
+                "How long calls of the database took, each one transaction from its start \
+                 to its end, the wait for a connection included, and also of the calls \
+                 given up (a scrape's or a readiness check's timeout, a shutdown); by \
+                 access (read, write: a transaction that may write, or a call in which a \
+                 statement that may write started, also one given up); its count is the \
+                 number of calls.",
             )
             .namespace(PREFIX)
             .buckets(CALL_BUCKETS.to_vec()),
-            &["db", "access"],
+            &["access"],
         )?;
         let failures = IntCounterVec::new(
             Opts::new(
@@ -100,21 +81,20 @@ impl DatabaseMetrics {
                 "How many calls of the database failed: no connection came, the database \
                  gave an error or what cannot be read, or the server made the call \
                  without the organization it needs; an answer such as a record that is \
-                 not there is no failure. By db and access (read also for a call that \
-                 failed before its statements ran). The log says what.",
+                 not there is no failure. By access (read also for a call that failed \
+                 before its statements ran). The log says what.",
             )
             .namespace(PREFIX),
-            &["db", "access"],
+            &["access"],
         )?;
-        let pool_wait = HistogramVec::new(
+        let pool_wait = Histogram::with_opts(
             HistogramOpts::new(
                 "db_pool_wait_seconds",
                 "How long calls of the database waited for a connection of the pool, \
-                 also those that got none, by db.",
+                 also those that got none.",
             )
             .namespace(PREFIX)
             .buckets(WAIT_BUCKETS.to_vec()),
-            &["db"],
         )?;
         registry.register(Box::new(calls.clone()))?;
         registry.register(Box::new(failures.clone()))?;
@@ -128,30 +108,22 @@ impl DatabaseMetrics {
 }
 
 impl Metrics {
-    /// Makes the count of the failed calls on a database of `db`, at zero if it is not
-    /// there yet, so that the first failure is an increase.
-    pub(crate) fn db_known(&self, db: Database) {
+    /// Makes the count of the failed calls of the database, at zero if it is not there
+    /// yet, so that the first failure is an increase.
+    pub(crate) fn db_known(&self) {
         if let Some(kept) = &self.kept {
             for access in [DbAccess::Read, DbAccess::Write] {
-                kept.database
-                    .failures
-                    .with_label_values(&[db.as_str(), access.as_str()]);
+                kept.database.failures.with_label_values(&[access.as_str()]);
             }
         }
     }
 
     /// Measures a call of the database that took `took`, and counts it if it failed.
-    pub(crate) fn db_called(
-        &self,
-        db: Database,
-        access: DbAccess,
-        outcome: DbOutcome,
-        took: Duration,
-    ) {
+    pub(crate) fn db_called(&self, access: DbAccess, outcome: DbOutcome, took: Duration) {
         let Some(kept) = &self.kept else {
             return;
         };
-        let labels = [db.as_str(), access.as_str()];
+        let labels = [access.as_str()];
         kept.database
             .calls
             .with_label_values(&labels)
@@ -162,12 +134,9 @@ impl Metrics {
     }
 
     /// Measures how long a call waited for a connection of the pool.
-    pub(crate) fn db_waited(&self, db: Database, waited: Duration) {
+    pub(crate) fn db_waited(&self, waited: Duration) {
         if let Some(kept) = &self.kept {
-            kept.database
-                .pool_wait
-                .with_label_values(&[db.as_str()])
-                .observe(waited.as_secs_f64());
+            kept.database.pool_wait.observe(waited.as_secs_f64());
         }
     }
 }

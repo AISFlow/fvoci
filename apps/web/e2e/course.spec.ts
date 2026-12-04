@@ -125,13 +125,17 @@ async function unitAction(page: Page, label: string, action: string): Promise<vo
   await page.locator(`[data-action="${action}"]`).click();
 }
 
+/** Switches to the workspace `name` from the sidebar, and waits until the address is in it. */
 async function switchWorkspace(page: Page, name: string): Promise<void> {
+  const from = placeOf(page.url()).workspaceId;
   await showSidebar(page);
   await sidebar(page).getByTestId('workspace-switcher').click();
   await page
     .getByRole('menu', { name: 'Switch workspace', exact: true })
     .getByRole('menuitem', { name, exact: true })
     .click();
+  // The address changes after the click: one read before it names the space left.
+  await expect.poll(() => placeOf(page.url()).workspaceId).not.toBe(from);
 }
 
 test.describe('a course in a shared workspace', () => {
@@ -432,5 +436,104 @@ test.describe('a course at a phone’s width', () => {
     await page.keyboard.press('Escape');
     await expect(drawer).toBeHidden();
     await expect(opener).toBeFocused();
+  });
+});
+
+test.describe('the lesson bar at the foot of a unit', () => {
+  /** A course of a chapter and three units, each with a body far taller than the window. */
+  async function longLessons(page: Page): Promise<{ courseId: string; ids: string[] }> {
+    const paragraphs = Array.from({ length: 80 }, (_, at) => ({
+      type: 'paragraph',
+      content: [{ type: 'text', text: `Paragraph ${at} of a long lesson body.` }],
+    }));
+    return page.evaluate(
+      async ([workspaceId, body]) => {
+        const { backend } = (
+          window as unknown as {
+            fvociDev: {
+              backend: {
+                course: {
+                  createCourse(
+                    id: string,
+                    draft: { title: string; visibility: 'open' | 'private' },
+                  ): Promise<{ id: string }>;
+                  createUnit(
+                    courseId: string,
+                    draft: { kind: 'chapter' | 'unit'; title: string; parentId?: string },
+                  ): Promise<{ id: string; updatedAt: number }>;
+                  patchUnit(courseId: string, unitId: string, patch: object): Promise<unknown>;
+                };
+              };
+            };
+          }
+        ).fvociDev;
+        const course = await backend.course.createCourse(workspaceId, {
+          title: 'Long Lessons',
+          visibility: 'open',
+        });
+        const part = await backend.course.createUnit(course.id, { kind: 'chapter', title: 'Part' });
+        const ids: string[] = [];
+        for (const title of ['Lesson One', 'Lesson Two', 'Lesson Three']) {
+          const unit = await backend.course.createUnit(course.id, {
+            kind: 'unit',
+            parentId: part.id,
+            title,
+          });
+          await backend.course.patchUnit(course.id, unit.id, { body, readAt: unit.updatedAt });
+          ids.push(unit.id);
+        }
+        return { courseId: course.id, ids };
+      },
+      [WORKSPACE, { type: 'doc', content: paragraphs }] as const,
+    );
+  }
+
+  test('completing at the foot offers the first review there, and Next starts the next lesson at its top', async ({
+    page,
+  }) => {
+    await openApp(page);
+    const { courseId, ids } = await longLessons(page);
+    await goInside(page, coursePath(WORKSPACE, courseId, ids[0]));
+    await expect(unitBody(page)).toContainText('Paragraph 79 of a long lesson body.');
+
+    // Finished at the bottom: marked complete there, the review is offered right above the bar.
+    const footer = page.getByTestId('unit-lesson-footer');
+    await footer.scrollIntoViewIfNeeded();
+    await expect(page.locator('[data-unit] [data-testid="unit-heading"]')).not.toBeInViewport();
+    await footer.getByTestId('unit-lesson-complete').click();
+    await expect(footer.getByTestId('unit-lesson-complete')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    const offer = page.getByTestId('review-suggest-bar');
+    await expect(offer).toHaveCount(1);
+    await expect(offer).toBeInViewport();
+    const offerBox = await offer.boundingBox();
+    const footerBox = await footer.boundingBox();
+    expect(offerBox && footerBox && offerBox.y + offerBox.height <= footerBox.y + 1).toBe(true);
+    // Marked incomplete again, the offer goes.
+    await footer.getByTestId('unit-lesson-complete').click();
+    await expect(footer.getByTestId('unit-lesson-complete')).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    await expect(offer).toHaveCount(0);
+
+    // Next from the bottom of a long lesson: the next one is shown from its head, which has the focus.
+    await footer.scrollIntoViewIfNeeded();
+    await footer.getByTestId('unit-lesson-next').click();
+    await expect(page).toHaveURL(coursePath(WORKSPACE, courseId, ids[1]));
+    const head = page.locator(`[data-unit="${ids[1]}"] [data-testid="unit-heading"]`);
+    await expect(head).toBeFocused();
+    await expect(head).toBeInViewport();
+    await expect(page.getByTestId('unit-lesson-footer')).not.toBeInViewport();
+
+    // And Previous, from the bottom again, as well.
+    await page.getByTestId('unit-lesson-footer').scrollIntoViewIfNeeded();
+    await page.getByTestId('unit-lesson-prev').click();
+    await expect(page).toHaveURL(coursePath(WORKSPACE, courseId, ids[0]));
+    const firstHead = page.locator(`[data-unit="${ids[0]}"] [data-testid="unit-heading"]`);
+    await expect(firstHead).toBeFocused();
+    await expect(firstHead).toBeInViewport();
   });
 });

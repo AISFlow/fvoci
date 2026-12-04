@@ -266,6 +266,7 @@ export class ServerBlocks {
       ...(move.groupPropertyId === undefined ? {} : { groupPropertyId: move.groupPropertyId }),
       ...(move.groupValue === undefined ? {} : { groupValue: move.groupValue }),
       ...(move.afterCardId === undefined ? {} : { afterCardId: move.afterCardId }),
+      ...(Object.keys(move.readAt ?? {}).length > 0 ? { readAt: { ...move.readAt } } : {}),
     };
     const result = await this.#inWorkspace<Schemas['CardMovesResult']>(
       '/boards/{boardId}/views/{viewId}/card-moves',

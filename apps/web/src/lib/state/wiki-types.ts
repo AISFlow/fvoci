@@ -67,6 +67,14 @@ export interface PageDraft {
   after?: string;
 }
 
+/** Options when importing a `.hwp`, `.hwpx`, or `.docx` document as a new wiki page. */
+export interface ImportPageOptions {
+  /** Optional explicit title; left out or blank to derive from the file name. */
+  title?: string;
+  /** Optional parent page in the same wiki; left out or empty for the top of the wiki. */
+  parentId?: string;
+}
+
 /**
  * Where a page moves to, with every page below it, within its wiki: below
  * `parentId` (a page of it; left out or empty, the top), at the place
@@ -97,6 +105,16 @@ export interface Wikis {
   page(wikiId: string, pageId: string): Promise<WithReactions<WikiPageDetail>>;
   /** For the wiki's editors. A parent or `after` that is no such page is 400. */
   createPage(wikiId: string, draft: PageDraft): Promise<WikiPageDetail>;
+  /**
+   * Imports a `.hwp`, `.hwpx`, or `.docx` file directly into a new editable wiki page.
+   * Rejects with 422 (`document_encrypted`, `document_unsupported`, `document_unreadable`)
+   * for locked, unsupported, corrupt, or over-limit documents.
+   */
+  importDocumentPage(
+    wikiId: string,
+    file: File,
+    options?: ImportPageOptions,
+  ): Promise<WikiPageDetail>;
   patchPage(wikiId: string, pageId: string, patch: PagePatch): Promise<WikiPageDetail>;
   /**
    * Moves the page and every page below it to the trash, for the wiki's

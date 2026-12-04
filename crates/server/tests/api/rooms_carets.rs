@@ -249,10 +249,6 @@ async fn a_caret_stays_in_its_room() {
 #[tokio::test]
 async fn a_caret_stays_in_its_organization() {
     use fvoci_model::{Block, BlockType};
-    // SQLite holds one organization.
-    if fvoci_store::testing::db_type_of_the_tests() != fvoci_store::DbType::Postgres {
-        return;
-    }
     let th = Setup::native().start().await.init_basic().await;
     let (_table, mut one, mut two) = two_in_a_room(&th, &paragraphs(&["first"])).await;
     let (theirs, workspace_id, board_id) = crate::workspaces::another_organization(&th).await;

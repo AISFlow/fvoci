@@ -5,8 +5,6 @@
 //! one: both answer each user with the same, what they read now and nothing else.
 
 use fvoci_model::{Block, BlockType, Container, ContainerVisibility, SearchHit, new_id};
-use fvoci_store::DbType;
-use fvoci_store::testing::db_type_of_the_tests;
 use serde_json::json;
 
 use crate::boards::{delete_member, editor, member, new_board};
@@ -292,11 +290,10 @@ async fn world(th: &TestServer) -> World {
     planted.extend(no_documents.into_iter().map(|id| (id, open.id.clone())));
     planted.extend(pages_gone);
     // Another organization's card, where the database holds more than one.
-    if db_type_of_the_tests() == DbType::Postgres {
-        let (theirs, _, their_board) = another_organization(th).await;
-        let their_card = stored_card(&theirs, &their_board, "남의 조직의 환불").await;
-        planted.push((their_card, open.id.clone()));
-    }
+    let (theirs, _, their_board) = another_organization(th).await;
+    let their_card = stored_card(&theirs, &their_board, "남의 조직의 환불").await;
+    planted.push((their_card, open.id.clone()));
+
     World {
         guest,
         planted,
@@ -493,12 +490,10 @@ async fn numbered_world(th: &TestServer) -> NumberedWorld {
         .await
         .id;
 
-    // Another organization's #2 card on Postgres: excluded.
-    if db_type_of_the_tests() == DbType::Postgres {
-        let (theirs, _, their_board) = another_organization(th).await;
-        stored_card(&theirs, &their_board, "Other org 1").await;
-        stored_card(&theirs, &their_board, "Other org 2").await;
-    }
+    // Another organization's #2 card: excluded.
+    let (theirs, _, their_board) = another_organization(th).await;
+    stored_card(&theirs, &their_board, "Other org 1").await;
+    stored_card(&theirs, &their_board, "Other org 2").await;
 
     NumberedWorld {
         guest,

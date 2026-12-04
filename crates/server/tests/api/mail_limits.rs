@@ -45,9 +45,8 @@ async fn an_organization_alone_takes_the_whole_invitation_queue_and_leaves_recov
         .configure(|config| {
             // On PostgreSQL the server takes in others, and has one in use: it is the
             // organizations in use that count.
-            if fvoci_store::testing::db_type_of_the_tests() == fvoci_store::DbType::Postgres {
-                "open".clone_into(&mut config.org_creation);
-            }
+            "open".clone_into(&mut config.org_creation);
+
             config.smtp.mail_invitation_queue = 40;
         })
         .start()
@@ -453,7 +452,7 @@ async fn founder(th: &TestServer, name: &str) -> Founder {
         .await
         .check_status(StatusCode::CREATED);
     client
-        .login(name, "Founder-password")
+        .login(&format!("{name}@example.test"), "Founder-password")
         .await
         .check_no_content();
     let workspaces: Vec<fvoci_model::UserWorkspace> =
@@ -496,10 +495,6 @@ async fn fill(founder: &Founder, prefix: &str) -> usize {
 
 #[tokio::test]
 async fn three_busy_organizations_leave_a_fourth_room_for_its_invitations() {
-    // Several organizations are a PostgreSQL deployment; SQLite refuses that mode.
-    if fvoci_store::testing::db_type_of_the_tests() != fvoci_store::DbType::Postgres {
-        return;
-    }
     let smtp = FakeSmtp::start_on(0).await;
     smtp.hold("@held.test");
     let th = Setup::native()

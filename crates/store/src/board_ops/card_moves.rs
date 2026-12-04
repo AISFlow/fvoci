@@ -51,10 +51,12 @@ impl Store {
     /// # Errors
     ///
     /// Returns [`StoreError::Refused`] for duplicate/out-of-range `cardIds`, a `cardId`
-    /// that names no live non-template card of the board, an invalid
-    /// `groupPropertyId`, or a deleted/foreign `afterCardId`, [`StoreError::NotFound`] if
-    /// the board or view does not exist, and [`StoreError::InvalidBlock`] if `groupValue`
-    /// fails card property validation.
+    /// that names no live non-template card of the board, a `readAt` of a card the move
+    /// does not name, an invalid `groupPropertyId`, or a deleted/foreign `afterCardId`,
+    /// [`StoreError::NotFound`] if the board or view does not exist,
+    /// [`StoreError::InvalidBlock`] if `groupValue` fails card property validation, and
+    /// [`StoreError::Stale`] if a card given its group's value changed since its
+    /// `readAt`.
     pub async fn move_cards_in_view(
         &self,
         board_id: &str,
@@ -63,6 +65,19 @@ impl Store {
         user_id: &str,
     ) -> Result<MovedCards, StoreError> {
         validate_card_id_batch(&request.card_ids)?;
+        if !request
+            .read_at
+            .keys()
+            .all(|card_id| request.card_ids.contains(card_id))
+        {
+            let mut refused = Refusals::new();
+            refused.refuse(
+                "readAt",
+                RefusalReason::Invalid,
+                "names a card the move does not",
+            );
+            return Err(refused.into());
+        }
         self.transaction(async |scope| {
             lock_live_board(scope, board_id).await?;
             let board = containers::get_container(scope, board_id).await?;
@@ -86,15 +101,8 @@ impl Store {
                 Vec::new()
             };
 
-            let mut updated = update_moved_cards_group(
-                scope,
-                &board.card_properties,
-                &request.card_ids,
-                request.group_property_id.as_deref(),
-                request.group_value.as_ref(),
-                user_id,
-            )
-            .await?;
+            let mut updated =
+                update_moved_cards_group(scope, &board.card_properties, request, user_id).await?;
             let mut companions = Vec::new();
             if let Some(after) = request.after_card_id.as_deref() {
                 let renumbered =
@@ -227,15 +235,21 @@ async fn verify_live_board_cards(
     Ok(())
 }
 
+/// Gives the moved cards of `request` the value of its `groupPropertyId`, each as it was
+/// read where the request names its `readAt`.
 async fn update_moved_cards_group(
     scope: &mut Scope<'_>,
     definitions: &[fvoci_model::CardPropertyDefinition],
-    card_ids: &[String],
-    group_property_id: Option<&str>,
-    group_value: Option<&Value>,
+    request: &CardMovesRequest,
     user_id: &str,
 ) -> Result<Vec<Block>, StoreError> {
-    let Some(prop_id) = group_property_id.filter(|s| !s.is_empty()) else {
+    let card_ids = &request.card_ids;
+    let group_value = request.group_value.as_ref();
+    let Some(prop_id) = request
+        .group_property_id
+        .as_deref()
+        .filter(|s| !s.is_empty())
+    else {
         return Ok(Vec::new());
     };
     let Some(def) = definitions.iter().find(|d| d.id == prop_id) else {
@@ -285,13 +299,14 @@ async fn update_moved_cards_group(
             prop_changes.updated.insert(prop_id.to_owned(), val.clone());
         }
     }
-    let patch = BlockPatch {
+    let mut patch = BlockPatch {
         property_changes: prop_changes,
         ..BlockPatch::default()
     };
     let telling = Telling::of(scope);
     let mut updated = Vec::with_capacity(card_ids.len());
     for card_id in card_ids {
+        patch.read_at = request.read_at.get(card_id).copied();
         updated
             .push(patch_block(scope, card_id, &patch, user_id, BodyWrite::Whole, telling).await?);
     }

@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 
 use sqlx::pool::PoolConnection;
 
+use crate::StoreError;
 use crate::db::Scope;
-use crate::{DbType, StoreError};
 
 /// Who is told about the calls of a store. Its methods are called on the task that made
 /// the call, after the fact, also while a call that was given up is dropped: they are to
@@ -23,22 +23,19 @@ pub trait Observer: Send + Sync + std::fmt::Debug {
     /// A call of the store ended.
     fn called(&self, call: Call);
 
-    /// A call waited `waited` for a connection of the pool of a database of `db`.
-    fn waited_for_connection(&self, db: DbType, waited: Duration);
+    /// A call waited `waited` for a connection of the pool.
+    fn waited_for_connection(&self, waited: Duration);
 }
 
 /// A call of a store: one transaction, or one connection for a read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Call {
-    /// The kind of database.
-    pub db: DbType,
     /// Whether it wrote.
     pub access: Access,
     /// How it ended.
     pub outcome: Outcome,
     /// How long it took, from its start to the end of its transaction: what it waited
-    /// for a connection included, and on SQLite what a transaction waited for its turn
-    /// among the writers.
+    /// for a connection included.
     pub took: Duration,
 }
 
@@ -99,6 +96,7 @@ impl Outcome {
             | StoreError::NoOrganization => Self::Failed,
             StoreError::TeamSelfJoining
             | StoreError::GuestCannotJoinTeam
+            | StoreError::CopyOutDisabled
             | StoreError::DuplicateReorderId(_)
             | StoreError::NotFound(_)
             | StoreError::TooManyClientStateEntries { .. }
@@ -132,7 +130,6 @@ impl Outcome {
 /// call as [`Outcome::Abandoned`].
 pub(crate) struct Watch<'a> {
     observer: &'a dyn Observer,
-    db: DbType,
     /// What the call is known to be when it starts: a transaction writes, a call on
     /// one connection reads until a statement writes.
     access: Access,
@@ -144,15 +141,10 @@ pub(crate) struct Watch<'a> {
 }
 
 impl<'a> Watch<'a> {
-    /// Starts watching a call on a database of `db`, if there is an observer.
-    pub(crate) fn start(
-        observer: Option<&'a dyn Observer>,
-        db: DbType,
-        access: Access,
-    ) -> Option<Self> {
+    /// Starts watching a call, if there is an observer.
+    pub(crate) fn start(observer: Option<&'a dyn Observer>, access: Access) -> Option<Self> {
         observer.map(|observer| Self {
             observer,
-            db,
             access,
             writes: AtomicBool::new(false),
             started: Instant::now(),
@@ -189,7 +181,6 @@ impl<'a> Watch<'a> {
 
     fn tell(&self, access: Access, outcome: Outcome) {
         self.observer.called(Call {
-            db: self.db,
             access,
             outcome,
             took: self.started.elapsed(),
@@ -221,6 +212,6 @@ impl Drop for Waiting<'_, '_> {
     fn drop(&mut self) {
         self.watch
             .observer
-            .waited_for_connection(self.watch.db, self.asked.elapsed());
+            .waited_for_connection(self.asked.elapsed());
     }
 }

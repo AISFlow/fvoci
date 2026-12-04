@@ -177,9 +177,9 @@
                   {labels[item.role]()}
                 </span>
               {:else}
-                <div class="flex min-h-8 items-center gap-2 roomy:min-h-touch">
+                <div class="flex min-h-8 min-w-0 items-center gap-2 roomy:min-h-touch">
                   <select
-                    class="h-8 rounded-md border border-input-border bg-background px-2 text-base disabled:opacity-60 md:text-sm roomy:h-touch"
+                    class="h-8 max-w-full min-w-0 rounded-lg border border-input-border bg-transparent pr-8 pl-2 text-base text-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-60 dark:bg-input/30 fine:md:text-sm roomy:min-h-touch"
                     aria-label={m.share_role_of({ name: item.team.name })}
                     value={item.role}
                     disabled={busy}
@@ -217,7 +217,7 @@
             }}
           >
             <select
-              class="h-8 min-w-0 flex-1 rounded-md border border-input-border bg-background px-2 text-base disabled:opacity-60 md:text-sm roomy:h-touch"
+              class="h-8 max-w-full min-w-0 flex-1 rounded-lg border border-input-border bg-transparent pr-8 pl-2 text-base text-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-60 dark:bg-input/30 fine:md:text-sm roomy:min-h-touch"
               aria-label={m.groups_board_choose()}
               bind:value={selected}
               disabled={busy}
@@ -228,7 +228,7 @@
                 </option>{/each}
             </select>
             <select
-              class="h-8 rounded-md border border-input-border bg-background px-2 text-base disabled:opacity-60 md:text-sm roomy:h-touch"
+              class="h-8 max-w-full min-w-0 rounded-lg border border-input-border bg-transparent pr-8 pl-2 text-base text-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-60 dark:bg-input/30 fine:md:text-sm roomy:min-h-touch"
               aria-label={m.share_minimum_role()}
               bind:value={role}
               disabled={busy}

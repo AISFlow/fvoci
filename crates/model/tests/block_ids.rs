@@ -555,3 +555,106 @@ fn renew_block_ids_renames_the_views_bodies_show_among_the_blocks() {
         [blocks[1].id.as_str(), outside.as_str()]
     );
 }
+
+/// A canvas view places the copies of its board's cards where the cards stood, though
+/// nothing else names them. A copy drops the place of a card it did not copy and of
+/// another board's card; a request keeps what it names outside. Renewed a block at a
+/// time, as an archive is read, the places are the same.
+#[test]
+fn renew_block_ids_places_the_copies_of_the_cards_a_canvas_placed() {
+    use std::collections::{HashMap, HashSet};
+
+    use fvoci_model::{
+        BlockType, RelationProperties, UnmatchedRelation, collect_block_references,
+        renew_block_ids, rewrite_block_ids,
+    };
+
+    let (first, second, outside, theirs) = (id(), id(), id(), id());
+    let plain_card = |card: &str, board: &str| Block {
+        block_type: BlockType::Card,
+        ..block(card, board, board)
+    };
+    let given = vec![
+        Block {
+            block_type: BlockType::View,
+            fields: fields(json!({"viewType": "canvas", "canvasPositions": {
+                first.clone(): {"x": 1, "y": 2},
+                second.clone(): {"x": 3, "y": 4},
+                outside.clone(): {"x": 5, "y": 6},
+                theirs.clone(): {"x": 7, "y": 8},
+            }})),
+            ..block(&id(), "board", "board")
+        },
+        plain_card(&first, "board"),
+        plain_card(&second, "board"),
+        plain_card(&theirs, "other"),
+    ];
+    let places = |blocks: &[Block]| blocks[0].fields["canvasPositions"].clone();
+
+    let mut copied = given.clone();
+    renew_block_ids(
+        &mut copied,
+        &RelationProperties::new(),
+        UnmatchedRelation::Dropped,
+    );
+    assert!(
+        copied[1..]
+            .iter()
+            .all(|card| card.id != first && card.id != second)
+    );
+    assert_eq!(
+        places(&copied),
+        json!({copied[1].id.clone(): {"x": 1, "y": 2}, copied[2].id.clone(): {"x": 3, "y": 4}}),
+        "a copy places the copies of its own cards and nothing else"
+    );
+
+    let mut kept = given.clone();
+    renew_block_ids(
+        &mut kept,
+        &RelationProperties::new(),
+        UnmatchedRelation::Kept,
+    );
+    assert_eq!(
+        places(&kept),
+        json!({
+            kept[1].id.clone(): {"x": 1, "y": 2},
+            kept[2].id.clone(): {"x": 3, "y": 4},
+            outside: {"x": 5, "y": 6},
+            kept[3].id.clone(): {"x": 7, "y": 8},
+        }),
+        "a request renames the blocks it carries and keeps what it names outside"
+    );
+
+    // As an archive is read: what every block names first, then each block on its own.
+    let mut referenced = HashSet::new();
+    for one in &given {
+        collect_block_references(one, &RelationProperties::new(), &mut referenced);
+    }
+    let renamed: HashMap<String, String> = given
+        .iter()
+        .filter(|one| referenced.contains(&one.id))
+        .map(|one| (one.id.clone(), id()))
+        .collect();
+    let card_boards: HashMap<String, String> = given
+        .iter()
+        .filter(|one| one.block_type == BlockType::Card)
+        .map(|one| (one.id.clone(), one.container_id.clone()))
+        .collect();
+    let mut read = given.clone();
+    for one in &mut read {
+        let new = renamed.get(&one.id).cloned().unwrap_or_else(id);
+        rewrite_block_ids(
+            one,
+            new,
+            &renamed,
+            &card_boards,
+            &RelationProperties::new(),
+            UnmatchedRelation::Dropped,
+        );
+    }
+    assert_eq!(
+        places(&read),
+        json!({read[1].id.clone(): {"x": 1, "y": 2}, read[2].id.clone(): {"x": 3, "y": 4}}),
+        "renewing a block at a time agrees with renewing them together"
+    );
+}

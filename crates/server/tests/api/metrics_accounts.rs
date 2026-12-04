@@ -120,10 +120,7 @@ async fn a_login_reads_alike_whether_its_name_is_an_account() {
         sample(
             body,
             "fvoci_db_call_duration_seconds_count",
-            &[
-                ("access", "read"),
-                ("db", server.app.store().db_type().as_str()),
-            ],
+            &[("access", "read")],
         )
         .unwrap_or_default()
     };

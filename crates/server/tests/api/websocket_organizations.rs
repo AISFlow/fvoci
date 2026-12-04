@@ -8,8 +8,6 @@ use futures_util::SinkExt as _;
 use fvoci_model::{
     Block, BlockType, ContainerVisibility, OrgRole, PublicLinkChange, WorkspaceRole, new_id,
 };
-use fvoci_store::DbType;
-use fvoci_store::testing::db_type_of_the_tests;
 use serde_json::{Value, json};
 use tokio_tungstenite::tungstenite::Message;
 
@@ -77,10 +75,6 @@ async fn first_organization_takes_back(ts: &TestServer) {
 /// organization takes back concerns that workspace or that user.
 #[tokio::test]
 async fn one_organizations_revocations_do_not_check_anothers_workspace_again() {
-    // An SQLite database holds one organization.
-    if db_type_of_the_tests() != DbType::Postgres {
-        return;
-    }
     let ts = Setup::local_mode().start().await.init_basic().await;
     let member = ts.client2.me().await.id;
     let (theirs, their_workspace, _board) = crate::workspaces::another_organization(&ts).await;
@@ -109,9 +103,6 @@ async fn one_organizations_revocations_do_not_check_anothers_workspace_again() {
 /// concern that board.
 #[tokio::test]
 async fn one_organizations_links_do_not_check_anothers_reader_again() {
-    if db_type_of_the_tests() != DbType::Postgres {
-        return;
-    }
     let ts = Setup::local_mode().start().await.init_basic().await;
     let (theirs, their_workspace, their_board) = crate::workspaces::another_organization(&ts).await;
     let owner = theirs

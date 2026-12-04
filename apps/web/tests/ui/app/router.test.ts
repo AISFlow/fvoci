@@ -100,6 +100,14 @@ describe('reading an address', () => {
     expect(routePath({ orgId: 'o 1' }, 'app')).toBe('/app/org/o%201');
   });
 
+  it('reads and writes the /admin operator compliance console route and rejects extra segments', () => {
+    expect(parseRoute('/admin', '')).toEqual({ kind: 'operatorAdmin' });
+    expect(parseRoute('/app/admin', 'app')).toEqual({ kind: 'operatorAdmin' });
+    expect(parseRoute('/admin/users', '').kind).toBe('unknown');
+    expect(routePath({ kind: 'operatorAdmin' }, '')).toBe('/admin');
+    expect(routePath({ operatorAdmin: true }, 'app')).toBe('/app/admin');
+  });
+
   it('strips /invite/<token> from the URL immediately and restores from sessionStorage on reload', () => {
     sessionStorage.clear();
     history.replaceState(null, '', '/invite/secret-token');
@@ -161,6 +169,27 @@ describe('reading an address', () => {
     offFragment();
     stopVerify();
     forgetFragmentToken('verify-email');
+  });
+
+  it('reads a trip at its tab, a tab it has not as the plan, and nothing with more or less', () => {
+    expect(parseRoute('/w/t/trips/x', '')).toEqual({ kind: 'trip', workspaceId: 't', tripId: 'x' });
+    expect(parseRoute('/w/t/trips/x', '', '?tab=expenses')).toEqual({
+      kind: 'trip',
+      workspaceId: 't',
+      tripId: 'x',
+      tripTab: 'expenses',
+    });
+    expect(parseRoute('/w/t/trips/x', '', '?tab=elsewhere')).toEqual({
+      kind: 'trip',
+      workspaceId: 't',
+      tripId: 'x',
+    });
+    expect(parseRoute('/w/t/trips', '')).toEqual({ kind: 'unknown' });
+    expect(parseRoute('/w/t/trips/x/more', '')).toEqual({ kind: 'unknown' });
+    expect(parseRoute('/w/t/trips/x/more/still', '')).toEqual({ kind: 'unknown' });
+    expect(routePath({ kind: 'trip', workspaceId: 't', tripId: 'x', tripTab: 'prep' }, '')).toBe(
+      '/w/t/trips/x?tab=prep',
+    );
   });
 
   it('does not know other addresses, the old ones among them', () => {
@@ -830,6 +859,122 @@ describe('moving about', () => {
     expect(
       new Router('app').href({ workspaceId: 't', boardId: 'b', viewId: 'v', cardId: 'c' }),
     ).toBe('/app/w/t/boards/b/v/c');
+  });
+
+  it('clears diaryReach and diaryOpenYear from history.state on same-path diary navigation (R2-SF-1)', () => {
+    history.replaceState(
+      { fvociDiaryReach: 2024, fvociDiaryOpenYear: '2024' },
+      '',
+      '/w/me/diaries/d/11-21',
+    );
+    const router = new Router('');
+    const stop = router.listen();
+    try {
+      // Simulate opening inline past year 2024 on 11-21.
+      router.setDiaryReach(2024);
+      router.setDiaryOpenYear('2024');
+      expect((history.state as Record<string, unknown> | null)?.fvociDiaryOpenYear).toBe('2024');
+      expect((history.state as Record<string, unknown> | null)?.fvociDiaryReach).toBe(2024);
+
+      // Same-path navigation (e.g. clicking Today or picking today from calendar) clears both.
+      router.openDay('11-21');
+      expect(router.diaryOpenYear).toBeUndefined();
+      expect(router.diaryReach).toBeUndefined();
+      expect((history.state as Record<string, unknown> | null)?.fvociDiaryOpenYear).toBeUndefined();
+      expect((history.state as Record<string, unknown> | null)?.fvociDiaryReach).toBeUndefined();
+    } finally {
+      stop();
+    }
+  });
+
+  it('never launders foreign or unowned fvociWorkspaceId across /today <-> /me/time transitions (R2-SF-2)', () => {
+    history.replaceState(
+      { fvociWorkspaceId: 'ws-foreign', fvociWorkspaceUserId: 'user-a' },
+      '',
+      '/today',
+    );
+    const router = new Router('');
+    router.setActiveUser('user-b');
+    router.go({ meTime: true });
+    expect(router.historyWorkspaceId).toBeUndefined();
+    expect(router.historyWorkspaceUserId).toBeUndefined();
+    expect((history.state as Record<string, unknown> | null)?.fvociWorkspaceId).toBeUndefined();
+    expect((history.state as Record<string, unknown> | null)?.fvociWorkspaceUserId).toBeUndefined();
+
+    // Unowned workspace state (missing fvociWorkspaceUserId) must also never be laundered.
+    history.replaceState({ fvociWorkspaceId: 'ws-unowned' }, '', '/today');
+    const unownedRouter = new Router('');
+    unownedRouter.setActiveUser('user-b');
+    unownedRouter.go({ meTime: true });
+    expect(unownedRouter.historyWorkspaceId).toBeUndefined();
+    expect(unownedRouter.historyWorkspaceUserId).toBeUndefined();
+
+    // Matching user ownership is preserved cleanly across /today <-> /me/time.
+    history.replaceState(
+      { fvociWorkspaceId: 'ws-own', fvociWorkspaceUserId: 'user-b' },
+      '',
+      '/today',
+    );
+    const ownedRouter = new Router('');
+    ownedRouter.setActiveUser('user-b');
+    ownedRouter.go({ meTime: true });
+    expect(ownedRouter.historyWorkspaceId).toBe('ws-own');
+    expect(ownedRouter.historyWorkspaceUserId).toBe('user-b');
+    expect((history.state as Record<string, unknown> | null)?.fvociWorkspaceId).toBe('ws-own');
+    expect((history.state as Record<string, unknown> | null)?.fvociWorkspaceUserId).toBe('user-b');
+  });
+
+  it('preserves unflushed debounced board search edits across Back/Forward popstate within 350ms', async () => {
+    const nextPop = (): Promise<void> =>
+      new Promise((resolve) => {
+        window.addEventListener(
+          'popstate',
+          () => {
+            resolve();
+          },
+          { once: true },
+        );
+      });
+    history.replaceState(null, '', '/w/ws/boards/b1/v1');
+    const router = new Router('');
+    router.setActiveUser('user-1');
+    const stop = router.listen();
+    try {
+      router.openView('v2');
+      // Type a search query and immediately press Back BEFORE the 350ms debounce fires.
+      router.setBoardSearch('unflushed-query', 'user-1');
+      expect((history.state as Record<string, unknown> | null)?.fvociBoardSearch).toBeUndefined();
+
+      let popped = nextPop();
+      history.back();
+      await popped;
+      expect(router.route).toMatchObject({ kind: 'board', viewId: 'v1' });
+      expect(router.boardSearch).toBe('');
+
+      // Forward returns to v2 with the unflushed search restored and persisted into history.state.
+      popped = nextPop();
+      history.forward();
+      await popped;
+      expect(router.route).toMatchObject({ kind: 'board', viewId: 'v2' });
+      expect(router.boardSearch).toBe('unflushed-query');
+      expect(router.boardSearchUser).toBe('user-1');
+      expect((history.state as Record<string, unknown> | null)?.fvociBoardSearch).toBe(
+        'unflushed-query',
+      );
+
+      // Clearing search then immediately going Back and Forward also preserves the cleared state.
+      router.setBoardSearch('', 'user-1');
+      popped = nextPop();
+      history.back();
+      await popped;
+      popped = nextPop();
+      history.forward();
+      await popped;
+      expect(router.boardSearch).toBe('');
+      expect((history.state as Record<string, unknown> | null)?.fvociBoardSearch).toBeUndefined();
+    } finally {
+      stop();
+    }
   });
 });
 

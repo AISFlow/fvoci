@@ -2,7 +2,7 @@
 //! schema is made from (`Tool::input_schema`), so that what a tool says it takes and
 //! what it reads are one thing.
 
-use fvoci_model::{JsonMap, Recurrence};
+use fvoci_model::{JsonMap, Recurrence, ReviewStatusFilter, TimeEntryKind};
 use serde::{Deserialize, Deserializer};
 use utoipa::ToSchema;
 
@@ -25,7 +25,7 @@ pub(super) struct WorkspaceArguments {
 pub(super) struct FindPeopleArguments {
     /// The workspace, as `list_workspaces` names it.
     pub(super) workspace_id: String,
-    /// Text their login name or name holds, in any case; left out, the ten oldest
+    /// Text their handle or name holds, in any case; left out, the ten oldest
     /// accounts.
     #[serde(default)]
     pub(super) q: Option<String>,
@@ -307,10 +307,13 @@ pub(super) struct SaveCardArguments {
     pub(super) append_markdown: Option<String>,
     /// How the card repeats: `{"every": 1, "unit": "week", "anchor": "due"}` (`every`
     /// 1 to 365; `unit` `day`, `week`, `month` or `year`; counted from the due date,
-    /// `due`, or from the day it is completed, `done`); `null` makes it stop. When a
-    /// card that repeats is completed, the server makes the next card, due one period
-    /// on. Only on a board with a rule of done and a named due date property
-    /// (`recurrence_needs_board_rules`). Left out, a card that is changed keeps its own.
+    /// `due`, or from the day it is completed, `done`; optional `byWeekday` for `week`,
+    /// optional `until` as `YYYY-MM-DD`, optional `mode` `spawn_next` or `advance_due`);
+    /// `null` makes it stop. When a card that repeats is completed, the server either
+    /// creates the next card (`spawn_next`, default) or advances this card's due date
+    /// and reopens it (`advance_due`). Only on a board with a rule of done and a named
+    /// due date property (`recurrence_needs_board_rules`). Left out, a card that is
+    /// changed keeps its own.
     #[serde(default, deserialize_with = "given_or_null")]
     #[schema(value_type = Option<RecurrenceShape>, inline)]
     #[expect(
@@ -324,6 +327,7 @@ pub(super) struct SaveCardArguments {
 // The shape of a `Recurrence` in an input schema, which refers to no other: what
 // `save_card` reads it as is the model's.
 #[derive(ToSchema)]
+#[serde(rename_all = "camelCase")]
 #[expect(dead_code, reason = "only its schema is used")]
 struct RecurrenceShape {
     #[schema(minimum = 1, maximum = 365)]
@@ -332,6 +336,14 @@ struct RecurrenceShape {
     unit: fvoci_model::RecurrenceUnit,
     #[schema(inline)]
     anchor: fvoci_model::RecurrenceAnchor,
+    /// Weekdays (`mon`..`sun`) for weekly rules (`unit = "week"` only).
+    #[schema(inline)]
+    by_weekday: Option<Vec<fvoci_model::RecurrenceWeekday>>,
+    /// Inclusive end date (`YYYY-MM-DD`) after which the series stops.
+    until: Option<String>,
+    /// What completing a card does (`spawn_next` default, or `advance_due`).
+    #[schema(inline)]
+    mode: Option<fvoci_model::RecurrenceMode>,
 }
 
 /// A member that may be left out (`None`), `null` (`Some(None)`) or a value.
@@ -450,4 +462,166 @@ pub(super) struct PostCommentArguments {
     /// The comment in Markdown. A person is mentioned as `@[name](fvoci-user://<id>)`
     /// (`find_people` gives the identifier).
     pub(super) markdown: String,
+}
+
+/// An uploaded file whose extracted text to read.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct GetFileTextArguments {
+    /// The workspace, as `list_workspaces` names it.
+    pub(super) workspace_id: String,
+    /// The board, wiki or course the file belongs to.
+    pub(super) container_id: String,
+    /// The file's stored identifier (`fileId` from `list_files` or `get_item`, as in
+    /// `fvoci-file://<fileId>`).
+    #[serde(rename = "fileId")]
+    pub(super) file: String,
+}
+
+/// Personal time entries of a workspace to list.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct ListTimeEntriesArguments {
+    /// The workspace, as `list_workspaces` names it.
+    pub(super) workspace_id: String,
+    /// Inclusive start of the window, in milliseconds since the Unix epoch.
+    #[serde(default)]
+    pub(super) from: Option<i64>,
+    /// Inclusive end of the window, in milliseconds since the Unix epoch (`>= from`).
+    #[serde(default)]
+    pub(super) to: Option<i64>,
+    /// Only entries of this activity kind (`lecture`, `study`, `work`, `other`).
+    #[serde(default)]
+    #[schema(inline)]
+    pub(super) kind: Option<TimeEntryKind>,
+    /// Only entries linked to this board or course.
+    #[serde(default)]
+    pub(super) container_id: Option<String>,
+    /// Only entries linked to this card or unit.
+    #[serde(default)]
+    pub(super) block_id: Option<String>,
+    /// The page, from 1.
+    #[serde(default)]
+    #[schema(minimum = 1)]
+    pub(super) page: Option<u32>,
+    /// How many entries a page has, from 1 to 1000; 50 if left out.
+    #[serde(default)]
+    #[schema(minimum = 1, maximum = 1000)]
+    pub(super) per_page: Option<u32>,
+}
+
+/// A personal time entry to log or edit in a workspace.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct SaveTimeEntryArguments {
+    /// The workspace, as `list_workspaces` names it.
+    pub(super) workspace_id: String,
+    /// An existing time entry of this workspace to change; left out, a new completed entry
+    /// is created.
+    #[serde(default)]
+    pub(super) entry_id: Option<String>,
+    /// The board or course to link when creating; not sent with `entryId`.
+    #[serde(default)]
+    pub(super) container_id: Option<String>,
+    /// The non-template card or course unit to link when creating; not sent with `entryId`.
+    #[serde(default)]
+    pub(super) block_id: Option<String>,
+    /// Activity kind (`lecture`, `study`, `work`, `other`); required when creating.
+    #[serde(default)]
+    #[schema(inline)]
+    pub(super) kind: Option<TimeEntryKind>,
+    /// Start timestamp in milliseconds since the Unix epoch; required when creating.
+    #[serde(default)]
+    pub(super) started_at: Option<i64>,
+    /// End timestamp in milliseconds since the Unix epoch (`>= startedAt`); required when
+    /// creating. Setting this on a running timer stops it.
+    #[serde(default)]
+    pub(super) ended_at: Option<i64>,
+    /// Optional note, at most 1000 characters.
+    #[serde(default)]
+    pub(super) note: Option<String>,
+}
+
+/// A personal time entry to delete from a workspace.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct DeleteTimeEntryArguments {
+    /// The workspace, as `list_workspaces` names it.
+    pub(super) workspace_id: String,
+    /// The time entry to delete.
+    pub(super) entry_id: String,
+}
+
+/// Completion state filter for personal course reviews.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum ReviewStatusArgument {
+    /// Both pending and completed reviews.
+    All,
+    /// Only pending reviews not yet completed.
+    Pending,
+    /// Only completed reviews.
+    Completed,
+}
+
+impl From<ReviewStatusArgument> for ReviewStatusFilter {
+    fn from(status: ReviewStatusArgument) -> Self {
+        match status {
+            ReviewStatusArgument::All => Self::All,
+            ReviewStatusArgument::Pending => Self::Pending,
+            ReviewStatusArgument::Completed => Self::Completed,
+        }
+    }
+}
+
+/// Personal spaced-repetition reviews to list for one course, or due today across the
+/// workspace.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct ListUnitReviewsArguments {
+    /// The workspace, as `list_workspaces` names it.
+    pub(super) workspace_id: String,
+    /// The course whose reviews to list. Left out, returns the caller's pending reviews due
+    /// today or overdue across every enrolled course of the workspace.
+    #[serde(default)]
+    pub(super) course_id: Option<String>,
+    /// Only reviews of this unit of `courseId`; sent only with `courseId`.
+    #[serde(default)]
+    pub(super) unit_id: Option<String>,
+    /// Filter by completion state (`all`, `pending`, `completed`); `all` if left out. Sent
+    /// only with `courseId`.
+    #[serde(default)]
+    #[schema(inline)]
+    pub(super) status: Option<ReviewStatusArgument>,
+}
+
+/// A personal spaced-repetition review to schedule on a unit or mark completed.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct RecordUnitReviewArguments {
+    /// The workspace, as `list_workspaces` names it.
+    pub(super) workspace_id: String,
+    /// The course the unit or review belongs to.
+    pub(super) course_id: String,
+    /// An existing review to mark completed; left out when scheduling for `unitId`.
+    #[serde(default)]
+    pub(super) review_id: Option<String>,
+    /// Optional interval in days (`1..=3650`) to schedule the follow-up review atomically
+    /// when completing `reviewId`. Not sent with `unitId`.
+    #[serde(default)]
+    #[schema(minimum = 1, maximum = 3650)]
+    pub(super) schedule_next_interval_days: Option<u32>,
+    /// A live unit of `courseId` to schedule a new review for; left out when completing
+    /// `reviewId`.
+    #[serde(default)]
+    pub(super) unit_id: Option<String>,
+    /// Review interval in days (`1..=3650`) when scheduling for `unitId`. Provide this,
+    /// `scheduledDate`, or both. Not sent with `reviewId`.
+    #[serde(default)]
+    #[schema(minimum = 1, maximum = 3650)]
+    pub(super) interval_days: Option<u32>,
+    /// Target calendar date (`YYYY-MM-DD`) when scheduling for `unitId`. Provide this,
+    /// `intervalDays`, or both. Not sent with `reviewId`.
+    #[serde(default)]
+    pub(super) scheduled_date: Option<String>,
 }

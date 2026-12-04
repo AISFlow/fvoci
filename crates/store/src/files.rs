@@ -6,17 +6,44 @@
 
 use std::collections::HashSet;
 
-use fvoci_model::{Block, FileRecord};
+use fvoci_model::{Block, BlockType, ContainerKinds, FileRecord};
 
 use crate::Store;
-use crate::db::{Dialect, FromRow, Id, LockRank, OptId, Row, RowLock, Scope, SqlFragment, Time};
+use crate::container_kinds;
+use crate::db::{
+    FromRow, Id, LockRank, OptId, OptTime, Param, Row, RowLock, Scope, Sql, SqlFragment, Time,
+};
 use crate::error::StoreError;
 
-pub(crate) const FILE_COLUMNS: &str =
-    "id, container_id, name, original_name, extension, size, path, created_at, version, created_by";
+/// Display name and bounded extracted text of a file currently attached to a block
+/// (`file_refs.in_block = true`), ordered deterministically by `(created_at, id)`.
+#[derive(Clone, PartialEq, Eq)]
+pub struct BlockAttachmentText {
+    /// Original display filename (`files.original_name`).
+    pub original_name: String,
+    /// Trimmed extracted searchable text (`files.search_text`), sliced in SQL at a byte
+    /// ceiling and decoded up to the last valid UTF-8 character boundary.
+    pub search_text: String,
+    /// True when the SQL cumulative byte budget truncated this attachment or omitted
+    /// later non-empty attachments.
+    pub truncated: bool,
+}
+
+impl std::fmt::Debug for BlockAttachmentText {
+    /// Logs only byte lengths and truncation state, never raw filenames or text.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BlockAttachmentText")
+            .field("name_bytes", &self.original_name.len())
+            .field("text_bytes", &self.search_text.len())
+            .field("truncated", &self.truncated)
+            .finish()
+    }
+}
+
+pub(crate) const FILE_COLUMNS: &str = "id, container_id, name, original_name, extension, size, path, created_at, version, created_by, updated_at, search_text, search_text_extracted, search_text_truncated";
 
 /// How many columns [`FILE_COLUMNS`] names: the index of a column read after them.
-pub(crate) const FILE_COLUMN_COUNT: usize = 10;
+pub(crate) const FILE_COLUMN_COUNT: usize = 14;
 
 /// How many stored names one lookup of [`recorded_names`] binds.
 const NAME_LOOKUP_CHUNK: usize = 500;
@@ -79,6 +106,43 @@ impl Store {
         .await
     }
 
+    /// Returns the original display names and bounded extracted text (`files.search_text`)
+    /// of files currently attached to `block_id` within `container_id`
+    /// (`file_refs.in_block = true`), covering both direct body file references and live
+    /// child `attachment` blocks, ordered oldest-first by `(created_at, id)`.
+    ///
+    /// Both organization isolation (PostgreSQL `org_wall` RLS + `same_organization` +
+    /// `workspaces.org_id` check) and `container_id` / `kinds` matching are enforced so
+    /// files from another organization, another container, or a disallowed container kind
+    /// (such as a diary when `kinds` is [`ContainerKinds::SHARED`]) can never be returned.
+    ///
+    /// `max_total_bytes` bounds the cumulative `search_text` payload materialized from SQL.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError::NoOrganization`] if the handle names no organization,
+    /// [`StoreError::InvalidId`] if an identifier is malformed, and [`StoreError::Database`]
+    /// if the query fails.
+    pub async fn block_attachment_texts(
+        &self,
+        container_id: &str,
+        block_id: &str,
+        kinds: ContainerKinds,
+        max_total_bytes: usize,
+    ) -> Result<Vec<BlockAttachmentText>, StoreError> {
+        if max_total_bytes == 0 {
+            return Ok(Vec::new());
+        }
+        let budget_i64 = i64::from(i32::try_from(max_total_bytes).unwrap_or(i32::MAX));
+        self.with_conn(async |scope| {
+            let org = scope.org()?;
+            let sql =
+                build_block_attachments_sql(scope, &org, container_id, block_id, kinds, budget_i64);
+            scope.all(sql).await
+        })
+        .await
+    }
+
     /// Returns the organization of a board or wiki, which the keys of its files begin
     /// with ([`fvoci_model::FileKey`]): that of its workspace.
     ///
@@ -121,51 +185,16 @@ impl Store {
     /// [`StoreError::Database`] if the query fails.
     pub async fn organization_storage_bytes(&self) -> Result<i64, StoreError> {
         self.with_conn(async |scope| {
-            let org = scope.org()?;
-            let sql = match scope.dialect() {
-                Dialect::Postgres => scope.sql(
-                    "SELECT CAST(\
-                     COALESCE((SELECT SUM(size) FROM files), 0) + \
-                     COALESCE((SELECT SUM(size) FROM file_versions), 0) + \
-                     COALESCE((SELECT SUM(size) FROM uploads WHERE closed_at IS NULL), 0) \
-                     AS BIGINT)",
-                ),
-                Dialect::Sqlite => {
-                    let mut sql = scope.sql(
-                        "SELECT \
-                         COALESCE((SELECT SUM(f.size) FROM files AS f \
-                           JOIN containers AS c ON c.id = f.container_id \
-                           JOIN workspaces AS w ON w.id = c.workspace_id \
-                           WHERE w.org_id = ",
-                    );
-                    sql.bind(org.clone())
-                        .push_bind(
-                            "), 0) + \
-                             COALESCE((SELECT SUM(fv.size) FROM file_versions AS fv \
-                               JOIN files AS f ON f.id = fv.file_id \
-                               JOIN containers AS c ON c.id = f.container_id \
-                               JOIN workspaces AS w ON w.id = c.workspace_id \
-                               WHERE w.org_id = ",
-                            org.clone(),
-                        )
-                        .push_bind(
-                            "), 0) + \
-                             COALESCE((SELECT SUM(u.size) FROM uploads AS u \
-                               WHERE u.closed_at IS NULL AND (\
-                                 u.container_id IN (SELECT c.id FROM containers AS c \
-                                   JOIN workspaces AS w ON w.id = c.workspace_id \
-                                   WHERE w.org_id = ",
-                            org.clone(),
-                        )
-                        .push_bind(
-                            ") OR u.container_id IN (SELECT w.id FROM workspaces AS w \
-                               WHERE w.org_id = ",
-                            org,
-                        )
-                        .push("))), 0)");
-                    sql
-                }
-            };
+            // The wall keeps the sums to the handle's organization; one it does not
+            // name is refused, not answered with nothing.
+            scope.org()?;
+            let sql = scope.sql(
+                "SELECT CAST(\
+                 COALESCE((SELECT SUM(size) FROM files), 0) + \
+                 COALESCE((SELECT SUM(size) FROM file_versions), 0) + \
+                 COALESCE((SELECT SUM(size) FROM uploads WHERE closed_at IS NULL), 0) \
+                 AS BIGINT)",
+            );
             Ok(scope.first(sql).await?.unwrap_or(0))
         })
         .await
@@ -231,10 +260,6 @@ pub(crate) fn check_new_path(path: &str) -> Result<(), StoreError> {
 pub(crate) async fn other_spellings(scope: &mut Scope<'_>) -> Result<Vec<String>, StoreError> {
     let trashed_path = scope.json_element_text("f", "path");
     let trashed_files = scope.json_elements("d.files", "f");
-    let (bs_fn, bs_arg) = match scope.dialect() {
-        Dialect::Sqlite => ("instr(", ", char(92)) > 0"),
-        Dialect::Postgres => ("strpos(", ", chr(92)) > 0"),
-    };
     let rough = |p: &SqlFragment| -> SqlFragment {
         let mut rough = SqlFragment::new();
         rough.push_fragment(p).push(" <> '' AND (");
@@ -245,7 +270,10 @@ pub(crate) async fn other_spellings(scope: &mut Scope<'_>) -> Result<Vec<String>
                 .push(pattern)
                 .push(" OR ");
         }
-        rough.push(bs_fn).push_fragment(p).push(bs_arg).push(")");
+        rough
+            .push("strpos(")
+            .push_fragment(p)
+            .push(", chr(92)) > 0)");
         rough
     };
     let rough_path = rough(&SqlFragment::of(&["path"]));
@@ -286,6 +314,7 @@ pub(crate) async fn save_file_record(
         FILE_COLUMNS,
         ", unreferenced_at) VALUES (",
     ]);
+    let extracted = file.search_text_extracted || !file.search_text.is_empty();
     sql.bind(Id(&file.id))
         .push_bind(", ", Id(&file.container_id))
         .push_bind(", ", &file.stored_name)
@@ -296,6 +325,10 @@ pub(crate) async fn save_file_record(
         .push_bind(", ", Time(file.created_at))
         .push_bind(", ", file.version)
         .push_bind(", ", OptId(&file.created_by))
+        .push_bind(", ", OptTime(file.updated_at))
+        .push_bind(", ", &file.search_text)
+        .push_bind(", ", extracted)
+        .push_bind(", ", file.search_text_truncated)
         .push_bind(", ", Time(file.created_at))
         .push(")");
     scope
@@ -358,6 +391,103 @@ pub(crate) async fn files_of_container(
     scope.all(sql).await
 }
 
+/// Builds the bounded query reading active (`file_refs.in_block = true`) attachment display
+/// names and trimmed extracted text for one block within `container_id`, `kinds`, and `org`,
+/// covering both direct body file references and live child `attachment` blocks.
+fn build_block_attachments_sql(
+    scope: &Scope<'_>,
+    org: &Param,
+    container_id: &str,
+    block_id: &str,
+    kinds: ContainerKinds,
+    budget_i64: i64,
+) -> Sql {
+    let trim_expr = r"btrim(f.search_text, E' \t\r\n')";
+    let byte_len_expr = r"octet_length(btrim(f.search_text, E' \t\r\n'))";
+    let mut sql = scope
+        .sql("SELECT original_name, substring(convert_to(trimmed_text, 'UTF8') FROM 1 FOR CAST(");
+    sql.bind(budget_i64)
+        .push(" - prior_bytes AS INTEGER)), (total_bytes > ")
+        .bind(budget_i64)
+        .push([
+            ") AS truncated FROM (SELECT f.id, f.original_name, ",
+            trim_expr,
+            " AS trimmed_text, f.created_at, COALESCE(SUM(",
+            byte_len_expr,
+            ") OVER (ORDER BY f.created_at, f.id \
+             ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS prior_bytes, \
+             SUM(",
+            byte_len_expr,
+            ") OVER () AS total_bytes \
+             FROM (SELECT r.container_id, r.name, r.org_id FROM file_refs AS r \
+             JOIN blocks AS b ON b.id = r.block_id AND b.container_id = r.container_id",
+        ])
+        .push(&scope.same_organization(&[("b", "r")]))
+        .push(" JOIN containers AS c ON c.id = b.container_id")
+        .push(&scope.same_organization(&[("c", "b")]))
+        .push(" JOIN workspaces AS w ON w.id = c.workspace_id")
+        .push(&scope.same_organization(&[("w", "c")]))
+        .push_bind(" WHERE r.in_block = ", true)
+        .push_bind(" AND r.block_id = ", Id(block_id))
+        .push_bind(" AND r.container_id = ", Id(container_id))
+        .push_bind(" AND w.org_id = ", org.clone())
+        .push(" AND w.deleted_at IS NULL");
+    container_kinds::push_kinds(&mut sql, "c.kind", kinds);
+    sql.push(
+        " UNION SELECT r.container_id, r.name, r.org_id FROM blocks AS att \
+         JOIN blocks AS p ON p.id = att.parent_id AND p.container_id = att.container_id",
+    )
+    .push(&scope.same_organization(&[("p", "att")]))
+    .push(" JOIN containers AS c ON c.id = p.container_id")
+    .push(&scope.same_organization(&[("c", "p")]))
+    .push(" JOIN workspaces AS w ON w.id = c.workspace_id")
+    .push(&scope.same_organization(&[("w", "c")]))
+    .push(" JOIN file_refs AS r ON r.block_id = att.id AND r.container_id = att.container_id")
+    .push(&scope.same_organization(&[("r", "att")]))
+    .push_bind(" WHERE att.type = ", BlockType::Attachment.as_str())
+    .push_bind(" AND r.in_block = ", true)
+    .push_bind(" AND att.parent_id = ", Id(block_id))
+    .push_bind(" AND att.container_id = ", Id(container_id))
+    .push_bind(" AND w.org_id = ", org.clone())
+    .push(" AND w.deleted_at IS NULL");
+    container_kinds::push_kinds(&mut sql, "c.kind", kinds);
+    sql.push(") AS a JOIN files AS f ON f.container_id = a.container_id AND f.name = a.name")
+        .push(&scope.same_organization(&[("f", "a")]))
+        .push_bind(" WHERE f.container_id = ", Id(container_id))
+        .push([
+            " AND ",
+            byte_len_expr,
+            " > 0) AS ranked WHERE prior_bytes < ",
+        ])
+        .bind(budget_i64)
+        .push(" ORDER BY created_at, id");
+    sql
+}
+
+/// Decodes the longest valid UTF-8 prefix of `raw`, dropping any partial trailing
+/// multi-byte sequence produced by byte-level SQL slicing.
+fn utf8_prefix(raw: Vec<u8>) -> String {
+    match String::from_utf8(raw) {
+        Ok(text) => text,
+        Err(err) => {
+            let valid = err.utf8_error().valid_up_to();
+            let mut bytes = err.into_bytes();
+            bytes.truncate(valid);
+            String::from_utf8(bytes).expect("bytes before valid_up_to are valid UTF-8")
+        }
+    }
+}
+
+impl FromRow for BlockAttachmentText {
+    fn from_row(row: &Row) -> Result<Self, StoreError> {
+        Ok(Self {
+            original_name: row.text(0)?,
+            search_text: utf8_prefix(row.bytes(1)?),
+            truncated: row.bool(2)?,
+        })
+    }
+}
+
 impl FromRow for FileRecord {
     fn from_row(row: &Row) -> Result<Self, StoreError> {
         Ok(FileRecord {
@@ -371,6 +501,10 @@ impl FromRow for FileRecord {
             created_at: row.time(7)?,
             version: row.int(8)?,
             created_by: row.id(9)?,
+            updated_at: row.opt_time(10)?,
+            search_text: row.text(11)?,
+            search_text_extracted: row.bool(12)?,
+            search_text_truncated: row.bool(13)?,
         })
     }
 }

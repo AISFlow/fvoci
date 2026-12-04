@@ -3,7 +3,7 @@
  * in the settings the name of one's own, the parts of the name, which of
  * them is shown, a title and credentials, a refused part told beside its
  * field; and every place that shows a person showing "Shown name (@login)",
- * or the login name alone without one.
+ * or the handle alone without one.
  */
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
@@ -36,12 +36,12 @@ test('a display name is given where the account is made, changed in the settings
 
   await page.goto(`/invite/${token}`);
   const form = page.getByTestId('invite-register-form');
-  await form.getByLabel(/^user name$/i).fill(who.username);
   // A name that turns the text around: the server's refusal is said beside the field.
-  const displayName = form.getByLabel(/^display name$/i);
+  const displayName = form.getByLabel(/^name \(optional\)$/i);
   await displayName.fill(`Ada${String.fromCharCode(0x202e)}`);
   await form.getByLabel(/email/i).fill(who.email);
   await form.getByLabel(/^password$/i).fill(who.password);
+  await form.getByLabel(/^confirm password$/i).fill(who.password);
   await form.getByRole('button', { name: /^create account and join$/i }).click();
   await expect(form.getByTestId('problem-displayName')).toHaveText(/turn the text around/);
   await expect(displayName).toBeFocused();
@@ -82,7 +82,7 @@ test('a display name is given where the account is made, changed in the settings
     `Signed in as Countess (@${who.username})`,
   );
 
-  // Empty is none: the login name alone.
+  // Empty is none: the handle alone.
   await field.fill('');
   await save.click();
   await expect.poll(async () => (await me(api)).displayName).toBe('');
@@ -123,11 +123,37 @@ test('a display name is given where the account is made, changed in the settings
   const refused = await api.patch('/api/v1/users/me', { data: { title: 'sir' } });
   expect(refused.status()).toBe(400);
   expect((await me(api)).title).toBe('prof');
+
+  // The @mention handle, made of the address, is the reader's to change; one somebody
+  // else has, in any letter case, is told at its field and changes nothing.
+  const handle = name.getByTestId('handle-input');
+  await expect(handle).toHaveValue(who.username);
+  await expect(handle).toHaveAccessibleDescription(
+    'The unique handle others use to @mention you in comments and cards.',
+  );
+  const other = person('taken');
+  await register(base, other);
+  await handle.fill(other.username.toUpperCase());
+  await save.click();
+  await expect(name.getByTestId('problem-username')).toHaveText('That handle is already in use.');
+  await expect(handle).toHaveAttribute('aria-invalid', 'true');
+  expect((await me(api)).username).toBe(who.username);
+  const renamed = `${who.username}-ada`;
+  await handle.fill(` ${renamed} `);
+  await save.click();
+  await expect(name.getByTestId('problem-username')).toHaveCount(0);
+  await expect.poll(async () => (await me(api)).username).toBe(renamed);
+  await expect(handle).toHaveValue(renamed);
+  await expect(settings.getByTestId('signed-in-as')).toHaveText(
+    `Signed in as Augusta Ada Lovelace (@${renamed})`,
+  );
+  // The address signs in as before.
+  await (await signedIn(base, who)).dispose();
   await api.dispose();
   expect(errors).toEqual([]);
 });
 
-test('people are shown by display name and login name wherever the board names them', async ({
+test('people are shown by display name and handle wherever the board names them', async ({
   page,
   baseURL,
 }) => {

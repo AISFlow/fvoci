@@ -33,11 +33,12 @@ import exceptions from './exceptions.json' with { type: 'json' };
 import { katexFontLicense } from './katex-fonts.ts';
 import { withPackageNotices } from './package-notices.ts';
 import { readPackageLicense, statedLicense, type PackageLicense } from './packages.ts';
-import { bundledWorkerPackages } from './worker-packages.ts';
+import { bundledWorkerModules, bundledWorkerPackages } from './worker-packages.ts';
 import { pdfjsDataLicenses } from './pdfjs-data.ts';
 import { prebuiltLicenses } from './prebuilt.ts';
 import { rhwpStudioLicenses } from './rhwp-studio.ts';
 import { rhwpWasmLicenses } from './rhwp-wasm.ts';
+import { tidyWasmLicenses } from './tidy-wasm.ts';
 import { isAllowed, readAllowedLicenses } from './policy.ts';
 
 const WEB_ROOT = path.resolve(import.meta.dirname, '../..');
@@ -134,6 +135,10 @@ export function thirdPartyNotices(): Plugin {
         for (const item of rhwpWasmLicenses(bundledModules)) byName.set(item.name, item);
         // The HWP editor: built from a package of this repository, which the report does not list.
         for (const item of rhwpStudioLicenses(bundledModules)) byName.set(item.name, item);
+        // The code formatter: its worker bundles tidyrs-wasm (no npm LICENSE file) and Rust crates.
+        for (const item of tidyWasmLicenses([...bundledModules, ...bundledWorkerModules()])) {
+          byName.set(item.name, item);
+        }
         // Packages in the app's workers, which reach the bundle as text (worker-packages.ts).
         for (const item of bundledWorkerPackages()) {
           if (!byName.has(item.name)) byName.set(item.name, item);

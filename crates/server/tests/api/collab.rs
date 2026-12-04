@@ -334,7 +334,7 @@ async fn a_take_given_up_half_way_is_done_whole() {
 }
 
 /// The next event of a card's document that is `change`, passing over others.
-fn told(
+pub(crate) fn told(
     events: &mut tokio::sync::broadcast::Receiver<fvoci_server::collab::DocEvent>,
     card_id: &str,
     change: DocChange,

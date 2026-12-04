@@ -2,13 +2,15 @@
 
 use std::collections::{HashMap, HashSet};
 
-use fvoci_model::{PublicContainers, SearchHit, SearchKind, SnippetPart};
+use fvoci_model::{ContainerKind, PublicContainers, SearchHit, SearchKind, SnippetPart};
 use fvoci_store::SearchDocument;
 use tokio::time::Instant;
+use unicode_normalization::UnicodeNormalization as _;
 
 use super::backend::ClientError;
 use super::database::MAX_BOUND_CONTAINERS;
 use super::query::{Containers, MatchBy, Scope, card_number_query};
+use super::snippet::decorate_engine_snippet;
 use super::{Engine, Way, document};
 use crate::app::App;
 use crate::error::{AppError, Reason};
@@ -61,7 +63,7 @@ impl Asked {
     /// Returns which of the two is out of bounds: more than [`MAX_TEXT_CHARS`]
     /// characters, or a limit that is not from 1 to [`MAX_LIMIT`].
     pub fn new(text: &str, kind: Option<SearchKind>, limit: usize) -> Result<Self, AskedError> {
-        let text = text.trim();
+        let text: String = text.trim().nfc().collect();
         if text.chars().count() > MAX_TEXT_CHARS {
             return Err(AskedError::TextTooLong);
         }
@@ -69,7 +71,7 @@ impl Asked {
             return Err(AskedError::LimitOutOfRange);
         }
         Ok(Self {
-            text: text.to_owned(),
+            text,
             kind,
             limit,
             within: None,
@@ -153,47 +155,32 @@ impl App {
         if asked.text.is_empty() {
             return Ok(Vec::new());
         }
-        let theirs: HashSet<String> = self
+        let readable = self
             .containers_for_user_and_workspace(user_id, workspace_id, PublicContainers::OpenToRead)
-            .await?
-            .into_iter()
-            .map(|container| container.id)
-            .filter(|id| asked.within.as_ref().is_none_or(|within| within == id))
-            .collect();
-        if theirs.is_empty() {
+            .await?;
+        let mut theirs: HashSet<String> = HashSet::new();
+        let mut trip_ids: Vec<String> = Vec::new();
+        for container in readable {
+            if asked
+                .within
+                .as_ref()
+                .is_some_and(|within| within != &container.id)
+            {
+                continue;
+            }
+            if container.kind == ContainerKind::Trip {
+                trip_ids.push(container.id);
+            } else {
+                theirs.insert(container.id);
+            }
+        }
+        if theirs.is_empty() && trip_ids.is_empty() {
             return Ok(Vec::new());
         }
-        // In one order, whatever order the set has them in.
-        let mut listed: Vec<String> = theirs.iter().cloned().collect();
-        listed.sort_unstable();
-        let most_listed = match way {
-            Way::Engine(_) => MAX_LISTED_CONTAINERS,
-            Way::Database => MAX_BOUND_CONTAINERS,
-        };
-        let (containers, asked_for) = if listed.len() > most_listed {
-            (Containers::All, ASKED_FOR_ALL)
-        } else {
-            (Containers::Listed(&listed), ASKED_FOR_LISTED)
-        };
-        let mut check = Check {
-            user_id,
-            workspace_id,
-            kind: asked.kind,
-            number: asked.card_number(),
-            theirs: &theirs,
-            reads: HashMap::new(),
-            answered: HashSet::new(),
-        };
-        let pages = Pages {
-            containers,
-            size: asked.limit.saturating_mul(asked_for),
-            by: Instant::now() + search.timeout,
-        };
         let started = Instant::now();
-        let found = match way {
-            Way::Engine(engine) => self.search_engine(engine, &mut check, asked, &pages).await,
-            Way::Database => self.search_database(&mut check, asked, &pages).await,
-        };
+        let found = self
+            .execute_workspace_search(way, user_id, workspace_id, asked, &theirs, &trip_ids)
+            .await;
         let took = started.elapsed();
         let found = found.inspect_err(|error| {
             if error.reason() == Some(Reason::SearchUnavailable) {
@@ -207,6 +194,76 @@ impl App {
         // answered above without being asked of anyone, and counted nowhere.
         if found.is_empty() {
             self.metrics().search_found_nothing();
+        }
+        Ok(found)
+    }
+
+    async fn execute_workspace_search(
+        &self,
+        way: Way<'_>,
+        user_id: &str,
+        workspace_id: &str,
+        asked: &Asked,
+        theirs: &HashSet<String>,
+        trip_ids: &[String],
+    ) -> Result<Vec<SearchHit>, AppError> {
+        let mut found = Vec::new();
+        let want_blocks = asked.kind != Some(SearchKind::Trip) && !theirs.is_empty();
+        let want_trips =
+            matches!(asked.kind, None | Some(SearchKind::Trip)) && !trip_ids.is_empty();
+        if want_blocks {
+            // In one order, whatever order the set has them in.
+            let mut listed: Vec<String> = theirs.iter().cloned().collect();
+            listed.sort_unstable();
+            let most_listed = match way {
+                Way::Engine(_) => MAX_LISTED_CONTAINERS,
+                Way::Database => MAX_BOUND_CONTAINERS,
+            };
+            let (containers, asked_for) = if listed.len() > most_listed {
+                (Containers::All, ASKED_FOR_ALL)
+            } else {
+                (Containers::Listed(&listed), ASKED_FOR_LISTED)
+            };
+            let mut check = Check {
+                user_id,
+                workspace_id,
+                kind: asked.kind,
+                number: asked.card_number(),
+                theirs,
+                reads: HashMap::new(),
+                answered: HashSet::new(),
+            };
+            let pages = Pages {
+                containers,
+                size: asked.limit.saturating_mul(asked_for),
+                by: Instant::now() + self.search().timeout,
+            };
+            found = match way {
+                Way::Engine(engine) => {
+                    self.search_engine(engine, &mut check, asked, &pages)
+                        .await?
+                }
+                Way::Database => self.search_database(&mut check, asked, &pages).await?,
+            };
+        }
+        if want_trips && found.len() < asked.limit {
+            // A statement names at most `MAX_BOUND_CONTAINERS` trips: a user who reads
+            // more is searched a batch after another, in one order, until enough are found.
+            let words: Vec<String> = asked.text.split_whitespace().map(str::to_owned).collect();
+            let mut listed = trip_ids.to_vec();
+            listed.sort_unstable();
+            for batch in listed.chunks(MAX_BOUND_CONTAINERS) {
+                let remaining = asked.limit.saturating_sub(found.len());
+                if remaining == 0 {
+                    break;
+                }
+                let trip_hits = self
+                    .store()
+                    .search_trip_content(workspace_id, batch, &words, remaining)
+                    .await?;
+                found.extend(trip_hits);
+            }
+            found.truncate(asked.limit);
         }
         Ok(found)
     }
@@ -250,7 +307,7 @@ impl App {
                 let snippet = if matches!(match_by, MatchBy::CardNumber(_)) {
                     Vec::new()
                 } else if hit.digest == document::digest(&document.title, &document.text) {
-                    hit.snippet
+                    decorate_engine_snippet(&document, hit.snippet, &asked.text)
                 } else {
                     Vec::new()
                 };

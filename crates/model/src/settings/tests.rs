@@ -46,6 +46,8 @@ fn each_kind_of_notification_is_switched_off_and_on_by_its_own_setting() {
         let refused = UserSettingsPatch::from_members(&members(json!({name: "off"})));
         assert!(refused.is_err(), "{name} takes true or false alone");
     }
+    assert!(!patched(json!({"notifyDue": false})).notifies(NotificationKind::DueToday));
+    assert!(patched(json!({"notifyDue": true})).notifies(NotificationKind::DueToday));
 }
 
 #[test]

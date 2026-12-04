@@ -1,14 +1,13 @@
-//! The test harness: a fresh database per test, on SQLite or PostgreSQL.
-
-use std::path::PathBuf;
+//! The test harness: a fresh database per test, a copy of the schema as its
+//! administrator migrated it, used by a role that owns none of its tables
+//! ([`TestDatabase`]).
 
 use fvoci_model::{Block, Container, ContainerVisibility, DuplicateAs, User, Workspace, new_id};
-use fvoci_store::testing::TestDatabase;
 use fvoci_store::testing::millis_sql;
-use fvoci_store::{DbType, Purged, Store, StoreError};
+use fvoci_store::testing::{TableOwner, TestDatabase};
+use fvoci_store::{Purged, Store, StoreError};
+use sqlx::Connection as _;
 use sqlx::postgres::PgConnection;
-use sqlx::sqlite::SqliteConnectOptions;
-use sqlx::{ConnectOptions as _, Connection as _};
 
 /// A store on a database that belongs to one test, reaching the rows of the one
 /// organization the test works in.
@@ -29,16 +28,10 @@ impl std::ops::Deref for TestStore {
     }
 }
 
-/// Which database the tests run against.
-pub(crate) fn db_type() -> DbType {
-    fvoci_store::testing::db_type_of_the_tests()
-}
-
 /// Connects a store to a fresh database.
 pub(crate) async fn setup() -> TestStore {
-    let directory = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("store-tests");
-    let database = TestDatabase::create(&directory).await;
-    let store = Store::connect(database.db_type(), database.database_connection())
+    let database = TestDatabase::create().await;
+    let store = Store::connect(database.database_connection())
         .await
         .expect("a store connects to a fresh database");
     let (org_id, workspace_id) = organization(&store, "").await;
@@ -64,36 +57,20 @@ pub(crate) async fn organization(store: &Store, name: &str) -> (String, String) 
     (org_id, workspace.id)
 }
 
-/// Creates a fresh database without connecting a store to it, for tests of what
-/// [`Store::connect`] makes of a database that is not empty.
+/// Creates a database without a table, whose tables the superuser is to make
+/// ([`TestDatabase::owner_database_connection`]), without connecting a store to it: for
+/// the tests of what [`Store::connect`] makes of a database that is not this server's.
 pub(crate) async fn empty_database() -> TestDatabase {
-    let directory = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("store-tests");
-    TestDatabase::create(&directory).await
-}
-
-/// What reaches a test database through a connection of the test's own: the path of the
-/// SQLite file, or the PostgreSQL URL with the test's schema.
-pub(crate) fn raw_connection(database: &TestDatabase) -> String {
-    match database.sqlite_path() {
-        Some(path) => path.display().to_string(),
-        None => database.database_connection().to_owned(),
-    }
+    TestDatabase::create_owned_apart(TableOwner::Superuser).await
 }
 
 /// A PostgreSQL connection of the test's own to its database, past the store and past
 /// the wall between organizations: it reaches the rows of all, and a row it stores
 /// without saying whose it is goes to the oldest organization, the one of the test.
 pub(crate) async fn connect_past_the_store(database_connection: &str) -> PgConnection {
-    let (url, schema) = database_connection
-        .rsplit_once("search_path=")
-        .expect("the test database connection names its schema");
-    let mut conn = PgConnection::connect(url.trim_end_matches(['?', '&']))
+    let mut conn = PgConnection::connect(database_connection)
         .await
         .expect("the test PostgreSQL server accepts connections");
-    sqlx::raw_sql(sqlx::AssertSqlSafe(format!("SET search_path TO {schema}")))
-        .execute(&mut conn)
-        .await
-        .expect("the schema is selected");
     // A database that is not migrated yet has no organizations, and no wall.
     let has_organizations: bool =
         sqlx::query_scalar("SELECT to_regclass('organizations') IS NOT NULL")
@@ -235,37 +212,23 @@ pub(crate) async fn delete_user_row(test: &TestStore, user_id: &str) {
 /// Runs statements on a connection of its own, past the store.
 pub(crate) async fn execute_raw(database_connection: &str, sql: &str) {
     let sql = sqlx::AssertSqlSafe(sql.to_owned());
-    match db_type() {
-        DbType::Sqlite => {
-            let options = SqliteConnectOptions::new()
-                .filename(database_connection)
-                .create_if_missing(true);
-            let mut conn = options
-                .connect()
-                .await
-                .expect("the test database file opens");
-            sqlx::raw_sql(sql)
-                .execute(&mut conn)
-                .await
-                .expect("the statement runs");
-            conn.close().await.expect("the connection closes");
-        }
-        DbType::Postgres => {
-            let mut conn = connect_past_the_store(database_connection).await;
-            sqlx::raw_sql(sql)
-                .execute(&mut conn)
-                .await
-                .expect("the statement runs");
-            conn.close().await.expect("the connection closes");
-        }
-    }
+    let mut conn = connect_past_the_store(database_connection).await;
+    sqlx::raw_sql(sql)
+        .execute(&mut conn)
+        .await
+        .expect("the statement runs");
+    conn.close().await.expect("the connection closes");
 }
 
 impl TestStore {
-    /// What reaches this test's database again: the path of the SQLite file, or the
-    /// PostgreSQL URL with the test's schema.
+    /// The URL of this test's database, as the role of the tests connects to it.
     pub(crate) fn database_connection(&self) -> String {
-        raw_connection(&self.database)
+        self.database.database_connection().to_owned()
+    }
+
+    /// The URL of this test's database, as the owner of its tables connects to it.
+    pub(crate) fn owner_database_connection(&self) -> String {
+        self.database.owner_database_connection().to_owned()
     }
 
     /// Closes the store and removes its database.
@@ -442,28 +405,10 @@ pub(crate) async fn try_execute_raw(
     sql: &str,
 ) -> Result<u64, sqlx::Error> {
     let sql = sqlx::AssertSqlSafe(sql.to_owned());
-    match db_type() {
-        DbType::Sqlite => {
-            // Foreign keys are enforced per connection on SQLite: this one asks for
-            // them, as the store's connections do.
-            let options = SqliteConnectOptions::new()
-                .filename(database_connection)
-                .foreign_keys(true);
-            let mut conn = options
-                .connect()
-                .await
-                .expect("the test database file opens");
-            let result = sqlx::raw_sql(sql).execute(&mut conn).await;
-            conn.close().await.expect("the connection closes");
-            result.map(|done| done.rows_affected())
-        }
-        DbType::Postgres => {
-            let mut conn = connect_past_the_store(database_connection).await;
-            let result = sqlx::raw_sql(sql).execute(&mut conn).await;
-            conn.close().await.expect("the connection closes");
-            result.map(|done| done.rows_affected())
-        }
-    }
+    let mut conn = connect_past_the_store(database_connection).await;
+    let result = sqlx::raw_sql(sql).execute(&mut conn).await;
+    conn.close().await.expect("the connection closes");
+    result.map(|done| done.rows_affected())
 }
 
 /// The organization's provider of sign-ins (one, whoever sets it), the one it moved

@@ -7,8 +7,8 @@
 //! read under the wiki's lock ([`PageTree`]).
 
 use fvoci_model::{
-    Block, BlockError, BlockType, NewPage, PAGE_ICON_FIELD, PAGE_ORDER_FIELD, PageLimits, PageMove,
-    PageNode, PageTree, Place, new_id, sort_pages,
+    Block, BlockError, BlockType, Body, NewPage, PAGE_ICON_FIELD, PAGE_ORDER_FIELD, PageLimits,
+    PageMove, PageNode, PageTree, Place, new_id, sort_pages,
 };
 use serde_json::Value;
 
@@ -76,6 +76,24 @@ impl Store {
         limits: PageLimits,
         user_id: &str,
     ) -> Result<Written, StoreError> {
+        self.create_page_with_body(wiki_id, new, None, limits, user_id)
+            .await
+    }
+
+    /// Makes a page of the wiki as `new` says, with an optional initial validated [`Body`],
+    /// atomically in one transaction.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Store::create_page`].
+    pub async fn create_page_with_body(
+        &self,
+        wiki_id: &str,
+        new: &NewPage,
+        body: Option<Body>,
+        limits: PageLimits,
+        user_id: &str,
+    ) -> Result<Written, StoreError> {
         self.transaction(async |scope| {
             let Some(kind) = containers::lock_container_of_kind(scope, wiki_id).await? else {
                 return Err(StoreError::not_found(format_args!("board ID={wiki_id}")));
@@ -85,6 +103,7 @@ impl Store {
                 container_id: wiki_id.to_owned(),
                 block_type: BlockType::Page,
                 title: new.title.clone(),
+                body: body.clone(),
                 ..Block::default()
             };
             page.parent_id.clone_from(&new.parent_id);

@@ -7,10 +7,11 @@
 //! epoch; the callers pass the current time and the limits.
 
 use fvoci_model::{LoginOrigin, Session};
+use sqlx::types::Uuid;
 
 use crate::Store;
 use crate::api_tokens;
-use crate::db::{FromRow, Id, LockRank, OptId, Param, Row, RowLock, Scope, Sql, Time};
+use crate::db::{Id, LockRank, OptId, Param, PgTime, RowLock, Scope, Sql, Time, checked_select};
 use crate::error::StoreError;
 use crate::oidc::{Identity, StoredProvider};
 
@@ -185,21 +186,21 @@ impl Store {
         idle_since: i64,
     ) -> Result<Session, StoreError> {
         self.with_conn(async |scope| {
-            let mut sql = scope.sql([
-                "SELECT ",
-                STORED_COLUMNS,
-                ", ",
-                CONFIRMED_COLUMN,
-                " FROM sessions WHERE token_hash = ",
-            ]);
-            sql.bind(token_digest)
-                .push_bind(" AND expires_at > ", Time(now))
-                .push_bind(" AND last_used_at > ", Time(idle_since))
-                .push(
-                    " AND EXISTS (SELECT 1 FROM users WHERE users.id = sessions.user_id \
-                     AND users.deleted_at IS NULL)",
-                );
-            scope.first(sql).await?.ok_or(StoreError::NoRows)
+            let read = checked_select!(
+                SessionRow,
+                "SELECT id, user_id, created_at, last_used_at, expires_at, user_agent, \
+                 login_provider_id, login_org_id, login_issuer, login_subject, login_revision, \
+                 password_confirmed_at, (SELECT users.processing_suspended_at FROM users \
+                 WHERE users.id = sessions.user_id) AS processing_suspended_at \
+                 FROM sessions WHERE token_hash = $1 AND expires_at > $2 AND last_used_at > $3 \
+                 AND EXISTS (SELECT 1 FROM users WHERE users.id = sessions.user_id \
+                 AND users.deleted_at IS NULL)",
+                token_digest,
+                Time(now).checked()?,
+                Time(idle_since).checked()?,
+            );
+            let session = scope.checked_first(read).await?;
+            session.map(Session::from).ok_or(StoreError::NoRows)
         })
         .await
     }
@@ -213,14 +214,18 @@ impl Store {
     /// Returns [`StoreError::Database`] if the query fails.
     pub async fn count_live_sessions(&self, now: i64, idle_since: i64) -> Result<i64, StoreError> {
         self.with_conn(async |scope| {
-            let mut sql = scope.sql("SELECT COUNT(*) FROM sessions WHERE expires_at > ");
-            sql.bind(Time(now))
-                .push_bind(" AND last_used_at > ", Time(idle_since))
-                .push(
-                    " AND EXISTS (SELECT 1 FROM users WHERE users.id = sessions.user_id \
-                     AND users.deleted_at IS NULL)",
-                );
-            Ok(scope.first(sql).await?.unwrap_or(0))
+            let read = checked_select!(
+                LiveSessions,
+                "SELECT COUNT(*) AS \"live!\" FROM sessions WHERE expires_at > $1 \
+                 AND last_used_at > $2 AND EXISTS (SELECT 1 FROM users \
+                 WHERE users.id = sessions.user_id AND users.deleted_at IS NULL)",
+                Time(now).checked()?,
+                Time(idle_since).checked()?,
+            );
+            Ok(scope
+                .checked_first(read)
+                .await?
+                .map_or(0, |count| count.live))
         })
         .await
     }
@@ -237,7 +242,8 @@ impl Store {
             let mut sql = scope.sql("UPDATE sessions SET last_used_at = ");
             sql.bind(Time(now))
                 .push_bind(" WHERE id = ", Id(session_id))
-                .push_bind(" AND last_used_at < ", Time(now));
+                .push_bind(" AND last_used_at < ", Time(now))
+                .moving_only(crate::revisions::Counter::Use);
             scope.execute(sql).await?;
             Ok(())
         })
@@ -272,10 +278,16 @@ impl Store {
     /// # Errors
     ///
     /// Returns [`StoreError::Database`] if the statement fails.
-    pub async fn delete_session(&self, session_id: &str) -> Result<SessionsEnded, StoreError> {
+    pub async fn delete_session(
+        &self,
+        session_id: &str,
+        user_id: &str,
+    ) -> Result<SessionsEnded, StoreError> {
         self.with_write_conn(async |scope| {
             let mut sql = scope.sql("DELETE FROM sessions WHERE id = ");
-            sql.bind(Id(session_id));
+            sql.bind(Id(session_id))
+                .push_bind(" AND user_id = ", Id(user_id))
+                .of_account(user_id);
             scope.execute(sql).await?;
             Ok(SessionsEnded::new(EndedSessionScope::Session(
                 session_id.to_owned(),
@@ -326,41 +338,58 @@ pub struct ConfirmedPassword<'a> {
     pub seen_password_hash: &'a str,
 }
 
-impl FromRow for Session {
-    fn from_row(row: &Row) -> Result<Self, StoreError> {
-        Ok(Session {
-            id: row.id(0)?,
-            user_id: row.id(1)?,
-            created_at: row.time(2)?,
-            last_used_at: row.time(3)?,
-            expires_at: row.time(4)?,
-            user_agent: row.text(5)?,
-            login: login_origin(row)?,
-            password_confirmed_at: row.opt_time(11)?,
-        })
+/// A session as its checked reads find it: its row, and when its account's processing
+/// was suspended.
+struct SessionRow {
+    id: Uuid,
+    user_id: Uuid,
+    created_at: PgTime,
+    last_used_at: PgTime,
+    expires_at: PgTime,
+    user_agent: String,
+    login_provider_id: Option<Uuid>,
+    login_org_id: Option<Uuid>,
+    login_issuer: Option<String>,
+    login_subject: Option<String>,
+    login_revision: Option<i64>,
+    password_confirmed_at: Option<PgTime>,
+    processing_suspended_at: Option<PgTime>,
+}
+
+impl From<SessionRow> for Session {
+    /// The session of `row`, whose origin is the provider, its organization and its
+    /// issuer, or none of them (the schema holds them so), with the subject where the
+    /// session knows it.
+    fn from(row: SessionRow) -> Self {
+        Session {
+            id: row.id.to_string(),
+            user_id: row.user_id.to_string(),
+            created_at: row.created_at.0,
+            last_used_at: row.last_used_at.0,
+            expires_at: row.expires_at.0,
+            user_agent: row.user_agent,
+            login: row.login_provider_id.map(|provider_id| LoginOrigin {
+                provider_id: provider_id.to_string(),
+                org_id: row.login_org_id.map_or_default(|org_id| org_id.to_string()),
+                issuer: row.login_issuer.unwrap_or_default(),
+                subject: row.login_subject,
+                revision: row.login_revision,
+            }),
+            password_confirmed_at: row.password_confirmed_at.map(|PgTime(millis)| millis),
+            processing_suspended_at: row.processing_suspended_at.map(|PgTime(millis)| millis),
+        }
     }
 }
 
-/// The origin of a session row: the provider, its organization and its issuer, or
-/// none of them (the schema holds them so); the subject where the session knows it.
-fn login_origin(row: &Row) -> Result<Option<LoginOrigin>, StoreError> {
-    let provider_id = row.id(6)?;
-    if provider_id.is_empty() {
-        return Ok(None);
-    }
-    Ok(Some(LoginOrigin {
-        provider_id,
-        org_id: row.id(7)?,
-        issuer: row.text(8)?,
-        subject: row.opt_text(9)?,
-        revision: row.opt_int(10)?,
-    }))
+/// How many sessions are live, as [`Store::count_live_sessions`] counts them.
+struct LiveSessions {
+    live: i64,
 }
 
 /// Starts the deletion of a user's sessions; the caller may narrow it further.
 fn delete_sessions_where_user(scope: &Scope<'_>, user_id: &str) -> Sql {
     let mut sql = scope.sql("DELETE FROM sessions WHERE user_id = ");
-    sql.bind(Id(user_id));
+    sql.bind(Id(user_id)).of_account(user_id);
     sql
 }
 
@@ -373,6 +402,19 @@ pub(crate) async fn delete_sessions_of_user(
     let sql = delete_sessions_where_user(scope, user_id);
     scope.execute(sql).await?;
     api_tokens::revoke_of_user(scope, user_id).await?;
+    Ok(SessionsEnded::new(EndedSessionScope::User(
+        user_id.to_owned(),
+    )))
+}
+
+/// Ends every interactive session of a user whose processing was suspended while keeping
+/// personal API tokens intact so API/MCP callers receive `403 processing_suspended`.
+pub(crate) async fn end_sessions_for_suspension(
+    scope: &mut Scope<'_>,
+    user_id: &str,
+) -> Result<SessionsEnded, StoreError> {
+    let sql = delete_sessions_where_user(scope, user_id);
+    scope.execute(sql).await?;
     Ok(SessionsEnded::new(EndedSessionScope::User(
         user_id.to_owned(),
     )))
@@ -456,6 +498,9 @@ pub(crate) enum SignedInto {
     InUse,
     /// Waiting to be deleted: the session opens the way back and nothing else.
     Waiting,
+    /// Processing-suspended: the session opens personal-data inspection and self-deletion
+    /// without mutating memberships or discarding pending signups.
+    Suspended,
 }
 
 /// What a sign-in that holds an account was proved by.
@@ -471,8 +516,7 @@ enum Proof {
 /// to be deleted) whose password hash is still `seen_password_hash`, till the end of
 /// the transaction, and says which of the two it is; `None` for anybody else, and for
 /// an account whose password is locked: the password was what proved it. A reset of
-/// the password waits for this, or this for it, and so does the link that locks it. On
-/// SQLite a transaction that writes holds the whole database.
+/// the password waits for this, or this for it, and so does the link that locks it.
 pub(crate) async fn hold_unchanged_account(
     scope: &mut Scope<'_>,
     user_id: &str,
@@ -498,8 +542,8 @@ async fn hold_account_proved_by(
     proof: Proof,
 ) -> Result<Option<SignedInto>, StoreError> {
     let mut sql = scope.sql([
-        "SELECT password_hash, deleted_at, password_locked_at FROM users \
-         WHERE (deleted_at IS NULL OR (",
+        "SELECT password_hash, deleted_at, password_locked_at, processing_suspended_at \
+         FROM users WHERE (deleted_at IS NULL OR (",
         crate::users::WAITS,
         ")) AND id = ",
     ]);
@@ -513,10 +557,12 @@ async fn hold_account_proved_by(
     {
         return Ok(None);
     }
-    Ok(Some(if row.opt_time(1)?.is_none() {
-        SignedInto::InUse
-    } else {
+    Ok(Some(if row.opt_time(1)?.is_some() {
         SignedInto::Waiting
+    } else if row.opt_time(3)?.is_some() {
+        SignedInto::Suspended
+    } else {
+        SignedInto::InUse
     }))
 }
 
@@ -525,15 +571,16 @@ pub(crate) async fn session_by_digest(
     scope: &mut Scope<'_>,
     token_digest: &str,
 ) -> Result<Option<Session>, StoreError> {
-    let mut sql = scope.sql([
-        "SELECT ",
-        STORED_COLUMNS,
-        ", ",
-        CONFIRMED_COLUMN,
-        " FROM sessions WHERE token_hash = ",
-    ]);
-    sql.bind(token_digest);
-    scope.first(sql).await
+    let read = checked_select!(
+        SessionRow,
+        "SELECT id, user_id, created_at, last_used_at, expires_at, user_agent, \
+         login_provider_id, login_org_id, login_issuer, login_subject, login_revision, \
+         password_confirmed_at, (SELECT users.processing_suspended_at FROM users \
+         WHERE users.id = sessions.user_id) AS processing_suspended_at \
+         FROM sessions WHERE token_hash = $1",
+        token_digest,
+    );
+    Ok(scope.checked_first(read).await?.map(Session::from))
 }
 
 /// Stores a session under the digest of its token, as one that has confirmed nothing:
@@ -582,7 +629,8 @@ pub(crate) async fn insert_session(
             ", ",
             Param::OptInt(session.login.as_ref().and_then(|login| login.revision)),
         )
-        .push(")");
+        .push(")")
+        .of_account(&session.user_id);
     scope.execute(sql).await?;
     Ok(())
 }

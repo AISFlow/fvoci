@@ -2,7 +2,7 @@
 //! (`ContainerPermissions`), atomic multi-card operations, sidebar mutations, and
 //! cross-workspace container copy payloads.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -48,7 +48,7 @@ pub struct CardDuePoint {
     /// Exact epoch milliseconds when the date property holds a timestamp rather than a
     /// calendar day.
     pub due_millis: Option<i64>,
-    /// Canonical string key identifying this specific due point for `card_due_notices`.
+    /// Canonical string key identifying this specific due point.
     pub due_key: String,
 }
 
@@ -108,6 +108,23 @@ pub fn extract_card_due_point(
         due_millis: Some(millis),
         due_key: format!("t:{millis}"),
     })
+}
+
+/// The first day of a card's due range of dates (`from`, where `to` is the day
+/// [`extract_card_due_point`] indexes), by the board's effective due-date property;
+/// `None` for a due value of one date or of a time.
+#[must_use]
+pub fn extract_card_due_first_date(
+    values: &JsonMap,
+    due_property_id: Option<&str>,
+) -> Option<String> {
+    let obj = values.get(due_property_id?)?.as_object()?;
+    check_date_value(obj).ok()?;
+    obj.get("to")?.as_str()?;
+    obj.get("from")?
+        .as_str()
+        .filter(|day| is_calendar_date(day))
+        .map(str::to_owned)
 }
 
 /// Language used when generating localized default property labels on a blank board.
@@ -235,6 +252,15 @@ pub struct CardMovesRequest {
     /// them at the start, omitted or `null` leaves every card where it is.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub after_card_id: Option<String>,
+    /// The `updatedAt` of moved cards as the client read them, by identifier: where the
+    /// move gives them the value of `groupPropertyId`, it is refused with 409 and changes
+    /// nothing if one of them has changed since, as `patchCard`'s `readAt` refuses the
+    /// change of one. Send it for cards that a move into the board's done column
+    /// completes and that advance their own due date (`recurrence.mode`
+    /// `advance_due`). A card left out is moved as it is; one named here must be one of
+    /// `cardIds`.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub read_at: BTreeMap<String, i64>,
 }
 
 /// Response returned by `POST /w/{ws}/boards/{boardId}/views/{viewId}/card-moves`.
@@ -275,12 +301,29 @@ pub struct CardBatchPatch {
     /// Identifiers of properties whose value the cards are to lose. A property named
     /// here and in `updatedProperties` loses its value.
     pub deleted_properties: Vec<String>,
+    /// The `updatedAt` of cards of the batch as the client read them, by identifier:
+    /// if one of them has changed since, the batch is refused with 409 and changes
+    /// nothing, as `patchCard`'s `readAt` refuses the change of one. Send it with a
+    /// completion of cards that advance their own due date (`recurrence.mode`
+    /// `advance_due`), so that of two clients that complete the same occurrence the
+    /// second is refused rather than advancing a card a second step. A card left out
+    /// is changed as it is; one named here must be one of `cardIds`.
+    pub read_at: BTreeMap<String, i64>,
 }
 
 impl CardBatchPatch {
-    /// The patch each card of the batch gets.
+    /// The patch the card `card_id` of the batch gets: the values of the batch, and the
+    /// `readAt` named for it.
     #[must_use]
-    pub fn card_patch(&self) -> CardPatch {
+    pub fn card_patch(&self, card_id: &str) -> CardPatch {
+        CardPatch {
+            read_at: self.read_at.get(card_id).copied(),
+            ..self.values()
+        }
+    }
+
+    /// The values of the batch, as a patch of a card.
+    fn values(&self) -> CardPatch {
         CardPatch {
             updated_properties: self.updated_properties.clone(),
             deleted_properties: self.deleted_properties.clone(),
@@ -294,10 +337,11 @@ impl CardBatchPatch {
     ///
     /// # Errors
     ///
-    /// Returns every member that is refused: no card at all, a card named twice, and
-    /// each value of `updatedProperties` that has not the shape of one
-    /// ([`CardPatch::check_request`]). Text that is no identifier names no card of the
-    /// board, as one nobody has does not: that is for whoever looks for the cards.
+    /// Returns every member that is refused: no card at all, a card named twice, a
+    /// `readAt` of a card the batch does not name, and each value of
+    /// `updatedProperties` that has not the shape of one ([`CardPatch::check_request`]).
+    /// Text that is no identifier names no card of the board, as one nobody has does
+    /// not: that is for whoever looks for the cards.
     pub fn check_request(&self) -> Result<(), Refusals> {
         let mut refused = Refusals::new();
         if self.card_ids.is_empty() {
@@ -317,7 +361,18 @@ impl CardBatchPatch {
                 );
             }
         }
-        if let Err(values) = self.card_patch().check_request() {
+        if self
+            .read_at
+            .keys()
+            .any(|card_id| !seen.contains(card_id.as_str()))
+        {
+            refused.refuse(
+                "readAt",
+                RefusalReason::Invalid,
+                "names a card the batch does not patch",
+            );
+        }
+        if let Err(values) = self.values().check_request() {
             refused.extend(values);
         }
         refused.into_result()

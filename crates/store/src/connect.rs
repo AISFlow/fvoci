@@ -1,118 +1,45 @@
-//! Turning the server's `database_kind` and `database_connection` settings into
-//! connection options.
+//! Turning the server's `database_connection` setting into connection options, and the
+//! versions of PostgreSQL the store runs on.
 //!
-//! `database_connection` is the path of an SQLite file (or `:memory:`), with
-//! `?busy_timeout_ms=...` if need be, or a `postgres://` URL. Parameters this server does
-//! not understand are an error rather than silently dropped, so a setting that has no
+//! `database_connection` is a `postgres://` URL. Parameters this server does not
+//! understand are an error rather than silently dropped, so a setting that has no
 //! effect is noticed at startup.
 
 use std::str::FromStr;
 use std::time::Duration;
 
 use sqlx::postgres::{PgConnectOptions, PgSslMode};
-use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqliteSynchronous};
 
 use crate::error::StoreError;
 
-/// The kind of database a store connects to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum DbType {
-    /// SQLite, the `sqlite` setting.
-    Sqlite,
-    /// PostgreSQL, the `postgres` setting.
-    Postgres,
-}
+/// The oldest PostgreSQL the store runs on, as `server_version_num` gives it: 17.0. The
+/// schema is written for 18 and runs unchanged on 17, 18 and 19, which the tests cover;
+/// a later major is not refused.
+pub(crate) const OLDEST_SERVER_VERSION_NUM: i64 = 170_000;
 
-impl DbType {
-    /// Returns the name used in the `database_kind` setting.
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Sqlite => "sqlite",
-            Self::Postgres => "postgres",
-        }
+/// Refuses a PostgreSQL older than [`OLDEST_SERVER_VERSION_NUM`], whose `server_version`
+/// is `version` and `server_version_num` is `version_num`.
+///
+/// # Errors
+///
+/// Returns [`StoreError::Config`], which names the versions the store runs on.
+pub(crate) fn refuse_old_server(version_num: i64, version: &str) -> Result<(), StoreError> {
+    if version_num >= OLDEST_SERVER_VERSION_NUM {
+        return Ok(());
     }
+    Err(StoreError::Config(format!(
+        "the database server runs PostgreSQL {version} (server_version_num {version_num}); \
+         fvoci runs on PostgreSQL 17 or later: 17, 18 (the version it is built for) and 19"
+    )))
 }
 
-impl FromStr for DbType {
-    type Err = StoreError;
-
-    fn from_str(name: &str) -> Result<Self, Self::Err> {
-        match name {
-            "sqlite" => Ok(Self::Sqlite),
-            "postgres" => Ok(Self::Postgres),
-            other => Err(StoreError::Config(format!(
-                "unknown database_kind {other:?}; use \"sqlite\" or \"postgres\""
-            ))),
-        }
-    }
-}
-
-/// Connection settings for SQLite derived from a `database_connection`.
-#[derive(Debug, Clone)]
-pub(crate) struct SqliteSettings {
-    pub(crate) options: SqliteConnectOptions,
-    /// The database lives in memory and disappears with its last connection.
-    pub(crate) in_memory: bool,
-    /// How long a statement waits for another writer before it fails.
-    pub(crate) busy_timeout: Duration,
-}
-
-/// The parameter of an SQLite `database_connection` that sets how long a statement
-/// waits for another writer, in milliseconds.
-const BUSY_TIMEOUT: &str = "busy_timeout_ms";
-
-/// Parses an SQLite `database_connection`: `<path>[?busy_timeout_ms=<milliseconds>]`.
-/// The path `:memory:` is a database in memory, of this store alone.
-pub(crate) fn sqlite_settings(connection: &str) -> Result<SqliteSettings, StoreError> {
-    let (path, query) = connection.split_once('?').unwrap_or((connection, ""));
-    if path.is_empty() {
-        return Err(StoreError::Config(
-            "database_connection names no database file".to_owned(),
-        ));
-    }
-
-    let in_memory = path == ":memory:";
-    let mut busy_timeout = Duration::from_secs(5);
-    for (key, value) in query_pairs(query) {
-        if key != BUSY_TIMEOUT {
-            return Err(unsupported_parameter(key));
-        }
-        let millis: u64 = value.parse().map_err(|_| not_a_number(key, value))?;
-        busy_timeout = Duration::from_millis(millis);
-    }
-
-    let mut options = if in_memory {
-        // A fresh, uniquely named in-memory database with a shared cache, so that every
-        // connection of this store sees the same data.
-        SqliteConnectOptions::from_str("sqlite::memory:")?
-    } else {
-        // A file is kept with a write-ahead log. With the rollback journal a commit
-        // holds the whole file, and waits for every read under way before it does: a
-        // read begun meanwhile waits in turn, up to the busy timeout, and then fails.
-        // With the log who reads and who writes do not wait for each other; writers
-        // still take turns. The mode is the file's from then on, whoever opens it, and
-        // a file kept the other way is changed when it is first opened here. The log
-        // (`-wal`) and its index (`-shm`) are beside the file while it is open.
-        //
-        // Every commit is on the disk before it is answered (`FULL`), as on PostgreSQL:
-        // `NORMAL` would lose the last commits to a machine that goes down, after the
-        // client was told they were kept and files, mails and the search were sent on
-        // their word. It costs one sync of the log a commit, less than the journal took.
-        SqliteConnectOptions::new()
-            .filename(path)
-            .create_if_missing(true)
-            .journal_mode(SqliteJournalMode::Wal)
-            .synchronous(SqliteSynchronous::Full)
-    };
-    // SQLite enforces foreign keys only where a connection asks for it. The schema
-    // relies on them: said here, and not left to the driver's default.
-    options = options.foreign_keys(true).busy_timeout(busy_timeout);
-    Ok(SqliteSettings {
-        options,
-        in_memory,
-        busy_timeout,
-    })
-}
+/// How many prepared statements a connection keeps, the least recently used given up
+/// first: more than sqlx's 100, which the store's few hundred distinct statements of a
+/// mixed load (each list of binds its own) push out of the cache, to be parsed and
+/// planned again the next time they run. A kept statement holds its parse tree and plan
+/// in the connection's server process, some kilobytes, so the 20 connections of the
+/// pool keep ten thousand at most.
+pub(crate) const STATEMENT_CACHE_CAPACITY: usize = 512;
 
 /// Connection settings for PostgreSQL derived from a `database_connection`.
 #[derive(Debug, Clone)]
@@ -133,9 +60,11 @@ pub(crate) fn postgres_settings(connection: &str) -> Result<PostgresSettings, St
         ));
     }
     let (base, query) = connection.split_once('?').unwrap_or((connection, ""));
-    let mut options = PgConnectOptions::from_str(base).map_err(|error| {
-        StoreError::Config(format!("database_connection is not a valid URL: {error}"))
-    })?;
+    let mut options = PgConnectOptions::from_str(base)
+        .map_err(|error| {
+            StoreError::Config(format!("database_connection is not a valid URL: {error}"))
+        })?
+        .statement_cache_capacity(STATEMENT_CACHE_CAPACITY);
 
     let mut connect_timeout = None;
     for (key, value) in query_pairs(query) {
@@ -200,62 +129,17 @@ mod tests {
     }
 
     #[test]
-    fn db_type_names() {
-        assert_eq!("sqlite".parse::<DbType>().expect("known"), DbType::Sqlite);
-        assert_eq!(
-            "postgres".parse::<DbType>().expect("known"),
-            DbType::Postgres
-        );
-        assert_eq!(DbType::Sqlite.as_str(), "sqlite");
-        assert_eq!(DbType::Postgres.as_str(), "postgres");
-        for unknown in ["mysql", "sqlite3", "Postgres"] {
+    fn a_server_older_than_17_is_refused_and_17_to_19_and_later_are_not() {
+        for (version_num, version) in [(160_004, "16.4"), (150_000, "15.0"), (0, "")] {
+            let message = config_error(refuse_old_server(version_num, version));
             assert!(
-                config_error(unknown.parse::<DbType>()).contains("unknown database_kind"),
-                "{unknown}"
+                message.contains(&format!("PostgreSQL {version} ")),
+                "{message}"
             );
+            assert!(message.contains("17 or later"), "{message}");
         }
-    }
-
-    #[test]
-    fn sqlite_connections() {
-        let plain = sqlite_settings("./data/fvoci.db").expect("a plain path");
-        assert!(!plain.in_memory, "a path is a file database");
-        assert_eq!(
-            plain.options.get_filename().to_str(),
-            Some("./data/fvoci.db")
-        );
-        assert_eq!(plain.busy_timeout, Duration::from_secs(5), "the default");
-
-        let with_timeout = sqlite_settings("./fvoci.db?busy_timeout_ms=1500").expect("a timeout");
-        assert_eq!(
-            with_timeout.options.get_filename().to_str(),
-            Some("./fvoci.db")
-        );
-        assert_eq!(with_timeout.busy_timeout, Duration::from_millis(1500));
-
-        let memory = sqlite_settings(":memory:?busy_timeout_ms=5000").expect("in memory");
-        assert!(memory.in_memory, ":memory: is an in-memory database");
-    }
-
-    #[test]
-    fn sqlite_connections_refuse_what_they_do_not_understand() {
-        assert!(config_error(sqlite_settings("")).contains("no database file"));
-        assert!(config_error(sqlite_settings("a.db?_loc=UTC")).contains("\"_loc\""));
-        assert!(
-            config_error(sqlite_settings("a.db?busy_timeout_ms=soon")).contains("not a number")
-        );
-        for other in [
-            "_busy_timeout=5000",
-            "mode=memory",
-            "cache=shared",
-            "_journal=WAL",
-        ] {
-            let (key, _) = other.split_once('=').expect("a pair");
-            assert!(
-                config_error(sqlite_settings(&format!("a.db?{other}")))
-                    .contains(&format!("{key:?} is not supported")),
-                "{other}"
-            );
+        for version_num in [170_000, 170_005, 180_001, 190_000, 200_000] {
+            refuse_old_server(version_num, "x").expect("a supported or later major");
         }
     }
 
@@ -272,6 +156,19 @@ mod tests {
 
         postgres_settings("postgresql://u@h/db?search_path=s&application_name=a")
             .expect("search_path and application_name are supported");
+    }
+
+    /// sqlx has no getter for it; its options say it in their `Debug`.
+    #[test]
+    fn a_connection_keeps_more_statements_than_sqlx_by_default() {
+        let settings = postgres_settings("postgres://u@h/db").expect("a URL");
+        let options = format!("{:?}", settings.options);
+        assert!(
+            options.contains(&format!(
+                "statement_cache_capacity: {STATEMENT_CACHE_CAPACITY}"
+            )),
+            "{options}"
+        );
     }
 
     #[test]

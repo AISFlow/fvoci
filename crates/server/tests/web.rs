@@ -357,12 +357,13 @@ async fn router_sets_nosniff_clickjacking_headers_and_conditional_hsts_without_d
     ] {
         let data_dir = fixture.dir.join(new_id());
         std::fs::create_dir_all(&data_dir).expect("data dir");
-        let db_path = data_dir.join("test.db");
+        let database = fvoci_store::testing::TestDatabase::create().await;
         let mut cfg = fvoci_server::config::Configuration::default();
         server_url.clone_into(&mut cfg.server_url);
         cfg.web_app_path = fixture.dir.display().to_string();
-        cfg.database_kind = "sqlite".to_owned();
-        cfg.database_connection = db_path.display().to_string();
+        database
+            .database_connection()
+            .clone_into(&mut cfg.database_connection);
         cfg.file_storage_path = data_dir.join("files").display().to_string();
         cfg.skip_template_init = true;
         if expect_hsts {
@@ -418,5 +419,6 @@ async fn router_sets_nosniff_clickjacking_headers_and_conditional_hsts_without_d
             }
         }
         server.shutdown().await;
+        database.remove().await;
     }
 }

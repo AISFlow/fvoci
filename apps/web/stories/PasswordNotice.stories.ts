@@ -22,6 +22,9 @@ type Story = StoryObj<typeof meta>;
 async function setPassword(canvas: HTMLElement): Promise<void> {
   const field = await storyElement(canvas, '[data-testid="password-notice-field"]');
   await userEvent.type(field, 'a long password');
+  // Sent only once the confirmation matches.
+  const confirm = await storyElement(canvas, `[id="${field.id}-confirm"]`);
+  await userEvent.type(confirm, 'a long password');
   await userEvent.keyboard('{Enter}');
 }
 
@@ -33,13 +36,25 @@ export const Asking: Story = {
   },
 };
 
-/** Set: how to sign in from now on. */
+/** Set, by an account made through the provider: to sign in by it, an address of its own first. */
 export const Set: Story = {
   play: async ({ canvasElement, args }) => {
     await setPassword(canvasElement);
     const done = await storyElement(canvasElement, '[data-testid="password-notice-done"]');
-    await expect(done).toHaveTextContent(m.password_notice_done({ username: 'example-reader' }));
+    await expect(done).toHaveTextContent(m.password_notice_done_no_email());
     await expect(args.onSet).toHaveBeenCalledWith('a long password');
+  },
+};
+
+/** Set, by an account that has an address of its own: it signs in there with the password. */
+export const SetWithAddress: Story = {
+  args: { email: 'example-reader@example.test' },
+  play: async ({ canvasElement }) => {
+    await setPassword(canvasElement);
+    const done = await storyElement(canvasElement, '[data-testid="password-notice-done"]');
+    await expect(done).toHaveTextContent(
+      m.password_notice_done({ email: 'example-reader@example.test' }),
+    );
   },
 };
 

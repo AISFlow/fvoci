@@ -23,6 +23,7 @@ const WEB = path.resolve(import.meta.dirname, '../..');
 /** Where a colour may be written out, and why. */
 const ALLOWED: Record<string, string> = {
   'src/styles/app.css': 'the tokens are defined here',
+  'src/styles/print.css': 'paper, ink and border tokens for @media print',
   'src/lib/logic/display.ts':
     'theme-color needs a plain colour before and without the style sheet; checked against the tokens below',
   'index.html': 'the script that runs before the style sheet; checked against the tokens below',

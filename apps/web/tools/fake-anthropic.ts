@@ -17,8 +17,18 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 /** The key the live server is given as its operator's. */
 export const FAKE_ANTHROPIC_KEY = 'sk-ant-live-fake-operator-key-0123456789';
 
-/** The pieces of every answer, in order. */
+/** The pieces of every non-quiz answer, in order. */
 export const FAKE_ANSWER = ['- [ ] 배포 ', '준비'] as const;
+
+/** The pieces of every self-check quiz answer, in order. */
+export const FAKE_QUIZ_ANSWER = [
+  '<details>\n<summary>Q1. 핵심 소유권 규칙은 무엇인가요?</summary>\n\n',
+  '각 값은 하나의 소유자만 가집니다.\n\n</details>\n\n' +
+    '<details>\n<summary>Q2. 불변 참조와 가변 참조는 동시에 쓸 수 있나요?</summary>\n\n' +
+    '아니요, 같은 스코프에서 동시에 사용할 수 없습니다.\n\n</details>\n\n' +
+    '<details>\n<summary>Q3. 스코프를 벗어나면 값은 어떻게 되나요?</summary>\n\n' +
+    '소유자가 스코프를 벗어나면 자동으로 해제됩니다.\n\n</details>',
+] as const;
 
 /** How long the fake waits between two events of an answer, in milliseconds. */
 const PAUSE = 50;
@@ -81,7 +91,12 @@ function answerJson(response: ServerResponse, status: number, value: unknown): v
 const event = (name: string, data: unknown): string =>
   `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`;
 
-async function stream(response: ServerResponse, model: string, gate?: StreamGate): Promise<void> {
+async function stream(
+  response: ServerResponse,
+  model: string,
+  pieces: readonly string[],
+  gate?: StreamGate,
+): Promise<void> {
   response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
   const events = [
     event('message_start', {
@@ -100,7 +115,7 @@ async function stream(response: ServerResponse, model: string, gate?: StreamGate
       index: 0,
       content_block: { type: 'text', text: '' },
     }),
-    ...FAKE_ANSWER.map((text) =>
+    ...pieces.map((text) =>
       event('content_block_delta', {
         type: 'content_block_delta',
         index: 0,
@@ -159,12 +174,16 @@ export async function startFakeAnthropic(): Promise<{ url: string; close: () => 
       } else if (request.method === 'GET' && path.startsWith('/v1/models/')) {
         answerJson(response, 200, { type: 'model', id: path.slice('/v1/models/'.length) });
       } else if (request.method === 'POST' && path === '/v1/messages') {
-        const asked = body as { model?: unknown } | null;
+        const asked = body as { model?: unknown; system?: unknown } | null;
+        const pieces =
+          typeof asked?.system === 'string' && asked.system.includes('self-check quiz')
+            ? FAKE_QUIZ_ANSWER
+            : FAKE_ANSWER;
         const gate = armedGate;
         armedGate = undefined;
         activeGate = gate;
         try {
-          await stream(response, typeof asked?.model === 'string' ? asked.model : '', gate);
+          await stream(response, typeof asked?.model === 'string' ? asked.model : '', pieces, gate);
         } finally {
           if (activeGate === gate) activeGate = undefined;
         }

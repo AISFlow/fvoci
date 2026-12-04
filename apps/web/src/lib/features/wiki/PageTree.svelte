@@ -13,6 +13,7 @@
 
   import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
   import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
+  import FileUpIcon from '@lucide/svelte/icons/file-up';
   import PlusIcon from '@lucide/svelte/icons/plus';
 
   import IconButton from '$lib/components/icon-button/IconButton.svelte';
@@ -40,6 +41,8 @@
     onOpenPage: (pageId: string) => void;
     /** Makes a page or unit as the draft says, and shows it. */
     onCreate: (draft: PageDraft) => void;
+    /** Opens the document import dialog (optionally beneath `parentId`; wikis only). */
+    onImportDocument?: ((parentId?: string) => void) | undefined;
     /** Asks to rename a chapter (courses only). */
     onRename?: ((page: P) => void) | undefined;
     /** Asks to delete a node; omitted where deletion is unavailable. */
@@ -73,6 +76,7 @@
     pageHref,
     onOpenPage,
     onCreate,
+    onImportDocument,
     onRename,
     onDelete,
     onMove,
@@ -243,6 +247,7 @@
         open.set([id]);
       },
       onCreate,
+      onImportUnder: onImportDocument,
       onRename,
       onMoveBy: (id, step) => {
         moveBy(id, step);
@@ -270,6 +275,19 @@
       {#if headerActions}
         {@render headerActions()}
       {:else}
+        {#if onImportDocument}
+          <IconButton
+            label={m.wiki_import_document()}
+            data-testid="import-document-page"
+            disabled={busy}
+            class="text-muted-foreground"
+            onclick={() => {
+              onImportDocument('');
+            }}
+          >
+            <FileUpIcon />
+          </IconButton>
+        {/if}
         <IconButton
           label={m.wiki_new_page()}
           data-testid="new-page"
@@ -289,7 +307,7 @@
       role="tree"
       aria-labelledby="{uid}-title"
       class={[
-        'min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-3',
+        'min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-[calc(0.75rem+var(--safe-bottom)+var(--keyboard))]',
         drag.dragged && 'select-none',
       ]}
       {onkeydown}

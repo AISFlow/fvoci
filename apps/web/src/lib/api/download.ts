@@ -10,19 +10,20 @@ import { BackendError, type DownloadedFile, type DownloadOptions } from '../stat
 
 import { errorOf, type ApiPath, type Http } from './http.ts';
 
-/** The file name of a `Content-Disposition`, or undefined. */
+/** The NFC-normalized file name of a `Content-Disposition`, or undefined. */
 export function dispositionName(header: string | null): string | undefined {
   if (!header) return undefined;
   const encoded = /filename\*\s*=\s*UTF-8''([^;]+)/i.exec(header)?.[1];
   if (encoded) {
     try {
-      return decodeURIComponent(encoded.trim());
+      return decodeURIComponent(encoded.trim()).normalize('NFC');
     } catch {
       // Not percent-encoded after all: the plain name, if there is one.
     }
   }
   const plain = /filename\s*=\s*("([^"]*)"|[^;]+)/i.exec(header);
-  return (plain?.[2] ?? plain?.[1])?.trim() || undefined;
+  const name = (plain?.[2] ?? plain?.[1])?.trim();
+  return name ? name.normalize('NFC') : undefined;
 }
 
 export async function downloadWithProgress(
@@ -40,7 +41,9 @@ export async function downloadWithProgress(
     if (signal?.aborted) throw error;
     throw new BackendError(0, { detail: `GET ${path}: no answer` });
   }
-  const name = dispositionName(response.headers.get('Content-Disposition')) ?? fallbackName;
+  const name = (
+    dispositionName(response.headers.get('Content-Disposition')) ?? fallbackName
+  ).normalize('NFC');
   if (!response.ok) throw await errorOf(response);
   const total = Number(response.headers.get('Content-Length') ?? 0) || 0;
   const body = response.body;

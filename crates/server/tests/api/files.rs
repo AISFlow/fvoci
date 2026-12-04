@@ -8,6 +8,8 @@ use serde_json::{Value, json};
 use crate::common::TEST_WS;
 use crate::common::{Client, Setup, TEST_WORKSPACE_ID, TestServer};
 
+mod serving;
+
 /// Uploads `data` under `filename` to a board of the test workspace as the given client.
 pub(crate) async fn upload(
     client: &Client,
@@ -1242,5 +1244,617 @@ async fn a_range_on_an_empty_file_is_ignored() {
         response.check_ok();
         assert!(response.body.is_empty(), "{range}: the empty file");
     }
+    ts.teardown().await;
+}
+
+/// Authorized file downloads expose a strong hashed `ETag` and real `Last-Modified`,
+/// answer matching `If-None-Match` / `If-Modified-Since` with `304 Not Modified`,
+/// and evaluate `If-Range` according to RFC 9110 §13.1.5.
+#[tokio::test]
+async fn download_revalidates_with_etag_and_if_range() {
+    let ts = Setup::native().start().await.init_basic().await;
+    let (board, file_id) = board_with_attachment(&ts).await;
+    let url = format!("{TEST_WS}/containers/{}/files/{file_id}", board.id);
+
+    let first = ts.client.get(&url).await;
+    first.check_ok();
+    assert_eq!(first.body, b"hello world, a file\n");
+    assert_eq!(first.header("cache-control"), "private, no-cache");
+    let etag = first.header("etag");
+    let last_modified = first.header("last-modified");
+    assert!(
+        etag.starts_with('"') && etag.ends_with('"'),
+        "strong quoted ETag: {etag}"
+    );
+    assert_eq!(etag.len(), 66, "quoted SHA-256 hex digest: {etag}");
+    assert!(
+        !etag.contains(&board.id),
+        "ETag never leaks raw storage path: {etag}"
+    );
+    assert!(!last_modified.is_empty(), "Last-Modified set");
+
+    // Exact ETag, multi-ETag list, weak ETag, and matching Last-Modified all return 304.
+    for (header, value) in [
+        ("If-None-Match", etag.as_str()),
+        ("If-None-Match", &format!("\"other\", {etag}")),
+        ("If-None-Match", &format!("W/{etag}")),
+        ("If-Modified-Since", last_modified.as_str()),
+    ] {
+        let req = ts.client.request(Method::GET, &url).header(header, value);
+        let res = Client::send(req).await;
+        res.check_status(StatusCode::NOT_MODIFIED);
+        assert!(res.body.is_empty(), "{header}={value} returns empty body");
+        assert_eq!(res.header("etag"), etag);
+        assert_eq!(res.header("cache-control"), "private, no-cache");
+    }
+
+    // Per RFC 9110 §13.1.3, non-matching If-None-Match overrides If-Modified-Since.
+    let mismatch = Client::send(
+        ts.client
+            .request(Method::GET, &url)
+            .header("If-None-Match", "\"0000\"")
+            .header("If-Modified-Since", &last_modified),
+    )
+    .await;
+    mismatch.check_ok();
+    assert_eq!(mismatch.body, b"hello world, a file\n");
+
+    // If-Range: strong ETag and matching HTTP-date honor Range; mismatch or weak ETag returns 200 full.
+    for (if_range, expected_status, expected_body) in [
+        (etag.as_str(), StatusCode::PARTIAL_CONTENT, &b"hello"[..]),
+        (
+            last_modified.as_str(),
+            StatusCode::PARTIAL_CONTENT,
+            &b"hello"[..],
+        ),
+        ("\"stale\"", StatusCode::OK, &b"hello world, a file\n"[..]),
+        (
+            &format!("W/{etag}"),
+            StatusCode::OK,
+            &b"hello world, a file\n"[..],
+        ),
+        (
+            "Sat, 01 Jan 2000 00:00:00 GMT",
+            StatusCode::OK,
+            &b"hello world, a file\n"[..],
+        ),
+    ] {
+        let res = Client::send(
+            ts.client
+                .request(Method::GET, &url)
+                .header("Range", "bytes=0-4")
+                .header("If-Range", if_range),
+        )
+        .await;
+        res.check_status(expected_status);
+        assert_eq!(res.body, expected_body, "If-Range={if_range}");
+    }
+    ts.teardown().await;
+}
+
+/// Revoking board access invalidates conditional downloads immediately: presenting a
+/// previously valid `If-None-Match` or `If-Modified-Since` MUST return 403/404, NEVER 304.
+#[tokio::test]
+async fn download_revoked_access_never_returns_304_with_cached_etag() {
+    let ts = Setup::native().start().await.init_basic().await;
+    let (board, file_id) = board_with_attachment(&ts).await;
+    let url = format!("{TEST_WS}/containers/{}/files/{file_id}", board.id);
+
+    let initial = ts.client2.get(&url).await;
+    initial.check_ok();
+    let etag = initial.header("etag");
+    let last_modified = initial.header("last-modified");
+
+    // Revoke client2's access by turning the board private.
+    ts.client
+        .patch(
+            &format!("{TEST_WS}/containers/{}", board.id),
+            &json!({"visibility": "private"}),
+        )
+        .await
+        .check_ok();
+
+    for (header, value) in [
+        ("If-None-Match", etag.as_str()),
+        ("If-None-Match", "*"),
+        ("If-Modified-Since", last_modified.as_str()),
+    ] {
+        let res = Client::send(ts.client2.request(Method::GET, &url).header(header, value)).await;
+        assert!(
+            res.status == StatusCode::FORBIDDEN || res.status == StatusCode::NOT_FOUND,
+            "revoked user with {header}={value} got {} instead of 403/404",
+            res.status
+        );
+    }
+    ts.teardown().await;
+}
+
+/// Adding a new file version assigns a new `ETag`, so a client revalidating with the
+/// old version's `If-None-Match` receives `200 OK` and the new bytes.
+#[tokio::test]
+async fn download_new_file_version_changes_etag_and_serves_new_bytes() {
+    let ts = Setup::native().start().await.init_basic().await;
+    let board = ts
+        .create_board(TEST_WORKSPACE_ID, ContainerVisibility::Open)
+        .await;
+    let file_id = uploaded_id(&upload(&ts.client, &board.id, "doc.txt", b"v1 content").await);
+    let url = format!("{TEST_WS}/containers/{}/files/{file_id}", board.id);
+
+    let v1 = ts.client.get(&url).await;
+    v1.check_ok();
+    assert_eq!(v1.body, b"v1 content");
+    let etag_v1 = v1.header("etag");
+
+    let candidate =
+        uploaded_id(&upload(&ts.client, &board.id, "doc.txt", b"v2 updated bytes").await);
+    ts.client
+        .post(
+            &format!("{TEST_WS}/containers/{}/files/{file_id}/versions", board.id),
+            &json!({"baseVersion": 1, "fileId": candidate}),
+        )
+        .await
+        .check_created();
+
+    let v2 = Client::send(
+        ts.client
+            .request(Method::GET, &url)
+            .header("If-None-Match", &etag_v1),
+    )
+    .await;
+    v2.check_ok();
+    assert_eq!(v2.body, b"v2 updated bytes");
+    let etag_v2 = v2.header("etag");
+    assert_ne!(etag_v2, etag_v1, "new version must change ETag");
+
+    let v2_cached = Client::send(
+        ts.client
+            .request(Method::GET, &url)
+            .header("If-None-Match", &etag_v2),
+    )
+    .await;
+    v2_cached.check_status(StatusCode::NOT_MODIFIED);
+    assert_eq!(v2_cached.body, b"");
+
+    // Historical version 1 keeps its original ETag and also revalidates cleanly.
+    let hist = Client::send(
+        ts.client
+            .request(
+                Method::GET,
+                &format!(
+                    "{TEST_WS}/containers/{}/files/{file_id}/versions/1",
+                    board.id
+                ),
+            )
+            .header("If-None-Match", &etag_v1),
+    )
+    .await;
+    hist.check_status(StatusCode::NOT_MODIFIED);
+    ts.teardown().await;
+}
+
+/// Uploading a new file version (in a later second) updates `Last-Modified` so that
+/// `If-Modified-Since: <v1>` returns `200 OK` with v2 bytes and `Range` + `If-Range: <v1>`
+/// returns `200 OK` with the full v2 payload (never `206` with stale assumptions).
+/// Restoring an older version also advances `Last-Modified`.
+#[tokio::test]
+async fn download_new_file_version_updates_last_modified_and_if_range() {
+    let ts = Setup::native().start().await.init_basic().await;
+    let board = ts
+        .create_board(TEST_WORKSPACE_ID, ContainerVisibility::Open)
+        .await;
+    let file_id = uploaded_id(&upload(&ts.client, &board.id, "doc.txt", b"v1 content").await);
+    let url = format!("{TEST_WS}/containers/{}/files/{file_id}", board.id);
+
+    let v1 = ts.client.get(&url).await;
+    v1.check_ok();
+    assert_eq!(v1.body, b"v1 content");
+    let lm_v1 = v1.header("last-modified");
+    assert!(!lm_v1.is_empty(), "v1 has Last-Modified");
+
+    // Advance past HTTP-date 1-second granularity before recording v2.
+    tokio::time::sleep(std::time::Duration::from_millis(1_100)).await;
+
+    let candidate = uploaded_id(
+        &upload(
+            &ts.client,
+            &board.id,
+            "doc.txt",
+            b"v2 updated bytes payload",
+        )
+        .await,
+    );
+    ts.client
+        .post(
+            &format!("{TEST_WS}/containers/{}/files/{file_id}/versions", board.id),
+            &json!({"baseVersion": 1, "fileId": candidate}),
+        )
+        .await
+        .check_created();
+
+    let v2 = ts.client.get(&url).await;
+    v2.check_ok();
+    assert_eq!(v2.body, b"v2 updated bytes payload");
+    let lm_v2 = v2.header("last-modified");
+    assert_ne!(
+        lm_v2, lm_v1,
+        "uploading v2 in a later second must update Last-Modified"
+    );
+
+    let ims_v1 = Client::send(
+        ts.client
+            .request(Method::GET, &url)
+            .header("If-Modified-Since", &lm_v1),
+    )
+    .await;
+    ims_v1.check_ok();
+    assert_eq!(
+        ims_v1.body, b"v2 updated bytes payload",
+        "If-Modified-Since: <v1> must serve 200 OK with v2 bytes"
+    );
+
+    let if_range_v1 = Client::send(
+        ts.client
+            .request(Method::GET, &url)
+            .header("Range", "bytes=0-3")
+            .header("If-Range", &lm_v1),
+    )
+    .await;
+    if_range_v1.check_ok();
+    assert_eq!(
+        if_range_v1.body, b"v2 updated bytes payload",
+        "Range + stale If-Range: <v1> must return full 200 OK v2 bytes, never 206"
+    );
+
+    let if_range_v2 = Client::send(
+        ts.client
+            .request(Method::GET, &url)
+            .header("Range", "bytes=0-3")
+            .header("If-Range", &lm_v2),
+    )
+    .await;
+    if_range_v2.check_status(StatusCode::PARTIAL_CONTENT);
+    assert_eq!(if_range_v2.body, b"v2 u");
+
+    let ims_v2 = Client::send(
+        ts.client
+            .request(Method::GET, &url)
+            .header("If-Modified-Since", &lm_v2),
+    )
+    .await;
+    ims_v2.check_status(StatusCode::NOT_MODIFIED);
+
+    // Restoring v1 in a later second also advances Last-Modified.
+    tokio::time::sleep(std::time::Duration::from_millis(1_100)).await;
+    ts.client
+        .post(
+            &format!(
+                "{TEST_WS}/containers/{}/files/{file_id}/versions/1/restore",
+                board.id
+            ),
+            &json!({"baseVersion": 2}),
+        )
+        .await
+        .check_ok();
+    let v3 = Client::send(
+        ts.client
+            .request(Method::GET, &url)
+            .header("If-Modified-Since", &lm_v2),
+    )
+    .await;
+    v3.check_ok();
+    assert_eq!(v3.body, b"v1 content");
+    assert_ne!(
+        v3.header("last-modified"),
+        lm_v2,
+        "restoring v1 in a later second must advance Last-Modified"
+    );
+    ts.teardown().await;
+}
+
+/// macOS NFD Korean filenames normalize to NFC on single upload (including 100-syllable
+/// Korean names >255 NFD code points) and on attachment block creation.
+#[tokio::test]
+async fn macos_nfd_korean_uploads_normalize_to_nfc() {
+    let ts = Setup::local_mode().start().await.init_basic().await;
+    let board = ts
+        .create_board(TEST_WORKSPACE_ID, ContainerVisibility::Open)
+        .await;
+    let decomposed = "\u{1112}\u{116C}\u{110B}\u{1174}\u{1105}\u{1169}\u{11A8}.hwp";
+    let composed = "회의록.hwp";
+    let long_decomposed = format!("{}.hwp", "\u{1100}\u{1161}\u{11A8}".repeat(100));
+    let long_composed = format!("{}.hwp", "각".repeat(100));
+
+    let file_id = uploaded_id(&upload(&ts.client, &board.id, decomposed, b"hwp bytes").await);
+    let long_id = uploaded_id(&upload(&ts.client, &board.id, &long_decomposed, b"long").await);
+
+    let info = ts
+        .client
+        .get(&format!(
+            "{TEST_WS}/containers/{}/files/{file_id}/info",
+            board.id
+        ))
+        .await
+        .ok_json::<Value>();
+    assert_eq!(info["name"], json!(composed), "stored original_name is NFC");
+    let long_info = ts
+        .client
+        .get(&format!(
+            "{TEST_WS}/containers/{}/files/{long_id}/info",
+            board.id
+        ))
+        .await
+        .ok_json::<Value>();
+    assert_eq!(
+        long_info["name"],
+        json!(long_composed),
+        "100-char NFD passes and stores NFC"
+    );
+
+    let card: fvoci_model::Card = ts
+        .client
+        .post(
+            &format!("{TEST_WS}/boards/{}/cards", board.id),
+            &json!({"title": "NFC card"}),
+        )
+        .await
+        .created_json();
+    let att_default: Block = ts
+        .client
+        .post(
+            &format!(
+                "{TEST_WS}/boards/{}/cards/{}/attachments",
+                board.id, card.id
+            ),
+            &json!({"fileId": file_id}),
+        )
+        .await
+        .created_json();
+    assert_eq!(
+        att_default.title, composed,
+        "default attachment title is NFC"
+    );
+    let att_explicit: Block = ts
+        .client
+        .post(
+            &format!(
+                "{TEST_WS}/boards/{}/cards/{}/attachments",
+                board.id, card.id
+            ),
+            &json!({"fileId": file_id, "title": "\u{110E}\u{1169}\u{110B}\u{1161}\u{11AB}.hwp"}),
+        )
+        .await
+        .created_json();
+    assert_eq!(
+        att_explicit.title, "초안.hwp",
+        "explicit NFD attachment title normalizes to NFC"
+    );
+    ts.teardown().await;
+}
+
+async fn save_raw_file_record(
+    ts: &TestServer,
+    board_id: &str,
+    stored_name: &str,
+    path: String,
+    size: i64,
+    name: &str,
+    extension: &str,
+) {
+    ts.app
+        .store()
+        .save_file_record(&fvoci_model::FileRecord {
+            id: new_id(),
+            container_id: board_id.to_owned(),
+            stored_name: stored_name.to_owned(),
+            path,
+            size,
+            name: name.to_owned(),
+            extension: extension.to_owned(),
+            created_at: 1_700_000_000_000,
+            updated_at: None,
+            version: 1,
+            created_by: ts.client.me().await.id,
+            search_text: String::new(),
+            search_text_extracted: true,
+            search_text_truncated: false,
+        })
+        .await
+        .expect("save raw file record");
+}
+
+/// Legacy raw NFD records planted directly in the DB still serve NFC `Content-Disposition`
+/// headers across `getFile`, `getFileVersion`, and `getSharedFile`, as well as NFC names
+/// in `getFileRecord` and `ListedFile`.
+#[tokio::test]
+async fn legacy_nfd_db_record_downloads_and_metadata_normalize_to_nfc() {
+    let ts = Setup::local_mode().start().await.init_basic().await;
+    let board = ts
+        .create_board(TEST_WORKSPACE_ID, ContainerVisibility::Open)
+        .await;
+    let decomposed = "\u{1112}\u{116C}\u{110B}\u{1174}\u{1105}\u{1169}\u{11A8}.hwp";
+    let composed = "회의록.hwp";
+    let legacy_secret = fvoci_server::auth::secret::new_secret();
+    let legacy_id = format!("{legacy_secret}.hwp");
+    let legacy_path = key_of(&ts, &board.id, &legacy_secret).await;
+    ts.app
+        .files()
+        .write(&legacy_path, &mut &b"legacy nfd"[..])
+        .await
+        .expect("write legacy object");
+    save_raw_file_record(
+        &ts,
+        &board.id,
+        &legacy_id,
+        legacy_path,
+        10,
+        decomposed,
+        ".hwp",
+    )
+    .await;
+
+    let expected_disp = format!(
+        "attachment;filename=\"{legacy_id}\"; filename*=UTF-8''%ED%9A%8C%EC%9D%98%EB%A1%9D.hwp"
+    );
+    let read_token = ts.share(&board.id).await;
+    let file_url = format!("{TEST_WS}/containers/{}/files/{legacy_id}", board.id);
+    for (label, response) in [
+        ("getFile", ts.client.get(&file_url).await),
+        (
+            "getFileVersion",
+            ts.client.get(&format!("{file_url}/versions/1")).await,
+        ),
+        (
+            "getSharedFile",
+            ts.anonymous()
+                .get(&format!(
+                    "/shared/{}/files/{legacy_id}?readToken={read_token}",
+                    board.id
+                ))
+                .await,
+        ),
+    ] {
+        response.check_ok();
+        assert_eq!(
+            response.header("content-disposition"),
+            expected_disp,
+            "{label} NFC header"
+        );
+    }
+
+    let legacy_info = ts
+        .client
+        .get(&format!("{file_url}/info"))
+        .await
+        .ok_json::<Value>();
+    assert_eq!(
+        legacy_info["name"],
+        json!(composed),
+        "getFileRecord normalizes legacy NFD"
+    );
+    let listed = ts
+        .client
+        .get(&format!("{TEST_WS}/containers/{}/files", board.id))
+        .await
+        .ok_json::<Vec<Value>>();
+    let legacy_listed = listed
+        .iter()
+        .find(|entry| entry["fileId"] == json!(legacy_id))
+        .expect("legacy file listed");
+    assert_eq!(
+        legacy_listed["name"],
+        json!(composed),
+        "ListedFile normalizes legacy NFD"
+    );
+    ts.teardown().await;
+}
+
+fn local_file_op_count(metrics_body: &str, op: &str) -> f64 {
+    crate::metrics::sample(
+        metrics_body,
+        "fvoci_files_operation_duration_seconds_count",
+        &[("backend", "local"), ("operation", op)],
+    )
+    .unwrap_or_default()
+}
+
+/// Serving files and versions never issues a storage `HEAD` call: `200` and `206` perform
+/// a single `GET`, while `304`, `412`, `416`, and invalid-path `404` perform `0 HEAD / 0 GET`.
+#[tokio::test]
+async fn downloads_and_conditional_revalidation_avoid_storage_head_calls() {
+    let ts = Setup::native()
+        .metrics_at("127.0.0.1:0")
+        .start()
+        .await
+        .init_basic()
+        .await;
+    let (board, file_id) = board_with_attachment(&ts).await;
+    let url = format!("{TEST_WS}/containers/{}/files/{file_id}", board.id);
+    let ver_url = format!("{url}/versions/1");
+
+    // 200 OK -> 0 HEAD, 1 GET; 206 Partial Content -> 0 HEAD, +1 GET.
+    let first = ts.client.get(&url).await;
+    first.check_ok();
+    let etag = first.header("etag");
+    let lm = first.header("last-modified");
+    let m1 = crate::metrics::scrape(&ts).await;
+    assert_eq!(local_file_op_count(&m1, "head"), 0.0, "200 0 HEAD: {m1}");
+    assert_eq!(local_file_op_count(&m1, "get"), 1.0, "200 1 GET: {m1}");
+
+    let partial = Client::send(
+        ts.client
+            .request(Method::GET, &url)
+            .header("Range", "bytes=0-4"),
+    )
+    .await;
+    partial.check_status(StatusCode::PARTIAL_CONTENT);
+    assert_eq!(partial.body, b"hello", "range payload matches");
+
+    let gets_before_zero = local_file_op_count(&crate::metrics::scrape(&ts).await, "get");
+    assert_eq!(gets_before_zero, 2.0, "200 + 206 = 2 GETs");
+
+    // 304 (ETag, IMS, version), 412, 416, and invalid DB path -> 0 HEAD, 0 additional GET.
+    let checks = [
+        (
+            &url,
+            "If-None-Match",
+            etag.as_str(),
+            StatusCode::NOT_MODIFIED,
+        ),
+        (
+            &url,
+            "If-Modified-Since",
+            lm.as_str(),
+            StatusCode::NOT_MODIFIED,
+        ),
+        (
+            &ver_url,
+            "If-None-Match",
+            etag.as_str(),
+            StatusCode::NOT_MODIFIED,
+        ),
+        (
+            &url,
+            "If-Unmodified-Since",
+            "Sat, 01 Jan 2000 00:00:00 GMT",
+            StatusCode::PRECONDITION_FAILED,
+        ),
+        (
+            &url,
+            "Range",
+            "bytes=999-1000",
+            StatusCode::RANGE_NOT_SATISFIABLE,
+        ),
+    ];
+    for (target, header, value, expected) in checks {
+        Client::send(ts.client.request(Method::GET, target).header(header, value))
+            .await
+            .check_status(expected);
+    }
+
+    let bad_secret = fvoci_server::auth::secret::new_secret();
+    let bad_id = format!("{bad_secret}.txt");
+    let bad_path = key_of(&ts, &board.id, &bad_secret).await;
+    save_raw_file_record(&ts, &board.id, &bad_id, bad_path, -1, "bad.txt", ".txt").await;
+    ts.client
+        .get(&format!("{TEST_WS}/containers/{}/files/{bad_id}", board.id))
+        .await
+        .check_error(StatusCode::NOT_FOUND, "file not found");
+
+    let after_zero = crate::metrics::scrape(&ts).await;
+    assert_eq!(local_file_op_count(&after_zero, "head"), 0.0, "0 HEAD");
+    assert_eq!(
+        local_file_op_count(&after_zero, "get"),
+        gets_before_zero,
+        "304/412/416/invalid-path must do 0 GET: {after_zero}"
+    );
+
+    ts.client.get(&ver_url).await.check_ok();
+    let after_ver = crate::metrics::scrape(&ts).await;
+    assert_eq!(local_file_op_count(&after_ver, "head"), 0.0, "ver 0 HEAD");
+    assert_eq!(
+        local_file_op_count(&after_ver, "get"),
+        gets_before_zero + 1.0,
+        "version 200 does 1 GET"
+    );
     ts.teardown().await;
 }

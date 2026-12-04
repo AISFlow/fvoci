@@ -6,9 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 #[cfg(debug_assertions)]
 use super::locks;
-use super::{
-    ConnRef, Dialect, IntoSql, LockRank, Noting, RowLock, Scope, Sql, SqlFragment, is_sql_ident,
-};
+use super::{IntoSql, LockRank, Noting, RowLock, Scope, Sql, SqlFragment, is_sql_ident};
 use crate::Tenant;
 use crate::clock::Clock;
 use crate::error::StoreError;
@@ -114,12 +112,22 @@ impl<'c> Scope<'c> {
         }
     }
 
+    pub(crate) fn tracking_revisions(self, revisions: &'c crate::revisions::Writing<'c>) -> Self {
+        Self {
+            revisions: Some(revisions),
+            ..self
+        }
+    }
+
     /// Notes that a statement that may write starts.
     pub(super) fn starts_writing(&mut self, sql: &Sql) {
         if let Some(visibility) = self.visibility
             && !sql.changes_no_access
         {
             visibility.statement(&sql.text);
+        }
+        if let Some(revisions) = self.revisions {
+            revisions.statement(&sql.text, sql.declared);
         }
         self.wrote = true;
         if let Some(writes) = self.writes {
@@ -150,112 +158,6 @@ impl<'c> Scope<'c> {
         self.wrote
     }
 
-    /// The conditions that hold each row of `pairs` to the organization of the row
-    /// paired with it: `" AND a.org_id = b.org_id"` for each pair `(a, b)` of table
-    /// names or aliases, where rows carry their organization (PostgreSQL), and nothing
-    /// on SQLite. For the statements that reach across every organization and match rows
-    /// by an identifier that the keys of the schema do not hold to one organization, or
-    /// that do not take the keys on trust.
-    pub(crate) fn same_organization(&self, pairs: &[(&'static str, &'static str)]) -> SqlFragment {
-        for &(row, parent) in pairs {
-            assert!(
-                is_sql_ident(row) && is_sql_ident(parent),
-                "invalid SQL table alias in same_organization: ({row:?}, {parent:?})"
-            );
-        }
-        if self.dialect() == Dialect::Sqlite {
-            return SqlFragment::new();
-        }
-        let mut out = SqlFragment::new();
-        for &(row, parent) in pairs {
-            out.push(" AND ")
-                .push(row)
-                .push(".org_id = ")
-                .push(parent)
-                .push(".org_id");
-        }
-        out
-    }
-
-    /// The opening of the greatest of the arguments that follow it, which the caller
-    /// closes with `)`: `GREATEST(` on PostgreSQL, `MAX(` on SQLite, whose `MAX` of two
-    /// or more arguments is the greatest of them. For arguments that are bound; see
-    /// [`Self::greatest_of`] for two columns.
-    pub(crate) fn greatest_open(&self) -> SqlFragment {
-        greatest_open(self.dialect())
-    }
-
-    /// The greatest of the columns `first` and `second` (`unit_progress.updated_at`,
-    /// `excluded.updated_at`), as [`Self::greatest_open`] says it.
-    ///
-    /// # Panics
-    ///
-    /// Panics if either is no column.
-    pub(crate) fn greatest_of(&self, first: &'static str, second: &'static str) -> SqlFragment {
-        greatest_of(self.dialect(), first, second)
-    }
-
-    /// The time a millisecond after the time in `column` (`updated_at`): `column + 1`
-    /// on SQLite, which counts the milliseconds, and `column + interval '1
-    /// millisecond'` on PostgreSQL, whose `timestamptz` adds no number.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `column` is no column.
-    pub(crate) fn a_millisecond_after(&self, column: &'static str) -> SqlFragment {
-        a_millisecond_after(self.dialect(), column)
-    }
-
-    /// The time in `column` as its milliseconds since the Unix epoch, a `BIGINT`: the
-    /// column on SQLite, which keeps them so, and `CAST(FLOOR(EXTRACT(EPOCH FROM column) *
-    /// 1000) AS BIGINT)` on PostgreSQL, whose `timestamptz` it counts down to the
-    /// millisecond as the store reads one ([`Row::time`](super::Row::time)), before the
-    /// epoch too: a cast alone would round a part of a millisecond to the nearer one. For a
-    /// time written into text, as a key that Rust writes from the milliseconds too.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `column` is no column.
-    pub(crate) fn time_in_millis(&self, column: &'static str) -> SqlFragment {
-        time_in_millis(self.dialect(), column)
-    }
-
-    /// The target of an `ON CONFLICT` on a table whose rows carry their organization,
-    /// by the columns of its key besides `org_id`: on PostgreSQL the key holds the
-    /// organization too, and `org_id` is put after `columns` (an `ON CONFLICT` target
-    /// names the columns of a key in any order); on SQLite, of one organization, it
-    /// does not. `(unit_id, user_id)` and `(unit_id, user_id, org_id)`.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `columns` is empty or a column is no plain name.
-    pub(crate) fn tenant_conflict(&self, columns: &[&'static str]) -> SqlFragment {
-        tenant_conflict(self.dialect(), columns)
-    }
-
-    /// The condition of the `DO UPDATE` of an [`Self::tenant_conflict`] that leaves a
-    /// row of another organization as it is: ` WHERE table.org_id = excluded.org_id` on
-    /// SQLite, whose key does not hold the organization, and nothing on PostgreSQL,
-    /// whose key does.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `table` is no plain name.
-    pub(crate) fn tenant_update_guard(&self, table: &'static str) -> SqlFragment {
-        tenant_update_guard(self.dialect(), table)
-    }
-
-    /// The identifier in `column` as text, to compare with a text of JSON:
-    /// `CAST(column AS TEXT)` on PostgreSQL, where it is a `uuid`, and the column on
-    /// SQLite, where it is the text already.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `column` is no column.
-    pub(crate) fn id_as_text(&self, column: &'static str) -> SqlFragment {
-        id_as_text(self.dialect(), column)
-    }
-
     /// How many earlier versions of a comment are kept, at least one.
     pub(crate) fn comment_versions_kept(&self) -> usize {
         usize::try_from(self.versions_kept.of_comments).unwrap_or(usize::MAX)
@@ -270,24 +172,94 @@ impl<'c> Scope<'c> {
     pub(crate) fn body_versions_max_bytes(&self) -> u64 {
         self.versions_kept.body_max_bytes
     }
+}
 
-    /// The dialect of the connected database.
-    pub(crate) fn dialect(&self) -> Dialect {
-        match self.conn {
-            ConnRef::Sqlite(_) => Dialect::Sqlite,
-            ConnRef::Postgres(_) => Dialect::Postgres,
+/// The text of the statements of a scope. Each is written in the scope that runs it, which
+/// stands for its transaction and organization, though the text needs nothing of it.
+#[expect(
+    clippy::unused_self,
+    reason = "a statement is written in the scope that runs it"
+)]
+impl Scope<'_> {
+    /// The conditions that hold each row of `pairs` to the organization of the row
+    /// paired with it: `" AND a.org_id = b.org_id"` for each pair `(a, b)` of table
+    /// names or aliases. For the statements that reach across every organization and
+    /// match rows by an identifier that the keys of the schema do not hold to one
+    /// organization, or that do not take the keys on trust.
+    pub(crate) fn same_organization(&self, pairs: &[(&'static str, &'static str)]) -> SqlFragment {
+        let mut out = SqlFragment::new();
+        for &(row, parent) in pairs {
+            assert!(
+                is_sql_ident(row) && is_sql_ident(parent),
+                "invalid SQL table alias in same_organization: ({row:?}, {parent:?})"
+            );
+            out.push(" AND ")
+                .push(row)
+                .push(".org_id = ")
+                .push(parent)
+                .push(".org_id");
         }
+        out
+    }
+
+    /// The opening of the greatest of the arguments that follow it, `GREATEST(`, which
+    /// the caller closes with `)`. For arguments that are bound; see
+    /// [`Self::greatest_of`] for two columns.
+    pub(crate) fn greatest_open(&self) -> SqlFragment {
+        greatest_open()
+    }
+
+    /// The greatest of the columns `first` and `second` (`unit_progress.updated_at`,
+    /// `excluded.updated_at`).
+    ///
+    /// # Panics
+    ///
+    /// Panics if either is no column.
+    pub(crate) fn greatest_of(&self, first: &'static str, second: &'static str) -> SqlFragment {
+        greatest_of(first, second)
+    }
+
+    /// The time a millisecond after the time in `column` (`updated_at`): a
+    /// `timestamptz` adds an interval, no number.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `column` is no column.
+    pub(crate) fn a_millisecond_after(&self, column: &'static str) -> SqlFragment {
+        a_millisecond_after(column)
+    }
+
+    /// The target of an `ON CONFLICT` on a table whose rows carry their organization,
+    /// by the columns of its key besides `org_id`: the key holds the organization too,
+    /// and `org_id` is put after `columns` (an `ON CONFLICT` target names the columns
+    /// of a key in any order). `(unit_id, user_id, org_id)`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `columns` is empty or a column is no plain name.
+    pub(crate) fn tenant_conflict(&self, columns: &[&'static str]) -> SqlFragment {
+        tenant_conflict(columns)
+    }
+
+    /// The identifier in `column`, a `uuid`, as text, to compare with a text of JSON:
+    /// `CAST(column AS TEXT)`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `column` is no column.
+    pub(crate) fn id_as_text(&self, column: &'static str) -> SqlFragment {
+        id_as_text(column)
     }
 
     /// Starts a statement with static SQL text.
     pub(crate) fn sql(&self, text: impl IntoSql) -> Sql {
         Sql {
-            dialect: self.dialect(),
             text: text.into_sql_string(),
             params: Vec::new(),
             invalid_id: None,
             invalid_time: None,
             changes_no_access: false,
+            declared: crate::revisions::Declared::default(),
             may_lock: false,
         }
     }
@@ -296,12 +268,12 @@ impl<'c> Scope<'c> {
     #[cfg(any(test, feature = "test-util"))]
     pub(crate) fn sql_unchecked(&self, text: &str) -> Sql {
         Sql {
-            dialect: self.dialect(),
             text: text.to_owned(),
             params: Vec::new(),
             invalid_id: None,
             invalid_time: None,
             changes_no_access: false,
+            declared: crate::revisions::Declared::default(),
             may_lock: true,
         }
     }
@@ -316,107 +288,57 @@ fn assert_column(column: &'static str) {
 }
 
 /// See [`Scope::greatest_open`].
-fn greatest_open(dialect: Dialect) -> SqlFragment {
-    SqlFragment::of(&[match dialect {
-        Dialect::Sqlite => "MAX(",
-        Dialect::Postgres => "GREATEST(",
-    }])
+fn greatest_open() -> SqlFragment {
+    SqlFragment::of(&["GREATEST("])
 }
 
 /// See [`Scope::greatest_of`].
-fn greatest_of(dialect: Dialect, first: &'static str, second: &'static str) -> SqlFragment {
+fn greatest_of(first: &'static str, second: &'static str) -> SqlFragment {
     assert_column(first);
     assert_column(second);
-    let mut greatest = greatest_open(dialect);
+    let mut greatest = greatest_open();
     greatest.push(first).push(", ").push(second).push(")");
     greatest
 }
 
 /// See [`Scope::a_millisecond_after`].
-fn a_millisecond_after(dialect: Dialect, column: &'static str) -> SqlFragment {
+fn a_millisecond_after(column: &'static str) -> SqlFragment {
     assert_column(column);
-    match dialect {
-        Dialect::Sqlite => SqlFragment::of(&[column, " + 1"]),
-        Dialect::Postgres => SqlFragment::of(&[column, " + interval '1 millisecond'"]),
-    }
-}
-
-/// See [`Scope::time_in_millis`].
-fn time_in_millis(dialect: Dialect, column: &'static str) -> SqlFragment {
-    assert_column(column);
-    match dialect {
-        Dialect::Sqlite => SqlFragment::of(&[column]),
-        Dialect::Postgres => SqlFragment::of(&[
-            "CAST(FLOOR(EXTRACT(EPOCH FROM ",
-            column,
-            ") * 1000) AS BIGINT)",
-        ]),
-    }
+    SqlFragment::of(&[column, " + interval '1 millisecond'"])
 }
 
 /// See [`Scope::tenant_conflict`].
-fn tenant_conflict(dialect: Dialect, columns: &[&'static str]) -> SqlFragment {
+fn tenant_conflict(columns: &[&'static str]) -> SqlFragment {
     assert!(!columns.is_empty(), "a key has a column");
     let mut target = SqlFragment::of(&["("]);
-    for (at, column) in columns.iter().enumerate() {
+    for column in columns {
         assert!(is_sql_ident(column), "invalid SQL column: {column:?}");
-        if at > 0 {
-            target.push(", ");
-        }
-        target.push(column);
+        target.push(column).push(", ");
     }
-    if dialect == Dialect::Postgres {
-        target.push(", org_id");
-    }
-    target.push(")");
+    target.push("org_id)");
     target
 }
 
-/// See [`Scope::tenant_update_guard`].
-fn tenant_update_guard(dialect: Dialect, table: &'static str) -> SqlFragment {
-    assert!(is_sql_ident(table), "invalid SQL table: {table:?}");
-    match dialect {
-        Dialect::Sqlite => SqlFragment::of(&[" WHERE ", table, ".org_id = excluded.org_id"]),
-        Dialect::Postgres => SqlFragment::new(),
-    }
-}
-
 /// See [`Scope::id_as_text`].
-fn id_as_text(dialect: Dialect, column: &'static str) -> SqlFragment {
+fn id_as_text(column: &'static str) -> SqlFragment {
     assert_column(column);
-    match dialect {
-        Dialect::Sqlite => SqlFragment::of(&[column]),
-        Dialect::Postgres => SqlFragment::of(&["CAST(", column, " AS TEXT)"]),
-    }
+    SqlFragment::of(&["CAST(", column, " AS TEXT)"])
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::IntoSql as _;
-    use super::{
-        Dialect, a_millisecond_after, greatest_of, greatest_open, id_as_text, tenant_conflict,
-        tenant_update_guard, time_in_millis,
-    };
+    use super::{a_millisecond_after, greatest_of, greatest_open, id_as_text, tenant_conflict};
 
     fn text(fragment: &super::SqlFragment) -> String {
         fragment.into_sql_string()
     }
 
     #[test]
-    fn the_greatest_is_said_as_each_dialect_said_it() {
-        assert_eq!(text(&greatest_open(Dialect::Sqlite)), "MAX(");
-        assert_eq!(text(&greatest_open(Dialect::Postgres)), "GREATEST(");
+    fn the_greatest_is_greatest() {
+        assert_eq!(text(&greatest_open()), "GREATEST(");
         assert_eq!(
             text(&greatest_of(
-                Dialect::Sqlite,
-                "unit_progress.updated_at",
-                "excluded.updated_at"
-            )),
-            "MAX(unit_progress.updated_at, excluded.updated_at)"
-        );
-        assert_eq!(
-            text(&greatest_of(
-                Dialect::Postgres,
                 "subscriptions.notified_at",
                 "EXCLUDED.notified_at"
             )),
@@ -425,86 +347,48 @@ mod tests {
     }
 
     #[test]
-    fn a_millisecond_later_is_a_number_on_sqlite_and_an_interval_on_postgres() {
+    fn a_millisecond_later_is_an_interval_later() {
         assert_eq!(
-            text(&a_millisecond_after(Dialect::Sqlite, "updated_at")),
-            "updated_at + 1"
-        );
-        assert_eq!(
-            text(&a_millisecond_after(Dialect::Postgres, "blocks.updated_at")),
+            text(&a_millisecond_after("blocks.updated_at")),
             "blocks.updated_at + interval '1 millisecond'"
         );
     }
 
     #[test]
-    fn a_time_in_milliseconds_is_the_column_on_sqlite_and_its_epoch_on_postgres() {
+    fn a_key_of_an_organization_holds_it() {
         assert_eq!(
-            text(&time_in_millis(Dialect::Sqlite, "b.due_at")),
-            "b.due_at"
-        );
-        assert_eq!(
-            text(&time_in_millis(Dialect::Postgres, "b.due_at")),
-            "CAST(FLOOR(EXTRACT(EPOCH FROM b.due_at) * 1000) AS BIGINT)"
-        );
-    }
-
-    #[test]
-    fn a_key_of_an_organization_holds_it_on_postgres_alone() {
-        assert_eq!(
-            text(&tenant_conflict(
-                Dialect::Sqlite,
-                &["user_id", "container_id"]
-            )),
-            "(user_id, container_id)"
-        );
-        assert_eq!(
-            text(&tenant_conflict(
-                Dialect::Postgres,
-                &["user_id", "container_id"]
-            )),
+            text(&tenant_conflict(&["user_id", "container_id"])),
             "(user_id, container_id, org_id)"
         );
         assert_eq!(
-            text(&tenant_conflict(Dialect::Postgres, &["unit_id", "user_id"])),
+            text(&tenant_conflict(&["unit_id", "user_id"])),
             "(unit_id, user_id, org_id)"
-        );
-        assert_eq!(
-            text(&tenant_update_guard(Dialect::Sqlite, "unit_progress")),
-            " WHERE unit_progress.org_id = excluded.org_id"
-        );
-        assert_eq!(
-            text(&tenant_update_guard(Dialect::Postgres, "unit_progress")),
-            ""
         );
     }
 
     #[test]
-    fn an_identifier_is_text_on_both() {
+    fn an_identifier_is_cast_to_text() {
         assert_eq!(
-            text(&id_as_text(Dialect::Postgres, "favorites.user_id")),
+            text(&id_as_text("favorites.user_id")),
             "CAST(favorites.user_id AS TEXT)"
-        );
-        assert_eq!(
-            text(&id_as_text(Dialect::Sqlite, "favorites.user_id")),
-            "favorites.user_id"
         );
     }
 
     #[test]
     #[should_panic(expected = "invalid SQL column")]
     fn an_expression_is_no_column_of_the_greatest() {
-        greatest_of(Dialect::Postgres, "updated_at + 1", "excluded.updated_at");
+        greatest_of("updated_at + 1", "excluded.updated_at");
     }
 
     #[test]
     #[should_panic(expected = "invalid SQL column")]
     fn a_column_of_a_key_is_a_plain_name() {
-        tenant_conflict(Dialect::Sqlite, &["unit_id) DO NOTHING; --"]);
+        tenant_conflict(&["unit_id) DO NOTHING; --"]);
     }
 
     #[test]
     #[should_panic(expected = "a key has a column")]
     fn a_key_without_columns_is_refused() {
-        tenant_conflict(Dialect::Postgres, &[]);
+        tenant_conflict(&[]);
     }
 }

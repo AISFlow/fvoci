@@ -19,7 +19,7 @@
 			{value}
 			data-slot="command-input"
 			class={cn(
-				"w-full text-base outline-hidden md:text-sm disabled:cursor-not-allowed disabled:opacity-50",
+				"w-full text-base outline-hidden fine:md:text-sm disabled:cursor-not-allowed disabled:opacity-50",
 				className
 			)}
 			{...restProps}

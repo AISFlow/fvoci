@@ -47,8 +47,8 @@ async fn the_operators_password_acts_are_recorded_in_each_organization_of_the_pe
     let test = common::setup().await;
     let user = common::user(&test, "pat").await;
     let nobodys = common::user(&test.system(), "nobody-of-an-organization").await;
-    // A second organization of theirs, and a third that is not, where SQLite holds one.
-    let others = if common::db_type() == fvoci_store::DbType::Postgres {
+    // A second organization of theirs, and a third that is not.
+    let others = {
         let (second, _) = common::organization(&test.system(), "Second").await;
         let second = test.for_org(&second).expect("organization");
         second
@@ -74,8 +74,6 @@ async fn the_operators_password_acts_are_recorded_in_each_organization_of_the_pe
             .expect("deleted");
         let held = deleted.count_rows("audit_log").await.expect("counted");
         Some((second, third, deleted, held))
-    } else {
-        None
     };
 
     // A member of the organization without a password: no link, and no record.

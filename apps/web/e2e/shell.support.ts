@@ -63,7 +63,7 @@ export async function showSidebar(page: Page): Promise<void> {
     await page.getByTestId(stage === 'compact' ? 'open-sidebar' : 'expand-sidebar').click();
   }
   await expect(shell(page)).not.toHaveAttribute('data-sidebar', 'closed');
-  await expect(sidebar(page).getByTestId('sidebar-search')).toBeVisible();
+  await expect(sidebar(page).getByTestId('close-sidebar')).toBeVisible();
   // A drawer slides in: what is in it is where it will be once it has arrived.
   await expect.poll(async () => (await sidebar(page).boundingBox())?.x).toBe(0);
 }
@@ -78,6 +78,19 @@ export async function hideSidebar(page: Page): Promise<void> {
 /** The link of a board in the list. */
 export const boardLink = (page: Page, title: string): Locator =>
   sidebar(page).getByRole('link', { name: title, exact: true });
+
+/** The search of the workspace opened from the sidebar's button, `words` typed in it. */
+export async function searchFromSidebar(page: Page, words: string): Promise<void> {
+  await showSidebar(page);
+  await sidebar(page).getByTestId('sidebar-open-search').click();
+  await page.getByTestId('search-field').fill(words);
+}
+
+/** A place the open search offers in `section` (`jumps`, `more`) whose title holds `title`. */
+export const searchPlace = (page: Page, section: 'jumps' | 'more', title: string): Locator =>
+  page.getByTestId(`search-${section}`).locator('[data-search-place]', {
+    has: page.locator('[data-place-title]', { hasText: title }),
+  });
 
 /** A category of the list, by its name: the box with its heading and its boards. */
 export function category(page: Page, name: string): Locator {
@@ -203,6 +216,32 @@ export async function pressInBar(page: Page, command: BarCommand): Promise<void>
   }
   if (viaMenu) await chooseFromMenu(page, wideTarget, viaMenu.action);
   else await wideTarget.click();
+}
+
+/**
+ * The lines of a container's menu in the top bar (`menu`, such as `wiki-menu`), opened
+ * where the pane has room, else "…" (`bar-menu`), which holds the same lines among the
+ * bar's own; closed again. `narrow` tells which was opened.
+ */
+export async function barMenuLines(
+  page: Page,
+  menu: string,
+): Promise<{ actions: string[]; narrow: boolean }> {
+  const bar = topBar(page);
+  const wide = bar.getByTestId(menu);
+  const barMenu = bar.getByTestId('bar-menu');
+  await expect(wide).toBeAttached();
+  await expect(barMenu.or(wide).filter({ visible: true })).toBeVisible();
+  const narrow = await barMenu.isVisible();
+  await (narrow ? barMenu : wide).click();
+  const lines = page.locator('[role="menuitem"][data-action]');
+  await expect(lines.first()).toBeVisible();
+  const actions = await lines.evaluateAll((all) =>
+    all.map((line) => line.getAttribute('data-action') ?? ''),
+  );
+  await page.keyboard.press('Escape');
+  await expect(lines).toHaveCount(0);
+  return { actions, narrow };
 }
 
 export async function nextFrame(page: Page): Promise<void> {

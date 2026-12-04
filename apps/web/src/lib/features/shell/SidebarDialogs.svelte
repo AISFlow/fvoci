@@ -8,6 +8,7 @@
   import LazyDialog from '$lib/components/lazy-dialog/LazyDialog.svelte';
   import { m } from '$lib/i18n/paraglide/messages.js';
   import type { Container } from '$lib/logic/wire.ts';
+  import { forTrashDays } from '$lib/logic/trash-days.ts';
   import type { Category, PeopleAccess, Trash, Workspace } from '$lib/state/index.ts';
 
   import {
@@ -55,6 +56,8 @@
 
   const askedKind = $derived(asked?.kind === 'container' ? asked.container.kind : undefined);
   const titleOf = shownTitle;
+  /** How long what is deleted stays in the trash, which the questions say. */
+  const days = $derived(workspace.trashRetentionDays);
 </script>
 
 {#if access}
@@ -106,17 +109,34 @@
         ? m.shell_delete_diary_title()
         : askedKind === 'course'
           ? m.shell_delete_course_title()
-          : m['DeleteBoardDialog.confirm-tite']()}
+          : askedKind === 'trip'
+            ? m.shell_delete_trip_title()
+            : m['DeleteBoardDialog.confirm-tite']()}
   description={asked?.kind === 'category'
     ? m['SidebarCategories.CategoryMenu.DeleteModal.Body']({ categoryName: asked.category.name })
     : asked?.kind === 'container'
       ? askedKind === 'wiki'
-        ? m.shell_delete_wiki_info({ title: titleOf(asked.container) })
+        ? forTrashDays(days, m.shell_delete_wiki_info_one, m.shell_delete_wiki_info, {
+            title: titleOf(asked.container),
+          })
         : askedKind === 'diary'
-          ? m.shell_delete_diary_info({ title: titleOf(asked.container) })
+          ? forTrashDays(days, m.shell_delete_diary_info_one, m.shell_delete_diary_info, {
+              title: titleOf(asked.container),
+            })
           : askedKind === 'course'
-            ? m.shell_delete_course_info({ title: titleOf(asked.container) })
-            : m['DeleteBoardDialog.confirm-info']({ boardTitle: titleOf(asked.container) })
+            ? forTrashDays(days, m.shell_delete_course_info_one, m.shell_delete_course_info, {
+                title: titleOf(asked.container),
+              })
+            : askedKind === 'trip'
+              ? forTrashDays(days, m.shell_delete_trip_info_one, m.shell_delete_trip_info, {
+                  title: titleOf(asked.container),
+                })
+              : forTrashDays(
+                  days,
+                  m['DeleteBoardDialog.confirm-info_one'],
+                  m['DeleteBoardDialog.confirm-info'],
+                  { boardTitle: titleOf(asked.container) },
+                )
       : undefined}
   confirmLabel={asked?.kind === 'category'
     ? m.shared_delete()

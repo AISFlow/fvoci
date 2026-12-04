@@ -530,7 +530,7 @@ impl fvoci_store::Observer for Reads {
         }
     }
 
-    fn waited_for_connection(&self, _: fvoci_store::DbType, _: Duration) {}
+    fn waited_for_connection(&self, _: Duration) {}
 }
 
 async fn updated(socket: &mut Socket, phase: &str) {
@@ -595,8 +595,7 @@ async fn warm_dispatch_reads_nothing(
     }
     let count = reads.0.load(Ordering::Relaxed);
     println!(
-        "dispatch measurement: db={:?}, messages=200, recipients=2, reads={count}, dispatch_us={}, elapsed_us={}",
-        ts.app.store().db_type(),
+        "dispatch measurement: messages=200, recipients=2, reads={count}, dispatch_us={}, elapsed_us={}",
         dispatch_time.as_micros(),
         started.elapsed().as_micros()
     );
@@ -834,23 +833,33 @@ async fn revocation_between_dispatch_check_and_queue_is_rechecked() {
 /// As [`ended`], when nothing may come before the end: the change checked before the
 /// link closed is not queued after it.
 async fn ended_untold(socket: &mut Socket) {
-    tokio::time::timeout(WAIT, async {
+    let told = tokio::time::timeout(WAIT, async {
         while let Some(frame) = socket.next().await {
-            if let Message::Text(text) = frame.expect("a protocol frame") {
-                let message: Value = serde_json::from_str(&text).expect("JSON");
-                assert_ne!(
-                    message["type"], "blockChanged",
-                    "the stale shared block was not queued"
-                );
-                if message["type"] == "blocksUnsubscribed" {
-                    return;
+            match frame.expect("a protocol frame") {
+                Message::Text(text) => {
+                    let message: Value = serde_json::from_str(&text).expect("JSON");
+                    assert_ne!(
+                        message["type"], "blockChanged",
+                        "the stale shared block was not queued"
+                    );
+                    if message["type"] == "blocksUnsubscribed" {
+                        return message;
+                    }
                 }
+                Message::Close(frame) => panic!("the connection was closed: {frame:?}"),
+                _ => {}
             }
         }
         panic!("the connection ended without telling the peer why");
     })
     .await
     .expect("revocation promptly tells the connection");
+    assert!(
+        told["reason"]
+            .as_str()
+            .is_some_and(|reason| !reason.is_empty()),
+        "the message explains revocation: {told}"
+    );
     still_open(socket).await;
 }
 
@@ -869,7 +878,9 @@ async fn an_answer_written_after_the_barrier_is_read_as_the_subscriptions() {
     // The barrier's Pong, while the subscription waits to be registered and answered.
     still_open(&mut socket).await;
     pause.resume();
-    ts.app.ws().carried_out().await;
+    tokio::time::timeout(WAIT, ts.app.ws().carried_out())
+        .await
+        .expect("the subscription completes promptly");
     acknowledged(&mut socket, &[], &command).await;
     ts.app
         .ws()
@@ -895,10 +906,6 @@ async fn an_answer_written_after_the_barrier_is_read_as_the_subscriptions() {
 /// organization's revision keeps.
 #[tokio::test]
 async fn a_role_change_asks_another_organizations_workspace_anew() {
-    // An SQLite database holds one organization.
-    if fvoci_store::testing::db_type_of_the_tests() != fvoci_store::DbType::Postgres {
-        return;
-    }
     let ts = Setup::local_mode().start().await.init_basic().await;
     let user = ts.client.me().await.id;
     let (theirs, their_workspace, _board) = crate::workspaces::another_organization(&ts).await;

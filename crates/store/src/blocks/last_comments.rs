@@ -7,7 +7,7 @@ use crate::Store;
 use crate::db::Id;
 use crate::error::StoreError;
 
-/// How many blocks one statement asks about: within what either database binds in one
+/// How many blocks one statement asks about: within what PostgreSQL binds in one
 /// statement, and more than a batch of cards holds (`fvoci_model::MAX_CARD_BATCH`), so
 /// that a batch is read in one.
 const LOOKUP_CHUNK: usize = 1000;

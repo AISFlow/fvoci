@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 use std::future::Future;
 
-use fvoci_model::{Block, BlockPatch};
+use fvoci_model::{Block, BlockPatch, CARD_VALUES_FIELD, JsonMap, Recurrence, RecurrenceMode};
 use fvoci_store::body_digest;
 
 use super::place::Held;
@@ -34,9 +34,45 @@ pub(super) enum DueVersion {
     Skip,
 }
 
+/// Whether `patch` writes the body of `block` whole, so that it is written around the
+/// block's document: the body has a room, and the patch sets one, or changes the values
+/// of a card that advances its own due date when it is completed
+/// ([`RecurrenceMode::AdvanceDue`], as it is or as the patch sets it), whose completion
+/// unchecks the task items of its body in the same write.
+#[must_use]
+pub fn writes_body_whole(block: &Block, patch: &BlockPatch) -> bool {
+    if !block.block_type.has_room() {
+        return false;
+    }
+    if !patch.body.is_keep() {
+        return true;
+    }
+    let changes_values = !patch.property_changes.updated.is_empty()
+        || !patch.property_changes.deleted.is_empty()
+        || patch.updated_fields.contains_key(CARD_VALUES_FIELD)
+        || patch
+            .deleted_fields
+            .iter()
+            .any(|field| field == CARD_VALUES_FIELD);
+    changes_values && (advances(&block.fields) || advances(&patch.updated_fields))
+}
+
+/// Whether a change of the values of `block`, and of nothing else of it, writes its body
+/// whole ([`writes_body_whole`]): a card that advances its own due date when it is
+/// completed.
+#[must_use]
+pub fn values_write_body_whole(block: &Block) -> bool {
+    block.block_type.has_room() && advances(&block.fields)
+}
+
+/// Whether `fields` hold a rule of recurrence that advances its card's own due date.
+fn advances(fields: &JsonMap) -> bool {
+    Recurrence::of_fields(fields).is_some_and(|rule| rule.mode == RecurrenceMode::AdvanceDue)
+}
+
 /// The cards and pages whose bodies a batch of patches writes: of `blocks`, those
-/// read for `block_ids`, the ones whose body has a room and whose patch (at the same
-/// place as their identifier) sets a body, paired as `(block_id, container_id)`.
+/// read for `block_ids` whose patch (at the same place as their identifier) writes
+/// their body whole ([`writes_body_whole`]), paired as `(block_id, container_id)`.
 #[must_use]
 pub fn cards_written_whole(
     blocks: &[Block],
@@ -46,11 +82,10 @@ pub fn cards_written_whole(
     block_ids
         .iter()
         .zip(patches)
-        .filter(|(_, patch)| !patch.body.is_keep())
-        .filter_map(|(block_id, _)| {
+        .filter_map(|(block_id, patch)| {
             blocks
                 .iter()
-                .find(|block| &block.id == block_id && block.block_type.has_room())
+                .find(|block| &block.id == block_id && writes_body_whole(block, patch))
                 .map(|block| (block.id.clone(), block.container_id.clone()))
         })
         .collect()

@@ -4,14 +4,17 @@
   under it; a token made is shown once, as the command that connects Claude
   Code with it and as itself, for another client, each copied by one press,
   with a line on the shell's history. Leaving it for a new token before
-  either is copied is asked about first. The list says what each may do,
-  where, until when and when it was last used, and ends one after asking.
+  either is copied is asked about first, and so is closing the settings
+  (`holdClose`). The list says what each may do, where, until when and when it
+  was last used, and ends one after asking.
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
 
   import { lastUsedOf, scopeLabel } from '$lib/components/api-token/words.ts';
+  import { holdClose } from '$lib/components/close-guard/close-guard.svelte.ts';
   import ConfirmDialog from '$lib/components/confirm/ConfirmDialog.svelte';
+  import CopyButton from '$lib/components/copy-button/CopyButton.svelte';
   import { getLocale } from '$lib/i18n/paraglide/runtime.js';
   import { m } from '$lib/i18n/paraglide/messages.js';
   import type { ApiToken, IssuedApiToken, NewApiToken } from '$lib/state/index.ts';
@@ -59,6 +62,7 @@
   let asking = $state(false);
 
   const command = $derived(issued ? mcpCommand(origin, issued.token) : '');
+  holdClose(() => (issued && copied === undefined ? 'secret' : undefined));
   const dates = $derived(new Intl.DateTimeFormat(getLocale(), { dateStyle: 'medium' }));
 
   async function load(): Promise<void> {
@@ -87,18 +91,15 @@
     node.focus();
   }
 
-  /**
-   * Copies the command or the token itself; where the browser lets no page write the
-   * clipboard, says to copy it by hand.
-   */
-  async function copy(what: 'command' | 'token'): Promise<void> {
+  /** The command or the token itself was copied. */
+  function copiedOne(what: 'command' | 'token'): void {
     problem = '';
-    try {
-      await navigator.clipboard.writeText(what === 'command' ? command : (issued?.token ?? ''));
-      copied = what;
-    } catch {
-      problem = m.account_api_tokens_copy_failed();
-    }
+    copied = what;
+  }
+
+  /** The browser lets no page write the clipboard: it is to be copied by hand. */
+  function copyFailed(): void {
+    problem = m.account_api_tokens_copy_failed();
   }
 
   function toggleForm(): void {
@@ -191,13 +192,17 @@
         {command}
       </code>
       <p class="text-xs text-muted-foreground">{m.account_api_tokens_history()}</p>
-      <Button
-        class="justify-self-start roomy:min-h-touch"
-        onclick={() => void copy('command')}
-        data-testid="api-token-copy"
-      >
-        {copied === 'command' ? m.account_api_tokens_copied() : m.account_api_tokens_copy()}
-      </Button>
+      <CopyButton
+        variant="default"
+        class="justify-self-start"
+        text={command}
+        label={m.account_api_tokens_copy()}
+        testId="api-token-copy"
+        onCopied={() => {
+          copiedOne('command');
+        }}
+        onFailed={copyFailed}
+      />
       <p id="{uid}-raw" class="text-sm font-medium">{m.account_api_tokens_token()}</p>
       <div
         role="group"
@@ -211,14 +216,15 @@
         >
           {issued.token}
         </code>
-        <Button
-          variant="outline"
-          class="roomy:min-h-touch"
-          onclick={() => void copy('token')}
-          data-testid="api-token-copy-token"
-        >
-          {copied === 'token' ? m.account_api_tokens_copied() : m.account_api_tokens_copy_token()}
-        </Button>
+        <CopyButton
+          text={issued.token}
+          label={m.account_api_tokens_copy_token()}
+          testId="api-token-copy-token"
+          onCopied={() => {
+            copiedOne('token');
+          }}
+          onFailed={copyFailed}
+        />
       </div>
       <Button variant="outline" class="justify-self-start roomy:min-h-touch" onclick={done}>
         {m.account_api_tokens_done()}

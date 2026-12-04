@@ -3,7 +3,7 @@
 use base64::Engine as _;
 use fvoci_model::{Container, ContainerMember, DuplicateAs, Subscription, User, new_id};
 use fvoci_server::app::Device;
-use fvoci_store::{BlockFilter, DbType};
+use fvoci_store::BlockFilter;
 use reqwest::Method;
 use serde_json::json;
 use sha2::{Digest as _, Sha256};
@@ -11,7 +11,6 @@ use tokio::io::AsyncReadExt as _;
 
 use super::common::ROOT_WS;
 use super::common::{Client, ROOT_WORKSPACE_ID};
-use super::db_type_of_the_tests;
 use super::media::Scene;
 
 pub(super) async fn import_bytes(client: &Client, workspace: &str, bytes: Vec<u8>) {
@@ -46,9 +45,6 @@ pub(super) async fn import_bytes(client: &Client, workspace: &str, bytes: Vec<u8
 
 #[tokio::test]
 async fn subscriptions_are_scoped_even_when_the_subscriber_uses_both_organizations() {
-    if db_type_of_the_tests() != DbType::Postgres {
-        return;
-    }
     let scene = Scene::new(None).await;
     for (app, card) in [
         (&scene.ts.app, &scene.card_a),
@@ -165,9 +161,6 @@ async fn export_with_b_only_member(scene: &Scene) -> (Vec<u8>, User) {
 
 #[tokio::test]
 async fn an_authorized_archive_transfer_remaps_ids_files_and_members_into_the_destination_org() {
-    if db_type_of_the_tests() != DbType::Postgres {
-        return;
-    }
     let scene = Scene::new(None).await;
     let (_, name_b) = scene.receive_files().await;
     let (bytes, outsider) = export_with_b_only_member(&scene).await;
@@ -245,9 +238,6 @@ async fn an_authorized_archive_transfer_remaps_ids_files_and_members_into_the_de
 
 #[tokio::test]
 async fn system_templates_are_shared_read_only_and_their_copies_belong_to_the_destination() {
-    if db_type_of_the_tests() != DbType::Postgres {
-        return;
-    }
     let scene = Scene::new(None).await;
     scene
         .ts
@@ -312,9 +302,6 @@ async fn system_templates_are_shared_read_only_and_their_copies_belong_to_the_de
 
 #[tokio::test]
 async fn one_user_can_file_a_shared_builtin_template_independently_in_two_orgs() {
-    if db_type_of_the_tests() != DbType::Postgres {
-        return;
-    }
     let scene = Scene::new(None).await;
     scene
         .ts

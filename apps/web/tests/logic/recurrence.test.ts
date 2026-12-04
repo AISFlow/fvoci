@@ -6,11 +6,12 @@
  */
 import { describe, expect, it } from 'vitest';
 
+import { recurrenceText } from '$lib/components/recurrence/recurrence-text.ts';
+import { setLocale } from '$lib/i18n/paraglide/runtime.js';
 import { addDays, parseCalendarDate, type CalendarDate } from '$lib/logic/dates.ts';
+import { handedOn, nextDueValue } from '$lib/logic/recurrence-dates.ts';
 import {
   choiceOf,
-  handedOn,
-  nextDueValue,
   notDoneValue,
   readRecurrence,
   recurrenceOfChoice,
@@ -194,5 +195,80 @@ describe('how a card repeats', () => {
     expect(notDoneValue(tags, rule, ['done'])).toBeUndefined();
     const box = { ...status, type: 'checkbox', options: [] } as PropertyTemplate;
     expect(notDoneValue(box, { kind: 'checkbox', propertyId: 's' }, 'true')).toBeUndefined();
+  });
+
+  it('supports byWeekday, until, mode, biweekly preset, and localized summaries', () => {
+    // 2026-04-06 is Monday; biweekly Mon/Wed.
+    const rule: Recurrence = {
+      every: 2,
+      unit: 'week',
+      anchor: 'due',
+      byWeekday: ['mon', 'wed'],
+      until: day('2026-04-20'),
+      mode: 'advance_due',
+    };
+    const early = Date.UTC(2026, 3, 6, 9);
+    expect(nextDueValue(rule, { from: '2026-04-06', to: '2026-04-07' }, early, 'UTC')).toEqual({
+      from: '2026-04-08',
+      to: '2026-04-09',
+    });
+    expect(nextDueValue(rule, { from: '2026-04-08', to: '2026-04-09' }, early, 'UTC')).toEqual({
+      from: '2026-04-20',
+      to: '2026-04-21',
+    });
+    // Next after 2026-04-20 is 2026-04-22 > until (2026-04-20) -> stops cleanly.
+    expect(
+      nextDueValue(rule, { from: '2026-04-20' }, Date.UTC(2026, 3, 20, 9), 'UTC'),
+    ).toBeUndefined();
+
+    // Validation rejects non-weekly byWeekday, duplicate weekdays, and until < from.
+    for (const wrong of [
+      { every: 1, unit: 'month', anchor: 'due', byWeekday: ['mon'] },
+      { every: 1, unit: 'week', anchor: 'due', byWeekday: ['mon', 'mon'] },
+      { every: 1, unit: 'day', anchor: 'due', from: '2026-05-10', until: '2026-05-09' },
+      { every: 1, unit: 'day', anchor: 'due', mode: 'bogus' },
+    ]) {
+      expect(readRecurrence(wrong)).toBeUndefined();
+    }
+
+    expect(choiceOf(every(2, 'week'))).toBe('biweekly');
+    expect(recurrenceOfChoice('biweekly')).toEqual(every(2, 'week'));
+
+    try {
+      void setLocale('ko', { reload: false });
+      expect(recurrenceText({ every: 1, unit: 'week', anchor: 'due', byWeekday: ['mon'] })).toBe(
+        '매주 월요일',
+      );
+      expect(recurrenceText(every(1, 'month'), day('2026-01-31'))).toBe('매월 말일');
+      expect(recurrenceText(every(2, 'week'))).toBe('2주마다');
+
+      void setLocale('en', { reload: false });
+      expect(recurrenceText({ every: 1, unit: 'week', anchor: 'due', byWeekday: ['mon'] })).toBe(
+        'Every Monday',
+      );
+      expect(recurrenceText(every(1, 'month'), day('2026-01-31'))).toBe('Monthly on the last day');
+      expect(recurrenceText(every(2, 'week'))).toBe('every 2 weeks');
+    } finally {
+      void setLocale('en', { reload: false });
+    }
+  });
+
+  it('says a monthly rule falls on the last day only when every month clamps it there', () => {
+    // A chain keeps the number of its first day: from April 30 it goes on to May 30, from
+    // February 28 to March 28, from January 30 to March 30. Only a 31st is clamped to the
+    // last day of each shorter month.
+    for (const first of ['2026-04-30', '2026-02-28', '2028-02-29', '2026-01-30']) {
+      expect(recurrenceText(every(1, 'month'), day(first))).toBe('Monthly');
+    }
+    // Counted from a 31st, it is on the last day also while due on a shorter month's.
+    const fromThe31st = { ...every(1, 'month'), from: day('2026-01-31') };
+    expect(recurrenceText(fromThe31st, day('2026-02-28'))).toBe('Monthly on the last day');
+    expect(recurrenceText(every(3, 'month'), day('2026-03-31'))).toBe(
+      'Every 3 months on the last day',
+    );
+    // Counted from the day it is done, it keeps no day of the month at all.
+    expect(recurrenceText({ every: 1, unit: 'month', anchor: 'done' }, day('2026-01-31'))).toBe(
+      'Monthly · from the day it is done',
+    );
   });
 });

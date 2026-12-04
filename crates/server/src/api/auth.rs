@@ -59,14 +59,16 @@ pub(super) fn unauthenticated_routes() -> OpenApiRouter<App> {
 
 /// Sign in
 ///
-/// Starts a session for the user with the given name, or, if no user has that name,
-/// with the given email address. The session comes in the `Set-Cookie` header and
-/// nowhere else.
+/// Starts a session for the account whose email address is `email`, without the white
+/// space around it and in any letter case: an account is signed in to by its address
+/// alone, not by its handle. The session comes in the `Set-Cookie` header and nowhere
+/// else.
 ///
 /// Wrong credentials are 401 with the reason `invalid_credentials`, whatever was wrong
-/// about them, a missing password too. Attempts are counted at the name and at the
-/// email address the request gives, each for itself, and by where they come from; too
-/// many are 429. What is counted does not depend on whether there is such an account.
+/// about them: a missing password, a missing address or a handle in its place too, after
+/// the same work. Attempts are counted at the email address the request gives, and by
+/// where they come from; too many are 429. What is counted does not depend on whether
+/// there is such an account.
 ///
 /// On a server that asks for the email address of a registration to be confirmed
 /// (`emailVerification` of `getLoginOptions`), the right password of a registration
@@ -103,7 +105,6 @@ async fn handle_login(
     let login: LoginRequest = decode_object(&body)?;
     let token = app
         .login(
-            &login.username,
             &login.email,
             &login.password,
             &user_agent(&headers),
@@ -144,7 +145,8 @@ pub(super) fn with_session_cookie(app: &App, token: &str, mut response: Response
     )),
 )]
 async fn handle_logout(State(app): State<App>, account: AccountSession) -> ApiResult {
-    app.logout(&account.session.id).await?;
+    app.logout(&account.session.id, &account.session.user_id)
+        .await?;
     let mut response = no_content();
     let headers = response.headers_mut();
     headers.insert(
@@ -177,9 +179,16 @@ pub(super) fn address_of(client: Option<Extension<ClientAddress>>) -> Option<std
 /// reason `required`. On a server that takes one organization (`org_creation` is
 /// `first_user_only`) only the first user registers; everybody after is
 /// refused with 403 and the reason `invitation_required`, whatever else the request
-/// says, and gets in by the link of an invitation (`acceptInvitation`). A name or an
-/// email address that is taken is 409 with the reason `username_taken` or
-/// `email_taken`. Registering does not sign in.
+/// says, and gets in by the link of an invitation (`acceptInvitation`).
+///
+/// The account's handle (`username`), which it is @mentioned by and may change later
+/// (`patchMe`), is made of the email address where the request names none: the part
+/// before the `@` without a `+tag`, in lower case, of ASCII letters, digits, `.`, `_`
+/// and `-` (every run of other characters is one `-`), or `user` where nothing is left;
+/// numbered (`young-2` … `young-20`) or else with a random number (`young-4821`) where
+/// another account or registration has it. A handle made so is never refused as taken.
+/// An email address that is taken, or a handle the request chose that is, is 409 with
+/// the reason `email_taken` or `username_taken`. Registering does not sign in.
 ///
 /// On a server that asks for the email address to be confirmed (`emailVerification` of
 /// `getLoginOptions`), registering makes no account: it answers 202 with no body, and
@@ -193,13 +202,16 @@ pub(super) fn address_of(client: Option<Extension<ClientAddress>>) -> Option<std
 /// over HTTPS; `HttpOnly`, for the seven days): no session, it reaches nothing, and
 /// shows `completeEmailVerification` that the browser is the registrant's. A
 /// registration from a browser that has the cookie of one that waits still replaces
-/// that one: whoever mistyped an address registers again at once, under the same user
-/// name, and the link mailed for the first confirms nothing any more. Without the
-/// cookie the name and the address of a registration that waits are taken.
+/// that one: whoever mistyped an address registers again at once, and the link mailed
+/// for the first confirms nothing any more. Without the
+/// cookie the handle and the address of a registration that waits are taken.
 ///
-/// The name and the email address must not be blank, the email address must look like
-/// one, the display name (`displayName`, may be left out) is checked as `patchMe` checks it,
-/// the password must have at least 8 characters and at most 1024 bytes, and the organization
+/// The email address must not be blank and must look like one, a handle the request
+/// chooses is read as `patchMe` reads it, the display name (`displayName`, may be left out) is checked as `patchMe` checks it,
+/// the password must satisfy the Korean PIPA password creation rules (at least 8 characters
+/// with 3+ character types or 10+ characters with 2+ types, at most 1024 UTF-8 bytes, no
+/// control characters, fewer than 4 identical consecutive characters, and distinct from the
+/// handle (the one the address makes, where none is chosen) and email), and the organization
 /// name, where there is one, is read as a display name is; otherwise the
 /// request is 400, and `errors` names every member that is refused, each with
 /// its `reason`: `required`, `invalid_format`, `too_short`, `too_long` or
@@ -272,9 +284,11 @@ async fn handle_register(
 ///
 /// A wrong old password is 400 (not 401: the session is good) with the reason
 /// `invalid_credentials`, and `errors` names `oldPassword`. Wrong ones are counted with the
-/// failed logins to the account by its name, and too many are 429, also for a login.
-/// The new password must have at least 8 characters and at most 1024 bytes; `errors`
-/// names every member that is refused. A password
+/// failed logins to the account at its address, and too many are 429, also for a login.
+/// The new password must satisfy the Korean PIPA password creation rules (8+ characters with
+/// 3+ character types or 10+ characters with 2+ types, at most 1024 UTF-8 bytes, no control
+/// characters, fewer than 4 identical consecutive characters, and distinct from the account's
+/// handle and email); `errors` names every member that is refused. A password
 /// that was changed by somebody else while this request was under way is 409.
 #[utoipa::path(
     post,
@@ -326,7 +340,8 @@ async fn handle_change_password(
 /// made through a provider in the last five minutes. Any other session is 403 with
 /// the reason `sign_in_again`: the account signs in through the provider again
 /// (`startOidcLogin`) and sends the request from the session that comes of it.
-/// From then on the account signs in with it (`login`) by its user name, and reaches
+/// From then on the account signs in with it (`login`) once it has an email address of
+/// its own (`requestEmailChange`; one made through a provider has none), and reaches
 /// its own space so, also once it is no longer in the organization whose provider made
 /// it; an organization that takes only sessions made through its provider goes on
 /// asking for those (`sso_required`). The account's other sessions end, and this one
@@ -340,8 +355,11 @@ async fn handle_change_password(
 /// account's other sessions are closed.
 ///
 /// Once only: an account that has a password is 409, and changes it with
-/// `changePassword`. The password must have at least 8 characters and at most 1024
-/// bytes; otherwise the request is 400 and `errors` names `password`.
+/// `changePassword`. The password must satisfy the Korean PIPA password creation rules (8+
+/// characters with 3+ character types or 10+ characters with 2+ types, at most 1024 UTF-8
+/// bytes, no control characters, fewer than 4 identical consecutive characters, and distinct
+/// from the account's handle and email); otherwise the request is 400 and `errors` names
+/// `password`.
 #[utoipa::path(
     put,
     path = "/users/me/password",

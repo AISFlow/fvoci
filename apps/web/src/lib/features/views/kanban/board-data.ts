@@ -33,6 +33,8 @@ export interface FaceHierarchy {
 /** What the face of every card of a view is drawn with. */
 export interface FaceContext {
   templates: readonly PropertyTemplate[];
+  /** The date property the board's cards are due by, where it names one. */
+  dueDatePropertyId?: string | null;
   shownProperties: readonly string[];
   locale: string;
   regional: Regional;
@@ -49,6 +51,7 @@ export function faceContextOf(board: BoardStore, view: BoardView): FaceContext {
   const untitled = m['KanbanCard.untitled']();
   return {
     templates,
+    dueDatePropertyId: board.board?.dueDatePropertyId ?? null,
     shownProperties: view.fields.shownProperties,
     locale: board.workspace.locale,
     regional: board.workspace.regional,

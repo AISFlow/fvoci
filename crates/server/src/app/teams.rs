@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use super::App;
 use crate::collab::AccessScope;
 use crate::error::{AppError, Reason};
-use fvoci_model::{ContainerMember, MemberRef, Team, is_id, team_name};
+use fvoci_model::{ContainerMember, MemberRef, Team, WorkspaceRole, is_id, team_name};
 use fvoci_store::{StoreError, Taken};
 
 /// A store's refusal of a team name another team of the workspace has, as the problem
@@ -19,6 +19,20 @@ fn name_taken(error: StoreError) -> AppError {
                 .with_field("name")
         }
         other => AppError::from(other),
+    }
+}
+
+/// The members of a board as a reader who is `role` in its workspace is told of them: a
+/// guest, who is told of no team, is told each one's effective role as their own role,
+/// with nothing inherited and nothing that is not stored (`getMembers`).
+pub fn members_as_told(role: WorkspaceRole, members: &mut [ContainerMember]) {
+    if role != WorkspaceRole::Guest {
+        return;
+    }
+    for member in members {
+        member.role = member.effective_role();
+        member.inherited_role = None;
+        member.synthetic = false;
     }
 }
 

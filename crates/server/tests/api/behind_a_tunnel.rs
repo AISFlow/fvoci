@@ -47,12 +47,15 @@ fn registration(username: &str) -> Value {
         display_name: String::new(),
         organization_name: format!("{username}'s firm"),
         language: String::new(),
+        accepted_terms: false,
+        accepted_privacy: false,
+        confirmed_age: false,
     })
     .expect("a registration is JSON")
 }
 
 fn login(username: &str) -> Value {
-    json!({"username": username, "password": PASSWORD})
+    json!({"email": format!("{username}@sample.com"), "password": PASSWORD})
 }
 
 fn reset(username: &str) -> Value {
@@ -97,8 +100,8 @@ async fn behind_a_trusted_tunnel_each_person_has_their_own_limits() {
         .check_status(StatusCode::TOO_MANY_REQUESTS);
 
     // The second person's sign-up is not held up by the first one's count: it reaches
-    // the server's own answer (it holds one organization, an SQLite database's), and a
-    // login after it gets through.
+    // the server's own answer (it holds one organization), and a login after it gets
+    // through.
     post(&th, REGISTER, &registration("bob"), of(bob))
         .await
         .check_status(StatusCode::FORBIDDEN);
@@ -202,9 +205,6 @@ async fn from_a_peer_that_is_no_trusted_proxy_the_headers_are_not_believed() {
 #[tokio::test]
 async fn a_sign_up_on_ones_own_is_counted_once_against_the_address() {
     // A server of several organizations, where one signs up on one's own, is PostgreSQL's.
-    if fvoci_store::testing::db_type_of_the_tests() != fvoci_store::DbType::Postgres {
-        return;
-    }
     let smtp = FakeSmtp::start_on(0).await;
     let th = server(&smtp, |config| {
         config.login_address_attempts_per_minute = 2;

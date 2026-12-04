@@ -3,7 +3,7 @@
   import { forgetFragmentToken } from '$lib/fragment-token.ts';
   import RevertEmailPage from '$lib/features/account/RevertEmailPage.svelte';
   import { isBackendError } from '$lib/state/index.ts';
-  import { forgotPasswordHref } from './recovery-links.ts';
+  import { forgotPasswordHref } from '$lib/logic/recovery-links.ts';
   import type { Router } from './router.svelte.ts';
 
   const SCOPE = 'revert-email';

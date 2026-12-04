@@ -66,8 +66,9 @@
     void resync(select, () => twelve.period);
   }
 
+  // `pr-8` keeps the arrow's room in a bottom sheet too: no `px-` there undoes it.
   const selectClass =
-    'h-8 rounded-lg border border-input-border bg-transparent px-1.5 text-base text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm dark:bg-input/30 group-data-[presentation=sheet]/surface:h-touch group-data-[presentation=sheet]/surface:px-3';
+    'h-8 max-w-full min-w-0 rounded-lg border border-input-border bg-transparent pr-8 pl-2 text-base text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30 fine:md:text-sm group-data-[presentation=sheet]/surface:h-touch';
 </script>
 
 {#snippet period()}
@@ -86,10 +87,10 @@
   role="group"
   aria-label={label}
   data-slot="time-fields"
-  class="flex min-h-8 items-center justify-between gap-2 px-2"
+  class="flex min-h-8 flex-wrap items-center justify-between gap-2 px-2"
 >
   <span class="text-sm">{label}</span>
-  <span class="flex items-center gap-1">
+  <span class="flex min-w-0 items-center gap-1">
     {#if hourCycle === 'h12' && periods.first}{@render period()}{/if}
     <select
       class={selectClass}

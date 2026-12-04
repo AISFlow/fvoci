@@ -8,8 +8,6 @@ use std::time::Duration;
 
 use fvoci_model::{Block, BlockType, Container, ContainerVisibility, SearchHit, new_id};
 use fvoci_server::search::tend;
-use fvoci_store::DbType;
-use fvoci_store::testing::db_type_of_the_tests;
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 
@@ -443,10 +441,6 @@ async fn the_operator_is_told_that_there_is_no_search_server() {
 /// of its requests and by the documents' organization.
 #[tokio::test]
 async fn the_cards_of_two_organizations_are_sent_apart_and_found_apart() {
-    // SQLite holds one organization.
-    if db_type_of_the_tests() != DbType::Postgres {
-        return;
-    }
     let fake = FakeSearch::start().await;
     let th = started(&fake).await;
     let ours = board(&th, ContainerVisibility::Private, "Ours").await;

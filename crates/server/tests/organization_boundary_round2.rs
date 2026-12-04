@@ -1,10 +1,18 @@
 //! A second independent pass over the legacy routes and multi-organization flows.
 
+#![expect(
+    clippy::disallowed_methods,
+    reason = "integration tests use cross-organization helpers to set up and inspect fixtures"
+)]
+
 #[path = "api/common.rs"]
 mod common;
 
 #[path = "api/fake_anthropic.rs"]
 mod fake_anthropic;
+
+#[path = "api/fake_geo.rs"]
+mod fake_geo;
 
 #[path = "api/fake_oidc.rs"]
 mod fake_oidc;
@@ -46,8 +54,6 @@ mod webhooks;
 mod wiki_transfers;
 
 use fvoci_model::{Container, OrgRole, Workspace, WorkspaceRole, new_id};
-use fvoci_store::DbType;
-use fvoci_store::testing::db_type_of_the_tests;
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 
@@ -330,9 +336,7 @@ async fn identifier_routes_reject_a_user_removed_from_the_workspace() {
 
 #[tokio::test]
 async fn identifier_routes_reject_a_user_who_now_belongs_only_to_another_org() {
-    if db_type_of_the_tests() == DbType::Postgres {
-        Box::pin(id_routes_after_removal(AfterRemoval::OtherOrganization)).await;
-    }
+    Box::pin(id_routes_after_removal(AfterRemoval::OtherOrganization)).await;
 }
 
 #[tokio::test]

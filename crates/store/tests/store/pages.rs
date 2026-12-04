@@ -5,7 +5,7 @@ use fvoci_model::{
     Block, BlockError, BlockPatch, BlockType, Container, ContainerKind, ContainerKinds,
     ContainerVisibility, NewPage, PageLimits, PageNode, new_id,
 };
-use fvoci_store::{DbType, Store, StoreError, Tenant};
+use fvoci_store::{Store, StoreError, Tenant};
 
 use crate::boards::new_board;
 use crate::common;
@@ -417,16 +417,12 @@ async fn the_body_of_a_page_has_a_room_in_its_wiki_as_that_of_a_card_in_its_boar
     test.teardown().await;
 }
 
-/// The wikis and pages of two organizations stay apart (PostgreSQL; SQLite holds one
-/// organization): a handle of one finds no tree and no page of the other's, either
+/// The wikis and pages of two organizations stay apart: a handle of one finds no tree and no page of the other's, either
 /// way, and makes no page in the other's wiki; a handle that names no organization
 /// finds none of either. Nor does a page of the other's pass for a parent or a
 /// sibling of one's own, which the wiki a page is asked for in refuses already.
 #[tokio::test]
 async fn the_pages_of_two_organizations_are_out_of_each_others_reach() {
-    if common::db_type() != DbType::Postgres {
-        return;
-    }
     let test = common::setup().await;
     let unset = test.scoped(Tenant::Unset);
     let (other_org, their_workspace) = common::organization(&unset, "the other").await;

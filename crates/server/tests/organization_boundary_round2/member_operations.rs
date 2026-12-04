@@ -9,7 +9,7 @@ use reqwest::multipart::{Form, Part};
 use serde_json::{Value, json};
 
 use super::common::{Client, PASSWORD, Setup, TestServer};
-use super::{DbType, OrgRole, WorkspaceRole, db_type_of_the_tests, open};
+use super::{OrgRole, WorkspaceRole, open};
 
 /// What the sweep names in one organization, made by its founder, and the plain member
 /// who asks.
@@ -20,6 +20,8 @@ struct Named {
     workspace: String,
     board: String,
     view: String,
+    /// An intake form of the founder's on the board, which takes no cards.
+    form: String,
     card: String,
     card_comment: String,
     /// An attachment of the founder's on the card.
@@ -39,6 +41,8 @@ struct Named {
     /// Personal review and study note the member created on `unit`.
     review: String,
     note: String,
+    /// A trip for everybody in the workspace, which the member joined, with seeded items.
+    trip: TripFixtures,
     file: String,
     upload: String,
     category: String,
@@ -49,6 +53,8 @@ struct Named {
     wiki_token: String,
     /// The read token of the course, which is shared too: the units of a link are a course's.
     course_token: String,
+    /// The read token of the trip, which is shared too.
+    trip_token: String,
     /// A team of the workspace with a role on the board, which the member is in.
     team: String,
     /// What the member was told: that the founder named them in a card of the board.
@@ -61,7 +67,7 @@ struct Named {
 /// too, for what the sweep names: one board and one card for every operation. Any
 /// other 404 fails the test, as an answer of the second organization equal to a
 /// wrong first one would hide a lookup in another organization.
-const NOT_THERE_FOR_A_MEMBER: [&str; 55] = [
+const NOT_THERE_FOR_A_MEMBER: [&str; 61] = [
     // No workspace of an organization has a diary: a diary is of a user's own space.
     "getDiaries",
     "createDiary",
@@ -87,6 +93,7 @@ const NOT_THERE_FOR_A_MEMBER: [&str; 55] = [
     "getOidcProvider",
     "getOrgApiTokens",
     "getOrgAiSettings",
+    "getOrgGeoSettings",
     "getOrgAudit",
     "getOrgMembers",
     "getOrgWorkspaces",
@@ -96,6 +103,8 @@ const NOT_THERE_FOR_A_MEMBER: [&str; 55] = [
     "patchOrganization",
     "putOidcProvider",
     "putOrgAiSettings",
+    "putOrgGeoSettings",
+    "deleteOrgGeoSettings",
     "putOrgRole",
     "removeOrgMember",
     "renameOrgWorkspace",
@@ -105,6 +114,10 @@ const NOT_THERE_FOR_A_MEMBER: [&str; 55] = [
     "testOrgAi",
     // A token the member never made.
     "revokeApiToken",
+    "getCalendarFeedIcs",
+    // An intake form's address the member was never given.
+    "getPublicForm",
+    "submitPublicForm",
     // A link the member did not make, and the empty body of the sweep.
     "acceptInvitation",
     "revokeInvitation",
@@ -186,9 +199,20 @@ fn operations() -> Vec<(String, String, String)> {
         | "deleteUnitReview"
         | "deleteUnitNote"
         | "deleteCourseSchedule"
+        | "deleteTripTraveler"
+        | "deleteTripStop"
+        | "demoteTripStop"
+        | "deleteTripWishlistItem"
+        | "promoteTripWishlistItem"
+        | "deleteTripBooking"
+        | "deleteTripExpense"
+        | "deleteTripTask"
+        | "deleteTripPackingItem"
+        | "deleteTripContact"
         | "deleteUpload"
         | "deleteCategory"
         | "deleteTimeEntry"
+        | "deleteCalendarFeed"
         | "removeWorkspaceMember"
         | "removeMember" => 1,
         _ => 0,
@@ -205,6 +229,8 @@ impl Named {
             template.replacen("{containerId}", &self.wiki, 1)
         } else if template.starts_with("/api/v1/shared/{containerId}/units") {
             template.replacen("{containerId}", &self.course, 1)
+        } else if template.starts_with("/api/v1/shared/{containerId}/trip") {
+            template.replacen("{containerId}", &self.trip.trip, 1)
         } else {
             template.to_owned()
         };
@@ -227,6 +253,7 @@ impl Named {
             .replace("{containerId}", &self.board)
             .replace("{boardId}", &self.board)
             .replace("{viewId}", &self.view)
+            .replace("{formId}", &self.form)
             .replace("{cardId}", &self.card)
             .replace("{attachmentId}", &self.attachment)
             .replace("{blockId}", &self.card)
@@ -240,6 +267,31 @@ impl Named {
             .replace("{examId}", &self.exam)
             .replace("{reviewId}", &self.review)
             .replace("{noteId}", &self.note)
+            .replace("{tripId}", &self.trip.trip)
+            .replace("{travelerId}", &self.trip.traveler)
+            .replace(
+                "{stopId}",
+                if template.ends_with("/demote") {
+                    &self.trip.stop_demote
+                } else {
+                    &self.trip.stop
+                },
+            )
+            .replace("{dayDate}", "2026-07-10")
+            .replace(
+                "{itemId}",
+                if template.contains("/packing/") {
+                    &self.trip.packing
+                } else if template.ends_with("/promote") {
+                    &self.trip.wishlist_promote
+                } else {
+                    &self.trip.wishlist
+                },
+            )
+            .replace("{bookingId}", &self.trip.booking)
+            .replace("{expenseId}", &self.trip.expense)
+            .replace("{taskId}", &self.trip.task)
+            .replace("{contactId}", &self.trip.contact)
             // No workspace of an organization has a diary: the board named as one is
             // none, in either organization.
             .replace("{diaryId}", &self.board)
@@ -254,6 +306,8 @@ impl Named {
             .replace("{notificationId}", &self.notification)
             .replace("{partNumber}", "1")
             .replace("{version}", "1")
+            .replace("{fromVersion}", "1")
+            .replace("{toVersion}", "1")
             // The board's card is its first.
             .replace("{number}", "1")
             // A lease never given: its release is the member's answer as an editor's or not.
@@ -262,6 +316,7 @@ impl Named {
             // A token never made: taking it back is the member's answer as its owner's or
             // an administrator's.
             .replace("{tokenId}", "a-token-never-made")
+            .replace("{token}", "a-token-never-made")
     }
 
     fn body(&self, operation: &str) -> Value {
@@ -288,6 +343,15 @@ impl Named {
             "aiAssist" => {
                 json!({ "containerId": self.board, "blockId": self.card, "action": "summarize" })
             }
+            "shiftTripDay" => json!({ "fromStopId": self.trip.stop, "deltaMinutes": 10 }),
+            "promoteTripWishlistItem" => json!({ "dayDate": "2026-07-11" }),
+            "parseTripLocation" => json!({ "text": "36.1069, -112.1129" }),
+            "searchTripPlaces" => json!({ "query": "Grand Canyon" }),
+            "computeTripRoute" => json!({
+                "origin": { "lat": 36.1069, "lng": -112.1129 },
+                "destination": { "lat": 36.2, "lng": -112.2 },
+                "transitMode": "drive"
+            }),
             _ => json!({}),
         }
     }
@@ -308,6 +372,8 @@ impl Named {
                 format!("{path}?readToken={}", self.wiki_token)
             } else if template.starts_with("/api/v1/shared/{containerId}/units") {
                 format!("{path}?readToken={}", self.course_token)
+            } else if template.starts_with("/api/v1/shared/{containerId}/trip") {
+                format!("{path}?readToken={}", self.trip_token)
             } else if template.starts_with("/api/v1/shared/") {
                 format!("{path}?readToken={}", self.read_token)
             } else {
@@ -347,6 +413,25 @@ async fn share_token(founder: &Client, at: &str, container: &str) -> String {
     text(&sharing, "token")
 }
 
+/// A view of the board, and an intake form of it that takes no cards, by the founder.
+async fn view_and_form(founder: &Client, at: &str, board: &str, name: &str) -> (String, String) {
+    let view = founder
+        .post(
+            &format!("{at}/boards/{board}/views"),
+            &json!({"title": format!("{name} view"), "viewType": "board"}),
+        )
+        .await
+        .value();
+    let form = founder
+        .post(
+            &format!("{at}/boards/{board}/forms"),
+            &json!({"title": format!("{name} form"), "enabled": false}),
+        )
+        .await
+        .value();
+    (text(&view["view"], "id"), text(&form, "id"))
+}
+
 /// Signs up `name` with an organization of that name, and makes, as its founder, what the sweep
 /// names; then lets a plain member in by a link for members.
 async fn organization(server: &TestServer, name: &str) -> Named {
@@ -363,14 +448,7 @@ async fn organization(server: &TestServer, name: &str) -> Named {
         .await
         .value();
     let board = text(&board, "id");
-    let view = founder
-        .post(
-            &format!("{at}/boards/{board}/views"),
-            &json!({"title": format!("{name} view"), "viewType": "board"}),
-        )
-        .await
-        .value();
-    let view = text(&view["view"], "id");
+    let (view, form) = view_and_form(&founder, &at, &board, name).await;
     let card = founder
         .post(
             &format!("{at}/boards/{board}/cards"),
@@ -382,6 +460,7 @@ async fn organization(server: &TestServer, name: &str) -> Named {
     let (wiki, page, comment) = wiki_with_a_page(&founder, &at, name).await;
     let (course, unit, course_comment, meeting, exam) =
         course_with_a_unit(&founder, &at, name).await;
+    let trip = trip_with_items(&founder, &at, name).await;
     write_a_body(&founder, &at, &card).await;
     let file = Client::send(
         founder
@@ -398,8 +477,9 @@ async fn organization(server: &TestServer, name: &str) -> Named {
     let read_token = share_token(&founder, &at, &board).await;
     let wiki_token = share_token(&founder, &at, &wiki).await;
     let course_token = share_token(&founder, &at, &course).await;
-    // On the board, wiki and course, the member asks what their members are asked.
-    for joined in [&board, &wiki, &course] {
+    let trip_token = share_token(&founder, &at, &trip.trip).await;
+    // On the board, wiki, course and trip, the member asks what their members are asked.
+    for joined in [&board, &wiki, &course, &trip.trip] {
         member
             .post(&format!("{at}/containers/{joined}/join"), &json!({}))
             .await
@@ -417,12 +497,15 @@ async fn organization(server: &TestServer, name: &str) -> Named {
         member_id,
         category: text(&categories[0], "id"),
         view,
+        form,
         card: card_id,
         card_comment,
         attachment,
         read_token,
         wiki_token,
         course_token,
+        trip_token,
+        trip,
         file: text(&file, "fileId"),
         upload,
         invitation: token,
@@ -545,6 +628,97 @@ async fn course_with_a_unit(
         text(&meeting, "id"),
         text(&exam, "id"),
     )
+}
+
+/// Trip fixture identifiers seeded for the member sweep.
+struct TripFixtures {
+    trip: String,
+    traveler: String,
+    stop: String,
+    stop_demote: String,
+    wishlist: String,
+    wishlist_promote: String,
+    booking: String,
+    expense: String,
+    task: String,
+    packing: String,
+    contact: String,
+}
+
+async fn trip_with_items(founder: &Client, at: &str, name: &str) -> TripFixtures {
+    let trip = founder
+        .post(
+            &format!("{at}/trips"),
+            &json!({"title": format!("{name} trip"), "visibility": "open"}),
+        )
+        .await
+        .value();
+    let trip = text(&trip, "id");
+    let base = format!("{at}/trips/{trip}");
+    let post = async |suffix: &str, body: Value| -> String {
+        text(
+            &founder
+                .post(&format!("{base}/{suffix}"), &body)
+                .await
+                .value(),
+            "id",
+        )
+    };
+    let traveler = post("travelers", json!({"name": format!("{name} traveler")})).await;
+    let stop = post(
+        "stops",
+        json!({
+            "dayDate": "2026-07-10",
+            "title": format!("{name} stop"),
+            "arriveTime": "09:00",
+            "departTime": "10:00",
+            "lat": 36.1069,
+            "lng": -112.1129
+        }),
+    )
+    .await;
+    let stop_demote = post(
+        "stops",
+        json!({"dayDate": "2026-07-10", "title": format!("{name} stop demote")}),
+    )
+    .await;
+    let wishlist = post("wishlist", json!({"title": format!("{name} wish")})).await;
+    let wishlist_promote = post("wishlist", json!({"title": format!("{name} wish promote")})).await;
+    let booking = post(
+        "bookings",
+        json!({"bookingKind": "lodging", "provider": format!("{name} hotel")}),
+    )
+    .await;
+    let expense = post(
+        "expenses",
+        json!({
+            "expenseDate": "2026-07-10",
+            "title": format!("{name} meal"),
+            "amountMinor": 2500,
+            "currency": "USD"
+        }),
+    )
+    .await;
+    let task = post("tasks", json!({"title": format!("{name} task")})).await;
+    let packing = post("packing", json!({"title": format!("{name} pack")})).await;
+    let contact = post(
+        "contacts",
+        json!({"name": format!("{name} contact"), "phone": "+1-555-0100"}),
+    )
+    .await;
+    TripFixtures {
+        trip,
+        traveler,
+        stop,
+        stop_demote,
+        wishlist,
+        wishlist_promote,
+        booking,
+        expense,
+        task,
+        packing,
+        contact,
+    }
 }
 
 /// Schedules one personal review and creates one personal note for `member` on `unit`.
@@ -734,7 +908,10 @@ async fn sign_up(server: &TestServer, name: &str) -> Client {
 async fn log_in(server: &TestServer, name: &str) -> Client {
     let logged_in = server
         .anonymous()
-        .post("/login", &json!({"username": name, "password": PASSWORD}))
+        .post(
+            "/login",
+            &json!({"email": format!("{name}@example.test"), "password": PASSWORD}),
+        )
         .await;
     assert_eq!(logged_in.status.as_u16(), 204, "{name} signs in");
     Client::new(
@@ -751,6 +928,7 @@ const MEMBER_READ_OPERATIONS: &[&str] = &[
     "searchWorkspaceBoards",
     "getContainer",
     "getCards",
+    "getBoardSnapshot",
     "getCard",
     "getCardByNumber",
     "getWikis",
@@ -779,6 +957,9 @@ const MEMBER_READ_OPERATIONS: &[&str] = &[
     "getCardActivity",
     "getCardBodyVersions",
     "getCardBodyVersion",
+    "getFileVersions",
+    "getFileVersion",
+    "getFileVersionDiff",
     "getUpload",
     "getSharedContainer",
     "getSharedCards",
@@ -788,22 +969,39 @@ const MEMBER_READ_OPERATIONS: &[&str] = &[
     "getSharedUnit",
     "getTemplates",
     "getWorkspaceUsers",
+    "getWorkspaceEntry",
     "resolveReferences",
     "getReferencesTo",
     "searchReferences",
+    "getWorkspaceGraph",
     "getMyMemberships",
     "getMyOrganizations",
     "getActiveTimeEntry",
     "listTimeEntries",
     "getAiStatus",
+    "listTrips",
+    "getTrip",
+    "listTripTravelers",
+    "listTripStops",
+    "listTripWishlist",
+    "listTripBookings",
+    "listTripExpenses",
+    "getTripSettlement",
+    "listTripTasks",
+    "listTripPackingItems",
+    "listTripContacts",
+    "getTripStaticMap",
+    "exportTripGpx",
+    "exportTripGeoJson",
+    "exportTripIcs",
+    "getSharedTrip",
 ];
 
 #[tokio::test]
 async fn every_contract_operation_answers_a_plain_member_alike_in_both_organizations() {
-    if db_type_of_the_tests() != DbType::Postgres {
-        return;
-    }
+    let geo = super::fake_geo::FakeGeo::start().await;
     let server = Setup::local_mode()
+        .geo(geo.settings())
         .configure(open)
         .on_an_empty_database()
         .with_templates()

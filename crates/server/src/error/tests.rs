@@ -132,6 +132,23 @@ fn what_a_client_sent_and_the_store_refused_is_a_bad_request() {
     }
 }
 
+/// A pool that gave no connection in its time is a database that is busy, not a server
+/// that failed: 503 with the reason the client tries again on, also where the store's
+/// error came the long way round, with words about where.
+#[test]
+fn a_pool_that_gives_no_connection_is_a_busy_database() {
+    let timed_out = || StoreError::Database(sqlx::Error::PoolTimedOut);
+    let direct = AppError::from(timed_out());
+    let wrapped = AppError::from(anyhow::Error::from(timed_out()).context("reading the board"));
+    for (how, error) in [("as it is", direct), ("with context", wrapped)] {
+        let body = error.body();
+        assert_eq!(error.status(), 503, "{how}");
+        assert_eq!(body.problem_type, "/problems/database-busy", "{how}");
+        assert_eq!(body.reason.as_deref(), Some("database_busy"), "{how}");
+        assert_eq!(body.detail, "the database is busy; try again", "{how}");
+    }
+}
+
 #[test]
 fn a_user_the_store_does_not_find_is_not_found_without_the_name() {
     let (status, body) = reported(StoreError::UserNotFound("u1".to_owned()));

@@ -626,7 +626,7 @@ async fn the_boards_wikis_and_diaries_copied_whole_are_counted_by_work_and_kind(
     };
     let before = scrape(&server).await;
     for work in ["export", "import", "duplicate", "welcome"] {
-        for kind in ["board", "wiki", "diary", "course"] {
+        for kind in ["board", "wiki", "diary", "course", "trip"] {
             assert_eq!(
                 copied(&before, work, kind),
                 Some(0.0),
@@ -692,6 +692,10 @@ async fn the_boards_wikis_and_diaries_copied_whole_are_counted_by_work_and_kind(
         ("export", "course", 1.0),
         ("import", "course", 1.0),
         ("duplicate", "course", 0.0),
+        ("welcome", "trip", 0.0),
+        ("export", "trip", 0.0),
+        ("import", "trip", 0.0),
+        ("duplicate", "trip", 0.0),
     ];
     for (work, kind, times) in counted {
         assert_eq!(
@@ -700,12 +704,12 @@ async fn the_boards_wikis_and_diaries_copied_whole_are_counted_by_work_and_kind(
             "{work} {kind}: {body}"
         );
     }
-    // Four values of `kind`, four of `work`: nothing else is counted.
+    // Five values of `kind`, four of `work`: nothing else is counted.
     let series = body
         .lines()
         .filter(|line| line.starts_with("fvoci_containers_copied_total{"))
         .count();
-    assert_eq!(series, 16, "{body}");
+    assert_eq!(series, 20, "{body}");
     server.teardown().await;
 }
 
@@ -750,7 +754,7 @@ async fn attempts_the_login_limits_refuse_are_counted_by_limit() {
             .anonymous()
             .post(
                 "/login",
-                &serde_json::json!({"type": "normal", "username": "nobody", "password": "a guess"}),
+                &serde_json::json!({"type": "normal", "email": "nobody@example.test", "password": "a guess"}),
             )
             .await
             .status
@@ -790,7 +794,7 @@ async fn attempts_the_login_limits_refuse_are_counted_by_limit() {
             .anonymous()
             .post(
                 "/login",
-                &serde_json::json!({"type": "normal", "username": "nobody", "password": "a guess"}),
+                &serde_json::json!({"type": "normal", "email": "nobody@example.test", "password": "a guess"}),
             )
             .await
             .status

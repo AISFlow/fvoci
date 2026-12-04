@@ -59,16 +59,30 @@ test('an arrow goes from the end of the card that comes first to the start of th
 }, info) => {
   await openRelated(page, info);
   await expect(arrows(page)).toHaveCount(3);
-  /** The arrow between two cards leaves the end of the first bar and reaches the start of the second. */
+  /** The arrow between two cards leaves the visual end of the first bar/diamond and reaches the start of the second. */
   async function joins(from: string, to: string): Promise<void> {
     await bar(page, to).scrollIntoViewIfNeeded();
     const line = await arrowEnds(page, from, to);
-    const first = await bar(page, from).boundingBox();
-    const second = await bar(page, to).boundingBox();
+    const firstBar = bar(page, from);
+    const secondBar = bar(page, to);
+    const first = await firstBar.boundingBox();
+    const second = await secondBar.boundingBox();
     if (!first || !second) throw new Error('no bars to measure');
-    expect(Math.abs(line.start.x - (first.x + first.width)), `${from} → ${to}`).toBeLessThan(1.5);
+    const firstDiamond =
+      (await firstBar.getAttribute('data-milestone')) !== null
+        ? await firstBar.locator('[data-milestone-diamond]').boundingBox()
+        : null;
+    const secondDiamond =
+      (await secondBar.getAttribute('data-milestone')) !== null
+        ? await secondBar.locator('[data-milestone-diamond]').boundingBox()
+        : null;
+    const firstEndX = firstDiamond
+      ? Math.max(first.x + first.width, firstDiamond.x + firstDiamond.width)
+      : first.x + first.width;
+    const secondStartX = secondDiamond ? Math.min(second.x, secondDiamond.x) : second.x;
+    expect(Math.abs(line.start.x - firstEndX), `${from} → ${to}`).toBeLessThan(1.5);
     expect(Math.abs(line.start.y - (first.y + first.height / 2))).toBeLessThan(1.5);
-    expect(Math.abs(line.end.x - second.x)).toBeLessThan(1.5);
+    expect(Math.abs(line.end.x - secondStartX)).toBeLessThan(1.5);
     expect(Math.abs(line.end.y - (second.y + second.height / 2))).toBeLessThan(1.5);
   }
   // One that turns back (the second card starts two days after the first ends, less than

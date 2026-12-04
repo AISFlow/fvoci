@@ -1,7 +1,6 @@
-//! The lock of the server, handed over: one SQLite database under another name, a
-//! removal that learns the lock was lost, and a shutdown with a write still under way.
+//! The lock of the server, handed over: a removal that learns the lock was lost, and a
+//! shutdown with a write still under way.
 
-use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
@@ -11,80 +10,11 @@ use fvoci_model::{Card, ContainerVisibility, FileRecord, new_id};
 use fvoci_server::Server;
 use fvoci_server::app::{App, ChangeNotification};
 use fvoci_server::auth::now_millis;
-use fvoci_server::storage::WRITING_DIR;
-use fvoci_store::{Access, Call, DbType, Observer, Store};
-use tokio::io::AsyncWriteExt as _;
+use fvoci_store::{Access, Call, Observer, Store};
 use tokio::sync::oneshot;
 
 use crate::common::{Setup, TEST_WORKSPACE_ID};
 use crate::recorded;
-
-/// Returns once a file is being written under `directory`.
-async fn wait_for_partial_file(directory: &Path) {
-    tokio::time::timeout(Duration::from_secs(10), async {
-        loop {
-            if let Ok(mut entries) = tokio::fs::read_dir(directory).await
-                && entries
-                    .next_entry()
-                    .await
-                    .expect("directory read")
-                    .is_some()
-            {
-                return;
-            }
-            tokio::task::yield_now().await;
-        }
-    })
-    .await
-    .expect("the active write has a partial file");
-}
-
-/// SQLite follows a symbolic link to the same database: a start under the link's name
-/// is refused the lock, and does not sweep away the first server's file being written.
-#[cfg(unix)]
-#[tokio::test]
-async fn a_sqlite_database_symlink_cannot_bypass_the_server_lock() {
-    if fvoci_store::testing::db_type_of_the_tests() != DbType::Sqlite {
-        return;
-    }
-    let ts = Setup::native().start().await.init_basic().await;
-    let board = ts
-        .create_board(TEST_WORKSPACE_ID, ContainerVisibility::Open)
-        .await;
-    let config = ts.app.config();
-    let database = config
-        .database_connection
-        .split('?')
-        .next()
-        .expect("a filename");
-    let alias = PathBuf::from(database).with_extension("alias.db");
-    std::os::unix::fs::symlink(database, &alias).expect("an alias of the same database");
-    let mut aliased = config.clone();
-    aliased.database_connection = format!("{}?busy_timeout_ms=5000", alias.display());
-    aliased.server_lock_wait_seconds = 0;
-    let app = ts.app.clone();
-    let (mut writer, mut reader) = tokio::io::duplex(64);
-    let saving =
-        tokio::spawn(async move { app.save_file(&mut reader, &board.id, "in-flight.txt").await });
-    writer.write_all(b"in-flight bytes").await.expect("sent");
-    wait_for_partial_file(&Path::new(&config.file_storage_path).join(WRITING_DIR)).await;
-
-    let second = Server::new(aliased, "").await;
-    let refused = second
-        .as_ref()
-        .is_err_and(|refusal| format!("{refusal:#}").contains("fvoci-server process"));
-    writer.shutdown().await.expect("the first write can finish");
-    let saved = saving.await.expect("the first write returns");
-    if let Ok(second) = second {
-        second.shutdown().await;
-    }
-    ts.teardown().await;
-    assert!(
-        refused && saved.is_ok(),
-        "the same SQLite database must exclude an aliased startup and preserve the active write: \
-         refused={refused}, saved={saved:?}"
-    );
-}
 
 /// Pauses a removal run after its second read: the list of due objects is the first,
 /// `held_objects` the second. Called on a blocking task of its own, so that the server
@@ -111,7 +41,7 @@ impl Observer for AfterHoldQuery {
             .expect("the review releases the old worker");
     }
 
-    fn waited_for_connection(&self, _: DbType, _: Duration) {}
+    fn waited_for_connection(&self, _: Duration) {}
 }
 
 /// The next server removes the previous holder's job and records a replacement at its place.
@@ -150,9 +80,6 @@ async fn replace_as_the_next_server(next: &App, file: FileRecord) -> FileRecord 
 /// worker removes nothing.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_worker_that_observed_lock_loss_cannot_delete_the_new_holders_file() {
-    if fvoci_store::testing::db_type_of_the_tests() != DbType::Postgres {
-        return;
-    }
     let ts = Setup::native().start().await.init_basic().await;
     let file = recorded(&ts).await;
     ts.app
@@ -170,12 +97,9 @@ async fn a_worker_that_observed_lock_loss_cannot_delete_the_new_holders_file() {
             .expect("paths checked"),
         "all paths are canonical"
     );
-    let independent = Store::connect(
-        ts.app.store().db_type(),
-        &ts.app.config().database_connection,
-    )
-    .await
-    .expect("a separate pool controls the handover");
+    let independent = Store::connect(&ts.app.config().database_connection)
+        .await
+        .expect("a separate pool controls the handover");
     let (reached, paused) = oneshot::channel();
     let (resume, wait) = mpsc::channel();
     assert!(
@@ -197,7 +121,10 @@ async fn a_worker_that_observed_lock_loss_cannot_delete_the_new_holders_file() {
         .expect("the gate is reached");
     independent
         .execute_unchecked(
+            // Of this test's database alone: the servers of the other tests hold the same
+            // key in theirs, on the same database server.
             "SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' \
+             AND database = (SELECT oid FROM pg_database WHERE datname = current_database()) \
              AND classid = 1719037795::oid AND objid = hashtext(current_schema())::oid",
         )
         .await
@@ -253,9 +180,6 @@ async fn a_worker_that_observed_lock_loss_cannot_delete_the_new_holders_file() {
 /// 15 of shutdown's waits, and is tracked as the work of the handlers is.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn shutdown_cannot_release_the_server_lock_before_an_old_write_commits() {
-    if fvoci_store::testing::db_type_of_the_tests() != DbType::Postgres {
-        return;
-    }
     let ts = Setup::native().start().await.init_basic().await;
     let board = ts
         .create_board(TEST_WORKSPACE_ID, ContainerVisibility::Open)
@@ -267,7 +191,7 @@ async fn shutdown_cannot_release_the_server_lock_before_an_old_write_commits() {
     let server = Server::new(config.clone(), "")
         .await
         .expect("the server restarts");
-    let independent = Store::connect(DbType::Postgres, &config.database_connection)
+    let independent = Store::connect(&config.database_connection)
         .await
         .expect("a separate pool controls the table lock");
     let locking = independent.clone();
@@ -350,9 +274,12 @@ async fn wait_for_table_lock(store: &Store, lock: TableLock) {
         TableLock::Held => "mode = 'AccessExclusiveLock' AND granted",
         TableLock::Awaited => "NOT granted",
     };
+    // In this test's database: the other tests' databases, copies of one template, have
+    // a table of the same identifier.
     let query = format!(
         "SELECT 1 WHERE EXISTS (SELECT 1 FROM pg_locks \
-         WHERE relation = 'blocks'::regclass AND {condition})"
+         WHERE database = (SELECT oid FROM pg_database WHERE datname = current_database()) \
+         AND relation = 'blocks'::regclass AND {condition})"
     );
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {

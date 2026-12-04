@@ -42,6 +42,8 @@ pub enum ErrorKind {
     PayloadTooLarge,
     /// The range the request asks for is not in what it asks for: 416.
     RangeNotSatisfiable,
+    /// The request is well-formed, but the uploaded entity cannot be processed: 422.
+    UnprocessableEntity,
     /// Too many attempts; try again later: 429.
     RateLimited,
     /// The server's own fault: 500. The cause is logged and not sent to the client.
@@ -63,6 +65,7 @@ impl ErrorKind {
             Self::PreconditionFailed => 412,
             Self::PayloadTooLarge => 413,
             Self::RangeNotSatisfiable => 416,
+            Self::UnprocessableEntity => 422,
             Self::RateLimited => 429,
             Self::Internal => 500,
             Self::ServiceUnavailable => 503,
@@ -70,7 +73,7 @@ impl ErrorKind {
     }
 
     /// Every kind, in the order of the statuses.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::BadRequest,
         Self::Unauthorized,
         Self::Forbidden,
@@ -80,6 +83,7 @@ impl ErrorKind {
         Self::PreconditionFailed,
         Self::PayloadTooLarge,
         Self::RangeNotSatisfiable,
+        Self::UnprocessableEntity,
         Self::RateLimited,
         Self::Internal,
         Self::ServiceUnavailable,
@@ -104,6 +108,7 @@ impl ErrorKind {
             Self::PreconditionFailed => "precondition-failed",
             Self::PayloadTooLarge => "payload-too-large",
             Self::RangeNotSatisfiable => "range-not-satisfiable",
+            Self::UnprocessableEntity => "unprocessable-entity",
             Self::RateLimited => "rate-limited",
             Self::Internal => "internal",
             Self::ServiceUnavailable => "service-unavailable",
@@ -122,6 +127,7 @@ impl ErrorKind {
             Self::PreconditionFailed => "Precondition failed",
             Self::PayloadTooLarge => "Payload too large",
             Self::RangeNotSatisfiable => "Range not satisfiable",
+            Self::UnprocessableEntity => "Unprocessable entity",
             Self::RateLimited => "Too many requests",
             Self::Internal => "Internal server error",
             Self::ServiceUnavailable => "Service unavailable",
@@ -330,6 +336,18 @@ impl AppError {
         Self::new(ErrorKind::Unauthorized, message)
     }
 
+    /// A 403 error requiring recent password confirmation before operator endpoints.
+    pub fn password_confirmation_required() -> Self {
+        Self::forbidden("recent password confirmation is required for operator actions")
+            .with_reason(Reason::PasswordConfirmationRequired)
+    }
+
+    /// A 403 error when personal data processing is suspended for the account (PIPA Art. 37).
+    pub fn processing_suspended() -> Self {
+        Self::forbidden("personal data processing is suspended for this account")
+            .with_reason(Reason::ProcessingSuspended)
+    }
+
     /// The 401 of a session that is good and does not open what is the organization
     /// `org_id`'s: that one takes only sessions made through its provider. The answer
     /// names the organization, which the sign-in that opens it is started for.
@@ -408,6 +426,11 @@ impl AppError {
     /// A 416 error with the given message.
     pub fn range_not_satisfiable(message: impl std::fmt::Display) -> Self {
         Self::new(ErrorKind::RangeNotSatisfiable, message)
+    }
+
+    /// A 422 error with the given message.
+    pub fn unprocessable_entity(message: impl std::fmt::Display) -> Self {
+        Self::new(ErrorKind::UnprocessableEntity, message)
     }
 
     /// A 413 error that names the limit, in bytes, that the request body exceeds.
@@ -760,7 +783,9 @@ impl AppError {
             | ContainerError::DiaryNotPrivate
             | ContainerError::DiaryOffOwnSpace
             | ContainerError::TooManyDiaries { .. }
-            | ContainerError::CourseHasCardProperties => Self::not_of_its_kind(refused),
+            | ContainerError::CourseHasCardProperties
+            | ContainerError::TripIsTemplate
+            | ContainerError::TripHasCardProperties => Self::not_of_its_kind(refused),
             ContainerError::EmptyWorkspaceId => {
                 Self::from(anyhow::Error::from(StoreError::InvalidContainer(refused)))
             }
@@ -779,6 +804,10 @@ impl From<StoreError> for AppError {
             }
             // What was not found is in the store's message, which names identifiers; the
             // answer does not repeat it. Routes say what kind of thing they miss.
+            StoreError::CopyOutDisabled => {
+                Self::forbidden("copying containers outside this organization is disabled")
+                    .with_reason(Reason::CopyOutDisabled)
+            }
             StoreError::NotFound(_) | StoreError::NotAllFound { .. } | StoreError::NoRows => {
                 tracing::debug!(%error, "not found in the store");
                 Self::new(ErrorKind::NotFound, "not found")

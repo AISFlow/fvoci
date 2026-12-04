@@ -1,13 +1,16 @@
 <!--
   The link of an invitation that was just made, to be copied and sent: the one
-  time it is shown, as the server keeps no token it could show again.
+  time it is shown, as the server keeps no token it could show again. Until it
+  is copied or mailed, the dialog it is in asks before it closes
+  (`holdClose`). What is said under it (for whom, and until when) stays when
+  it is copied.
 -->
 <script lang="ts">
   import InviteEmail from './InviteEmail.svelte';
   import type { InvitationMail } from '$lib/state/index.ts';
-  import CopyIcon from '@lucide/svelte/icons/copy';
 
-  import IconButton from '$lib/components/icon-button/IconButton.svelte';
+  import { holdClose } from '$lib/components/close-guard/close-guard.svelte.ts';
+  import CopyButton from '$lib/components/copy-button/CopyButton.svelte';
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { Input } from '$lib/ui/input/index.js';
 
@@ -30,17 +33,9 @@
 
   let { link, label, note, testId, delivery }: Props = $props();
 
-  let copied = $state(false);
-
-  async function copy(): Promise<void> {
-    try {
-      await navigator.clipboard.writeText(link);
-      copied = true;
-    } catch {
-      // No clipboard (an insecure page, or denied): the field can still be selected.
-      copied = false;
-    }
-  }
+  /** It was copied or mailed once: it is not lost with the dialog. */
+  let delivered = false;
+  holdClose(() => (delivered ? undefined : 'secret'));
 </script>
 
 <div class="grid gap-1.5">
@@ -55,17 +50,26 @@
         (event.currentTarget as HTMLInputElement).select();
       }}
     />
-    <IconButton
-      label={copied ? m['ShareBoard.copiedLink']() : m['ShareBoard.copyLink']()}
-      onclick={() => void copy()}
-      data-testid="{testId}-copy"
-    >
-      <CopyIcon />
-    </IconButton>
+    <!-- Where nothing may write the clipboard, the field can still be selected. -->
+    <CopyButton
+      iconOnly
+      variant="ghost"
+      text={link}
+      label={m['ShareBoard.copyLink']()}
+      testId="{testId}-copy"
+      onCopied={() => {
+        delivered = true;
+      }}
+    />
   </div>
-  <p class="text-xs text-muted-foreground" aria-live="polite">
-    {copied ? m['ShareBoard.copiedLink']() : note}
-  </p>
+  <p class="text-xs text-muted-foreground">{note}</p>
 </div>
 
-{#if delivery}<InviteEmail {...delivery} />{/if}
+{#if delivery}
+  <InviteEmail
+    {...delivery}
+    onSent={() => {
+      delivered = true;
+    }}
+  />
+{/if}

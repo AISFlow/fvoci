@@ -5,11 +5,10 @@
 <script lang="ts">
   import { untrack } from 'svelte';
 
-  import CheckIcon from '@lucide/svelte/icons/check';
-  import CopyIcon from '@lucide/svelte/icons/copy';
   import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
 
   import ConfirmDialog from '$lib/components/confirm/ConfirmDialog.svelte';
+  import CopyButton from '$lib/components/copy-button/CopyButton.svelte';
   import IconButton from '$lib/components/icon-button/IconButton.svelte';
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { isBackendError, type PublicLink, type Workspace } from '$lib/state/index.ts';
@@ -33,7 +32,6 @@
   /** The server does not allow public links (403). */
   let sharingOff = $state(false);
   let sharingBusy = $state(false);
-  let copied = $state(false);
   /** Made anew when a change of the link is refused: the switch shows the link as it is again. */
   let switchVersion = $state(0);
   /** Asking before a new link stops the old one. */
@@ -47,7 +45,6 @@
     const reading = readings;
     publicLink = undefined;
     sharingOff = false;
-    copied = false;
     try {
       const read = await workspace.backend.publicLink(id);
       if (reading === readings && id === containerId) publicLink = read;
@@ -73,7 +70,6 @@
     readings += 1;
     const reading = readings;
     sharingBusy = true;
-    copied = false;
     try {
       const changed = await workspace.backend.setPublicLink(id, { enabled, regenerate });
       if (reading === readings && id === containerId) publicLink = changed;
@@ -84,16 +80,6 @@
       switchVersion += 1;
     } finally {
       sharingBusy = false;
-    }
-  }
-
-  async function copyLink(): Promise<void> {
-    try {
-      await navigator.clipboard.writeText(link);
-      copied = true;
-    } catch {
-      // No clipboard (an insecure page, or denied): the field can still be selected.
-      copied = false;
     }
   }
 </script>
@@ -133,12 +119,14 @@
           (event.currentTarget as HTMLInputElement).select();
         }}
       />
-      <IconButton
-        label={copied ? m['ShareBoard.copiedLink']() : m['ShareBoard.copyLink']()}
-        onclick={() => void copyLink()}
-      >
-        {#if copied}<CheckIcon />{:else}<CopyIcon />{/if}
-      </IconButton>
+      <!-- Where nothing may write the clipboard, the field can still be selected. -->
+      <CopyButton
+        iconOnly
+        variant="ghost"
+        text={link}
+        label={m['ShareBoard.copyLink']()}
+        testId="share-copy"
+      />
       <IconButton
         label={m['ShareBoard.regenerate']()}
         disabled={sharingBusy}

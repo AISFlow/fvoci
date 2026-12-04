@@ -1,35 +1,10 @@
 /**
- * What the sidebar works out from the reader's categories: which boards a
- * search leaves, the order of the categories after one moved a step, and
- * where in a category a dropped board is filed.
+ * What the sidebar works out from the reader's categories: the order of the
+ * categories after one moved a step, and where in a category a dropped board
+ * is filed.
  */
 import type { Destination, ListOrder } from '$lib/logic/drop-target.ts';
-import { foldCase } from '$lib/logic/text.ts';
 import type { Category, SidebarCategory } from '$lib/state/index.ts';
-
-/** Whether a title has what was typed into the search of the sidebar, whatever the case. */
-export function titleHas(title: string, query: string): boolean {
-  return foldCase(title).includes(foldCase(query.trim()));
-}
-
-/**
- * The sidebar with only the boards whose title has `query` in it, whatever
- * the case. A category that is left without a board is left out. An empty
- * query (or one of spaces) changes nothing.
- */
-export function filterSidebar(
-  sidebar: readonly SidebarCategory[],
-  query: string,
-): readonly SidebarCategory[] {
-  const wanted = foldCase(query.trim());
-  if (wanted === '') return sidebar;
-  return sidebar
-    .map((entry) => ({
-      category: entry.category,
-      containers: entry.containers.filter((container) => titleHas(container.title, query)),
-    }))
-    .filter((entry) => entry.containers.length > 0);
-}
 
 /**
  * The order of the categories after `categoryId` moved one place up (`-1`)

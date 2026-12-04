@@ -17,6 +17,7 @@
   import SunIcon from '@lucide/svelte/icons/sun';
 
   import Avatar from '$lib/components/avatar/Avatar.svelte';
+  import BrandMark from '$lib/components/brand/BrandMark.svelte';
   import IconButton from '$lib/components/icon-button/IconButton.svelte';
   import { m } from '$lib/i18n/paraglide/messages.js';
   import type { ContainerPlace } from '$lib/logic/urls.ts';
@@ -77,6 +78,7 @@
 
 <nav
   data-testid="sidebar-strip"
+  data-print-hide
   aria-label={m.shell_boards()}
   {inert}
   class={[
@@ -84,6 +86,9 @@
     hidden ? 'hidden' : 'flex',
   ]}
 >
+  <div class="grid size-8 shrink-0 place-items-center" aria-hidden="true">
+    <BrandMark class="size-6" data-testid="strip-brand" />
+  </div>
   <IconButton label={m.shell_expand_sidebar()} data-testid="expand-sidebar" onclick={onExpand}>
     <PanelLeftOpenIcon />
   </IconButton>

@@ -71,6 +71,8 @@ export class MemoryPresence implements Presence {
         return card.type === 'unit';
       case 'diary':
         return card.type === 'entry';
+      case 'trip':
+        return false;
       default:
         return assertNeverContainerKind(board.kind);
     }

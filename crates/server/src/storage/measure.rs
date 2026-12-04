@@ -110,6 +110,12 @@ impl<'r> WatchedInput<'r> {
         }
     }
 
+    /// Whether the caller's input stream itself failed (e.g. upload limit or disconnect),
+    /// rather than the storage backend failing.
+    pub(super) const fn failed(&self) -> bool {
+        self.failed
+    }
+
     /// How the put of this input that answered `result` ended.
     pub(super) fn outcome<T>(&self, result: &Result<T, StorageError>) -> FilesOutcome {
         if self.failed {

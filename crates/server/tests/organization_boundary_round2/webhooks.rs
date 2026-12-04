@@ -3,18 +3,15 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
+use super::media::Scene;
 use axum::extract::State;
 use axum::{Json, Router};
 use futures_util::{SinkExt as _, StreamExt as _};
 use fvoci_model::{Block, BlockType, new_id};
 use fvoci_server::app::{App, ChangeNotification};
-use fvoci_store::DbType;
 use serde_json::Value;
 use tokio::sync::{mpsc, oneshot};
 use tokio_tungstenite::tungstenite::Message;
-
-use super::db_type_of_the_tests;
-use super::media::Scene;
 
 async fn receive(
     State(sender): State<mpsc::Sender<Value>>,
@@ -26,9 +23,6 @@ async fn receive(
 
 #[tokio::test]
 async fn a_global_webhook_receives_each_scoped_background_change_with_its_own_board() {
-    if db_type_of_the_tests() != DbType::Postgres {
-        return;
-    }
     let scene = Scene::new(None).await;
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
         .await
@@ -100,35 +94,9 @@ async fn a_global_webhook_receives_each_scoped_background_change_with_its_own_bo
 
 #[tokio::test]
 async fn a_second_orgs_read_token_can_subscribe_to_its_card_updates() {
-    let (ts, app, user, board, card) = if db_type_of_the_tests() == DbType::Postgres {
+    let (ts, app, user, board, card) = {
         let scene = Scene::new(None).await;
         (scene.ts, scene.b_app, scene.user, scene.b, scene.card_b)
-    } else {
-        let ts = super::common::Setup::local_mode()
-            .start()
-            .await
-            .init_basic()
-            .await;
-        let user = ts.client.me().await.id;
-        let board = ts
-            .create_board(
-                super::common::ROOT_WORKSPACE_ID,
-                fvoci_model::ContainerVisibility::Private,
-            )
-            .await;
-        let mut card = Block {
-            id: new_id(),
-            container_id: board.id.clone(),
-            block_type: BlockType::Card,
-            ..Block::default()
-        };
-        ts.app
-            .store()
-            .insert_block(&mut card, &user)
-            .await
-            .expect("card stored");
-        let app = ts.app.clone();
-        (ts, app, user, board, card)
     };
     let token = app
         .set_public_link(&board.id, fvoci_model::PublicLinkChange::On, &user)

@@ -86,7 +86,7 @@ export function shortcutKeys(
  * (the connection away): the reader who presses the keys there means its text.
  */
 const FIELDS =
-  'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [data-body-editor]';
+  'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [data-body-editor]';
 
 /** Whether an event started in something the reader types into. */
 export function inField(target: EventTarget | null): boolean {

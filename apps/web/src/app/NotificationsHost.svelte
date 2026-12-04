@@ -112,5 +112,6 @@
     {hrefOf}
     onGo={(notification: Notification) => void go(notification)}
     {sourceOf}
+    canPrefetch={workspace.entered === 'ready' && workspace.info !== undefined}
   />
 {/if}

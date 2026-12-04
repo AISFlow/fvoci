@@ -4,7 +4,7 @@
 use anyhow::bail;
 
 use super::{
-    Configuration, MAX_WEBSOCKET_PING_SECONDS, ORG_CREATION_OPEN, OrgCreation, ServerUrl, Settings,
+    Configuration, DATABASE_KIND, MAX_WEBSOCKET_PING_SECONDS, OrgCreation, ServerUrl, Settings,
     TrustedProxies, settings,
 };
 
@@ -22,21 +22,15 @@ impl Configuration {
     ///
     /// # Errors
     ///
-    /// Returns an error naming the first setting this server cannot honor: an unknown
-    /// `org_creation` or `database_kind`, a metrics address that is no `host:port`, a
+    /// Returns an error naming the first setting this server cannot honor: a
+    /// `database_kind` other than `postgres` ([`Configuration::check_database_kind`]),
+    /// an unknown `org_creation`, a metrics address that is no `host:port`, a
     /// `server_url` that is no URL, port 0, a limit of zero, a number of days over a
     /// million, a ping period out of its range, an unknown file backend, or a page of the
     /// terms that is no [`LegalUrl`](super::LegalUrl).
     pub fn check(self) -> anyhow::Result<(Settings, Vec<String>)> {
+        self.check_database_kind()?;
         let org_creation: OrgCreation = self.org_creation.parse()?;
-        let database_kind: fvoci_store::DbType = self.database_kind.parse()?;
-        // SQLite holds one organization, and nothing would keep several apart.
-        if org_creation == OrgCreation::Open && database_kind == fvoci_store::DbType::Sqlite {
-            bail!(
-                "org_creation is {ORG_CREATION_OPEN:?}, which needs database_kind \"postgres\": \
-                 an SQLite database holds one organization"
-            );
-        }
         // Zero would listen on any free port, not on one the operator can name.
         if self.port == 0 {
             bail!("port must be 1 to 65535, not 0");
@@ -69,6 +63,7 @@ impl Configuration {
         self.mail.check(&self.smtp)?;
         self.search.server()?;
         self.ai.service()?;
+        self.geo.service()?;
         self.wiki.check()?;
         self.metrics_listen_address()?;
         self.check_metrics_token()?;
@@ -84,7 +79,6 @@ impl Configuration {
         let warnings = self.warnings();
         let read = settings::Read {
             org_creation,
-            database_kind,
             server_url,
             origins,
             trusted_proxies,
@@ -93,6 +87,31 @@ impl Configuration {
             legal,
         };
         Ok((Settings::new(self, read), warnings))
+    }
+
+    /// Refuses a `database_kind` other than `postgres`, before anything is opened: fvoci
+    /// runs on PostgreSQL 17 to 19 alone. `sqlite`, the kind the server ran on before, is
+    /// refused with what to do instead; no tool carries an SQLite database over.
+    ///
+    /// # Errors
+    ///
+    /// Returns a one-line error that names the kind, why it is refused and what to set.
+    pub fn check_database_kind(&self) -> anyhow::Result<()> {
+        match self.database_kind.as_str() {
+            DATABASE_KIND => Ok(()),
+            // The one mention of SQLite the server keeps: the kind it no longer runs on,
+            // refused by name so that an old configuration says what to change.
+            "sqlite" => bail!(
+                "database_kind \"sqlite\" is no longer supported: fvoci runs on PostgreSQL \
+                 17 to 19 only, and no tool carries an SQLite database over; set \
+                 database_kind = \"postgres\" and database_connection to a PostgreSQL URL \
+                 (docker/compose.yaml runs one with `docker compose up`)"
+            ),
+            other => bail!(
+                "database_kind {other:?} is not supported: set database_kind = \"postgres\" \
+                 and database_connection to the URL of a PostgreSQL 17 to 19"
+            ),
+        }
     }
 
     /// The warnings of a configuration that is accepted: keys of the file that no

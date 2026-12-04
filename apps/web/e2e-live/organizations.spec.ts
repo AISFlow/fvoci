@@ -85,7 +85,10 @@ test('a second organization goes from signup through the full app to a shared li
   await expect(people.getByTestId('people-link')).toHaveValue(/\/invite\/[\w-]{43}$/);
   const invitation = await people.getByTestId('people-link').inputValue();
   await observation.screen();
+  // Neither copied nor mailed: closing is asked about.
   await page.keyboard.press('Escape');
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Close anyway' }).click();
+  await expect(people).toBeHidden();
 
   await restoreBoard(page, title, () => observation.screen());
   await archiveRoundTrip(page, api, workspaceId, title, info, forbidden);
@@ -124,9 +127,9 @@ test('an account made on its own starts in its own space and starts organization
   const form = page.getByTestId('register-form');
   await expect(form.getByTestId('register-solo')).toBeChecked();
   await expect(form.getByTestId('register-organization-name')).toHaveCount(0);
-  await form.getByLabel(/^user name$/i).fill(owner.username);
   await form.getByLabel(/email/i).fill(owner.email);
   await form.getByLabel(/^password$/i).fill(owner.password);
+  await form.getByLabel(/^confirm password$/i).fill(owner.password);
   await form.getByRole('button', { name: 'Create account' }).click();
   await expect(page.getByTestId('app-shell')).toBeVisible();
   // It starts in its own space, on its own copy of the welcome board of an own space.
@@ -174,9 +177,9 @@ test('an organization started on a Korean screen begins on the welcome board in 
   const form = page.getByTestId('register-form');
   await form.getByLabel('팀과 함께 쓰기').check();
   await form.getByLabel('팀 이름', { exact: true }).fill('한국어 조직');
-  await form.getByLabel('사용자 이름', { exact: true }).fill(owner.username);
   await form.getByLabel('이메일 주소', { exact: true }).fill(owner.email);
   await form.getByLabel('비밀번호', { exact: true }).fill(owner.password);
+  await form.getByLabel('비밀번호 확인').fill(owner.password);
   await form.getByRole('button', { name: '계정 만들기' }).click();
   await expect(page.getByTestId('app-shell')).toBeVisible();
   // The account's settings leave the language to the device: the browser's is taken.

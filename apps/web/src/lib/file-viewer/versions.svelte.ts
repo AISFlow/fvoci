@@ -28,6 +28,47 @@ export interface FileVersion {
   restoredFrom: number | null;
 }
 
+/** The kind of a line inside a file version diff hunk. */
+export type FileVersionDiffLineKind = 'equal' | 'added' | 'removed';
+
+/** One line inside a hunk of a file version diff. */
+export interface FileVersionDiffLine {
+  kind: FileVersionDiffLineKind;
+  fromLine: number | null;
+  toLine: number | null;
+  text: string;
+}
+
+/** One contiguous region of changes with surrounding unchanged context lines. */
+export interface FileVersionDiffHunk {
+  fromStart: number;
+  fromCount: number;
+  toStart: number;
+  toCount: number;
+  lines: FileVersionDiffLine[];
+}
+
+/** Line-by-line plain-text diff between two kept versions of a file. */
+export interface FileVersionDiff {
+  fromVersion: number;
+  toVersion: number;
+  supported: boolean;
+  truncated: boolean;
+  addedLines: number;
+  removedLines: number;
+  hunks: FileVersionDiffHunk[];
+}
+
+/** Document extensions that support plain-text version comparison. */
+export const TEXT_DIFFABLE_EXTENSIONS = ['.hwp', '.hwpx', '.docx', '.doc'] as const;
+
+/** Whether `extension` (with or without leading dot) supports plain-text version diffing. */
+export function isTextDiffableExtension(extension: string): boolean {
+  const normalized = extension.trim().toLowerCase();
+  const dotted = normalized.startsWith('.') ? normalized : `.${normalized}`;
+  return (TEXT_DIFFABLE_EXTENSIONS as readonly string[]).includes(dotted);
+}
+
 /** A file that went up to become a version, as the upload answered. */
 export interface VersionUpload {
   fileId: string;
@@ -44,6 +85,8 @@ export interface VersionsSource extends LeaseSource {
   list(): Promise<FileVersion[]>;
   /** The bytes of a version; undefined when not read. */
   bytes(version: number, signal?: AbortSignal): Promise<Blob | undefined>;
+  /** Line-by-line plain-text diff between two versions. */
+  diff?(fromVersion: number, toVersion: number, signal?: AbortSignal): Promise<FileVersionDiff>;
   /**
    * Uploads a file that is to become a version: undefined when it did not go up
    * (told elsewhere), `stopped` when the reader gave it up there.

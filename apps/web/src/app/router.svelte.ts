@@ -17,19 +17,23 @@ import {
 import { buildUrl, type ContainerPlace } from '$lib/logic/urls.ts';
 
 import {
-  BOARD_SEARCH_STATE,
-  BOARD_SEARCH_USER_STATE,
+  boardSearchPatch,
   buildRouteHistoryState,
+  DeferredBoardSearch,
   DIARY_OPEN_YEAR_STATE,
   DIARY_REACH_STATE,
+  ENTRY_KEY_STATE,
   fragmentScopeOf,
+  nextEntryKey,
   normalizeDiaryReach,
   normalizeDiaryYear,
   readRouteHistoryState,
   readStringField,
   readYearField,
   safePatchCurrentHistoryState,
+  samePathDiaryPatch,
   SEARCH_STAMP_DELAY,
+  stampInitialHistoryEntry,
   transitionRouteHistoryState,
   WORKSPACE_STATE,
   WORKSPACE_USER_STATE,
@@ -38,40 +42,19 @@ import {
   type RouteTransitionOptions,
 } from './route-history-state.ts';
 import {
-  ANY_VIEW,
-  cardIdOf,
   isSharedRoute,
   NOWHERE,
   parseRoute,
   placeRoute,
-  readBasePath,
   routePath,
   sameRoute,
   settled,
-  shownContainerId,
-  workspaceIdOf,
   type CourseTab,
   type Route,
-  type RouteFields,
   type RouteTarget,
 } from './route-path.ts';
 
-export {
-  ANY_VIEW,
-  cardIdOf,
-  isSharedRoute,
-  parseRoute,
-  placeRoute,
-  readBasePath,
-  routePath,
-  sameRoute,
-  shownContainerId,
-  workspaceIdOf,
-  type CourseTab,
-  type Route,
-  type RouteFields,
-  type RouteTarget,
-};
+export * from './route-path.ts';
 
 export class Router {
   readonly basePath: string;
@@ -108,8 +91,10 @@ export class Router {
   /** Addresses that `go` has yet to write to the history, and the last of them. */
   #writes = 0;
   #heading: string | undefined;
+  #currentEntryKey: string | undefined;
   #searchStampTimer: ReturnType<typeof setTimeout> | undefined;
   #searchStampPending: PendingSearchStamp | undefined;
+  readonly #deferredSearch = new DeferredBoardSearch();
 
   constructor(basePath: string) {
     this.basePath = basePath;
@@ -118,10 +103,7 @@ export class Router {
     this.#applySnapshot(
       readRouteHistoryState(this.route, history.state, { restoreDiaryOpenYear: false }),
     );
-    // Initial load / reload opens today on top; clear any stale inline year so later Back stays consistent.
-    if (this.route.kind === 'diary' && readYearField(history.state, DIARY_OPEN_YEAR_STATE)) {
-      safePatchCurrentHistoryState({ [DIARY_OPEN_YEAR_STATE]: undefined });
-    }
+    this.#currentEntryKey = stampInitialHistoryEntry(this.route);
   }
 
   /** Records the active signed-in user ID for history-state ownership checks. */
@@ -211,10 +193,8 @@ export class Router {
     const pending = this.#searchStampPending;
     this.#searchStampPending = undefined;
     if (!pending) return;
-    const patch = {
-      [BOARD_SEARCH_STATE]: pending.search || undefined,
-      [BOARD_SEARCH_USER_STATE]: pending.search ? pending.userId : undefined,
-    };
+    this.#deferredSearch.delete(pending.entryKey);
+    const patch = boardSearchPatch(pending.search, pending.userId);
     if (immediate) {
       if (`${location.pathname}${location.search}` === pending.path) {
         safePatchCurrentHistoryState(patch);
@@ -254,7 +234,8 @@ export class Router {
     this.boardSearchUser = nextUser;
     const path =
       (this.#writes > 0 ? this.#heading : undefined) ?? `${location.pathname}${location.search}`;
-    this.#searchStampPending = { path, search, userId: nextUser };
+    const entryKey = this.#currentEntryKey ?? `path:${path}`;
+    this.#searchStampPending = { entryKey, path, search, userId: nextUser };
     clearTimeout(this.#searchStampTimer);
     this.#searchStampTimer = setTimeout(() => {
       this.flushBoardSearch();
@@ -289,12 +270,20 @@ export class Router {
   listen(): () => void {
     const onPopState = (): void => {
       if (this.#writes > 0) return;
+      if (this.#searchStampPending) this.#deferredSearch.save(this.#searchStampPending);
       this.#cancelBoardSearchStamp();
       const parsed = parseRoute(location.pathname, this.basePath, location.search);
       const next = this.#captureTokens(parsed);
-      this.#applySnapshot(
-        readRouteHistoryState(next, history.state, { restoreDiaryOpenYear: true }),
+      const landedKey = readStringField(history.state, ENTRY_KEY_STATE);
+      this.#currentEntryKey = landedKey;
+      const snapshot = readRouteHistoryState(next, history.state, { restoreDiaryOpenYear: true });
+      this.#deferredSearch.restoreFor(
+        next,
+        landedKey,
+        `${location.pathname}${location.search}`,
+        snapshot,
       );
+      this.#applySnapshot(snapshot);
       if (sameRoute(next, this.route)) return;
       this.route = next;
     };
@@ -334,6 +323,7 @@ export class Router {
   /** Loads the page anew at a route (signing out, another account signing in). */
   restart(route: RouteTarget, options: { replace?: boolean; query?: string } = {}): void {
     this.#cancelBoardSearchStamp();
+    this.#deferredSearch.clear();
     const released = releaseOverlayEntries();
     const address = this.href(route) + (options.query ? `?${options.query}` : '');
     if (released > 1) {
@@ -357,15 +347,18 @@ export class Router {
       window.location.assign(path);
       return;
     }
+    const before = this.#snapshot();
     this.#applySnapshot(
-      transitionRouteHistoryState(previous, next, this.#snapshot(), this.#activeUserId, options),
+      transitionRouteHistoryState(previous, next, before, this.#activeUserId, options),
     );
-    const nextState = buildRouteHistoryState(next, this.#snapshot());
     const shown = this.#writes > 0 ? this.#heading : `${location.pathname}${location.search}`;
     if (path !== shown) {
+      const replace = options.replace === true;
+      const entryKey = replace ? (this.#currentEntryKey ?? nextEntryKey()) : nextEntryKey();
+      this.#currentEntryKey = entryKey;
+      const nextState = buildRouteHistoryState(next, this.#snapshot(), entryKey);
       this.#writes += 1;
       this.#heading = path;
-      const replace = options.replace === true;
       afterOwnSteps(() => {
         const released = releaseOverlayEntries();
         const stepsToDrop = replace ? released : released - 1;
@@ -380,8 +373,9 @@ export class Router {
         if (replace || released > 0) history.replaceState(nextState, '', path);
         else history.pushState(nextState, '', path);
       });
-    } else if (next.kind === 'diary' && options.diaryReach !== undefined) {
-      this.#patchCurrentState({ [DIARY_REACH_STATE]: this.diaryReach });
+    } else {
+      const diaryPatch = samePathDiaryPatch(next, before, this.#snapshot(), options);
+      if (diaryPatch) this.#patchCurrentState(diaryPatch);
     }
     this.route = next;
   }
@@ -468,7 +462,11 @@ export class Router {
       return;
     }
     const path = routePath(withoutCard, this.basePath);
-    const nextState = fromBoard ? null : buildRouteHistoryState(withoutCard, this.#snapshot());
+    const entryKey = this.#currentEntryKey ?? nextEntryKey();
+    if (!fromBoard) this.#currentEntryKey = entryKey;
+    const nextState = fromBoard
+      ? null
+      : buildRouteHistoryState(withoutCard, this.#snapshot(), entryKey);
     this.route = withoutCard;
     this.#writes += 1;
     this.#heading = path;

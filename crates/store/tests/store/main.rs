@@ -1,23 +1,31 @@
 //! Integration tests for `fvoci-store`, exercising the store operations and schema on
-//! both SQLite and PostgreSQL.
+//! PostgreSQL.
 //!
-//! They run against SQLite by default. Set `FVOCI_STORE_TEST_DB_TYPE=postgres` and
-//! `FVOCI_STORE_TEST_CONN_STRING` to a PostgreSQL URL to run them against PostgreSQL; each
-//! test then works in a schema of its own. The role of the URL and the third variable
-//! one test needs are described in `fvoci_store::testing`.
+//! `cargo xtask test` runs them on a PostgreSQL server it starts: each test works in a
+//! database of its own, a copy of a template the superuser migrated. The two URLs they
+//! need are described in `fvoci_store::testing`.
+
+#![expect(
+    clippy::disallowed_methods,
+    reason = "integration tests use cross-organization helpers to set up and inspect fixtures"
+)]
 
 mod account_deletion;
 mod account_erasure;
 mod account_erasure_organizations;
 mod account_erasure_tokens;
+mod ai_attachments;
 mod alone;
 mod api_tokens;
+mod attachment_search;
 mod block_reads_and_patches;
 mod blocks;
 mod blocks_and_deletion;
+mod board_forms;
 mod board_kinds;
 mod board_operations;
 mod board_search;
+mod board_spreadsheet;
 mod boards;
 mod boards_and_blocks;
 mod body_docs;
@@ -25,6 +33,7 @@ mod body_links;
 mod body_versions;
 mod body_versions_budget;
 mod builtin_templates;
+mod calendar_feed;
 mod card_events;
 mod card_hierarchy;
 mod card_numbers;
@@ -45,6 +54,7 @@ mod email_revert;
 mod favorites;
 mod files;
 mod foreign_key_indexes;
+mod handles;
 mod image_files;
 mod instance_role_scope;
 mod invitations;
@@ -60,6 +70,7 @@ mod oidc_former;
 mod oidc_held;
 mod oidc_pending;
 mod oidc_trial_binding;
+mod operator_compliance;
 mod operator_password;
 mod order;
 mod org_admin;
@@ -79,13 +90,14 @@ mod reactions;
 mod registration;
 mod restored_boards;
 mod restored_dependencies;
+mod revision_sources;
+mod revisions;
 mod search_outbox;
 mod session_origin;
 mod sessions;
 mod setup;
 mod signup_lock_order;
 mod signups;
-mod sqlite_wal;
 mod subscriptions;
 mod table_owner;
 mod tenancy;
@@ -100,6 +112,7 @@ mod user_row_deletion;
 mod users;
 mod users_at_once;
 mod welcome;
+mod workspace_graph;
 mod workspace_membership;
 mod workspace_names;
 mod workspaces;

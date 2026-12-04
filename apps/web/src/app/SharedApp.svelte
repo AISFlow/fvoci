@@ -1,5 +1,5 @@
 <!--
-  A board, wiki, or course read by its public link (`/shared/<container>/<view>/<card>?r=<token>`).
+  A board, wiki, course, or trip read by its public link (`/shared/<container>/<view>/<card>?r=<token>`).
   Reacts to `router.route` changes (`popstate`) so navigating Back/Forward between
   two shared links reloads cleanly (`W1.5`).
 -->
@@ -8,6 +8,7 @@
 
   const sharedBoardChunk = new LazyChunk(() => import('./BoardPage.svelte'));
   const sharedTreeChunk = new LazyChunk(() => import('./SharedTreeReader.svelte'));
+  const sharedTripChunk = new LazyChunk(() => import('./SharedTripPage.svelte'));
 </script>
 
 <script lang="ts">
@@ -51,7 +52,7 @@
       sharedReadToken &&
       !unstarted &&
       workspace?.status === 'ready' &&
-      (kind === 'board' || kind === 'wiki' || kind === 'course')
+      (kind === 'board' || kind === 'wiki' || kind === 'course' || kind === 'trip')
       ? `${sharedContainerId}/${sharedReadToken}`
       : undefined,
   );
@@ -70,7 +71,9 @@
     }
     openedViewer = { file, scope };
   });
-  const container = $derived(kind === 'wiki' || kind === 'course' ? meta : workspace?.board?.board);
+  const container = $derived(
+    kind === 'wiki' || kind === 'course' || kind === 'trip' ? meta : workspace?.board?.board,
+  );
   const containerTitle = $derived(
     container?.title ||
       (kind === 'wiki'
@@ -122,7 +125,7 @@
             const opened = await read.container(containerId);
             if (isLeft()) return;
             kind = opened.kind;
-            if (opened.kind === 'wiki' || opened.kind === 'course') {
+            if (opened.kind === 'wiki' || opened.kind === 'course' || opened.kind === 'trip') {
               meta = { title: opened.title, icon: opened.icon ?? '' };
             }
           } catch (error) {
@@ -196,6 +199,18 @@
             backend={treeBackend}
             containerId={sharedContainerId}
             containerTitle={container ? containerTitle : undefined}
+            {router}
+          />
+        {/snippet}
+      </LazyView>
+    {:else if kind === 'trip' && backend}
+      {@const tripBackend = backend}
+      <LazyView chunk={sharedTripChunk}>
+        {#snippet children(SharedTripPage)}
+          <SharedTripPage
+            backend={tripBackend}
+            containerId={sharedContainerId}
+            locale={currentLocale()}
             {router}
           />
         {/snippet}

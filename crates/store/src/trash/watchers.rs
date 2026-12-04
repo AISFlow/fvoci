@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use fvoci_model::BlockType;
 use serde_json::Value;
 
-use crate::db::{Dialect, Id, Param, Scope, Sql, Time};
+use crate::db::{Id, Param, Scope, Sql, Time};
 use crate::error::StoreError;
 
 /// Where a block of the trash keeps its subscriptions: no member of a block's own JSON.
@@ -86,7 +86,7 @@ pub(super) fn take_kept(block: &mut Value) -> Result<Vec<StoredWatcher>, StoreEr
 
 /// Removes `user_id` from the entries kept under `key` (each an object with its
 /// `userId`) of the trashed blocks selected by `sql` (`SELECT id, block FROM
-/// deleted_blocks WHERE ...`), pre-filtering in SQL with `instr`/`strpos` so trashed
+/// deleted_blocks WHERE ...`), pre-filtering in SQL with `strpos` so trashed
 /// blocks without `key` or `user_id` never deserialize their full JSON payloads, and
 /// writing back only rows that actually named `user_id`.
 pub(super) async fn forget_kept(
@@ -98,20 +98,10 @@ pub(super) async fn forget_kept(
     if !fvoci_model::is_id(user_id) {
         return Ok(());
     }
-    match scope.dialect() {
-        Dialect::Sqlite => {
-            sql.push_bind(" AND instr(block, ", key)
-                .push(") > 0 AND instr(block, ")
-                .bind(user_id)
-                .push(") > 0");
-        }
-        Dialect::Postgres => {
-            sql.push_bind(" AND strpos(block::text, ", key)
-                .push(") > 0 AND strpos(block::text, ")
-                .bind(user_id)
-                .push(") > 0");
-        }
-    }
+    sql.push_bind(" AND strpos(block::text, ", key)
+        .push(") > 0 AND strpos(block::text, ")
+        .bind(user_id)
+        .push(") > 0");
     for row in scope.fetch_all(sql).await? {
         let mut block = row.json(1, "block")?;
         let Some(kept) = block.get_mut(key).and_then(Value::as_array_mut) else {
@@ -205,21 +195,14 @@ pub(super) async fn watch_again(
     block_id: &str,
     watchers: &[StoredWatcher],
 ) -> Result<(), StoreError> {
-    let org = if scope.dialect() == Dialect::Postgres {
-        "b.org_id, "
-    } else {
-        ""
-    };
     // A statement to a few hundred subscribers, each joined to its account: the block is
     // one, and a key of the table is a subscriber of it once.
     for chunk in watchers.chunks(BATCH) {
-        let mut sql = scope.sql("INSERT INTO subscriptions (");
-        sql.push(if org.is_empty() { "" } else { "org_id, " })
-            .push([
-                "block_type, block_id, user_id, notified_at, created_at) SELECT ",
-                org,
-                "v.column1, b.id, u.id, v.column3, v.column4 FROM (VALUES ",
-            ]);
+        let mut sql = scope.sql(
+            "INSERT INTO subscriptions (org_id, block_type, block_id, user_id, notified_at, \
+             created_at) SELECT b.org_id, v.column1, b.id, u.id, v.column3, v.column4 \
+             FROM (VALUES ",
+        );
         for (index, watcher) in chunk.iter().enumerate() {
             sql.push_bind(
                 if index == 0 { "(" } else { ", (" },

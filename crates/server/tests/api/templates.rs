@@ -649,10 +649,9 @@ async fn the_files_of_the_templates_are_kept(ts: &crate::common::TestServer) {
     assert!(new_files > 0, "the new templates show files");
 }
 
-/// On PostgreSQL an organization reads the records of the templates' files and changes
-/// none of them: its purge of the files that nothing shows passes over a file of the
-/// system organization's, also one that no body shows. (An SQLite database holds one
-/// organization besides the system's, and its purge is the database's.)
+/// An organization reads the records of the templates' files and changes none of them:
+/// its purge of the files that nothing shows passes over a file of the system
+/// organization's, also one that no body shows.
 #[tokio::test]
 async fn an_organizations_purge_leaves_the_files_of_the_templates() {
     let ts = Setup::native()
@@ -661,10 +660,6 @@ async fn an_organizations_purge_leaves_the_files_of_the_templates() {
         .await
         .init_basic()
         .await;
-    if fvoci_store::testing::db_type_of_the_tests() != fvoci_store::DbType::Postgres {
-        ts.teardown().await;
-        return;
-    }
     let template = ts
         .app
         .store()

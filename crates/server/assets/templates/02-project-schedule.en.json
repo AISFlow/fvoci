@@ -6,15 +6,13 @@
   "board": {
     "id": "9639bb66-ecfc-5b4b-905d-bcf2ae50790c",
     "title": "Project schedule",
-    "description": "The periods and the order of your tasks, as a Gantt chart. Name the cards that have to end first under “Comes after”: they are joined by lines, and a task that starts too early is marked.",
+    "description": "Track task dates and dependencies on a Gantt chart. Link prerequisite cards under “Comes after” to draw dependency lines and highlight tasks scheduled too early.",
     "icon": "🗓️",
     "showDescription": true,
     "dueDatePropertyId": "88342316-ebe4-5a49-880c-fa57c660421f",
     "doneWhen": {
       "propertyId": "6c9349df-a282-5b45-9fff-80ccf96accd6",
-      "optionIds": [
-        "f4b6ca92-4a4b-511b-bce0-0b0bf93235af"
-      ]
+      "optionIds": ["f4b6ca92-4a4b-511b-bce0-0b0bf93235af"]
     },
     "cardProperties": [
       {
@@ -722,7 +720,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "A card of one day is a short mark on the chart. Both the test and the help pages have to be done."
+                "text": "A single-day card appears as a milestone marker on the chart. Both testing and the help pages must finish first."
               }
             ]
           },

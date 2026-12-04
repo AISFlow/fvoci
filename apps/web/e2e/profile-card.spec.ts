@@ -94,7 +94,7 @@ test("a member's name with title and credentials opens their profile, which foll
 test.describe('at 390px, dark', () => {
   test.use({ viewport: { width: 390, height: 844 }, colorScheme: 'dark' });
 
-  test('a long name and login name stay in the row, and the card in the window', async ({
+  test('a long name and handle stay in the row, and the card in the window', async ({
     page,
   }, testInfo) => {
     test.skip(testInfo.project.name !== 'desktop', 'the size is set here, once');

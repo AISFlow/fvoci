@@ -62,6 +62,7 @@
     "mermaid": "12.3.0",
     "pdfjs-dist": "6.5.438",
     "saxes": "6.0.0",
+    "tidyrs-wasm": "2.1.1",
     "y-protocols": "1.0.7",
     "yjs": "13.6.33"
   },

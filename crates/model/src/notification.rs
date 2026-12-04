@@ -6,7 +6,7 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{ContainerKind, SearchKind};
+use crate::{ContainerKind, SearchKind, days_between};
 
 /// What a notification tells of.
 #[derive(
@@ -34,8 +34,10 @@ pub enum NotificationKind {
     ReviewDue,
     /// A course study meeting is starting soon.
     MeetingUpcoming,
-    /// An incomplete card assigned to the person is due soon or due today.
+    /// An incomplete card assigned to the person is due tomorrow (`D-1`).
     DueSoon,
+    /// An incomplete card assigned to the person is due today (`D-0`).
+    DueToday,
     /// Somebody added the person to a board, wiki, or course.
     AddedToContainer,
 }
@@ -51,6 +53,7 @@ impl NotificationKind {
             Self::ReviewDue => "review_due",
             Self::MeetingUpcoming => "meeting_upcoming",
             Self::DueSoon => "due_soon",
+            Self::DueToday => "due_today",
             Self::AddedToContainer => "added_to_container",
         }
     }
@@ -78,9 +81,97 @@ impl FromStr for NotificationKind {
             "review_due" => Ok(Self::ReviewDue),
             "meeting_upcoming" => Ok(Self::MeetingUpcoming),
             "due_soon" => Ok(Self::DueSoon),
+            "due_today" => Ok(Self::DueToday),
             "added_to_container" => Ok(Self::AddedToContainer),
             other => Err(UnknownNotificationKind(other.to_owned())),
         }
+    }
+}
+
+/// Reminder stage tracked in the `due_reminder_sent` deduplication ledger.
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Serialize,
+    Deserialize,
+    utoipa::ToSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum DueReminderKind {
+    /// One calendar day before the due date (`D-1`) in the recipient's time zone.
+    DayBefore,
+    /// On the due date itself (`D-0`) in the recipient's time zone.
+    DueDay,
+}
+
+impl DueReminderKind {
+    /// Stored ledger value (`"day_before"` or `"due_day"`).
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::DayBefore => "day_before",
+            Self::DueDay => "due_day",
+        }
+    }
+
+    /// Corresponding in-app notification kind.
+    #[must_use]
+    pub const fn notification_kind(self) -> NotificationKind {
+        match self {
+            Self::DayBefore => NotificationKind::DueSoon,
+            Self::DueDay => NotificationKind::DueToday,
+        }
+    }
+}
+
+impl fmt::Display for DueReminderKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// A word that is no kind of due reminder.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("unknown kind of due reminder {0:?}")]
+pub struct UnknownDueReminderKind(pub String);
+
+impl FromStr for DueReminderKind {
+    type Err = UnknownDueReminderKind;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        match text {
+            "day_before" => Ok(Self::DayBefore),
+            "due_day" => Ok(Self::DueDay),
+            other => Err(UnknownDueReminderKind(other.to_owned())),
+        }
+    }
+}
+
+/// Domain entity eligible for `D-1` / due-day automated reminders through the unified
+/// `due_reminder_sent` deduplication ledger.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DueReminderTarget {
+    /// An incomplete assigned board card approaching its due date.
+    Card,
+    /// Extension point for Trip lodging reservations approaching their free-cancellation
+    /// deadline.
+    TripLodgingCancellation,
+}
+
+/// Classifies whether a target due on `due_day` triggers a `D-1` (`DayBefore`) or
+/// due-day (`DueDay`) reminder on the recipient's local calendar day `today`.
+#[must_use]
+pub fn classify_due_reminder(today: &str, due_day: &str) -> Option<DueReminderKind> {
+    match days_between(today, due_day)? {
+        1 => Some(DueReminderKind::DayBefore),
+        0 => Some(DueReminderKind::DueDay),
+        _ => None,
     }
 }
 
@@ -165,6 +256,7 @@ mod tests {
             NotificationKind::ReviewDue,
             NotificationKind::MeetingUpcoming,
             NotificationKind::DueSoon,
+            NotificationKind::DueToday,
             NotificationKind::AddedToContainer,
         ] {
             assert_eq!(kind.as_str().parse(), Ok(kind));
@@ -174,6 +266,32 @@ mod tests {
             );
         }
         assert!("mentions".parse::<NotificationKind>().is_err());
+    }
+
+    #[test]
+    fn due_reminder_classification_matches_day_before_and_due_day_across_boundaries() {
+        assert_eq!(
+            classify_due_reminder("2026-02-28", "2026-03-01"),
+            Some(DueReminderKind::DayBefore)
+        );
+        assert_eq!(
+            classify_due_reminder("2024-02-28", "2024-02-29"),
+            Some(DueReminderKind::DayBefore)
+        );
+        assert_eq!(
+            classify_due_reminder("2024-02-29", "2024-02-29"),
+            Some(DueReminderKind::DueDay)
+        );
+        assert_eq!(
+            classify_due_reminder("2026-12-31", "2027-01-01"),
+            Some(DueReminderKind::DayBefore)
+        );
+        assert_eq!(classify_due_reminder("2026-03-01", "2026-03-03"), None);
+        assert_eq!(classify_due_reminder("2026-03-02", "2026-03-01"), None);
+        for kind in [DueReminderKind::DayBefore, DueReminderKind::DueDay] {
+            assert_eq!(kind.as_str().parse(), Ok(kind));
+        }
+        assert!("overdue".parse::<DueReminderKind>().is_err());
     }
 }
 

@@ -20,7 +20,7 @@ use fvoci_store::testing::{duration_sql, time_sql};
 
 /// The account's own space as the asking names it among what goes: empty here.
 fn gone_space(org_id: &str) -> Value {
-    json!({"id": org_id, "kind": "personal", "name": "", "boards": 0, "wikis": 0, "diaries": 0, "courses": 0, "files": 0})
+    json!({"id": org_id, "kind": "personal", "name": "", "boards": 0, "wikis": 0, "diaries": 0, "courses": 0, "trips": 0, "files": 0})
 }
 
 /// How long a test waits for what the server sends.
@@ -457,12 +457,6 @@ async fn an_organization_behind_the_wall_does_not_go_by_a_password() {
         json!([{"id": org_id, "name": ORG_NAME}]),
         "{own}"
     );
-    if ts.app.store().db_type() != fvoci_store::DbType::Postgres {
-        // SQLite holds that one organization only.
-        ts.teardown().await;
-        fake.stop();
-        return;
-    }
     // With an older organization on the server, this one is an organization like any
     // other, and has nobody but the account.
     crate::workspaces::another_organization(&ts).await;
@@ -482,7 +476,7 @@ async fn an_organization_behind_the_wall_does_not_go_by_a_password() {
         open["organizations"],
         json!([
             space,
-            {"id": org_id, "kind": "shared", "name": ORG_NAME, "boards": 0, "wikis": 0, "diaries": 0, "courses": 0, "files": 0}
+            {"id": org_id, "kind": "shared", "name": ORG_NAME, "boards": 0, "wikis": 0, "diaries": 0, "courses": 0, "trips": 0, "files": 0}
         ]),
         "{open}"
     );
@@ -532,7 +526,7 @@ async fn requesting_account_deletion_does_not_reread_deletion_standing() {
                 self.0.fetch_add(1, Ordering::Relaxed);
             }
         }
-        fn waited_for_connection(&self, _: fvoci_store::DbType, _: Duration) {}
+        fn waited_for_connection(&self, _: Duration) {}
     }
 
     let th = Setup::native().start().await.init_basic().await;

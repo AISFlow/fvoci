@@ -1,6 +1,6 @@
 //! The units of a test run, and the parts they are shared out into.
 //!
-//! A unit is one `cargo test` of one database: the unit tests of the libraries and
+//! A unit is one `cargo test` of one suite: the unit tests of the libraries and
 //! binaries (`libs`), the documentation tests (`doc`), or one integration test target,
 //! by its name (`api`; a name two packages share is one unit that runs both). Every unit
 //! keeps the run's choice of packages, so that no unit builds its dependencies with
@@ -21,12 +21,10 @@ pub(crate) const LIBS: &str = "libs";
 /// The unit of the documentation tests.
 pub(crate) const DOC: &str = "doc";
 
-/// The services a unit's tests run against: the database of the store, and S3.
+/// The services a unit's tests run against: PostgreSQL, and S3 besides.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Services {
-    Sqlite,
     Postgres,
-    SqliteS3,
     PostgresS3,
 }
 
@@ -75,6 +73,19 @@ impl Unit {
             flags: vec!["--ignored".to_owned()],
             filter: filter.iter().map(|&word| word.to_owned()).collect(),
             ..Self::new(name, targets, services)
+        }
+    }
+
+    /// The unit as it runs on PostgreSQL: `libs` with the unit tests that need the
+    /// database too, which `cargo xtask check`, without one, leaves out (`#[ignore]`).
+    pub(crate) fn with_database_unit_tests(self) -> Self {
+        if self.name == LIBS {
+            Self {
+                flags: vec!["--include-ignored".to_owned()],
+                ..self
+            }
+        } else {
+            self
         }
     }
 
@@ -331,7 +342,7 @@ mod tests {
 
     #[test]
     fn every_target_cargo_test_runs_is_in_one_unit() {
-        let units = of_packages(METADATA, None, Services::Sqlite).expect("units");
+        let units = of_packages(METADATA, None, Services::Postgres).expect("units");
         assert_eq!(names(&units), ["libs", "doc", "api", "shared"]);
         assert_eq!(
             units[0].targets,
@@ -362,13 +373,18 @@ mod tests {
     fn a_test_target_called_as_a_unit_is_refused() {
         let metadata = r#"{"packages": [{"name": "p", "targets": [
             {"name": "doc", "kind": ["test"], "test": true, "doctest": false}]}]}"#;
-        let error = of_packages(metadata, None, Services::Sqlite).expect_err("a test called doc");
+        let error = of_packages(metadata, None, Services::Postgres).expect_err("a test called doc");
         assert!(error.to_string().contains("`doc`"), "{error}");
     }
 
     #[test]
     fn the_harness_gets_the_names_of_a_rerun_instead_of_the_filter() {
-        let unit = Unit::of_ignored("api", &["--test", "api"], &["with_s3"], Services::SqliteS3);
+        let unit = Unit::of_ignored(
+            "api",
+            &["--test", "api"],
+            &["with_s3"],
+            Services::PostgresS3,
+        );
         assert_eq!(unit.harness_arguments(&[]), ["--ignored", "with_s3"]);
         let names = ["--exact".to_owned(), "api::a".to_owned()];
         assert_eq!(
@@ -389,7 +405,7 @@ mod tests {
     fn units(names: &[&str]) -> Vec<Unit> {
         names
             .iter()
-            .map(|&name| Unit::new(name, &[], Services::Sqlite))
+            .map(|&name| Unit::new(name, &[], Services::Postgres))
             .collect()
     }
 

@@ -37,6 +37,10 @@ pub struct ClientConfig {
     /// Where the server's privacy policy is read (`privacy_url`), as `termsUrl` is; `null`
     /// for none.
     pub privacy_url: Option<String>,
+    /// Active terms of service version tag set by the instance operator; empty when unversioned.
+    pub terms_version: String,
+    /// Active privacy policy version tag set by the instance operator; empty when unversioned.
+    pub privacy_version: String,
     /// Whether Hangul (HWP, HWPX) documents are opened in the client, to be read or
     /// edited (`allow_hwp_viewer`, on unless the server is configured otherwise). Off, a
     /// client offers them as downloads only.

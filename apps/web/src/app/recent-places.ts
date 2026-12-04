@@ -78,7 +78,7 @@ export function forgetRecentPlaces(): void {
   }
 }
 
-/** The place the route opens, to keep: a board, wiki or course, or its card, page or unit. A diary's is none. */
+/** The place the route opens, to keep: a board, wiki, course or trip, or its card, page or unit. A diary's is none. */
 export function recentOfRoute(route: Route): RecentPlace | undefined {
   if (route.kind === 'board') {
     return route.cardId
@@ -95,6 +95,7 @@ export function recentOfRoute(route: Route): RecentPlace | undefined {
       ? { id: route.unitId, kind: 'unit' }
       : { id: route.courseId, kind: 'container' };
   }
+  if (route.kind === 'trip') return { id: route.tripId, kind: 'container' };
   return undefined;
 }
 

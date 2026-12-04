@@ -11,6 +11,7 @@
   import { nameWindow } from '$lib/layout/window-title.svelte.ts';
   import { isBackendError } from '$lib/state/index.ts';
   import type { Confirmed } from '$lib/state/email-verification.ts';
+  import SubmitButton from '$lib/components/submit-button/SubmitButton.svelte';
   import { Button } from '$lib/ui/button/index.js';
   import { Input } from '$lib/ui/input/index.js';
   import { Label } from '$lib/ui/label/index.js';
@@ -143,9 +144,7 @@
               class="roomy:h-touch roomy:text-base"
             />
           </div>
-          <Button type="submit" disabled={working} class="roomy:min-h-touch">
-            {m.verify_request_submit()}
-          </Button>
+          <SubmitButton {working}>{m.verify_request_submit()}</SubmitButton>
           <p class="text-sm" role="status">{resent ? m.verify_resent() : ''}</p>
           {#if problem}
             <p class="text-sm text-destructive" role="alert">{problem}</p>

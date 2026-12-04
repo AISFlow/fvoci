@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use fvoci_model::{Emoji, REACTION_KINDS_PER_BLOCK, Reaction};
 
 use crate::Store;
-use crate::db::{Dialect, Id, LockRank, RowLock, Scope, Time};
+use crate::db::{Id, LockRank, RowLock, Scope, Time};
 use crate::error::StoreError;
 use crate::users;
 
@@ -70,12 +70,10 @@ impl Store {
                 return Ok(Reacted::TooManyKinds);
             }
             let now = scope.now_millis();
-            let mut sql = scope.sql(if scope.dialect() == Dialect::Postgres {
+            let mut sql = scope.sql(
                 "INSERT INTO reactions (org_id, block_id, user_id, emoji, created_at) \
-                 SELECT b.org_id, b.id, "
-            } else {
-                "INSERT INTO reactions (block_id, user_id, emoji, created_at) SELECT b.id, "
-            });
+                 SELECT b.org_id, b.id, ",
+            );
             sql.bind(Id(user_id))
                 .push_bind(", ", emoji.as_str())
                 .push_bind(", ", Time(now))
@@ -139,14 +137,9 @@ async fn reactions_of(
     for batch in block_ids.chunks(BATCH) {
         let mut sql =
             scope.sql("SELECT block_id, emoji, user_id FROM reactions WHERE block_id IN (");
-        // The emoji by their code points on both databases, not by PostgreSQL's locale.
+        // The emoji by their code points, not by the database's locale.
         sql.bind_list(batch.iter().map(|id| Id(id)))
-            .push(match scope.dialect() {
-                Dialect::Postgres => {
-                    ") ORDER BY block_id, created_at, user_id, emoji COLLATE \"C\""
-                }
-                Dialect::Sqlite => ") ORDER BY block_id, created_at, user_id, emoji",
-            });
+            .push(") ORDER BY block_id, created_at, user_id, emoji COLLATE \"C\"");
         for row in scope.fetch_all(sql).await? {
             let text = row.text(1)?;
             let emoji: Emoji = text.parse().map_err(|error| StoreError::Corrupt {

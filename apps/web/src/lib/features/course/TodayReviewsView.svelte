@@ -29,6 +29,8 @@
     autoLoad?: boolean;
     unitHref: (item: TodayReviewItem) => string;
     onOpenUnit: (item: TodayReviewItem) => void;
+    /** A review was completed from the list. */
+    onChanged?: (() => void) | undefined;
     /** Rendered inside `TodayHubPage`'s tab panel without outer scroll or duplicate heading. */
     embedded?: boolean;
   }
@@ -39,6 +41,7 @@
     autoLoad = true,
     unitHref,
     onOpenUnit,
+    onChanged,
     embedded = false,
   }: Props = $props();
 
@@ -79,6 +82,7 @@
       nextDays !== undefined ? { scheduleNextIntervalDays: nextDays } : {},
     );
     if (!result) return;
+    onChanged?.();
     if (completing?.workspaceId === targetWs && completing.id === item.id) completing = undefined;
     feedbackState = {
       workspaceId: targetWs,
@@ -92,6 +96,7 @@
     const targetWs = workspaceId;
     const result = await store.complete(item, {});
     if (!result) return;
+    onChanged?.();
     if (completing?.workspaceId === targetWs && completing.id === item.id) completing = undefined;
     feedbackState = { workspaceId: targetWs, text: m.review_completed_status() };
   }

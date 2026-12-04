@@ -10,7 +10,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use serde_json::Value;
 
 use super::watchers::{forget_kept, trash_of_organization};
-use crate::db::{Dialect, Id, Scope, Time};
+use crate::db::{Id, Scope, Time};
 use crate::error::StoreError;
 use crate::users;
 
@@ -122,24 +122,20 @@ impl KeptReactions {
                 in_use.insert(user_id);
             }
         }
-        let postgres = scope.dialect() == Dialect::Postgres;
         for (block_id, reactions) in &self.0 {
             for reaction in reactions {
                 if !in_use.contains(reaction.user_id.as_str()) {
                     continue;
                 }
-                let mut sql = scope.sql(if postgres {
+                let mut sql = scope.sql(
                     "INSERT INTO reactions (org_id, block_id, user_id, emoji, created_at) \
-                     SELECT b.org_id, b.id, "
-                } else {
-                    "INSERT INTO reactions (block_id, user_id, emoji, created_at) SELECT b.id, "
-                });
+                     SELECT b.org_id, b.id, ",
+                );
                 sql.bind(Id(&reaction.user_id))
                     .push_bind(", ", reaction.emoji.as_str())
                     .push_bind(", ", Time(reaction.created_at))
-                    .push_bind(" FROM blocks AS b WHERE b.id = ", Id(block_id));
-                if postgres {
-                    sql.push(
+                    .push_bind(" FROM blocks AS b WHERE b.id = ", Id(block_id))
+                    .push(
                         " AND (EXISTS (SELECT 1 FROM organization_members AS om \
                          WHERE om.org_id = b.org_id AND om.user_id = ",
                     )
@@ -150,9 +146,7 @@ impl KeptReactions {
                          WHERE w.org_id = b.org_id AND wm.user_id = ",
                     )
                     .bind(Id(&reaction.user_id))
-                    .push("))");
-                }
-                sql.push(" ON CONFLICT DO NOTHING");
+                    .push(")) ON CONFLICT DO NOTHING");
                 scope.execute(sql).await?;
             }
         }

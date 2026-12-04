@@ -28,6 +28,9 @@ import {
   writtenElsewhere,
 } from './hwp-editor.support.ts';
 
+// WASM Hangul engine instantiation and round-trip export can exceed 30s on 2-vCPU WebKit CI.
+test.describe.configure({ timeout: 90_000 });
+
 for (const [name, sample, mimeType] of [
   ['회의록.hwpx', koreanHwpx, HWPX_TYPE],
   ['회의록.hwp', koreanHwp, HWP_TYPE],

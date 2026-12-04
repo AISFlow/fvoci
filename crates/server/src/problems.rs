@@ -19,8 +19,10 @@ use crate::error::{AppError, ErrorKind, PROBLEMS_PATH, Reason, type_reference};
 use crate::error_response::problems_only;
 
 mod ai;
+mod geo;
 mod sign_in;
 use ai::describe_ai;
+use geo::describe_geo;
 use sign_in::describe_sign_in;
 
 /// What a kind of problem is the kind of: every error either has a reason, and is the
@@ -150,6 +152,12 @@ fn describe_kind(kind: ErrorKind) -> &'static str {
              the file. For a range that is not in the file, the `Content-Range` header of the \
              answer tells the file's length."
         }
+        ErrorKind::UnprocessableEntity => {
+            "The request is well-formed, but the uploaded file cannot be processed: for \
+             example, an encrypted, unsupported, corrupt, or unsafe document sent to import \
+             as a wiki page, or a spreadsheet sent to import as the cards of a board that \
+             cannot be read or is past a bound."
+        }
         ErrorKind::RateLimited => {
             "Too many attempts. `retryAfter`, and the `Retry-After` header, say how many \
              seconds to wait before trying again."
@@ -198,6 +206,8 @@ fn describe_reason(reason: Reason) -> &'static str {
             "Status 403, asking to delete an account that has no password (`requestAccountDeletion`) or to give it its first one (`setPassword`): the session was not made through a provider in the last five minutes. Sign in through the provider again (`startOidcLogin`) and send the request from the session that comes of it."
         }
         Reason::AdminRequired
+        | Reason::PasswordConfirmationRequired
+        | Reason::ProcessingSuspended
         | Reason::TeamSelfJoining
         | Reason::GuestRoleLimit
         | Reason::GuestCannotJoinTeam
@@ -256,17 +266,20 @@ fn describe_reason(reason: Reason) -> &'static str {
         | Reason::AiUnavailable
         | Reason::AiRefused
         | Reason::AiRateLimited => describe_ai(reason).unwrap_or_default(),
-        // The rest are the reasons of uploads and archives, of the search of bodies, of
-        // the limits of a wiki's tree and of a body edited together, which the functions
-        // below name one by one: a reason that is none of theirs fails the tests.
+        // The rest are the reasons of uploads and archives, of the geo proxy, of the search
+        // of bodies, of the limits of a wiki's tree and of a body edited together, which
+        // the functions below name one by one: a reason that is none of theirs fails the tests.
         _ => describe_the_rest(reason),
     }
 }
 
-/// The description of a reason of uploads and archives, of the search of bodies, of the
-/// limits of a wiki's tree or of a body edited together.
+/// The description of a reason of uploads and archives, of a spreadsheet's import, of the
+/// geo proxy, of the search of bodies, of the limits of a wiki's tree or of a body edited
+/// together.
 fn describe_the_rest(reason: Reason) -> &'static str {
-    describe_transfer(reason)
+    describe_geo(reason)
+        .or_else(|| describe_transfer(reason))
+        .or_else(|| describe_spreadsheet(reason))
         .or_else(|| describe_search(reason))
         .or_else(|| describe_page_tree(reason))
         .or_else(|| describe_diary(reason))
@@ -386,6 +399,41 @@ fn describe_search(reason: Reason) -> Option<&'static str> {
     })
 }
 
+/// The descriptions of the reasons a spreadsheet is not imported for.
+fn describe_spreadsheet(reason: Reason) -> Option<&'static str> {
+    Some(match reason {
+        Reason::SpreadsheetUnsupported => {
+            "Status 422. The uploaded file is no spreadsheet the server imports: not a CSV or \
+             TSV text, nor an `.xlsx` workbook (a workbook of Excel 97–2003, `.xls`, is not \
+             read). Save it as `.xlsx` or `.csv` and try again."
+        }
+        Reason::SpreadsheetEncrypted => {
+            "Status 422. The uploaded workbook is encrypted with a password. Save it without \
+             one and try again."
+        }
+        Reason::SpreadsheetUnreadable => {
+            "Status 422. The uploaded spreadsheet is corrupt or truncated, or its text is in \
+             no encoding the server reads (UTF-8, UTF-16 with its byte order mark, or CP949 \
+             (EUC-KR)). Save a fresh copy as UTF-8 CSV or `.xlsx` and try again."
+        }
+        Reason::SpreadsheetTooLarge => {
+            "Status 422. The uploaded spreadsheet is past a bound of what an import reads: \
+             a workbook that unpacks to more than 32 MiB or has more than 32 sheets, or a \
+             sheet with more than 64 columns, more than 5,000 rows below its header, or a \
+             cell of more than 64 KiB. Split it and try again."
+        }
+        Reason::SpreadsheetSheetMissing => {
+            "Status 422. The uploaded workbook has no sheet of the name the request asked \
+             for. Its preview lists its sheets."
+        }
+        Reason::SpreadsheetEmpty => {
+            "Status 422. The sheet of the uploaded spreadsheet has nothing in it: not even a \
+             header."
+        }
+        _ => return None,
+    })
+}
+
 /// The descriptions of the reasons of uploads in parts and of archives.
 fn describe_transfer(reason: Reason) -> Option<&'static str> {
     Some(match reason {
@@ -453,6 +501,20 @@ fn describe_transfer(reason: Reason) -> Option<&'static str> {
              `maxFileBytes` of `getClientConfig`), a `container.jsonl` to more than the server \
              reads of one. Nothing of the archive is stored."
         }
+        Reason::DocumentEncrypted => {
+            "Status 422. The uploaded document (`.hwp`, `.hwpx`, or `.docx`) is encrypted, \
+             password-protected, DRM-protected, or distribution-locked, so the server cannot \
+             convert it into a wiki page. Remove password protection and try again."
+        }
+        Reason::DocumentUnsupported => {
+            "Status 422. The uploaded file is not a supported `.hwp` (HWP 5.0), `.hwpx`, or \
+             `.docx` document. Convert the file to one of those formats and try again."
+        }
+        Reason::DocumentUnreadable => {
+            "Status 422. The uploaded document is corrupt, truncated, exceeds safe \
+             decompression or structure bounds, or cannot be converted into a valid wiki page \
+             body. Save a fresh copy of the document and try again."
+        }
         Reason::RequestTooLarge => {
             "Status 413. The body of the request is larger than its route reads (`limit`, in \
              bytes), by the length it declares or by what it sends. A request without a \
@@ -462,10 +524,9 @@ fn describe_transfer(reason: Reason) -> Option<&'static str> {
         }
         Reason::DatabaseBusy => {
             "Status 503. The database did not take a statement of the request in the time \
-             it had: another write held an SQLite file for longer than the busy timeout of \
-             `database_connection`, or no connection to the database was to be had (all in \
-             use, or the database not reached). That statement did nothing, and may be \
-             taken a moment later; what the request had done before it is done."
+             it had: no connection to the database was to be had (all in use, or the \
+             database not reached). That statement did nothing, and may be taken a moment \
+             later; what the request had done before it is done."
         }
         _ => return None,
     })
@@ -797,6 +858,12 @@ async fn handle_problems(OriginalUri(asked): OriginalUri) -> Response {
 fn describe_access(reason: Reason) -> Option<&'static str> {
     Some(match reason {
         Reason::AdminRequired => "Status 403. Only an administrator of the server may do this.",
+        Reason::PasswordConfirmationRequired => {
+            "Status 403, on SaaS operator endpoints (`/api/v1/operator/*`): the administrator session has not confirmed its password recently. Call `confirmPassword` and retry."
+        }
+        Reason::ProcessingSuspended => {
+            "Status 403: personal data processing for this account is suspended under PIPA Article 37. Workspace, container, API token, MCP, and WebSocket operations are blocked while `getMe`, `getMyPersonalData`, `reconsent`, account deletion, and `logout` remain available."
+        }
         Reason::TeamSelfJoining => {
             "Status 403. While joined as organization administrator, you cannot add yourself to a team. Another workspace administrator may add you. Direct board roles end with the administrative joining."
         }

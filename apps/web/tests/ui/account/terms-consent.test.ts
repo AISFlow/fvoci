@@ -4,8 +4,9 @@
  * that is told nothing of the page; and agreed to by a registration, which is
  * not sent without the box checked that says its person is 14 or older and
  * agrees: the box then says why, and has the focus. The pages are read again
- * as a registration is sent. A server that names none asks for nothing, and
- * its forms are as they were.
+ * as a registration is sent, and a password changed meanwhile is held to its
+ * confirmation once more. A server that names none asks for nothing, and its
+ * forms are as they were.
  */
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -42,9 +43,9 @@ async function registering(legalOf?: () => Promise<LegalLinks>) {
     },
   });
   await fireEvent.click(await screen.findByRole('button', { name: 'New here? Create an account' }));
-  await fill(/^user name$/i, 'grace');
   await fill(/email/i, 'grace@example.test');
   await fill(/^password$/i, 'a long password');
+  await fill(/^confirm password$/i, 'a long password');
   return { onRegister, onSignIn };
 }
 
@@ -213,9 +214,9 @@ describe('the pages of the terms on the page of an invitation', () => {
       'target',
       '_blank',
     );
-    await fill(/^user name$/i, 'grace');
     await fill(/email/i, 'grace@example.test');
     await fill(/^password$/i, 'a long password');
+    await fill(/^confirm password$/i, 'a long password');
     await fireEvent.click(screen.getByRole('button', { name: 'Create account and join' }));
     expect(await screen.findByTestId('problem-consent')).toHaveTextContent(REQUIRED);
     const box = screen.getByRole('checkbox', { name: AGREE });
@@ -238,5 +239,84 @@ describe('the pages of the terms on the page of an invitation', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Have an account? Sign in' }));
     expect(screen.queryByTestId('terms-consent')).toBeNull();
     expect(screen.getByRole('link', { name: /Privacy Policy/ })).toBeInTheDocument();
+  });
+});
+
+describe('a password changed while the pages are read again as a registration is sent', () => {
+  /** Reads the pages as the form opens; the second reading waits for `release`. */
+  function slowSecondReading() {
+    let release: (links: LegalLinks) => void = () => undefined;
+    const legalOf = vi
+      .fn<() => Promise<LegalLinks>>()
+      .mockResolvedValueOnce(BOTH)
+      .mockImplementationOnce(
+        () =>
+          new Promise<LegalLinks>((resolve) => {
+            release = resolve;
+          }),
+      )
+      .mockResolvedValue(BOTH);
+    return {
+      legalOf,
+      release: () => {
+        release(BOTH);
+      },
+    };
+  }
+
+  /** Changes the password once the reading is under way, then lets it end. */
+  async function changedMeanwhile(legalOf: () => unknown, release: () => void): Promise<void> {
+    await waitFor(() => {
+      expect(legalOf).toHaveBeenCalledTimes(2);
+    });
+    await fill(/^password$/i, 'another long password');
+    // Told while it is typed, and not yet as what stops the registration.
+    const mismatch = screen.getByTestId('problem-password-confirm');
+    expect(mismatch).toHaveTextContent('Passwords do not match.');
+    expect(mismatch).not.toHaveAttribute('role');
+    release();
+    await waitFor(() => {
+      expect(screen.getByTestId('problem-password-confirm')).toHaveAttribute('role', 'alert');
+    });
+    await waitFor(() => {
+      expect(screen.getByLabelText(/^confirm password$/i)).toHaveFocus();
+    });
+  }
+
+  it('sends no registration from the sign-in page', async () => {
+    const { legalOf, release } = slowSecondReading();
+    const { onRegister } = await registering(legalOf);
+    await fireEvent.click(await screen.findByRole('checkbox', { name: AGREE }));
+    await fireEvent.submit(screen.getByTestId('register-form'));
+    await changedMeanwhile(legalOf, release);
+    expect(onRegister).not.toHaveBeenCalled();
+  });
+
+  it('makes no account from the page of an invitation', async () => {
+    const { legalOf, release } = slowSecondReading();
+    const accept = vi.fn(() => Promise.resolve({ workspaceId: 'w1' }));
+    render(InvitePage, {
+      props: {
+        token: 'the-token',
+        signedInAs: undefined,
+        preview: () =>
+          Promise.resolve({ workspaceName: 'Acme', inviterName: 'Ada', ssoRequired: false }),
+        accept,
+        onSignIn: vi.fn(() => Promise.resolve()),
+        onJoined: vi.fn(),
+        onSessionEnded: vi.fn(),
+        onSso: vi.fn(() => Promise.resolve()),
+        homeHref: '/',
+        legalOf,
+      },
+    });
+    await screen.findByTestId('invite-summary');
+    await fill(/email/i, 'grace@example.test');
+    await fill(/^password$/i, 'a long password');
+    await fill(/^confirm password$/i, 'a long password');
+    await fireEvent.click(await screen.findByRole('checkbox', { name: AGREE }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Create account and join' }));
+    await changedMeanwhile(legalOf, release);
+    expect(accept).not.toHaveBeenCalled();
   });
 });

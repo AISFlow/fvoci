@@ -364,9 +364,9 @@ impl Http {
         token
     }
 
-    /// Signs `user` in and returns the session token.
+    /// Signs `user` in at their address and returns the session token.
     pub(crate) async fn login(&self, user: &str) -> String {
-        let body = json!({"username": user, "password": PASSWORD});
+        let body = json!({"email": format!("{user}@example.com"), "password": PASSWORD});
         let reply = self
             .api(
                 Method::POST,

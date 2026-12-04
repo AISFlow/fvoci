@@ -207,8 +207,7 @@ impl Store {
     ) -> Result<PartRecord, StoreError> {
         self.transaction(async |scope| {
             // The upload's row is held until the part is recorded: a close, or a
-            // deletion, waits for this, or this sees it. On SQLite a transaction that
-            // writes holds the whole database.
+            // deletion, waits for this, or this sees it.
             let mut sql = scope
                 .sql("UPDATE uploads SET closed_at = closed_at WHERE closed_at IS NULL AND id = ");
             sql.bind(Id(upload_id));

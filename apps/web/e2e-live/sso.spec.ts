@@ -152,7 +152,7 @@ test('what takes no password is opened through its single sign-on, back on the b
   await register(base, member);
   const admin = await trustingClient(base);
   const login = await admin.post('/api/v1/login', {
-    data: { username: ADMIN.username, password: ADMIN.password },
+    data: { email: ADMIN.email, password: ADMIN.password },
   });
   expect(login.ok(), await login.text()).toBe(true);
   const [workspace] = (await (

@@ -18,6 +18,10 @@ pub enum StoreError {
     #[error("a workspace guest cannot be added to a team")]
     GuestCannotJoinTeam,
 
+    /// Copying containers outside the source organization was disabled (`allow_copy_out = false`).
+    #[error("copying containers outside this organization is disabled")]
+    CopyOutDisabled,
+
     /// A reorder request listed the same identifier more than once.
     #[error("reorder list contains duplicate identifier {0}")]
     DuplicateReorderId(String),
@@ -130,7 +134,7 @@ pub enum StoreError {
 
     /// A statement was given a time, in milliseconds since the Unix epoch, that no
     /// database holds: one before 4714 BC or after 294276 AD that is not `i64::MIN` or
-    /// `i64::MAX`, which are `-infinity` and `infinity`. Neither database is asked. The
+    /// `i64::MAX`, which are `-infinity` and `infinity`. The database is not asked. The
     /// HTTP layer answers it as a bad request.
     #[error("{0} ms is not a time the database holds")]
     TimeOutOfRange(i64),
@@ -278,23 +282,11 @@ impl StoreError {
     }
 
     /// Returns `true` if the database did not take the statement in the time it had: no
-    /// connection came free, or an SQLite file was held by another writer for longer
-    /// than the busy timeout (`SQLITE_BUSY` and its extended codes). The statement did
-    /// nothing, and may do when it is tried again.
+    /// connection came free in the pool's own time ([`Self::is_pool_timeout`]). The
+    /// statement did nothing, and may do when it is tried again.
     #[must_use]
     pub fn is_busy(&self) -> bool {
-        /// `SQLITE_BUSY`, the low byte of its extended codes too.
-        const SQLITE_BUSY: i32 = 5;
-        let Self::Database(error) = self else {
-            return false;
-        };
-        let held = error
-            .as_database_error()
-            .and_then(|error| error.try_downcast_ref::<sqlx::sqlite::SqliteError>())
-            .and_then(sqlx::error::DatabaseError::code)
-            .and_then(|code| code.parse::<i32>().ok())
-            .is_some_and(|code| code & 0xff == SQLITE_BUSY);
-        held || self.is_pool_timeout()
+        self.is_pool_timeout()
     }
 
     /// Returns `true` if the error means a record does not exist, which the HTTP layer

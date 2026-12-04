@@ -6,7 +6,7 @@ Storybook은 Cloudflare Workers Builds가 지어 올린다(Worker `fvoci-web-sto
 
 - Rust를 쓰거나 고칠 때: `rust-best-practices` (`.agents/skills/rust-best-practices/SKILL.md`), 리뷰할 때: `rust-review` (`.agents/skills/rust-review/SKILL.md`)
 - Svelte(`.svelte`, `.svelte.ts`)를 쓰거나 고칠 때: `svelte-code-writer` (`.agents/skills/svelte-code-writer/SKILL.md`), `svelte-core-bestpractices` (`.agents/skills/svelte-core-bestpractices/SKILL.md`)
-- 데이터베이스 스키마·마이그레이션·인덱스·RLS·쿼리(`crates/store/`)를 쓰거나 리뷰할 때: `supabase-postgres-best-practices` (`.agents/skills/supabase-postgres-best-practices/SKILL.md`), `postgres-database-migration` (`.agents/skills/postgres-database-migration/SKILL.md`). 단 이 저장소는 PostgreSQL ID `uuid`·JSON `jsonb`, SQLite는 모든 표가 `STRICT`(ID·JSON `TEXT`, 참·거짓 `INTEGER` 0·1), 시각은 PostgreSQL timestamptz · SQLite STRICT 표 INTEGER(밀리초)이며 부재 시각은 0 대신 NULL(`Time`·`OptTime`으로 묶고 `Row::time`·`opt_time`으로 읽는다), 서버 계정 `fvoci` 하나(`NOBYPASSRLS`)와 `org_wall`(`org_id = (SELECT (NULLIF(current_setting('fvoci.org', true), ''))::uuid) OR (SELECT current_setting('fvoci.system', true)) = 'on'`), 조직의 표 사이 외래 키는 `(org_id, …)`로 시작하고 외래 키마다 그 조회를 받는 색인(그 열로 순서 없이 시작하거나, 그중 부모의 한 행을 홀로 정하는 열로 시작하는 색인, 부분 색인이면 `<열> IS NOT NULL`, `foreign_key_indexes.rs`), `Scope`·`SqlFragment`, `schema/{postgres,sqlite}/`·`steps.rs`·`ORG_TABLES` 대칭을 따른다. 이주는 sqlx가 파일 하나를 트랜잭션 하나로 앞으로만 올리므로 그 안에 `CREATE INDEX CONCURRENTLY`·배치마다의 `COMMIT`·되돌리는 스크립트를 두지 않는다.
+- 데이터베이스 스키마·마이그레이션·인덱스·RLS·쿼리(`crates/store/`)를 쓰거나 리뷰할 때: `supabase-postgres-best-practices` (`.agents/skills/supabase-postgres-best-practices/SKILL.md`), `postgres-database-migration` (`.agents/skills/postgres-database-migration/SKILL.md`). 단 이 저장소는 PostgreSQL 17–19 하나이고(18 기준, 한 판에만 있는 SQL은 쓰지 않으며 ID는 `fvoci_model::new_id()`로만 만든다), ID `uuid`·JSON `jsonb`, 시각은 timestamptz이며 부재 시각은 0 대신 NULL(`Time`·`OptTime`으로 묶고 `Row::time`·`opt_time`으로 읽는다), 표를 하나도 갖지 않는 서버 계정 `fvoci` 하나(`NOSUPERUSER NOBYPASSRLS`, 시험도 그 역할로 붙는다)와 `org_wall`(`org_id = (SELECT (NULLIF(current_setting('fvoci.org', true), ''))::uuid) OR (SELECT current_setting('fvoci.system', true)) = 'on'`), 조직의 표 사이 외래 키는 `(org_id, …)`로 시작하고 외래 키마다 그 조회를 받는 색인(그 열로 순서 없이 시작하거나, 그중 부모의 한 행을 홀로 정하는 열로 시작하는 색인, 부분 색인이면 `<열> IS NOT NULL`, `foreign_key_indexes.rs`), `Scope`·`SqlFragment`, `schema/postgres/`·`steps.rs`·`ORG_TABLES`를 따른다. 이주는 sqlx가 파일 하나를 트랜잭션 하나로 앞으로만 올리므로 그 안에 `CREATE INDEX CONCURRENTLY`·배치마다의 `COMMIT`·되돌리는 스크립트를 두지 않는다.
 
 ## 코드 찾기
 
@@ -18,7 +18,7 @@ LSP 도구로 찾는다. 위치는 줄·글자 모두 1부터. 첫 질의가 "�
 
 ## 검증
 
-- `cargo xtask test`는 단위(`libs`, `doc`, 통합 시험 하나하나) 하나가 떨어져도 끝까지 돌고, 끝에 떨어진 시험과 그것만 다시 돌리는 줄(`cargo xtask test --database … --unit … -- --exact …`)을 찍는다. 다시 돌려 통과한 시험은 "flaky"로 남는다. 시간은 `target/xtask-times.jsonl`, 나눠 돌리기는 `--database <db> --part 2/4 --times <시간 파일>`. 웹 e2e는 `pnpm --filter web run e2e --last-failed`(`e2e:live`도 된다: first-use·desktop·sso의 실패는 그 셋을 통째로 다시 돈다; 다 통과한 뒤에는 "No tests found"로 끝난다). `FVOCI_TEST_CPUS=<수>`가 cargo test 스레드와 Vitest·Playwright 일꾼을 그 수의 기기처럼 맞춘다(`RUST_TEST_THREADS`·`--workers`가 있으면 그것이 이긴다).
+- `cargo xtask test`는 단위(`libs`, `doc`, 통합 시험 하나하나) 하나가 떨어져도 끝까지 돌고, 끝에 떨어진 시험과 그것만 다시 돌리는 줄(`cargo xtask test [--s3] --unit … -- --exact …`)을 찍는다. 다시 돌려 통과한 시험은 "flaky"로 남는다. 시간은 `target/xtask-times.jsonl`, 나눠 돌리기는 `--part 2/4 --times <시간 파일>`. 웹 e2e는 `pnpm --filter web run e2e --last-failed`(`e2e:live`도 된다: first-use·desktop·sso의 실패는 그 셋을 통째로 다시 돈다; 다 통과한 뒤에는 "No tests found"로 끝난다). `FVOCI_TEST_CPUS=<수>`가 cargo test 스레드와 Vitest·Playwright 일꾼을 그 수의 기기처럼 맞춘다(`RUST_TEST_THREADS`·`--workers`가 있으면 그것이 이긴다).
 
 ## CI와 스택
 
@@ -29,7 +29,7 @@ LSP 도구로 찾는다. 위치는 줄·글자 모두 1부터. 첫 질의가 "�
 
 - P0–P2의 정확성·동시성·보안·경계 조건 결함은 미묘한 P2 논리·경합까지 모두 보고한다.
 - 출시 전이다: 옛 와이어·JSON 필드를 지운 것, 옛 데이터베이스를 위한 호환 장치나 이주가 없는 것은 지적하지 않는다.
-- 서버·스토어(`crates/`): `org_wall` RLS(`fvoci.org`)와 `Scope`·`SqlFragment`의 경계, 트랜잭션의 원자성과 TOCTOU 경합, 입력·질의의 상한, PostgreSQL과 SQLite가 같은 뜻인지 본다.
-- 개인 공간과 일기는 바깥으로 하나도 나가지 않는다: 외부 공유, AI, 웹훅, 공간을 건너는 읽기 어디로도.
+- 서버·스토어(`crates/`): `org_wall` RLS(`fvoci.org`)와 `Scope`·`SqlFragment`의 경계, 트랜잭션의 원자성과 TOCTOU 경합, 입력·질의의 상한, PostgreSQL 17·18·19에서 같은 뜻인지 본다.
+- 개인 공간과 일기는 바깥으로 하나도 나가지 않는다: 외부 공유, AI, 웹훅, 공간을 건너는 읽기 어디로도. 예외는 하나, 개인 공간의 여행에서 사용자가 스스로 켠 `trip_settings.allow_external_geo`(기본 꺼짐)가 그 여행의 장소·경로 조회를 서버의 지도 대리(Google)로 보내는 것이다. 일기에는 지도 경로가 없다.
 - 웹(`apps/web/`): 스토어 재조회와 WebSocket 이벤트 사이 요청의 순서와 늦게 온 응답, Svelte 5 `$state`·`$derived`·`$effect`의 정리와 경로·컨테이너를 옮길 때의 누수를 본다.
 - 웹의 브라우저와 화면: WebKit·Safari의 `contenteditable`·포커스·선택 영역, 좁은 화면(390px) 모달·서랍의 `inert`와 키보드 갇힘을 본다.

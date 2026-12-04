@@ -12,7 +12,8 @@
 # PostgreSQL container and port, as they do for xtask. `postgres-17` and `postgres-19`
 # make the same PostgreSQL from the image of that major, where xtask makes 18 only: the
 # other majors the server supports (docs/configuration.md), for the store's tests on
-# them (ci.yml's `rust-postgres-versions`). Each has a name and a port of its own, so
+# them (ci.yml's `rust-postgres-versions`). Like xtask's, it keeps nothing durable: the
+# databases live for one job. Each has a name and a port of its own, so
 # that no run of xtask takes it for its own. The addresses of the PostgreSQL started
 # last are the ones the job's later steps see. The credentials are the tests' own, of a
 # database that lives for one job on the runner's loopback interface.
@@ -53,7 +54,8 @@ postgres() {
   docker run --detach --name "$name" \
     --env POSTGRES_USER=postgres --env POSTGRES_PASSWORD=fvoci-test --env POSTGRES_DB=fvoci \
     --shm-size 1073741824 --publish "127.0.0.1:$port:5432" \
-    "$image" -c max_connections=300
+    "$image" -c max_connections=300 \
+    -c fsync=off -c synchronous_commit=off -c full_page_writes=off
   # Over TCP: while the image makes a new database it answers on the socket only.
   wait_for "$name" docker exec "$name" \
     pg_isready --host 127.0.0.1 --username postgres --dbname fvoci
@@ -65,13 +67,13 @@ postgres() {
     return 1
   fi
   echo "$name: PostgreSQL $version on port $port"
-  # The role the tests connect as: no superuser, held by row-level security, and able
-  # to make the schemas that are its test databases.
+  # The role the tests connect as, as the server does: no superuser, held by row-level
+  # security, and the owner of nothing. The superuser makes the tests' databases and
+  # owns their tables.
   docker exec "$name" psql --username postgres --dbname fvoci \
     --set ON_ERROR_STOP=1 --quiet --command "
       CREATE ROLE fvoci LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE
-        PASSWORD 'fvoci-test';
-      GRANT CREATE ON DATABASE fvoci TO fvoci;"
+        PASSWORD 'fvoci-test';"
   local at="localhost:$port/fvoci?sslmode=disable"
   {
     echo "FVOCI_STORE_TEST_CONN_STRING=postgres://fvoci:fvoci-test@$at"

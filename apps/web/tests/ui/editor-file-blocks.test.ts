@@ -447,8 +447,8 @@ describe('the slash menu', () => {
       'Divider',
     ];
     for (const [body, props, offered] of [
-      [doc(paragraph()), {}, [...blocks, 'Table']],
-      [doc(paragraph()), { uploadFile }, [...blocks, 'Table', 'File or image']],
+      [doc(paragraph()), {}, [...blocks, 'Table', 'Tidy document']],
+      [doc(paragraph()), { uploadFile }, [...blocks, 'Table', 'File or image', 'Tidy document']],
       [doc(code(undefined)), { uploadFile }, []],
       [doc(paragraph(text('http:'))), { uploadFile }, []],
     ] as const) {

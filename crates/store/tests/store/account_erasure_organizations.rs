@@ -3,7 +3,7 @@
 //! an organization put out of use for one account goes with that account alone.
 
 use fvoci_model::{FileRecord, LoginOrigin, OrgRole, Session, WorkspaceRole, new_id};
-use fvoci_store::{DbType, DeletionAsking, Erasing, ErasureEnd, ErasureStart, LeftFrom, Store};
+use fvoci_store::{DeletionAsking, Erasing, ErasureEnd, ErasureStart, LeftFrom, Store};
 
 use crate::account_erasure::{
     NOBODY, T0, WAIT, board_of, count, erase, erase_from_organizations, founder, holding, link_by,
@@ -22,8 +22,11 @@ fn file_of(board_id: &str) -> FileRecord {
         size: 2048,
         path: format!("boards/{board_id}/stored.png"),
         created_at: 1,
+        updated_at: None,
         version: 1,
         created_by: String::new(),
+        search_text: String::new(),
+        ..FileRecord::default()
     }
 }
 
@@ -45,12 +48,8 @@ const HELD_BY_AN_ORGANIZATION: [&str; 11] = [
 
 /// Where the identifier of an organization that went is still found: what the file
 /// storage is yet to be told, which its job takes away once the objects are removed.
-/// (SQLite, which holds one organization, does not name it there.)
 fn keeps_the_organization() -> &'static [&'static str] {
-    match common::db_type() {
-        DbType::Postgres => &["loose_objects.org_id"],
-        DbType::Sqlite => &[],
-    }
+    &["loose_objects.org_id"]
 }
 
 /// An account that is alone in an organization it administers.
@@ -59,10 +58,9 @@ struct Alone {
     org: String,
     /// The organization's default workspace, which the leaver administers.
     workspace: String,
-    /// On PostgreSQL, an organization of others; the test's own is somebody else's
-    /// too, with the leaver a member of it. SQLite holds one organization, the
-    /// leaver's.
-    third: Option<String>,
+    /// An organization of others; the test's own is somebody else's too, with the
+    /// leaver a member of it.
+    third: String,
 }
 
 /// Makes the account that is alone in an organization, and somebody who administers
@@ -76,58 +74,32 @@ async fn alone_in_an_organization(test: &TestStore) -> Alone {
         ))
         .await
         .expect("set");
-    let several = common::db_type() == DbType::Postgres;
-    let (alone, alone_workspace, third) = if several {
-        // The test's organization is somebody else's, the leaver a member of it; a
-        // second is the leaver's alone, and a third nobody's of them.
-        founder(test).await;
-        let (alone, alone_workspace) = common::organization(&system, "Alone").await;
-        let (third, third_workspace) = common::organization(&system, "Third").await;
-        let third_store = test.for_org(&third).expect("an organization");
-        let elsewhere = common::user(&third_store, "elsewhere").await;
-        board_of(&third_store, &third_workspace, &elsewhere).await;
-        link_by(
-            &third_store,
-            &third_workspace,
-            &elsewhere,
-            "a link of the third",
-        )
-        .await;
-        (alone, alone_workspace, Some(third))
-    } else {
-        (test.org_id.clone(), test.workspace_id.clone(), None)
-    };
+    // The test's organization is somebody else's, the leaver a member of it; a second
+    // is the leaver's alone, and a third nobody's of them.
+    founder(test).await;
+    let (alone, alone_workspace) = common::organization(&system, "Alone").await;
+    let (third, third_workspace) = common::organization(&system, "Third").await;
+    let third_store = test.for_org(&third).expect("an organization");
+    let elsewhere = common::user(&third_store, "elsewhere").await;
+    board_of(&third_store, &third_workspace, &elsewhere).await;
+    link_by(
+        &third_store,
+        &third_workspace,
+        &elsewhere,
+        "a link of the third",
+    )
+    .await;
     let alone_store = test.for_org(&alone).expect("an organization");
     let leaver = common::user(test, "leaver").await;
-    if several {
-        board_of(test, &test.workspace_id, &leaver).await;
-        alone_store
-            .add_organization_member(&leaver, OrgRole::Admin)
-            .await
-            .expect("its administrator");
-        alone_store
-            .add_workspace_member(&alone_workspace, &leaver, WorkspaceRole::Admin)
-            .await
-            .expect("let in");
-    } else {
-        // The one organization is the leaver's alone, who administers it and not the
-        // instance: the operator, who is in no organization, does that.
-        for statement in [
-            format!("UPDATE users SET is_admin = false WHERE id = '{leaver}'"),
-            format!("UPDATE organization_members SET role = 'admin' WHERE user_id = '{leaver}'"),
-            format!("UPDATE workspace_members SET role = 'admin' WHERE user_id = '{leaver}'"),
-            format!(
-                "DELETE FROM workspace_members WHERE user_id = '{operator}' \
-                 AND workspace_id = '{alone_workspace}'"
-            ),
-            format!(
-                "DELETE FROM organization_members WHERE user_id = '{operator}' \
-                 AND org_id = '{alone}'"
-            ),
-        ] {
-            system.execute_unchecked(&statement).await.expect("set");
-        }
-    }
+    board_of(test, &test.workspace_id, &leaver).await;
+    alone_store
+        .add_organization_member(&leaver, OrgRole::Admin)
+        .await
+        .expect("its administrator");
+    alone_store
+        .add_workspace_member(&alone_workspace, &leaver, WorkspaceRole::Admin)
+        .await
+        .expect("let in");
     Alone {
         leaver,
         org: alone,
@@ -137,46 +109,16 @@ async fn alone_in_an_organization(test: &TestStore) -> Alone {
 }
 
 /// Begins erasing the account that is alone in `org` at `now`, as its wait running out
-/// begins it. SQLite's one organization is the instance's own, which goes with no
-/// account: the first step refuses there, and what it would write is written here, so
-/// that the statements that take an organization away are held to both databases.
-async fn begin_alone(test: &TestStore, leaver: &str, org: &str, now: i64) {
-    if common::db_type() == DbType::Postgres {
-        let begun = test
-            .begin_account_erasure(leaver, now, Erasing::AfterTheWait)
-            .await
-            .expect("asked");
-        assert!(
-            matches!(begun, ErasureStart::Begun(_)),
-            "the erasing begins"
-        );
-        return;
-    }
-    // Its asking was refused too: the operator's word is refused the same way.
+/// begins it.
+async fn begin_alone(test: &TestStore, leaver: &str, now: i64) {
     let begun = test
-        .begin_account_erasure(leaver, now, Erasing::AtOnce)
+        .begin_account_erasure(leaver, now, Erasing::AfterTheWait)
         .await
         .expect("asked");
-    let ErasureStart::Refused(standing) = begun else {
-        panic!("the instance's own organization was to go: {begun:?}");
-    };
-    assert_eq!(standing.sole_admin_of[0].id, org, "{standing:?}");
-    for statement in [
-        format!(
-            "UPDATE users SET deleted_at = {now}, delete_after = {now}, \
-             erase_started_at = {now} WHERE id = '{leaver}'",
-            now = time_sql(now)
-        ),
-        format!(
-            "UPDATE organizations SET deleted_at = {} WHERE id = '{org}'",
-            time_sql(now)
-        ),
-    ] {
-        test.system()
-            .execute_unchecked(&statement)
-            .await
-            .unwrap_or_else(|error| panic!("{statement}: {error}"));
-    }
+    assert!(
+        matches!(begun, ErasureStart::Begun(_)),
+        "the erasing begins"
+    );
 }
 
 /// Fills an organization with what one holds: a board with a card and a file, what
@@ -303,9 +245,7 @@ async fn check_the_others_keep(test: &TestStore, third: &str, kept: Vec<Vec<(Str
 /// An organization that has nobody but the account goes with it, and everything in
 /// it: no column of any table names it afterwards, but what the storage is still to be
 /// told, and no table holds more rows than before it was filled. The other
-/// organizations of the account, and those of others, keep every row. SQLite's one
-/// organization is the instance's own, which is not asked to go: it is taken away
-/// here all the same ([`begin_alone`]).
+/// organizations of the account, and those of others, keep every row.
 #[tokio::test]
 async fn an_organization_that_has_nobody_else_goes_with_the_account() {
     let test = common::setup().await;
@@ -316,7 +256,6 @@ async fn an_organization_that_has_nobody_else_goes_with_the_account() {
         workspace: alone_workspace,
         third,
     } = alone_in_an_organization(&test).await;
-    let several = third.is_some();
     let alone_store = test.for_org(&alone).expect("an organization");
     let before = rows_of_every_table(&system).await;
     fill(&alone_store, &alone, &alone_workspace, &leaver).await;
@@ -327,21 +266,13 @@ async fn an_organization_that_has_nobody_else_goes_with_the_account() {
             "{table} holds rows of it before"
         );
     }
-    let kept = match &third {
-        Some(third) => vec![
-            rows_of(&system, third).await,
-            rows_of(&system, &test.org_id).await,
-        ],
-        None => Vec::new(),
-    };
+    let kept = vec![
+        rows_of(&system, &third).await,
+        rows_of(&system, &test.org_id).await,
+    ];
 
     let standing = test.account_deletion_standing(&leaver).await.expect("read");
-    // The instance's own organization stays, whoever is in it.
-    let (goes, stays) = if several {
-        (&standing.alone_in, &standing.sole_admin_of)
-    } else {
-        (&standing.sole_admin_of, &standing.alone_in)
-    };
+    let (goes, stays) = (&standing.alone_in, &standing.sole_admin_of);
     assert_eq!(goes.len(), 1, "{standing:?}");
     assert_eq!(goes[0].id, alone, "{standing:?}");
     assert!(stays.is_empty(), "{standing:?}");
@@ -359,13 +290,12 @@ async fn an_organization_that_has_nobody_else_goes_with_the_account() {
         .request_account_deletion(&leaver, "", T0, T0 + WAIT)
         .await
         .expect("asked");
-    assert_eq!(
+    assert!(
         matches!(asked, DeletionAsking::Asked(..)),
-        several,
         "asked where the organization goes: {asked:?}"
     );
 
-    begin_alone(&test, &leaver, &alone, T0 + WAIT).await;
+    begin_alone(&test, &leaver, T0 + WAIT).await;
     let erased = erase(&test, &leaver, Erasing::AfterTheWait, T0 + WAIT).await;
 
     let removed: Vec<&LeftFrom> = erased
@@ -387,17 +317,9 @@ async fn an_organization_that_has_nobody_else_goes_with_the_account() {
         "nothing names the organization but what the storage is to be told"
     );
     for table in HELD_BY_AN_ORGANIZATION {
-        // SQLite holds the system's organization too, which has a workspace, and
-        // the space of the operator, who is in it and in its workspace. The leaver's
-        // own space went with the account.
-        let others = match (several, table) {
-            (false, "workspaces") => 2,
-            (false, "organization_members" | "workspace_members") => 1,
-            _ => 0,
-        };
         assert_eq!(
             alone_store.count_rows(table).await.expect("counted"),
-            others,
+            0,
             "{table} holds nothing of it afterwards"
         );
     }
@@ -405,7 +327,7 @@ async fn an_organization_that_has_nobody_else_goes_with_the_account() {
     // one that does not: but for the records of the leaving where the account was a
     // member besides, and what the storage is still to be told, no table has grown.
     for (table, rows) in rows_of_every_table(&system).await {
-        if ["audit_log", "loose_objects"].contains(&table.as_str()) {
+        if KEPT_ON_ERASURE.contains(&table.as_str()) {
             continue;
         }
         assert!(
@@ -414,20 +336,24 @@ async fn an_organization_that_has_nobody_else_goes_with_the_account() {
             before[&table]
         );
     }
-    if let Some(third) = &third {
-        check_the_others_keep(&test, third, kept).await;
-    }
+    check_the_others_keep(&test, &third, kept).await;
     test.teardown().await;
 }
+
+/// Tables permitted to grow during account erasure (audit/loose-object markers and
+/// statutory immutable PIPA registers).
+const KEPT_ON_ERASURE: [&str; 4] = [
+    "audit_log",
+    "loose_objects",
+    "privacy_destruction_log",
+    "admin_privilege_log",
+];
 
 /// Somebody who came into the organization during the wait keeps it: the account is
 /// then the only administrator of an organization with other people, and is not
 /// erased.
 #[tokio::test]
 async fn an_organization_somebody_came_into_during_the_wait_stays() {
-    if common::db_type() != DbType::Postgres {
-        return;
-    }
     let test = common::setup().await;
     let system = test.system();
     founder(&test).await;
@@ -491,15 +417,14 @@ async fn an_organization_somebody_came_into_past_the_mark_is_in_use_again() {
         "SELECT CAST(count(*) AS TEXT) FROM organizations \
          WHERE deleted_at IS NULL AND CAST(id AS TEXT) = '{org}'"
     );
-    if common::db_type() == DbType::Postgres {
-        assert!(matches!(
-            test.request_account_deletion(&leaver, "", T0 - WAIT, T0)
-                .await
-                .expect("asked"),
-            DeletionAsking::Asked(..)
-        ));
-    }
-    begin_alone(&test, &leaver, &org, T0).await;
+    assert!(matches!(
+        test.request_account_deletion(&leaver, "", T0 - WAIT, T0)
+            .await
+            .expect("asked"),
+        DeletionAsking::Asked(..)
+    ));
+
+    begin_alone(&test, &leaver, T0).await;
     assert_eq!(count(&system, &in_use).await, 0, "out of use, to go");
     let newcomer = common::user(&system, "newcomer").await;
     system
@@ -548,7 +473,7 @@ async fn an_organization_somebody_came_into_past_the_mark_is_in_use_again() {
 async fn the_instances_own_organization_does_not_go_with_an_account() {
     let test = common::setup().await;
     let system = test.system();
-    let (alone, others) = if common::db_type() == DbType::Postgres {
+    let (alone, others) = {
         // The founder is alone in the test's organization, the oldest; somebody of
         // another administers the instance too.
         let founder = founder(&test).await;
@@ -562,8 +487,6 @@ async fn the_instances_own_organization_does_not_go_with_an_account() {
             .await
             .expect("set");
         (founder, vec![elsewhere])
-    } else {
-        (alone_in_an_organization(&test).await.leaver, Vec::new())
     };
 
     let standing = test.account_deletion_standing(&alone).await.expect("read");
@@ -602,9 +525,6 @@ async fn the_instances_own_organization_does_not_go_with_an_account() {
 /// either, as the order of the locks has them.
 #[tokio::test]
 async fn an_account_alone_in_two_organizations_takes_both_along() {
-    if common::db_type() != DbType::Postgres {
-        return;
-    }
     let test = common::setup().await;
     let system = test.system();
     let operator = common::user(&system, "operator").await;
@@ -649,9 +569,6 @@ async fn an_account_alone_in_two_organizations_takes_both_along() {
 /// the first's to go with.
 #[tokio::test]
 async fn an_organization_goes_with_the_account_it_was_put_out_of_use_for() {
-    if common::db_type() != DbType::Postgres {
-        return;
-    }
     let test = common::setup().await;
     let system = test.system();
     let Alone {
@@ -701,7 +618,7 @@ async fn an_organization_goes_with_the_account_it_was_put_out_of_use_for() {
             .expect("asked"),
         DeletionAsking::Asked(..)
     ));
-    begin_alone(&test, &leaver, &org, T0).await;
+    begin_alone(&test, &leaver, T0).await;
     let out_of_use = format!(
         "SELECT CAST(count(*) AS TEXT) FROM organizations \
          WHERE deleted_at IS NOT NULL AND CAST(id AS TEXT) = '{org}'"

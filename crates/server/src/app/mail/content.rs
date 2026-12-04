@@ -1,6 +1,6 @@
 //! Plain-text and HTML messages containing only public links and human-facing text.
 
-use fvoci_model::{ContainerKind, is_invisible_or_control};
+use fvoci_model::{ContainerKind, DueReminderKind, is_invisible_or_control};
 
 use super::SecretLink;
 use crate::app::language::Language;
@@ -172,6 +172,73 @@ impl Content {
         )
     }
 
+    /// A reminder email for an incomplete assigned card due tomorrow (`D-1`) or today
+    /// (`D-0`) in a shared organization. Every user-authored title is normalized to one
+    /// plain line and HTML-escaped.
+    pub(crate) fn due_reminder(
+        link: &str,
+        language: Language,
+        reminder: &DueReminderMail<'_>,
+    ) -> Self {
+        let title = match (one_line(reminder.card_title, PLACE_LONGEST), language) {
+            (title, _) if !title.is_empty() => title,
+            (_, Language::Korean) => "제목 없음".to_owned(),
+            (_, Language::English) => "Untitled".to_owned(),
+        };
+        let board = one_line(reminder.board_title, PLACE_LONGEST);
+        let due_date = one_line(reminder.due_date, 32);
+        let (subject, intro, ending) = match (language, reminder.kind) {
+            (Language::Korean, DueReminderKind::DayBefore) => (
+                format!("내일 마감: {title}"),
+                if board.is_empty() {
+                    format!("담당 카드 “{title}”의 마감일({due_date})이 내일입니다.")
+                } else {
+                    format!("보드 “{board}”의 담당 카드 “{title}” 마감일({due_date})이 내일입니다.")
+                },
+                "카드에서 진행 상태를 확인하세요. 계정 알림 설정에서 마감 알림을 끌 수 있습니다.",
+            ),
+            (Language::Korean, DueReminderKind::DueDay) => (
+                format!("오늘 마감: {title}"),
+                if board.is_empty() {
+                    format!("담당 카드 “{title}”의 마감일({due_date})이 오늘입니다.")
+                } else {
+                    format!("보드 “{board}”의 담당 카드 “{title}” 마감일({due_date})이 오늘입니다.")
+                },
+                "카드에서 진행 상태를 확인하세요. 계정 알림 설정에서 마감 알림을 끌 수 있습니다.",
+            ),
+            (Language::English, DueReminderKind::DayBefore) => (
+                format!("Due tomorrow: {title}"),
+                if board.is_empty() {
+                    format!("Your assigned card “{title}” is due tomorrow ({due_date}).")
+                } else {
+                    format!(
+                        "Your assigned card “{title}” on board “{board}” is due tomorrow ({due_date})."
+                    )
+                },
+                "Open the card to check its status. You can turn off due reminders in your notification settings.",
+            ),
+            (Language::English, DueReminderKind::DueDay) => (
+                format!("Due today: {title}"),
+                if board.is_empty() {
+                    format!("Your assigned card “{title}” is due today ({due_date}).")
+                } else {
+                    format!(
+                        "Your assigned card “{title}” on board “{board}” is due today ({due_date})."
+                    )
+                },
+                "Open the card to check its status. You can turn off due reminders in your notification settings.",
+            ),
+        };
+        Self::letter(
+            subject.clone(),
+            Some(&subject),
+            &intro,
+            ending,
+            link,
+            language,
+        )
+    }
+
     fn link(
         subject: &'static str,
         intro: &str,
@@ -213,6 +280,19 @@ impl Content {
             language,
         }
     }
+}
+
+/// Fields rendered in a due-date reminder email.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct DueReminderMail<'a> {
+    /// Card title (sanitized before formatting).
+    pub(crate) card_title: &'a str,
+    /// Board title (sanitized before formatting; omitted when empty).
+    pub(crate) board_title: &'a str,
+    /// Recipient's local calendar due date (`YYYY-MM-DD`).
+    pub(crate) due_date: &'a str,
+    /// Reminder stage (`day_before` or `due_day`).
+    pub(crate) kind: DueReminderKind,
 }
 
 /// What an invitation's message says of who invites and to what, as the page the link
@@ -273,6 +353,7 @@ impl Invited<'_> {
                     ContainerKind::Wiki => "위키",
                     ContainerKind::Course => "학습 과정",
                     ContainerKind::Diary => "일기",
+                    ContainerKind::Trip => "여행 일정",
                 };
                 format!("{inviter} 님이 {organization}의 {kind} “{title}”에 초대했습니다")
             }
@@ -282,6 +363,7 @@ impl Invited<'_> {
                     ContainerKind::Wiki => "wiki",
                     ContainerKind::Course => "course",
                     ContainerKind::Diary => "diary",
+                    ContainerKind::Trip => "trip",
                 };
                 format!("{inviter} invited you to the {kind} “{title}” of {organization}")
             }
@@ -840,5 +922,54 @@ mod tests {
             invited.summary(Language::Korean).chars().count() < 120,
             "a subject stays short whatever the names are"
         );
+    }
+
+    #[test]
+    fn due_reminder_messages_cover_both_languages_kinds_and_escape_markup() {
+        let link = "https://example.test/w/ws-1/boards/b-1/-/c-1";
+        for (language, kind, expected_prefix) in [
+            (Language::Korean, DueReminderKind::DayBefore, "내일 마감:"),
+            (Language::Korean, DueReminderKind::DueDay, "오늘 마감:"),
+            (
+                Language::English,
+                DueReminderKind::DayBefore,
+                "Due tomorrow:",
+            ),
+            (Language::English, DueReminderKind::DueDay, "Due today:"),
+        ] {
+            let content = Content::due_reminder(
+                link,
+                language,
+                &DueReminderMail {
+                    card_title: "<b>Ship\r\nRelease</b>",
+                    board_title: "R&D <Sprint>",
+                    due_date: "2026-05-10",
+                    kind,
+                },
+            );
+            assert!(
+                content.subject.starts_with(expected_prefix),
+                "{}",
+                content.subject
+            );
+            assert!(
+                !content.subject.contains('\r') && !content.subject.contains('\n'),
+                "subject must be one line: {:?}",
+                content.subject
+            );
+            assert!(content.plain.contains(link), "{}", content.plain);
+            assert!(content.plain.contains("2026-05-10"), "{}", content.plain);
+            assert!(!content.html.contains("<b>"), "{}", content.html);
+            assert!(
+                content.html.contains("&lt;b&gt;Ship Release&lt;/b&gt;"),
+                "{}",
+                content.html
+            );
+            assert!(
+                content.html.contains("R&amp;D &lt;Sprint&gt;"),
+                "{}",
+                content.html
+            );
+        }
     }
 }

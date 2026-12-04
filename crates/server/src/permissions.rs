@@ -154,9 +154,10 @@ impl ContainerScope {
         ) {
             (true, _, _) => Self::BuiltIn,
             (false, false, ContainerVisibility::Open) => match container.kind {
-                ContainerKind::Board | ContainerKind::Wiki | ContainerKind::Course => {
-                    Self::OpenToRead
-                }
+                ContainerKind::Board
+                | ContainerKind::Wiki
+                | ContainerKind::Course
+                | ContainerKind::Trip => Self::OpenToRead,
                 // No diary is stored as open (`Container::check_storable`); one that
                 // were would be nobody's but its members' all the same.
                 ContainerKind::Diary => Self::InvitedOnly,

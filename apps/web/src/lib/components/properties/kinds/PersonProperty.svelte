@@ -1,7 +1,7 @@
 <!--
   The value of a person property: one person, or several. A person is picked
   from the list the caller passes, shown as "Display name (@login)" or by the
-  login name alone; typing narrows the list by either name.
+  handle alone; typing narrows the list by either name.
 
   A person is named from `named` too, the people known beyond those offered
   (an author who left). An identifier known to neither is shown as an unknown
@@ -83,7 +83,7 @@
     return isGone(user) ? m.people_deleted_user() : userDisplayName(user);
   };
 
-  /** Found by the login name, the name shown and every part of the name. */
+  /** Found by the handle, the name shown and every part of the name. */
   const searchTexts = (user: PropertyUser): string[] => [
     user.username,
     user.displayName,

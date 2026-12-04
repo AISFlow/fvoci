@@ -6,14 +6,19 @@
  */
 import { CARD_BATCH_LIMIT, type CardRevertInput } from './backend.ts';
 import type { BoardStore } from './board.svelte.ts';
-import type { MadeNext } from './next-cards.svelte.ts';
+import { nextCardNotices, type MadeNext } from './next-cards.svelte.ts';
 
-/** Sets the cards of `items` back, and takes the next cards it took back off the board. */
+/**
+ * Sets the cards of `items` back, and takes the next cards it took back off the
+ * board; says so where the task items of some stay unchecked (`restoreTasks`
+ * refused: their body was written since the completion).
+ */
 export async function revertCardsForUndo(
   store: BoardStore,
   items: readonly CardRevertInput[],
 ): Promise<void> {
   const { backend } = store.workspace;
+  let tasksKept = 0;
   for (let at = 0; at < items.length; at += CARD_BATCH_LIMIT) {
     const batch = items.slice(at, at + CARD_BATCH_LIMIT);
     for (const item of batch) {
@@ -23,7 +28,9 @@ export async function revertCardsForUndo(
     store.receiveCards(reverted.cards);
     const gone = new Set(reverted.deletedNextIds);
     if (gone.size > 0) store.cards = store.cards.filter((card) => !gone.has(card.id));
+    tasksKept += reverted.tasksNotRestored.length;
   }
+  if (tasksKept > 0) nextCardNotices(store.workspace).sayTasksKept(tasksKept);
 }
 
 /** What the undo of a completion that made `made` sends to take its next card back. */

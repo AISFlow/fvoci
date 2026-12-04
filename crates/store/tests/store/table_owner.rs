@@ -4,22 +4,19 @@
 //! statement that changes it, refuses one that is behind, and cannot turn the wall
 //! between organizations off.
 
-use std::path::PathBuf;
-
 use fvoci_store::testing::{TableOwner, TestDatabase};
-use fvoci_store::{DbType, SYSTEM_ORG_ID, Store, StoreError};
+use fvoci_store::{SYSTEM_ORG_ID, Store, StoreError};
 
 use crate::common;
 
 async fn owned_apart(owner: TableOwner) -> TestDatabase {
-    let directory = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("store-tests");
-    TestDatabase::create_owned_apart(&directory, owner).await
+    TestDatabase::create_owned_apart(owner).await
 }
 
 /// The owner migrates, and the server's role opens and uses the tables it brought.
 async fn a_role_that_does_not_own_the_tables_uses_them(owner: TableOwner) {
     let database = owned_apart(owner).await;
-    let owner_store = Store::connect(database.db_type(), database.owner_database_connection())
+    let owner_store = Store::connect(database.owner_database_connection())
         .await
         .expect("the owner brings the schema up to date");
     if owner == TableOwner::Role {
@@ -45,7 +42,7 @@ async fn a_role_that_does_not_own_the_tables_uses_them(owner: TableOwner) {
     );
     owner_store.close().await;
 
-    let store = Store::connect(database.db_type(), database.database_connection())
+    let store = Store::connect(database.database_connection())
         .await
         .expect("the server's role opens the schema as it is");
     let (org_id, workspace_id) = common::organization(&store, "apart").await;
@@ -71,11 +68,8 @@ async fn a_role_that_does_not_own_the_tables_uses_what_an_owner_held_by_the_wall
 /// that does not own the tables with the reason, not as a schema to bring up to date.
 #[tokio::test]
 async fn a_role_that_does_not_own_the_tables_is_told_why_a_record_is_not_this_builds() {
-    if common::db_type() != DbType::Postgres {
-        return;
-    }
     let database = owned_apart(TableOwner::Superuser).await;
-    Store::connect(database.db_type(), database.owner_database_connection())
+    Store::connect(database.owner_database_connection())
         .await
         .expect("the owner brings the schema up to date")
         .close()
@@ -86,7 +80,7 @@ async fn a_role_that_does_not_own_the_tables_is_told_why_a_record_is_not_this_bu
          execution_time) VALUES (999999, 'newer', true, '\\x00', 0)",
     )
     .await;
-    let refused = Store::connect(database.db_type(), database.database_connection())
+    let refused = Store::connect(database.database_connection())
         .await
         .expect_err("a newer server's record is refused");
     assert!(
@@ -101,11 +95,8 @@ async fn a_role_that_does_not_own_the_tables_is_told_why_a_record_is_not_this_bu
 /// way: the owner makes them.
 #[tokio::test]
 async fn a_role_that_may_not_make_tables_refuses_an_empty_schema() {
-    if common::db_type() != DbType::Postgres {
-        return;
-    }
     let database = owned_apart(TableOwner::Superuser).await;
-    let refused = Store::connect(database.db_type(), database.database_connection())
+    let refused = Store::connect(database.database_connection())
         .await
         .expect_err("nothing is made as the server's role");
     assert!(
@@ -119,11 +110,8 @@ async fn a_role_that_may_not_make_tables_refuses_an_empty_schema() {
 /// default privileges were set, is named at the start rather than failing requests.
 #[tokio::test]
 async fn a_role_that_was_not_granted_a_table_is_told_which() {
-    if common::db_type() != DbType::Postgres {
-        return;
-    }
     let database = owned_apart(TableOwner::Superuser).await;
-    Store::connect(database.db_type(), database.owner_database_connection())
+    Store::connect(database.owner_database_connection())
         .await
         .expect("the owner brings the schema up to date")
         .close()
@@ -138,7 +126,7 @@ async fn a_role_that_was_not_granted_a_table_is_told_which() {
            END LOOP; END $$",
     )
     .await;
-    let refused = Store::connect(database.db_type(), database.database_connection())
+    let refused = Store::connect(database.database_connection())
         .await
         .expect_err("a table the role may not write is refused");
     let said = refused.to_string();
@@ -150,11 +138,8 @@ async fn a_role_that_was_not_granted_a_table_is_told_which() {
 /// that is broken into cannot let one organization read another's rows.
 #[tokio::test]
 async fn a_role_that_does_not_own_the_tables_cannot_turn_the_wall_off() {
-    if common::db_type() != DbType::Postgres {
-        return;
-    }
     let database = owned_apart(TableOwner::Superuser).await;
-    let owner_store = Store::connect(database.db_type(), database.owner_database_connection())
+    let owner_store = Store::connect(database.owner_database_connection())
         .await
         .expect("the owner brings the schema up to date");
     owner_store.close().await;

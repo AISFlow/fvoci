@@ -8,9 +8,7 @@ use serde_json::{Value, json};
 
 use crate::common::ROOT_WS;
 use crate::common::TEST_WS;
-use crate::common::{
-    Client, PASSWORD, ROOT_WORKSPACE_ID, Setup, TEST_WORKSPACE_ID, USER1_USERNAME,
-};
+use crate::common::{Client, PASSWORD, ROOT_WORKSPACE_ID, Setup, TEST_WORKSPACE_ID};
 
 /// Retired `/api/v1/hello` returns 404.
 #[tokio::test]
@@ -36,8 +34,6 @@ async fn ping_returns_metadata_on_success() {
         json!(env!("CARGO_PKG_VERSION")),
         "the server's own version: {metadata}"
     );
-    let db_type = metadata["dbType"].as_str().unwrap_or_default();
-    assert!(db_type == "sqlite" || db_type == "postgres", "{metadata}");
     assert!(
         !metadata["dbVersion"]
             .as_str()
@@ -53,7 +49,7 @@ async fn ping_returns_metadata_on_success() {
     keys.sort_unstable();
     assert_eq!(
         keys,
-        ["buildDate", "commit", "dbType", "dbVersion", "version"],
+        ["buildDate", "commit", "dbVersion", "version"],
         "expected ping metadata keys"
     );
     th.teardown().await;
@@ -88,6 +84,8 @@ async fn get_client_config() {
             "trashRetentionDays": 30,
             "termsUrl": null,
             "privacyUrl": null,
+            "termsVersion": "",
+            "privacyVersion": "",
             "allowHwpViewer": true,
         }),
         "the client configuration"
@@ -306,7 +304,7 @@ async fn an_answer_without_a_result_has_no_body_and_no_content_type() {
         (
             Method::POST,
             "/login".to_owned(),
-            json!({"username": USER1_USERNAME, "password": PASSWORD}),
+            json!({"email": "user1@sample.com", "password": PASSWORD}),
         ),
         (Method::POST, "/logout".to_owned(), Value::Null),
     ];

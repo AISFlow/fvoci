@@ -242,4 +242,395 @@ describe('LazyDialog', () => {
     expect(pushSpy).not.toHaveBeenCalled();
     expect(isOverlayEntry(history.state)).toBe(false);
   });
+
+  it('cancels a pending LazyDialog immediately on Escape before its chunk resolves and ignores IME composition', async () => {
+    const gate = deferred<{ default: typeof LazySampleDialog }>();
+    const load = vi.fn(() => gate.promise);
+    const chunk = new chunkReload.LazyChunk(load);
+    const control = makeDialogControl(true);
+
+    const outerEscape = vi.fn();
+    document.addEventListener('keydown', outerEscape);
+    try {
+      render(LazyDialogHarness, { props: { chunk, control } });
+      expect(load).toHaveBeenCalledTimes(1);
+      await waitFor(() => {
+        expect(isOverlayEntry(history.state)).toBe(true);
+      });
+
+      // Composing Escape (IME) must not cancel the pending dialog.
+      await fireEvent.keyDown(document.body, { key: 'Escape', isComposing: true });
+      expect(control.open).toBe(true);
+
+      // Plain Escape cancels immediately and stops propagation so an underlying dialog stays open.
+      outerEscape.mockClear();
+      await fireEvent.keyDown(document.body, { key: 'Escape' });
+      expect(control.open).toBe(false);
+      expect(outerEscape).not.toHaveBeenCalled();
+      await waitFor(() => {
+        expect(isOverlayEntry(history.state)).toBe(false);
+      });
+
+      // Late arrival of the chunk must not flash the dialog open.
+      gate.resolve({ default: LazySampleDialog });
+      await settle();
+      expect(screen.queryByTestId('loaded-dialog')).toBeNull();
+    } finally {
+      document.removeEventListener('keydown', outerEscape);
+    }
+  });
+
+  it('does not cancel a pending backEntry=false dialog underneath an open loaded overlay dialog', async () => {
+    const routedGate = deferred<{ default: typeof LazySampleDialog }>();
+    const routedChunk = new chunkReload.LazyChunk(() => routedGate.promise);
+    const routedControl = makeDialogControl(true);
+
+    const overlayChunk = new chunkReload.LazyChunk(() =>
+      Promise.resolve({ default: LazySampleDialog }),
+    );
+    const overlayControl = makeDialogControl(true);
+
+    render(LazyDialogHarness, {
+      props: { chunk: routedChunk, control: routedControl, backEntry: false, label: 'Routed' },
+    });
+    render(LazyDialogHarness, {
+      props: { chunk: overlayChunk, control: overlayControl, backEntry: true, label: 'Overlay' },
+    });
+
+    expect(await screen.findByTestId('loaded-dialog')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(isOverlayEntry(history.state)).toBe(true);
+    });
+
+    // Escape must reach the loaded overlay dialog and NOT cancel the pending routed dialog underneath.
+    await fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(routedControl.open).toBe(true);
+    await waitFor(() => {
+      expect(overlayControl.open).toBe(false);
+      expect(screen.queryByTestId('loaded-dialog')).toBeNull();
+      expect(isOverlayEntry(history.state)).toBe(false);
+    });
+
+    // Once the loaded overlay has closed, a second Escape cancels the underlying pending dialog.
+    await fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(routedControl.open).toBe(false);
+  });
+
+  it('cancels stacked pending LazyDialogs in LIFO order (top backEntry=true first, underlying backEntry=false second)', async () => {
+    const bottomGate = deferred<{ default: typeof LazySampleDialog }>();
+    const bottomChunk = new chunkReload.LazyChunk(() => bottomGate.promise);
+    const bottomControl = makeDialogControl(true);
+
+    const topGate = deferred<{ default: typeof LazySampleDialog }>();
+    const topChunk = new chunkReload.LazyChunk(() => topGate.promise);
+    const topControl = makeDialogControl(true);
+
+    render(LazyDialogHarness, {
+      props: { chunk: bottomChunk, control: bottomControl, backEntry: false, label: 'Bottom' },
+    });
+    render(LazyDialogHarness, {
+      props: { chunk: topChunk, control: topControl, backEntry: true, label: 'Top' },
+    });
+
+    await waitFor(() => {
+      expect(isOverlayEntry(history.state)).toBe(true);
+    });
+
+    // First Escape cancels ONLY the topmost pending dialog (`backEntry={true}`).
+    await fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(topControl.open).toBe(false);
+    expect(bottomControl.open).toBe(true);
+    await waitFor(() => {
+      expect(isOverlayEntry(history.state)).toBe(false);
+    });
+
+    // Second Escape cancels the underlying pending dialog (`backEntry={false}`).
+    await fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(bottomControl.open).toBe(false);
+
+    // Late arrival of both chunks must not flash either dialog open.
+    topGate.resolve({ default: LazySampleDialog });
+    bottomGate.resolve({ default: LazySampleDialog });
+    await settle();
+    expect(screen.queryByTestId('loaded-dialog')).toBeNull();
+  });
+
+  it('cancels a newly opened pending backEntry=true dialog over an already-open loaded backEntry=false dialog without closing the underlying dialog', async () => {
+    const cardChunk = new chunkReload.LazyChunk(() =>
+      Promise.resolve({ default: LazySampleDialog }),
+    );
+    const cardControl = makeDialogControl(true);
+
+    const overlayGate = deferred<{ default: typeof LazySampleDialog }>();
+    const overlayChunk = new chunkReload.LazyChunk(() => overlayGate.promise);
+    const overlayControl = makeDialogControl(false);
+
+    render(LazyDialogHarness, {
+      props: { chunk: cardChunk, control: cardControl, backEntry: false, label: 'Card' },
+    });
+    expect(await screen.findByTestId('loaded-dialog')).toBeInTheDocument();
+    expect(isOverlayEntry(history.state)).toBe(false);
+
+    render(LazyDialogHarness, {
+      props: { chunk: overlayChunk, control: overlayControl, backEntry: true, label: 'Overlay' },
+    });
+    overlayControl.open = true;
+    flushSync();
+    await waitFor(() => {
+      expect(isOverlayEntry(history.state)).toBe(true);
+    });
+
+    // First Escape cancels ONLY the pending overlay dialog and leaves the underlying card dialog open.
+    await fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(overlayControl.open).toBe(false);
+    expect(cardControl.open).toBe(true);
+    expect(screen.getByTestId('loaded-dialog')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(isOverlayEntry(history.state)).toBe(false);
+    });
+
+    // Late arrival of the overlay chunk must not flash a second dialog open.
+    overlayGate.resolve({ default: LazySampleDialog });
+    await settle();
+    expect(screen.getAllByTestId('loaded-dialog')).toHaveLength(1);
+
+    // Second Escape now reaches the underlying card dialog and closes it.
+    await fireEvent.keyDown(document.body, { key: 'Escape' });
+    await waitFor(() => {
+      expect(cardControl.open).toBe(false);
+      expect(screen.queryByTestId('loaded-dialog')).toBeNull();
+    });
+  });
+
+  it('cancels a pending backEntry=true dialog mounted before a pending backEntry=false dialog without deadlocking', async () => {
+    const overlayGate = deferred<{ default: typeof LazySampleDialog }>();
+    const overlayChunk = new chunkReload.LazyChunk(() => overlayGate.promise);
+    const overlayControl = makeDialogControl(true);
+
+    const routedGate = deferred<{ default: typeof LazySampleDialog }>();
+    const routedChunk = new chunkReload.LazyChunk(() => routedGate.promise);
+    const routedControl = makeDialogControl(true);
+
+    // Mount `backEntry={true}` BEFORE `backEntry={false}` so `backEntry={false}` sits at the end of `pendingStack`.
+    render(LazyDialogHarness, {
+      props: { chunk: overlayChunk, control: overlayControl, backEntry: true, label: 'Overlay' },
+    });
+    render(LazyDialogHarness, {
+      props: { chunk: routedChunk, control: routedControl, backEntry: false, label: 'Routed' },
+    });
+
+    await waitFor(() => {
+      expect(isOverlayEntry(history.state)).toBe(true);
+    });
+
+    // First Escape cancels ONLY the pending `backEntry={true}` overlay dialog.
+    await fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(overlayControl.open).toBe(false);
+    expect(routedControl.open).toBe(true);
+    await waitFor(() => {
+      expect(isOverlayEntry(history.state)).toBe(false);
+    });
+
+    // Second Escape cancels the pending `backEntry={false}` routed dialog.
+    await fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(routedControl.open).toBe(false);
+
+    // Late arrival of both chunks must not flash either dialog open.
+    overlayGate.resolve({ default: LazySampleDialog });
+    routedGate.resolve({ default: LazySampleDialog });
+    await settle();
+    expect(screen.queryByTestId('loaded-dialog')).toBeNull();
+  });
+
+  it('distinguishes underlying routed [data-card-dialog] from nested modals opened above [data-card-dialog]', async () => {
+    const routedGate = deferred<{ default: typeof LazySampleDialog }>();
+    const routedChunk = new chunkReload.LazyChunk(() => routedGate.promise);
+    const routedControl = makeDialogControl(true);
+
+    const pendingOverlayGate = deferred<{ default: typeof LazySampleDialog }>();
+    const pendingOverlayChunk = new chunkReload.LazyChunk(() => pendingOverlayGate.promise);
+    const pendingOverlayControl = makeDialogControl(true);
+
+    const nestedCardChunk = new chunkReload.LazyChunk(() =>
+      Promise.resolve({ default: LazySampleDialog }),
+    );
+    const nestedCardControl = makeDialogControl(false);
+
+    // 1. `pendingOverlay` (`backEntry=true`) opens BEFORE routed `[data-card-dialog]` (`backEntry=false`) resolves.
+    render(LazyDialogHarness, {
+      props: {
+        chunk: pendingOverlayChunk,
+        control: pendingOverlayControl,
+        backEntry: true,
+        label: 'PendingOverlay',
+      },
+    });
+    render(LazyDialogHarness, {
+      props: {
+        chunk: routedChunk,
+        control: routedControl,
+        backEntry: false,
+        label: 'RoutedCard',
+        cardDialog: true,
+      },
+    });
+    routedGate.resolve({ default: LazySampleDialog });
+    expect(await screen.findByText('RoutedCard')).toBeInTheDocument();
+
+    // Now open a nested `[data-card-dialog]` (`backEntry=true`) ON TOP OF the routed `[data-card-dialog]`.
+    render(LazyDialogHarness, {
+      props: {
+        chunk: nestedCardChunk,
+        control: nestedCardControl,
+        backEntry: true,
+        label: 'NestedCardModal',
+        cardDialog: true,
+      },
+    });
+    nestedCardControl.open = true;
+    flushSync();
+    expect(await screen.findByText('NestedCardModal')).toBeInTheDocument();
+    expect(document.querySelectorAll('[data-card-dialog]')).toHaveLength(2);
+
+    // First Escape must NOT cancel `pendingOverlay`: `hasNewerOpenModal` detects `NestedCardModal` above `RoutedCard`.
+    await fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(pendingOverlayControl.open).toBe(true);
+    expect(routedControl.open).toBe(true);
+    await waitFor(() => {
+      expect(nestedCardControl.open).toBe(false);
+      expect(document.querySelectorAll('[data-card-dialog]')).toHaveLength(1);
+    });
+
+    // Second Escape: only the underlying routed `[data-card-dialog]` remains, so `pendingOverlay` cancels cleanly!
+    await fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(pendingOverlayControl.open).toBe(false);
+    expect(routedControl.open).toBe(true);
+    expect(screen.getByText('RoutedCard')).toBeInTheDocument();
+
+    // Third Escape closes the underlying routed `[data-card-dialog]`.
+    await fireEvent.keyDown(document.body, { key: 'Escape' });
+    await waitFor(() => {
+      expect(routedControl.open).toBe(false);
+    });
+  });
+
+  it('closes a newly opened embedded [data-card-dialog] (backEntry=true) before a pending overlay even after a prior overlay closes', async () => {
+    const overlayAChunk = new chunkReload.LazyChunk(() =>
+      Promise.resolve({ default: LazySampleDialog }),
+    );
+    const overlayAControl = makeDialogControl(true);
+
+    const pendingBGate = deferred<{ default: typeof LazySampleDialog }>();
+    const pendingBChunk = new chunkReload.LazyChunk(() => pendingBGate.promise);
+    const pendingBControl = makeDialogControl(false);
+
+    const embeddedCardCChunk = new chunkReload.LazyChunk(() =>
+      Promise.resolve({ default: LazySampleDialog }),
+    );
+    const embeddedCardCControl = makeDialogControl(false);
+
+    // 1. `OverlayA` (`backEntry=true`) opens first.
+    render(LazyDialogHarness, {
+      props: {
+        chunk: overlayAChunk,
+        control: overlayAControl,
+        backEntry: true,
+        label: 'OverlayA',
+      },
+    });
+    expect(await screen.findByText('OverlayA')).toBeInTheDocument();
+
+    // 2. `PendingB` (`backEntry=true`) opens while `OverlayA` is open.
+    render(LazyDialogHarness, {
+      props: {
+        chunk: pendingBChunk,
+        control: pendingBControl,
+        backEntry: true,
+        label: 'PendingB',
+      },
+    });
+    pendingBControl.open = true;
+    flushSync();
+
+    // 3. `OverlayA` closes, then `EmbeddedCardC` (`backEntry=true`, `cardDialog=true`) opens on top.
+    overlayAControl.open = false;
+    flushSync();
+    await waitFor(() => {
+      expect(screen.queryByText('OverlayA')).toBeNull();
+    });
+
+    render(LazyDialogHarness, {
+      props: {
+        chunk: embeddedCardCChunk,
+        control: embeddedCardCControl,
+        backEntry: true,
+        label: 'EmbeddedCardC',
+        cardDialog: true,
+      },
+    });
+    embeddedCardCControl.open = true;
+    flushSync();
+    expect(await screen.findByText('EmbeddedCardC')).toBeInTheDocument();
+
+    // 4. First Escape MUST close `EmbeddedCardC` (not `PendingB`), because `EmbeddedCardC` has `backEntry=true`!
+    await fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(pendingBControl.open).toBe(true);
+    await waitFor(() => {
+      expect(embeddedCardCControl.open).toBe(false);
+      expect(screen.queryByText('EmbeddedCardC')).toBeNull();
+    });
+
+    // 5. Second Escape now cancels `PendingB`.
+    await fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(pendingBControl.open).toBe(false);
+  });
+
+  it('supports idempotent silent LazyChunk.prefetch() and upgrades cleanly when ensure() is called mid-flight', async () => {
+    const staleSpy = vi.spyOn(chunkReload.staleBuild, 'check').mockResolvedValue(false);
+
+    // 1. Silent prefetch failure does not set failed/loading or trigger staleBuild probe; repeat prefetch is a no-op.
+    const first = deferred<{ default: typeof LazySampleDialog }>();
+    const second = deferred<{ default: typeof LazySampleDialog }>();
+    let calls = 0;
+    const load = vi.fn(() => {
+      calls += 1;
+      return calls === 1 ? first.promise : second.promise;
+    });
+    const chunk = new chunkReload.LazyChunk(load);
+    chunk.load();
+    chunk.load();
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(chunk.loading).toBe(false);
+
+    first.reject(new Error('offline during hover'));
+    await settle();
+    expect(chunk.failed).toBe(false);
+    expect(staleSpy).not.toHaveBeenCalled();
+
+    // Repeated hover after failed prefetch does not spam fetches.
+    chunk.load();
+    expect(load).toHaveBeenCalledTimes(1);
+
+    // Explicit ensure() retries and surfaces errors properly.
+    chunk.ensure();
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(chunk.loading).toBe(true);
+    second.resolve({ default: LazySampleDialog });
+    await settle();
+    expect(chunk.value).toBe(LazySampleDialog);
+    expect(chunk.failed).toBe(false);
+
+    // 2. Calling ensure() while prefetch() is still in flight avoids duplicate fetch and surfaces rejection.
+    const inflight = deferred<{ default: typeof LazySampleDialog }>();
+    const load2 = vi.fn(() => inflight.promise);
+    const chunk2 = new chunkReload.LazyChunk(load2);
+    chunk2.prefetch();
+    chunk2.ensure();
+    expect(load2).toHaveBeenCalledTimes(1);
+    expect(chunk2.loading).toBe(true);
+    inflight.reject(new Error('dropped after click'));
+    await settle();
+    expect(chunk2.failed).toBe(true);
+    expect(staleSpy).toHaveBeenCalledTimes(1);
+  });
 });

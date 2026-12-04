@@ -171,3 +171,53 @@ pub(super) async fn exercise_course(case: &mut Case) {
         );
     }
 }
+
+/// An intake form of a board of the founder's: made, listed and changed by its admin,
+/// read and filled in by its address, which names nothing of the workspace or of who
+/// made it, then given a new address and deleted.
+pub(super) async fn exercise_forms(case: &mut Case) {
+    let made = case
+        .run(
+            "createBoard",
+            &[],
+            json!({"title": format!("{} intake", case.label), "visibility": "private"}),
+        )
+        .await
+        .value();
+    let board = case.remember(&made, "id");
+    let at = &[("boardId", board.as_str())];
+    let made = case
+        .run(
+            "createBoardForm",
+            at,
+            json!({"title": format!("{} intake form", case.label)}),
+        )
+        .await
+        .value();
+    let form = case.remember(&made, "id");
+    let token = made["token"].as_str().expect("the form's token").to_owned();
+    case.present("listBoardForms", at, &form).await;
+    let of_form = &[("boardId", board.as_str()), ("formId", form.as_str())];
+    case.run(
+        "updateBoardForm",
+        of_form,
+        json!({"description": "Tell us"}),
+    )
+    .await;
+    let address = &[("token", token.as_str())];
+    let read = case.run("getPublicForm", address, json!({})).await;
+    for named in [&case.workspace, &case.user, &board] {
+        assert!(
+            !read.text().contains(named.as_str()),
+            "a form's address names nothing of its board"
+        );
+    }
+    case.run(
+        "submitPublicForm",
+        address,
+        json!({"title": format!("{} sent by the form", case.label)}),
+    )
+    .await;
+    case.run("rotateBoardFormToken", of_form, json!({})).await;
+    case.run("deleteBoardForm", of_form, json!({})).await;
+}

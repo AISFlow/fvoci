@@ -2,13 +2,11 @@
 //! is referred to by changes, the database looks for the rows that refer to it: without
 //! an index that serves the lookup it reads the whole table, and holds the deletion's
 //! lock meanwhile. The keys and indexes are read from the catalog of a database the
-//! store migrated, on either database.
+//! store migrated.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
-use fvoci_store::DbType;
-use sqlx::sqlite::SqliteConnectOptions;
-use sqlx::{ConnectOptions as _, Connection as _};
+use sqlx::Connection as _;
 
 use crate::common;
 
@@ -146,87 +144,11 @@ async fn postgres_catalog(database_connection: &str) -> (Vec<ForeignKey>, Vec<In
     (keys, indexes)
 }
 
-/// The keys and indexes of the test's database file on SQLite.
-async fn sqlite_catalog(path: &str) -> (Vec<ForeignKey>, Vec<Index>) {
-    let mut conn = SqliteConnectOptions::new()
-        .filename(path)
-        .connect()
-        .await
-        .expect("the test database file opens");
-    let tables: Vec<String> = sqlx::query_scalar(
-        "SELECT name FROM sqlite_master WHERE type = 'table' \
-         AND name NOT LIKE 'sqlite%' AND name <> '_sqlx_migrations' ORDER BY name",
-    )
-    .fetch_all(&mut conn)
-    .await
-    .expect("the tables are in the catalog");
-    let mut keys = Vec::new();
-    let mut indexes = Vec::new();
-    for table in tables {
-        let references: Vec<(i64, String, String, String)> = sqlx::query_as(
-            "SELECT id, \"table\", \"from\", \"to\" FROM pragma_foreign_key_list(?) \
-             ORDER BY id, seq",
-        )
-        .bind(&table)
-        .fetch_all(&mut conn)
-        .await
-        .expect("the keys of a table are in the catalog (each names the columns it refers to)");
-        let mut of_the_table: BTreeMap<i64, ForeignKey> = BTreeMap::new();
-        for (id, parent, column, parent_column) in references {
-            let key = of_the_table.entry(id).or_insert_with(|| ForeignKey {
-                table: table.clone(),
-                columns: Vec::new(),
-                parent,
-                parent_columns: Vec::new(),
-            });
-            key.columns.push(column);
-            key.parent_columns.push(parent_column);
-        }
-        keys.extend(of_the_table.into_values());
-        let listed: Vec<(String, bool, bool, Option<String>)> = sqlx::query_as(
-            "SELECT l.name, l.\"unique\", l.partial, m.sql FROM pragma_index_list(?) AS l \
-             LEFT JOIN sqlite_master AS m ON m.type = 'index' AND m.name = l.name",
-        )
-        .bind(&table)
-        .fetch_all(&mut conn)
-        .await
-        .expect("the indexes of a table are in the catalog");
-        for (name, unique, partial, sql) in listed {
-            let columns: Vec<Option<String>> =
-                sqlx::query_scalar("SELECT name FROM pragma_index_info(?) ORDER BY seqno")
-                    .bind(&name)
-                    .fetch_all(&mut conn)
-                    .await
-                    .expect("the columns of an index are in the catalog");
-            let Some(columns) = columns.into_iter().collect::<Option<Vec<_>>>() else {
-                continue;
-            };
-            let condition = match (partial, sql.as_deref().and_then(|s| s.split_once("WHERE"))) {
-                (true, Some((_, condition))) => condition.trim().to_owned(),
-                (true, None) => panic!("the partial index {name} has a condition"),
-                (false, _) => String::new(),
-            };
-            indexes.push(Index {
-                name,
-                table: table.clone(),
-                columns,
-                unique,
-                condition,
-            });
-        }
-    }
-    conn.close().await.expect("the connection closes");
-    (keys, indexes)
-}
-
 #[tokio::test]
 async fn every_foreign_key_has_an_index_on_its_side() {
     let test = common::setup().await;
     let connection = test.database_connection();
-    let (keys, indexes) = match common::db_type() {
-        DbType::Sqlite => sqlite_catalog(&connection).await,
-        DbType::Postgres => postgres_catalog(&connection).await,
-    };
+    let (keys, indexes) = postgres_catalog(&connection).await;
     test.teardown().await;
     assert!(
         keys.len() > 70 && indexes.len() > 150,

@@ -159,7 +159,8 @@ impl Store {
             // member, does not run the server, or they would make anybody its
             // administrator again from outside it.
             if standing == InstanceStanding::InstanceOrg
-                && !users::follow_org_role(scope, held_instance, user_id, OrgRole::Member).await?
+                && !users::follow_org_role(scope, held_instance, user_id, OrgRole::Member, user_id)
+                    .await?
             {
                 return Ok(Departure::Refused(DepartureRefused::LastInstanceAdmin));
             }
@@ -210,7 +211,8 @@ impl Store {
                 return Ok(MemberRemoval::Refused(refused));
             }
             if standing == InstanceStanding::InstanceOrg
-                && !users::follow_org_role(scope, held_instance, user_id, OrgRole::Member).await?
+                && !users::follow_org_role(scope, held_instance, user_id, OrgRole::Member, actor_id)
+                    .await?
             {
                 return Ok(MemberRemoval::Refused(RemovalRefused::LastInstanceAdmin));
             }

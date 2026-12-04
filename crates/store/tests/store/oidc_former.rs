@@ -7,8 +7,8 @@ use fvoci_model::{AuditAction, AuditRecordActor, OrgRole, Session, User, new_id}
 use std::time::Duration;
 
 use fvoci_store::{
-    AuditPlace, DbType, FormerEnd, FormerProvider, Identity, Paging, PendingSettings, Removal,
-    Store, StoredProvider, Tenant, Trial, Tried,
+    AuditPlace, FormerEnd, FormerProvider, Identity, Paging, PendingSettings, Removal, Store,
+    StoredProvider, Tenant, Trial, Tried,
 };
 
 use crate::common;
@@ -235,16 +235,13 @@ async fn one_whose_time_ran_out_is_removed_by_the_housekeeping() {
         .end_oidc_former_provider(&actor, kept.created_at, kept.expires_at)
         .await
         .expect("asked");
-    // SQLite holds one organization: there is no other to ask as.
-    let by_another_organization = if common::db_type() == DbType::Postgres {
+    let by_another_organization = {
         let (other_org, _) = common::organization(&test.scoped(Tenant::Unset), "the other").await;
         test.for_org(&other_org)
             .expect("an identifier")
             .end_lapsed_oidc_former_providers(kept.expires_at)
             .await
             .expect("asked")
-    } else {
-        0
     };
     let by_no_organization = test
         .scoped(Tenant::Unset)

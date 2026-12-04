@@ -14,7 +14,14 @@ const ERASED_AS_NOBODY: &str = concat!(
      CASE WHEN erased_at IS NULL THEN created_at END, \
      CASE WHEN erased_at IS NULL THEN updated_at END, \
      CASE WHEN erased_at IS NULL THEN deleted_at END, is_admin, display_name, \
-     CASE WHEN erased_at IS NULL THEN email_verified_at END, ",
+     CASE WHEN erased_at IS NULL THEN email_verified_at END, \
+     CASE WHEN erased_at IS NULL THEN terms_version END, \
+     CASE WHEN erased_at IS NULL THEN terms_accepted_at END, \
+     CASE WHEN erased_at IS NULL THEN privacy_version END, \
+     CASE WHEN erased_at IS NULL THEN privacy_accepted_at END, \
+     CASE WHEN erased_at IS NULL THEN age_confirmed_at END, \
+     CASE WHEN erased_at IS NULL THEN processing_suspended_at END, \
+     CASE WHEN erased_at IS NULL THEN processing_suspended_reason END, ",
     crate::person_names::name_columns!()
 );
 

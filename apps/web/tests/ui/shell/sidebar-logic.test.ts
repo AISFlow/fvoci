@@ -1,4 +1,4 @@
-/** What the sidebar works out: the search, the order of categories, and where a dropped board is filed. */
+/** What the sidebar works out: the order of categories, and where a dropped board is filed. */
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -7,7 +7,6 @@ import {
   dragOrder,
   dragZones,
   filedIndex,
-  filterSidebar,
   moveToEnd,
 } from '$lib/features/shell/sidebar-logic.ts';
 import { createBoard, type Container } from '$lib/logic/wire.ts';
@@ -51,37 +50,6 @@ const SIDEBAR: SidebarCategory[] = [
   entry('personal', [goals], { collapsed: true }),
   entry('boards', [untitled], { type: 'system' }),
 ];
-
-describe('the search of the sidebar', () => {
-  it('an empty query, or one of spaces, changes nothing', () => {
-    expect(filterSidebar(SIDEBAR, '')).toBe(SIDEBAR);
-    expect(filterSidebar(SIDEBAR, '   ')).toBe(SIDEBAR);
-  });
-
-  it('keeps the boards whose title has the text, whatever the case', () => {
-    const found = filterSidebar(SIDEBAR, 'PLAN');
-    expect(found.map((one) => one.category.id)).toEqual(['workspace']);
-    expect(found[0]?.containers).toEqual([plan]);
-  });
-
-  it('leaves out a category without a match, and finds a board of a folded one', () => {
-    const found = filterSidebar(SIDEBAR, 'goal');
-    expect(found.map((one) => one.category.id)).toEqual(['personal']);
-  });
-
-  it('matches full-width letters and ignores the spaces around the query', () => {
-    expect(filterSidebar(SIDEBAR, '  ｍｅｅｔｉｎｇ ')[0]?.containers).toEqual([notes]);
-  });
-
-  it('a board without a title is found by nothing', () => {
-    expect(filterSidebar(SIDEBAR, 'untitled')).toEqual([]);
-  });
-
-  it('does not change the sidebar it was given', () => {
-    filterSidebar(SIDEBAR, 'plan');
-    expect(SIDEBAR[0]?.containers).toEqual([plan, notes]);
-  });
-});
 
 describe('moving a category a step', () => {
   const ids = ['a', 'b', 'c'];

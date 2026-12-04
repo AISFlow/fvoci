@@ -25,6 +25,11 @@ export class ClientConfig {
     });
     return this.#config;
   }
+
+  /** Drops the cached config so the next `read()` fetches updated policy versions. */
+  invalidate(): void {
+    this.#config = undefined;
+  }
 }
 
 export class ServerContentSearch implements ContentSearch {

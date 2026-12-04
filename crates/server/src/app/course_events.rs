@@ -279,6 +279,7 @@ impl App {
     ///
     /// Returns an error if the server lock is not held or if the database query fails.
     pub async fn notify_upcoming_meetings(&self, now: i64) -> Result<u64, AppError> {
+        #[expect(clippy::disallowed_methods, reason = "scheduled meeting alerts")]
         let app = self.housekeeping();
         app.require_server_lock()?;
         let sent = app

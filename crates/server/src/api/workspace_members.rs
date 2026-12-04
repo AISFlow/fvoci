@@ -64,7 +64,7 @@ struct MemberPlace {
 
 /// The members of a workspace
 ///
-/// Everybody who is in the workspace, its guests too, each with their login name, the
+/// Everybody who is in the workspace, its guests too, each with their handle, the
 /// name they are shown by and what they are in the workspace (`admin`, `member` or
 /// `guest`). The oldest membership first, and then by the identifier of the user.
 ///

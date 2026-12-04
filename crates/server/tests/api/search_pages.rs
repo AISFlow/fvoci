@@ -7,8 +7,7 @@ use fvoci_model::{
     Container, ContainerKind, ContainerVisibility, NewPage, Page, SearchHit, SearchKind, new_id,
 };
 use fvoci_server::search::tend;
-use fvoci_store::testing::db_type_of_the_tests;
-use fvoci_store::{DbType, Store};
+use fvoci_store::Store;
 use serde_json::{Value, json};
 
 use crate::boards::new_board;
@@ -320,10 +319,9 @@ async fn a_stale_index_shows_nobody_a_page_they_do_not_read() {
         (hidden_page, mine.clone()),
     ];
     // Another organization's page, where the database holds more than one.
-    if db_type_of_the_tests() == DbType::Postgres {
-        let their_page = page_of_another_organization(&th).await;
-        planted.push((their_page, mine.clone()));
-    }
+    let their_page = page_of_another_organization(&th).await;
+    planted.push((their_page, mine.clone()));
+
     for (id, container) in &planted {
         fake.plant(
             id,

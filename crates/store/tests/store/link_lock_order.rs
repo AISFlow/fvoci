@@ -1,12 +1,11 @@
 //! Transactions that write the links of invitations, and those that delete what the
 //! links hang from, wait for each other instead of each holding what the other waits
-//! for (`crates/store/src/link_locks.rs`). On PostgreSQL each test stops one
+//! for (`crates/store/src/link_locks.rs`). Each test stops one
 //! transaction once it holds a link, a workspace or a board, starts the other, lets
-//! the first go once the other waits for it, and asks that both end as they should; on
-//! SQLite, whose writers take turns, the two run one after the other.
+//! the first go once the other waits for it, and asks that both end as they should.
 
 use fvoci_model::{ContainerRole, DeleteContainersAndBlocks, GuestInvitationsChange, Invitation};
-use fvoci_store::{DbType, MailedTo, NewLink, StoreError};
+use fvoci_store::{MailedTo, NewLink, StoreError};
 
 use crate::common::{self, TestStore};
 use crate::invitations::{LATER, NOW, link};
@@ -78,17 +77,6 @@ async fn revoking_a_link_and_deleting_its_board_wait_for_each_other() {
         .create_invitation(&mailed_like(&test.workspace_id, &parent, "child"))
         .await
         .expect("the child is stored");
-    if common::db_type() != DbType::Postgres {
-        let revoked = test.revoke_invitation(&test.workspace_id, &parent.id, None, NOW);
-        assert!(revoked.await.expect("revoked"));
-        test.delete_container(&board_id, &admin)
-            .await
-            .expect("deleted");
-        let child = test.unended_invitation("child", NOW).await.expect("asked");
-        assert_eq!(child, None, "the child went with its board");
-        test.teardown().await;
-        return;
-    }
     let used = format!(
         "UPDATE invitations SET uses = uses + 1 WHERE id = '{}'",
         parent.id
@@ -145,14 +133,6 @@ async fn turning_guest_links_off_and_deleting_their_boards_wait_for_each_other()
         containers: vec![boards[1].id.clone(), boards[0].id.clone()],
         blocks: Vec::new(),
     };
-    if common::db_type() != DbType::Postgres {
-        let turned = test.set_guest_invitations(&test.workspace_id, OFF, &admin);
-        turned.await.expect("turned off");
-        let deleted = test.delete_containers_and_blocks(&both, &admin);
-        deleted.await.expect("deleted");
-        test.teardown().await;
-        return;
-    }
     assert!(
         comes_before(&test, &first.id, &second.id).await,
         "turning off meets the first link first"
@@ -195,19 +175,6 @@ async fn a_link_mailed_while_guest_links_are_turned_off_waits_and_is_not_made() 
     let boards = common::create_test_boards(&test, &test.workspace_id, &admin, 1).await;
     let guest_of = Some((boards[0].id.as_str(), ContainerRole::Viewer));
     let parent = link(&test, &admin, "parent", guest_of, None).await;
-    if common::db_type() != DbType::Postgres {
-        let turned = test.set_guest_invitations(&test.workspace_id, OFF, &admin);
-        turned.await.expect("turned off");
-        let made = test
-            .create_invitation(&mailed_like(&test.workspace_id, &parent, "child"))
-            .await;
-        assert!(
-            made.as_ref().is_err_and(StoreError::is_not_found),
-            "{made:?}"
-        );
-        test.teardown().await;
-        return;
-    }
 
     let mut gate = Gate::before(
         &test,
@@ -279,20 +246,6 @@ async fn made_while_the_board_is_deleted(made: Made) {
     let board_id = boards[0].id.clone();
     let guest_of = Some((board_id.as_str(), ContainerRole::Viewer));
     let parent = link(&test, &admin, "parent", guest_of, None).await;
-    if common::db_type() != DbType::Postgres {
-        test.delete_container(&board_id, &admin)
-            .await
-            .expect("deleted");
-        let answer = test
-            .create_invitation(&on_the_board(&test.workspace_id, &parent, made))
-            .await;
-        assert!(
-            answer.as_ref().is_err_and(StoreError::is_not_found),
-            "{answer:?}"
-        );
-        test.teardown().await;
-        return;
-    }
 
     // The deletion stops once it holds the board, as it puts the board in the trash.
     let mut gate = Gate::before(&test, "INSERT", "deleted_containers", "true").await;
@@ -333,16 +286,6 @@ async fn a_link_mailed_before_guest_links_are_turned_off_is_revoked_with_them() 
     let boards = common::create_test_boards(&test, &test.workspace_id, &admin, 1).await;
     let guest_of = Some((boards[0].id.as_str(), ContainerRole::Viewer));
     let parent = link(&test, &admin, "parent", guest_of, None).await;
-    if common::db_type() != DbType::Postgres {
-        let child = mailed_like(&test.workspace_id, &parent, "child");
-        test.create_invitation(&child).await.expect("made");
-        let turned = test.set_guest_invitations(&test.workspace_id, OFF, &admin);
-        turned.await.expect("turned off");
-        let child = test.unended_invitation("child", NOW).await.expect("asked");
-        assert_eq!(child, None, "revoked with the others");
-        test.teardown().await;
-        return;
-    }
 
     // The new link stops once it holds what it hangs from, before it is stored.
     let mut gate = Gate::before(&test, "INSERT", "invitations", "NEW.parent_id IS NOT NULL").await;

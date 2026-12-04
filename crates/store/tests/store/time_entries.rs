@@ -8,11 +8,11 @@ use fvoci_model::{
     MAX_TIME_MILLIS, OrgRole, TimeEntryKind, TimeEntryList, TimeEntryPatch, TimeTargetKind, new_id,
 };
 use fvoci_store::{
-    DbType, Departure, Erasing, ErasureEnd, ErasureStart, Making, NewStoredTimeEntry, Paging,
-    Store, TimeEntryFilter, TimeEntryPatchOutcome, TimeReader,
+    Departure, Erasing, ErasureEnd, ErasureStart, Making, NewStoredTimeEntry, Paging, Store,
+    TimeEntryFilter, TimeEntryPatchOutcome, TimeReader,
 };
 
-use crate::common::{self, TestStore, db_type};
+use crate::common::{self, TestStore};
 use crate::lock_gate::{Gate, ended};
 use fvoci_store::testing::time_sql;
 
@@ -198,10 +198,10 @@ async fn assert_patch_stop_and_summary(
     );
 }
 
-/// Summing durations that exceed `i64::MAX` saturates cleanly to `i64::MAX` on both
-/// SQLite (no `SQLITE_ERROR: integer overflow`) and PostgreSQL.
+/// Summing durations that exceed `i64::MAX` saturates cleanly to `i64::MAX`, with no
+/// overflow of the database's sum.
 #[tokio::test]
-async fn summary_saturates_at_i64_max_without_sqlite_overflow() {
+async fn summary_saturates_at_i64_max_without_overflow() {
     let test = common::setup().await;
     let user_id = common::user(&test, "marathon_user").await;
     // 1,100 * 8.64e15 = 9.504e18 > i64::MAX (9.223e18).
@@ -262,9 +262,6 @@ async fn summary_saturates_at_i64_max_without_sqlite_overflow() {
 /// serializes on the user's row lock so `stop` sees and stops the newly started timer.
 #[tokio::test]
 async fn concurrent_start_and_stop_serialize_behind_gate() {
-    if db_type() != DbType::Postgres {
-        return;
-    }
     let test = common::setup().await;
     let user_id = common::user(&test, "start_stop_racer").await;
 
@@ -318,9 +315,6 @@ async fn concurrent_start_and_stop_serialize_behind_gate() {
 /// never leaves an orphaned active timer in the organization the user just left.
 #[tokio::test]
 async fn concurrent_start_and_leave_organization_leave_no_orphan_timer() {
-    if db_type() != DbType::Postgres {
-        return;
-    }
     let test = common::setup().await;
     let keeper = common::user(&test, "race_keeper").await;
     let leaver = common::user(&test, "race_leaver").await;
@@ -391,9 +385,6 @@ async fn concurrent_start_and_leave_organization_leave_no_orphan_timer() {
 /// never fail with a unique-index violation, and leave exactly one active timer.
 #[tokio::test]
 async fn concurrent_starts_serialize_behind_gate_without_unique_violation() {
-    if db_type() != DbType::Postgres {
-        return;
-    }
     let test = common::setup().await;
     let user_id = common::user(&test, "racer").await;
     let (own_store, own_ws) = common::in_own_space(&test, &user_id).await;

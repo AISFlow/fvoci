@@ -31,8 +31,11 @@ base64 = "0.23"
 # already). License: BSD-3-Clause AND MIT.
 brotli = "9"
 bytes = "1"
-# Streaming RFC 4180 CSV reader, for Notion database imports. License: Unlicense OR MIT.
+# Streaming RFC 4180 CSV reader, for Notion database and spreadsheet imports. License: Unlicense OR MIT.
 csv = "1"
+# Character encodings besides UTF-8 (CP949/EUC-KR, UTF-16), for spreadsheet imports.
+# License: (Apache-2.0 OR MIT) AND BSD-3-Clause.
+encoding_rs = "0.8"
 # The pure-Rust DEFLATE backend (miniz_oxide) that `zip` uses. License: MIT OR Apache-2.0.
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 futures-util = "0.3"
@@ -67,13 +70,19 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 # The digest under which session tokens are stored. License: MIT OR Apache-2.0.
 sha2 = "0.11"
+# `macros` and `sqlx-toml`: the store's reads that `sqlx::query_as!` checks against the
+# schema when it is built (crates/store/src/db/checked.rs), from `.sqlx/` at the root
+# (`SQLX_OFFLINE`, .cargo/config.toml), and crates/store/sqlx.toml, which maps a
+# `timestamptz` to the store's own milliseconds (`PgTime`): without it sqlx maps that
+# type only through chrono or time, and a column or parameter of it would go unchecked.
 sqlx = { version = "0.9", default-features = false, features = [
     "runtime-tokio",
     "tls-rustls-ring-native-roots",
-    "sqlite",
     "postgres",
     "json",
+    "macros",
     "migrate",
+    "sqlx-toml",
     "uuid",
 ] }
 subtle = "2"
@@ -180,6 +189,16 @@ enum_glob_use = "allow"
 # (docs/handoff.md 2, "빌드 크기").
 [profile.dev]
 debug = "line-tables-only"
+
+# The server as it ships (`cargo build --release`, the image's build): thin LTO across
+# the crates and one codegen unit make it smaller and faster at the cost of a longer
+# build, and without its symbol table it is smaller still; a backtrace of a panic then
+# names no function, only the message and where it panicked stay
+# (docs/handoff.md 2, "빌드 크기").
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
 
 # Password hashing is deliberately slow; unoptimized it makes every test that signs a
 # user in take seconds.

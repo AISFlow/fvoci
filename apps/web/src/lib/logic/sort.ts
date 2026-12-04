@@ -194,7 +194,8 @@ export function sortCards(cards: readonly Card[], context: SortContext): Card[] 
 export function cardComparator(context: SortContext): Comparator {
   if (context.sort.length < 1) return manualComparator;
 
-  const collator = new Intl.Collator(context.locale);
+  // The numbers in a text are read as numbers: "R1.2" before "R1.10", "Week 9" before "Week 10".
+  const collator = new Intl.Collator(context.locale, { numeric: true });
   const byTitle = titleComparator(collator);
   const comparators = context.sort
     .map((option) => optionComparator(option, context, collator))

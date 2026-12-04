@@ -9,11 +9,11 @@ use fvoci_model::{
     MAX_FAVORITES, WorkspaceRole, new_id,
 };
 use fvoci_store::{
-    DbType, Departure, Erasing, ErasureStart, FavoriteAdded, Joining, MembershipChange, Store,
+    Departure, Erasing, ErasureStart, FavoriteAdded, Joining, MembershipChange, Store,
     StoredFavorite,
 };
 
-use crate::common::{self, TestStore, db_type};
+use crate::common::{self, TestStore};
 use crate::lock_gate::{Gate, ended};
 
 fn on(kind: FavoriteKind) -> StoredFavorite {
@@ -111,7 +111,7 @@ async fn stars_keep_their_order_and_a_workspace_holds_a_hundred() {
 }
 
 /// Two stars put at once are put one after the other: the same one once, and none past
-/// the most a workspace keeps. Without that, on PostgreSQL, both would find no star
+/// the most a workspace keeps. Without that, both would find no star
 /// there, and the second would fail on the first's key.
 #[tokio::test]
 async fn stars_put_at_once_are_put_once_and_never_past_the_most() {
@@ -638,11 +638,10 @@ async fn the_stars_go_with_the_users_leaving_the_organization() {
     test.teardown().await;
 }
 
-/// Runs two writes one after the other, the first first. On PostgreSQL the first stops
+/// Runs two writes one after the other, the first first. The first stops
 /// at a gate before its `event` of a row of `table` (a trigger, with all it held until
 /// then held still), the second starts on a store of its own and is seen waiting for
-/// the first, and then the gate opens: the second reads what the first committed. On
-/// SQLite, which takes one write at a time, the first ends before the second begins.
+/// the first, and then the gate opens: the second reads what the first committed.
 async fn first_then<A, B, RA, RB>(
     test: &TestStore,
     (event, table): (&str, &str),
@@ -655,10 +654,6 @@ where
     A: Send + 'static,
     B: Send + 'static,
 {
-    if db_type() != DbType::Postgres {
-        let first = first(test.store.clone()).await;
-        return (first, second(test.store.clone()).await);
-    }
     let mut gate = Gate::before(test, event, table, "true").await;
     let second_store = gate.second_store(test).await;
     let first = tokio::spawn(first(test.store.clone()));
@@ -670,11 +665,10 @@ where
 }
 
 /// Runs two writes that hold nothing the other does, the second whole while the first
-/// is stopped. On PostgreSQL the first stops at a gate before its `event` of a row of
+/// is stopped. The first stops at a gate before its `event` of a row of
 /// `table` (with all it read and held until then held still), the second runs on a
 /// store of its own to its end, and then the gate opens: the first writes after the
-/// second committed, by what it read before. On SQLite, which takes one write at a
-/// time, the second ends before the first begins.
+/// second committed, by what it read before.
 async fn first_around<A, B, RA, RB>(
     test: &TestStore,
     (event, table): (&str, &str),
@@ -687,10 +681,6 @@ where
     A: Send + 'static,
     B: Send + 'static,
 {
-    if db_type() != DbType::Postgres {
-        let second = second(test.store.clone()).await;
-        return (first(test.store.clone()).await, second);
-    }
     let mut gate = Gate::before(test, event, table, "true").await;
     let second_store = gate.second_store(test).await;
     let first = tokio::spawn(first(test.store.clone()));

@@ -4,8 +4,6 @@
 //! few and no more.
 
 use fvoci_model::{Container, ContainerVisibility, OrgKind, UserWorkspace, WorkspaceRole};
-use fvoci_store::DbType;
-use fvoci_store::testing::db_type_of_the_tests;
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 
@@ -69,7 +67,7 @@ async fn organizations_of_people(th: &TestServer) -> usize {
     found.expect("read").len()
 }
 
-/// A server as somebody runs it for themselves, which is every server on SQLite: until
+/// A server as somebody runs it for themselves (`first_user_only`): until
 /// it has its first user a registration names the organization it starts, and the
 /// login page is told so. The first account starts the one organization and has its
 /// own space beside it. Nobody registers after that, with or without the name of an
@@ -171,28 +169,12 @@ async fn with_one_alone() -> WithOneAlone {
     WithOneAlone { th, alice, carol }
 }
 
-/// On SQLite, multi-organization mode (`org_creation = "open"`) is rejected at config
-/// check time, and under email verification the first user starts the one organization
-/// while a second registration (with or without an organization name) is refused with
+/// A server whose first user alone starts an organization (`first_user_only`), under
+/// email verification: the first user starts the one organization, and a second
+/// registration, with or without the name of an organization, is refused with
 /// `invitation_required`.
 #[tokio::test]
-async fn sqlite_refuses_open_org_creation_and_rejects_second_verified_signup() {
-    let mut config = fvoci_server::config::Configuration {
-        database_kind: "sqlite".to_owned(),
-        org_creation: "open".to_owned(),
-        ..fvoci_server::config::Configuration::default()
-    };
-    let refused = config
-        .clone()
-        .check()
-        .expect_err("SQLite refuses open org_creation");
-    assert!(
-        refused.to_string().contains("postgres"),
-        "expected postgres requirement, got: {refused}"
-    );
-    config.org_creation = "first_user_only".to_owned();
-    config.check().expect("first_user_only is valid on SQLite");
-
+async fn first_user_only_refuses_a_second_verified_signup() {
     let smtp = FakeSmtp::start_on(0).await;
     let th = Setup::native()
         .on_an_empty_database()
@@ -237,10 +219,7 @@ async fn sqlite_refuses_open_org_creation_and_rejects_second_verified_signup() {
 /// asks to, with its own space and hands nothing over; and no organization's provider
 /// is asked of its session.
 #[tokio::test]
-async fn who_registers_without_an_organization_has_their_own_space_alone_on_postgres() {
-    if db_type_of_the_tests() != DbType::Postgres {
-        return;
-    }
+async fn who_registers_without_an_organization_has_their_own_space_alone() {
     let WithOneAlone { th, alice, carol } = with_one_alone().await;
     let options = th.anonymous().get("/login-options").await.value();
 
@@ -338,10 +317,7 @@ fn check_too_many(response: &ApiResponse) {
 /// registration's is. An account makes three and no more, the one it registered with
 /// among them, and is told the limit; one that started nothing makes three.
 #[tokio::test]
-async fn an_account_starts_organizations_and_no_more_than_three_on_postgres() {
-    if db_type_of_the_tests() != DbType::Postgres {
-        return;
-    }
+async fn an_account_starts_organizations_and_no_more_than_three() {
     let WithOneAlone { th, alice, carol } = with_one_alone().await;
     let (_, own) = workspaces_and_own(&carol).await;
 
@@ -427,9 +403,6 @@ async fn an_account_starts_organizations_and_no_more_than_three_on_postgres() {
 /// over did not make it: it is not counted to them.
 #[tokio::test]
 async fn an_organization_is_counted_to_who_made_it_after_they_left_it_on_postgres() {
-    if db_type_of_the_tests() != DbType::Postgres {
-        return;
-    }
     let WithOneAlone { th, alice, carol } = with_one_alone().await;
     let gamma: UserWorkspace = start(&carol, "Gamma").await.created_json();
     for name in ["Delta", "Epsilon"] {
@@ -507,9 +480,6 @@ async fn an_organization_is_counted_to_who_made_it_after_they_left_it_on_postgre
 /// nothing is mailed.
 #[tokio::test]
 async fn a_registration_without_an_organization_is_confirmed_into_its_own_space_on_postgres() {
-    if db_type_of_the_tests() != DbType::Postgres {
-        return;
-    }
     let smtp = FakeSmtp::start_on(0).await;
     let th = Setup::native()
         .on_an_empty_database()

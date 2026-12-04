@@ -306,10 +306,13 @@ test.describe('the two rows', () => {
     for (const name of ['views', 'properties', 'group', 'filter', 'sort', 'search']) {
       await expect(tool(page, name)).toBeVisible();
     }
-    // No tabs, and every tool of a board has its own button in the row: "…" holds only the files.
+    // No tabs, and every tool of a board has its own button in the row: "…" holds only the files
+    // (and the studio of a journal's R&R items).
     await expect(header(page).getByRole('link')).toHaveCount(0);
     await tool(page, 'more').click();
     await expect(page.getByRole('menuitem')).toHaveText([
+      'Import spreadsheet…',
+      'R&R Studio',
       'Export to CSV',
       'Export to a calendar (.ics)',
     ]);
@@ -1348,11 +1351,15 @@ test.describe('a board the reader may only look at', () => {
       await expect(tool(page, name)).toHaveCount(0);
     }
     await expect(page.getByTestId('new-card')).toHaveCount(0);
-    // "…" saves the view as files, which changes nothing of it, and holds nothing else.
+    // "…" saves the view as files, which changes nothing of it, and where the
+    // row is folded opens the board's insights (a button of the row elsewhere).
+    const folded = (await layout(page)) !== 'row';
+    await expect(tool(page, 'insights')).toHaveCount(folded ? 0 : 1);
     await tool(page, 'more').click();
     await expect(page.getByRole('menuitem')).toHaveText([
       'Export to CSV',
       'Export to a calendar (.ics)',
+      ...(folded ? ['Insights'] : []),
     ]);
     await page.keyboard.press('Escape');
 
@@ -1759,8 +1766,16 @@ test.describe('the file of a view', () => {
     await page.goto(`/shared/${boardId}?r=tok`);
     await expect(header(page)).toBeVisible();
     await expect(tool(page, 'views')).toHaveText('Table');
-    // A reader of a public link gets no "…" at all: nothing in it is theirs to do.
-    await expect(tool(page, 'more')).toHaveCount(0);
+    // A reader of a public link may look at the board's insights, and nothing in "…" is
+    // theirs but that: in the row they have a button and there is no "…".
+    if ((await layout(page)) === 'row') {
+      await expect(tool(page, 'insights')).toHaveCount(1);
+      await expect(tool(page, 'more')).toHaveCount(0);
+    } else {
+      await tool(page, 'more').click();
+      await expect(page.getByRole('menuitem')).toHaveText(['Insights']);
+      await page.keyboard.press('Escape');
+    }
     await expect(page.getByRole('menuitem', { name: 'Export to CSV' })).toHaveCount(0);
     await expect(page.getByRole('menuitem', { name: 'Export to a calendar (.ics)' })).toHaveCount(
       0,

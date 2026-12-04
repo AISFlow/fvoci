@@ -6,8 +6,7 @@
 //! that name a thing by its identifier under a workspace of the asker's own, the
 //! routes of an organization, a search, an archive, the audit log, the websocket, a
 //! public link, the operator's webhooks). The routes come from the contract and from
-//! the inventory beside this file, so one that is added is asked too. On SQLite, which
-//! has no wall between organizations, every row is run but the other organization's.
+//! the inventory beside this file, so one that is added is asked too.
 
 use std::time::Duration;
 
@@ -19,12 +18,13 @@ use fvoci_model::{
     UserWorkspace, Workspace, WorkspaceRole, new_id,
 };
 use fvoci_server::app::{App, ChangeNotification, FileToUpload};
-use fvoci_store::{DbType, Tenant};
+use fvoci_store::Tenant;
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot};
 use tokio_tungstenite::tungstenite::Message;
 
+use super::answer;
 use super::common::{
     ApiResponse, Client, PASSWORD, ROOT_WORKSPACE_ID, Setup, TestServer, UNKNOWN_ID, carried_out,
 };
@@ -34,7 +34,6 @@ use super::routes::{
     Asker, Items, WORKSPACE_ROUTES, a_comment_on, a_page_in, archive_entries,
     compare_resource_routes, compare_workspace_routes, fill_with_nothing,
 };
-use super::{answer, db_type_of_the_tests};
 use fvoci_store::testing::time_sql;
 
 /// A word that is in the title of everything the space holds, and nowhere else.
@@ -451,6 +450,8 @@ async fn compare_what_is_found(
     let paths = [
         format!("/w/{workspace}/boards/search?q={SECRET}"),
         format!("/w/{workspace}/references/search?q={SECRET}"),
+        format!("/w/{workspace}/graph"),
+        format!("/w/{workspace}/graph?containerId={}", space.board.id),
         format!("/w/{workspace}/boards"),
         format!("/w/{workspace}/wikis"),
         format!("/w/{workspace}/diaries"),
@@ -775,11 +776,10 @@ async fn nobody_but_its_owner_reaches_a_space_by_a_route() {
         .check_ok();
     violations.extend(compare_for_who_waits(&waiting, &space).await);
 
-    if db_type_of_the_tests() == DbType::Postgres {
-        let (elsewhere, workspace) = an_administrator_elsewhere(&ts).await;
-        let who = ("an administrator of another organization", Asker::Outsider);
-        violations.extend(compare_routes(who, &elsewhere, (&space, &index), &workspace).await);
-    }
+    let (elsewhere, workspace) = an_administrator_elsewhere(&ts).await;
+    let who = ("an administrator of another organization", Asker::Outsider);
+    violations.extend(compare_routes(who, &elsewhere, (&space, &index), &workspace).await);
+
     check_the_owner_reaches_it(&space).await;
     ts.teardown().await;
     assert!(
@@ -797,6 +797,54 @@ async fn heard(socket: &mut super::common::WebSocket) -> Vec<String> {
     {
         if let Message::Text(text) = message {
             messages.push(text.to_string());
+        }
+    }
+    messages
+}
+
+/// How long an answer that must come is waited for: under the parallel load of the
+/// tests it can come later than the quiet of [`heard`].
+const ANSWER_LIMIT: Duration = Duration::from_secs(5);
+
+/// What `socket` is answered with: its first text frame, waited for up to
+/// [`ANSWER_LIMIT`], and what follows it as [`heard`] reads it. Nothing, if no answer
+/// comes in that time.
+async fn answered(socket: &mut super::common::WebSocket) -> Vec<String> {
+    let deadline = tokio::time::Instant::now() + ANSWER_LIMIT;
+    loop {
+        match tokio::time::timeout_at(deadline, socket.next()).await {
+            Ok(Some(Ok(Message::Text(text)))) => {
+                let mut messages = vec![text.to_string()];
+                messages.extend(heard(socket).await);
+                return messages;
+            }
+            Ok(Some(Ok(_))) => {}
+            _ => return Vec::new(),
+        }
+    }
+}
+
+/// Reads text frames until every identifier in `expected` has appeared or `deadline`
+/// elapses, avoiding premature exit when parallel load spaces frames > 300ms apart.
+async fn heard_all(
+    socket: &mut super::common::WebSocket,
+    expected: &[&str],
+    limit: Duration,
+) -> Vec<String> {
+    let deadline = tokio::time::Instant::now() + limit;
+    let mut messages: Vec<String> = Vec::new();
+    while !expected
+        .iter()
+        .all(|id| messages.iter().any(|message| message.contains(id)))
+    {
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            break;
+        }
+        match tokio::time::timeout(remaining, socket.next()).await {
+            Ok(Some(Ok(Message::Text(text)))) => messages.push(text.to_string()),
+            Ok(Some(Ok(_))) => {}
+            _ => break,
         }
     }
     messages
@@ -820,7 +868,7 @@ async fn check_the_room_of_the_entry(
                 let mut answers = Vec::new();
                 for id in [target, UNKNOWN_ID] {
                     socket.send(join(under, id)).await.expect("sent");
-                    let answer = heard(socket).await.join("\n");
+                    let answer = answered(socket).await.join("\n");
                     answers.push(answer.replace(id, "ID"));
                 }
                 assert!(
@@ -832,7 +880,7 @@ async fn check_the_room_of_the_entry(
     }
     for target in [space.entry.id.as_str(), space.unit.id.as_str()] {
         owner.send(join(workspace, target)).await.expect("sent");
-        let joined = heard(owner).await;
+        let joined = answered(owner).await;
         assert!(
             !joined.is_empty() && !joined.iter().any(|message| message.contains("docRefused")),
             "the owner joins the room of {target}: {joined:?}"
@@ -842,7 +890,7 @@ async fn check_the_room_of_the_entry(
         .send(join(workspace, &space.chapter.id))
         .await
         .expect("sent");
-    let refused = heard(owner).await.join("\n");
+    let refused = answered(owner).await.join("\n");
     assert!(
         refused.contains("docRefused"),
         "a chapter has no room: {refused}"
@@ -902,10 +950,16 @@ async fn a_change_in_a_space_is_told_to_its_owner_alone() {
     }
 
     let (card_id, made) = make_space_changes(&space).await;
-    let told = heard(&mut owner).await;
-    for id in [&card_id, &space.entry.id, &made, &space.unit.id] {
+    let expected = [
+        card_id.as_str(),
+        space.entry.id.as_str(),
+        made.as_str(),
+        space.unit.id.as_str(),
+    ];
+    let told = heard_all(&mut owner, &expected, Duration::from_secs(5)).await;
+    for id in expected {
         assert!(
-            told.iter().any(|message| message.contains(id.as_str())),
+            told.iter().any(|message| message.contains(id)),
             "the owner's connection is told of {id}: {told:?}"
         );
     }
@@ -1315,7 +1369,7 @@ async fn the_links_of_a_space_are_closed_while_its_account_waits() {
 
     // The account takes the deletion back by signing in: the link opens as before.
     let mut back = ts.anonymous();
-    let signed_in = back.login("space-owner", PASSWORD).await;
+    let signed_in = back.login("space-owner@sample.com", PASSWORD).await;
     assert!(signed_in.status.is_success(), "{}", signed_in.text());
     back.delete("/users/me/deletion").await.check_no_content();
     let after_cancel = (
@@ -1545,7 +1599,7 @@ async fn a_provider_session_of(ts: &TestServer, user_id: &str, username: &str) -
     let of_user = format!("SELECT CAST(id AS TEXT) FROM sessions WHERE user_id = '{user_id}'");
     let before = store.texts_unchecked(&of_user).await.expect("read");
     let mut client = ts.anonymous();
-    let signed_in = client.login(username, PASSWORD).await;
+    let signed_in = client.login(&ts.email_of(username).await, PASSWORD).await;
     assert!(signed_in.status.is_success(), "{}", signed_in.text());
     let known: Vec<String> = before.iter().map(|id| format!("'{id}'")).collect();
     let provider = new_id();

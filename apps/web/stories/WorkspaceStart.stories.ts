@@ -24,12 +24,36 @@ export const OwnSpace: Story = {
   },
 };
 
-/** A shared workspace with nothing in it yet. */
+/** A shared workspace with nothing in it yet: its name, what is made in it, the diary elsewhere. */
 export const SharedWorkspace: Story = {
+  args: { name: 'Garden club', kinds: ['board', 'wiki', 'course'], diary: true },
   play: async ({ canvasElement }) => {
     const start = await storyElement(canvasElement, '[data-testid="workspace-start"]');
-    await expect(start.querySelector('h1')).toBeNull();
+    await expect(start.querySelector('h1')).toHaveTextContent('Garden club');
     await expect(start).toHaveTextContent(m.app_no_boards());
+    await expect(start.querySelectorAll('[data-testid="workspace-start-kinds"] li')).toHaveLength(
+      3,
+    );
+    await expect(start).toHaveTextContent(m.workspace_start_diary());
+    await expect(canvasElement.querySelector('[data-testid="workspace-start-invite"]')).toBeNull();
+  },
+};
+
+/** Its administrator is offered to invite the members. */
+export const InviteMembers: Story = {
+  args: { name: 'Garden club', kinds: ['board', 'wiki', 'course'], onInvite: fn() },
+  play: async ({ canvasElement, args }) => {
+    await clickStory(canvasElement, '[data-testid="workspace-start-invite"]');
+    await expect(args.onInvite).toHaveBeenCalledOnce();
+  },
+};
+
+/** A name too long for a phone's width wraps; nothing runs off the side. */
+export const LongName: Story = {
+  args: { name: 'The very long name of a workspace '.repeat(4).trim(), onInvite: fn() },
+  play: async ({ canvasElement }) => {
+    const start = await storyElement(canvasElement, '[data-testid="workspace-start"]');
+    await expect(start.scrollWidth).toBeLessThanOrEqual(start.clientWidth);
   },
 };
 

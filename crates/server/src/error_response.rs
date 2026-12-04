@@ -177,6 +177,12 @@ mod tests {
                 "no such bytes",
             ),
             (
+                AppError::unprocessable_entity("unreadable document"),
+                422,
+                "unprocessable-entity",
+                "unreadable document",
+            ),
+            (
                 AppError::rate_limited(std::time::Duration::from_millis(1500)),
                 429,
                 "rate-limited",

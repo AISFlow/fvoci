@@ -63,6 +63,7 @@ export {
 import type { AuditRecord } from '../logic/audit.ts';
 import type { OrgApiTokens } from './api-tokens.ts';
 import type { OrgAi } from './assistant.ts';
+import type { OrgGeo } from './trip-types.ts';
 import type { OidcProvider, OidcSettings } from './oidc.ts';
 import type { WorkspaceInfo } from './workspace-types.ts';
 
@@ -127,4 +128,6 @@ export interface Organizations {
   readonly apiTokens: OrgApiTokens;
   /** Its AI assistant: whether it is on, and whose key it uses. */
   readonly ai: OrgAi;
+  /** Its map service for trips (Google, through the server): whether it is on, and whose key it uses. */
+  readonly geo: OrgGeo;
 }

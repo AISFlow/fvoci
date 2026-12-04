@@ -45,6 +45,7 @@
     subtitle?: string;
     actions: readonly MenuAction[];
     align?: 'start' | 'end';
+    side?: 'top' | 'bottom';
     presentation?: OverlayPresentation;
     /** What the tools of a line did, for a screen reader: said while the menu is open. */
     status?: string;
@@ -60,6 +61,7 @@
     subtitle,
     actions,
     align = 'end',
+    side = 'bottom',
     presentation,
     status,
     trigger,
@@ -386,6 +388,7 @@
       {/snippet}
     </DropdownMenu.Trigger>
     <DropdownMenu.Content
+      {side}
       {align}
       collisionPadding={insets.collisionPadding}
       aria-label={title}

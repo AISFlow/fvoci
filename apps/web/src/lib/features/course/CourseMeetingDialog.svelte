@@ -1,7 +1,10 @@
 <!--
   Modal dialog for creating or editing a course study meeting (editors/admins
   and personal-space owners). Uses reader's IANA time zone for date+time inputs
-  via `@internationalized/date` helpers (`course-meeting-labels.ts`).
+  via `@internationalized/date` helpers (`course-meeting-labels.ts`). With
+  fields changed since it opened, `Esc`, a press outside, its close button and
+  "back" ask before what was typed is dropped (`close-guard.svelte.ts`);
+  "Cancel" drops it without asking.
 -->
 <script lang="ts">
   import { untrack } from 'svelte';
@@ -9,9 +12,10 @@
   import CalendarPlusIcon from '@lucide/svelte/icons/calendar-plus';
   import XIcon from '@lucide/svelte/icons/x';
 
+  import CloseGuardDialog from '$lib/components/close-guard/CloseGuardDialog.svelte';
+  import { provideCloseGuard } from '$lib/components/close-guard/close-guard.svelte.ts';
   import IconButton from '$lib/components/icon-button/IconButton.svelte';
   import { m } from '$lib/i18n/paraglide/messages.js';
-  import { closeOnBack } from '$lib/layout/back.svelte.ts';
   import { page } from '$lib/layout/room.svelte.ts';
   import { outlineUnits } from '$lib/logic/course-schedule.ts';
   import {
@@ -61,9 +65,29 @@
   let presenterId = $state('');
   let hostId = $state('');
   let selectedUnitIds = $state.raw<string[]>([]);
+  /** The checked units, looked up once per unit of the list instead of searched. */
+  const selectedUnits = $derived(new Set(selectedUnitIds));
   let notes = $state('');
   let errors = $state.raw<MeetingFormErrors>({});
   let snapshotKey = '';
+  /** The fields as the dialog opened with them. */
+  let opened = '';
+  const formNow = (): string =>
+    JSON.stringify([
+      title,
+      dateText,
+      timeText,
+      location,
+      presenterId,
+      hostId,
+      selectedUnitIds,
+      notes,
+    ]);
+  const close = (): void => {
+    open = false;
+  };
+  const guard = provideCloseGuard(() => open, close);
+  guard.hold(() => (open && !busy && formNow() !== opened ? 'unsaved' : undefined));
 
   const activeMemberIds = $derived(new Set(course.orderedMembers.map((member) => member.userId)));
   const preservedPresenter = $derived(
@@ -105,15 +129,9 @@
         notes = '';
       }
       errors = {};
+      opened = formNow();
     });
   });
-
-  closeOnBack(
-    () => open,
-    () => {
-      open = false;
-    },
-  );
 
   function toggleUnit(unitId: string): void {
     if (selectedUnitIds.includes(unitId)) {
@@ -203,8 +221,14 @@
   <Dialog.Content
     showCloseButton={false}
     data-testid="course-meeting-dialog"
+    onEscapeKeydown={(event: KeyboardEvent) => {
+      guard.intercept(event, close);
+    }}
+    onInteractOutside={(event: Event) => {
+      guard.intercept(event, close);
+    }}
     class={compact
-      ? 'top-0 left-0 flex h-dvh max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none p-0 pt-(--safe-top) pr-(--safe-right) pb-(--safe-bottom) pl-(--safe-left) ring-0 sm:max-w-none'
+      ? 'top-0 left-0 flex h-[calc(100dvh-var(--keyboard))] max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none p-0 pt-(--safe-top) pr-(--safe-right) pb-[max(0px,var(--safe-bottom)-var(--keyboard))] pl-(--safe-left) ring-0 sm:max-w-none'
       : 'flex max-h-[min(44rem,calc(100dvh-2rem-var(--safe-top)-var(--safe-bottom)-var(--keyboard)))] flex-col gap-0 p-0 sm:max-w-lg'}
   >
     <Dialog.Header class="shrink-0 flex-row items-center gap-2 border-b px-4 py-3">
@@ -212,17 +236,25 @@
       <Dialog.Title class="min-w-0 flex-1 text-base font-semibold">
         {editing ? m.course_meetings_edit() : m.course_meetings_new()}
       </Dialog.Title>
-      <Dialog.Close>
-        {#snippet child({ props }: { props: Record<string, unknown> })}
-          <IconButton {...props} label={m.ui_close()} data-testid="close-meeting-dialog">
-            <XIcon />
-          </IconButton>
-        {/snippet}
-      </Dialog.Close>
+      <IconButton
+        label={m.ui_close()}
+        data-testid="close-meeting-dialog"
+        onclick={() => {
+          guard.close(close);
+        }}
+      >
+        <XIcon />
+      </IconButton>
     </Dialog.Header>
 
-    <form novalidate class="flex min-h-0 flex-1 flex-col" onsubmit={(e) => void submit(e)}>
-      <div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4">
+    <form
+      novalidate
+      class="flex min-h-0 flex-1 flex-col overflow-hidden"
+      onsubmit={(e) => void submit(e)}
+    >
+      <div
+        class="grid min-h-0 flex-1 content-start gap-4 overflow-y-auto overscroll-contain px-4 py-4"
+      >
         <div class="flex flex-col gap-1">
           <Label for="{uid}-title">{m.course_meetings_field_title()}</Label>
           <Input
@@ -240,7 +272,7 @@
         </div>
 
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div class="flex flex-col gap-1">
+          <div class="flex min-w-0 flex-col gap-1">
             <Label for="{uid}-date">{m.course_meetings_field_date()}</Label>
             <Input
               id="{uid}-date"
@@ -252,7 +284,7 @@
               class="roomy:min-h-touch"
             />
           </div>
-          <div class="flex flex-col gap-1">
+          <div class="flex min-w-0 flex-col gap-1">
             <Label for="{uid}-time">{m.course_meetings_field_time()}</Label>
             <Input
               id="{uid}-time"
@@ -286,14 +318,14 @@
         </div>
 
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div class="flex flex-col gap-1">
+          <div class="flex min-w-0 flex-col gap-1">
             <Label for="{uid}-presenter">{m.course_meetings_field_presenter()}</Label>
             <select
               id="{uid}-presenter"
               bind:value={presenterId}
               disabled={busy}
               data-testid="meeting-presenter-select"
-              class="h-9 rounded-md border border-input-border bg-background px-2.5 text-base text-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none md:text-sm roomy:min-h-touch"
+              class="h-9 w-full max-w-full min-w-0 rounded-lg border border-input-border bg-transparent pr-8 pl-2.5 text-base text-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none dark:bg-input/30 fine:md:text-sm roomy:min-h-touch"
             >
               <option value="">{m.course_meetings_field_none()}</option>
               {#if preservedPresenter}
@@ -306,14 +338,14 @@
               {/each}
             </select>
           </div>
-          <div class="flex flex-col gap-1">
+          <div class="flex min-w-0 flex-col gap-1">
             <Label for="{uid}-host">{m.course_meetings_field_host()}</Label>
             <select
               id="{uid}-host"
               bind:value={hostId}
               disabled={busy}
               data-testid="meeting-host-select"
-              class="h-9 rounded-md border border-input-border bg-background px-2.5 text-base text-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none md:text-sm roomy:min-h-touch"
+              class="h-9 w-full max-w-full min-w-0 rounded-lg border border-input-border bg-transparent pr-8 pl-2.5 text-base text-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none dark:bg-input/30 fine:md:text-sm roomy:min-h-touch"
             >
               <option value="">{m.course_meetings_field_none()}</option>
               {#if preservedHost}
@@ -329,14 +361,14 @@
           <p class="-mt-2 text-xs text-destructive" role="alert">{errors.member}</p>
         {/if}
 
-        <fieldset class="flex flex-col gap-1.5">
+        <fieldset class="flex min-w-0 flex-col gap-1.5">
           <legend class="text-sm font-medium">{m.course_meetings_field_units()}</legend>
           {#if liveUnits.length === 0}
             <p class="text-xs text-muted-foreground">{m.course_meetings_field_units_empty()}</p>
           {:else}
             <div class="flex max-h-36 flex-col gap-1 overflow-y-auto rounded-md border p-2">
               {#each liveUnits as unit (unit.id)}
-                {@const checked = selectedUnitIds.includes(unit.id)}
+                {@const checked = selectedUnits.has(unit.id)}
                 <label
                   class="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-sm hover:bg-muted"
                 >
@@ -380,7 +412,7 @@
         {/if}
       </div>
 
-      <Dialog.Footer class="shrink-0 border-t px-4 py-3">
+      <Dialog.Footer class={['mx-0 mb-0 shrink-0 border-t px-4 py-3', compact && 'rounded-none']}>
         <Button
           type="button"
           variant="outline"
@@ -404,3 +436,5 @@
     </form>
   </Dialog.Content>
 </Dialog.Root>
+
+<CloseGuardDialog {guard} />

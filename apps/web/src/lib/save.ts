@@ -14,20 +14,20 @@ const NOT_IN_NAMES = /[\p{Cc}/\\:*?"<>|]+/gu;
 const INVISIBLE = /\p{Cf}/gu;
 
 /**
- * `name` as the name of a file with `extension` (`.csv`, say), with nothing a
+ * `name` as the NFC-normalized name of a file with `extension` (`.csv`, say), with nothing a
  * system refuses; `fallback` where nothing is left of it.
  */
 export function fileName(name: string, extension: string, fallback: string): string {
-  const kept = name.replace(INVISIBLE, '').replace(NOT_IN_NAMES, '_').trim();
-  return `${kept || fallback}${extension}`;
+  const kept = name.normalize('NFC').replace(INVISIBLE, '').replace(NOT_IN_NAMES, '_').trim();
+  return `${kept || fallback}${extension.normalize('NFC')}`;
 }
 
-/** Has the browser save `bytes` as `name`. */
+/** Has the browser save `bytes` as `name` (normalized to Unicode NFC). */
 export function saveBlob(bytes: Blob, name: string): void {
   const local = URL.createObjectURL(bytes);
   const link = document.createElement('a');
   link.href = local;
-  link.download = name;
+  link.download = name.normalize('NFC');
   link.click();
   // The browser has begun saving by now; the address is let go a little later.
   setTimeout(() => {

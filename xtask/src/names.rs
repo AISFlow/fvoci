@@ -203,7 +203,7 @@ mod tests {
             ("apps/web/src/a.ts", concat!("x = { kind: '", "team' };\n")),
             ("contracts/a.json", concat!("{\"kind\": \"", "team\"}\n")),
             (
-                "crates/store/schema/sqlite/0001_baseline.sql",
+                "crates/store/schema/postgres/0001_baseline.sql",
                 concat!("CREATE TABLE BOARD_", "TEAMS (\n"),
             ),
             ("docs/a.md", concat!("`deleted_", "boards`\n")),

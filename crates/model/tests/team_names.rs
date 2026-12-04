@@ -1,6 +1,6 @@
 //! The name of a team: its rule, shared with an organization's, and its key.
 
-/// A team name's key folds letter case alike for both databases, beyond ASCII too, and
+/// A team name's key folds letter case in the server, beyond ASCII too, and
 /// keeps apart what only looks alike in some letter case.
 #[test]
 fn a_team_name_key_folds_letter_case_and_nothing_else() {

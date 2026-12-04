@@ -33,19 +33,13 @@ pub(crate) async fn system(s: &mut Session) {
         .collect();
     members.sort();
     s.note("ping members", &json!(members));
-    let db_type = ping["dbType"].as_str().unwrap_or_default();
-    assert!(
-        ["sqlite", "postgres"].contains(&db_type),
-        "ping names the database kind, got {db_type:?}"
-    );
-    // The database kind differs between the two test runs, and the version between
-    // releases: the snapshot keeps neither.
+    // The version differs between releases: the snapshot does not keep it.
     assert_eq!(
         ping["version"],
         json!(env!("CARGO_PKG_VERSION")),
         "ping gives the server's version"
     );
-    s.note("ping version", &json!(["<version>", "<db>"]));
+    s.note("ping version", &json!(["<version>"]));
     s.get("client config", &format!("{API}/client-config"))
         .await;
     s.get(
@@ -67,7 +61,7 @@ pub(crate) async fn system(s: &mut Session) {
     s.get("old prefix: client config", "/api/v2/clientConfig")
         .await;
     s.post("old prefix: login", "/api/v2/login")
-        .json(json!({"username": "nobody", "password": "nothing"}))
+        .json(json!({"email": "nobody@example.com", "password": "nothing"}))
         .await;
     s.get("old prefix: the prefix itself", "/api/v2").await;
     s.get("the api root", "/api").await;
@@ -116,8 +110,8 @@ async fn registrations_and_acceptances(s: &mut Session, alice: &str) {
         .await;
     let refused: [(&str, Value); 8] = [
         (
-            "no username",
-            json!({"username": "", "email": "a@example.com", "password": "test-password"}),
+            "an address for a username",
+            json!({"username": "a@example.com", "email": "a@example.com", "password": "test-password"}),
         ),
         (
             "no email",
@@ -186,24 +180,28 @@ pub(crate) async fn auth(s: &mut Session) {
     let login = format!("{API}/login");
     registrations_and_acceptances(s, &alice).await;
 
+    let address = format!("{alice}@example.com");
     s.post("login: the registered user", &login)
-        .json(json!({"username": "auth-new", "password": "test-password"}))
+        .json(json!({"email": "auth-new@example.com", "password": "test-password"}))
         .await;
 
     s.post("login", &login)
+        .json(json!({"email": address, "password": "test-password"}))
+        .await;
+    s.post("login by email in another case", &login)
+        .json(json!({"email": address.to_uppercase(), "password": "test-password"}))
+        .await;
+    s.post("login: by the username", &login)
         .json(json!({"username": alice, "password": "test-password"}))
         .await;
-    s.post("login by email", &login)
-        .json(json!({"email": format!("{alice}@example.com"), "password": "test-password"}))
-        .await;
     s.post("login: wrong password", &login)
-        .json(json!({"username": alice, "password": "nope"}))
+        .json(json!({"email": address, "password": "nope"}))
         .await;
     s.post("login: unknown user", &login)
-        .json(json!({"username": "nobody", "password": "x"}))
+        .json(json!({"email": "nobody@example.com", "password": "x"}))
         .await;
     s.post("login: wrong type", &login)
-        .json(json!({"type": "sso", "username": alice, "password": "test-password"}))
+        .json(json!({"type": "sso", "email": address, "password": "test-password"}))
         .await;
     s.post("login: empty body", &login).json(json!({})).await;
 
@@ -281,7 +279,7 @@ pub(crate) async fn auth(s: &mut Session) {
     // A second session of the same user, as on another device, opened before the change.
     let other_device = s
         .post("login on another device", &login)
-        .json(json!({"username": alice, "password": "test-password"}))
+        .json(json!({"email": format!("{alice}@example.com"), "password": "test-password"}))
         .await
         .session_token();
     s.post("change password: wrong old password", &change_password)
@@ -321,10 +319,10 @@ pub(crate) async fn auth(s: &mut Session) {
     .user(&alice)
     .await;
     s.post("login with the new password", &login)
-        .json(json!({"username": alice, "password": "new-password"}))
+        .json(json!({"email": format!("{alice}@example.com"), "password": "new-password"}))
         .await;
     s.post("login with the old password", &login)
-        .json(json!({"username": alice, "password": "test-password"}))
+        .json(json!({"email": format!("{alice}@example.com"), "password": "test-password"}))
         .await;
 
     s.post("logout", &format!("{API}/logout"))
@@ -643,7 +641,7 @@ pub(crate) async fn cookies(s: &mut Session) {
     let login = format!("{API}/login");
     let me = format!("{API}/users/me");
     let boards = format!("{ROOT_API}/boards");
-    let credentials = json!({"username": alice, "password": "test-password"});
+    let credentials = json!({"email": format!("{alice}@example.com"), "password": "test-password"});
     let board = json!({"workspaceId": ROOT_WORKSPACE_ID, "visibility": "private", "title": "made"});
     // The address the test servers take for their own: the default `server_url`.
     let own_origin = "http://localhost:8000";
@@ -657,7 +655,7 @@ pub(crate) async fn cookies(s: &mut Session) {
         .await
         .session_token();
     s.post("login: wrong password sets no cookie", &login)
-        .json(json!({"username": alice, "password": "nope"}))
+        .json(json!({"email": format!("{alice}@example.com"), "password": "nope"}))
         .keep_headers(&["Set-Cookie"])
         .await;
     s.post("login: without the header", &login)
@@ -773,41 +771,44 @@ pub(crate) async fn cookies(s: &mut Session) {
 pub(crate) async fn login_limits(s: &mut Session) {
     let [alice, bob] = s.users("limits", ["alice", "bob"]).await;
     let login = format!("{API}/login");
-    let attempt =
-        |username: &str, password: &str| json!({"username": username, "password": password});
+    let address = |account: &str| format!("{account}@example.com");
+    let attempt = |email: &str, password: &str| json!({"email": email, "password": password});
 
     for account in [alice.as_str(), "limits-nobody"] {
         // Five failures are free; the sixth is refused like them and starts the wait.
         for number in 1..=6 {
             s.post(&format!("{account}: wrong password {number}"), &login)
-                .json(attempt(account, "not-the-password"))
+                .json(attempt(&address(account), "not-the-password"))
                 .await;
         }
         s.post(&format!("{account}: one too many"), &login)
-            .json(attempt(account, "not-the-password"))
+            .json(attempt(&address(account), "not-the-password"))
             .keep_headers(&["Retry-After"])
             .await;
     }
     s.post("the right password waits too", &login)
-        .json(attempt(&alice, "test-password"))
+        .json(attempt(&address(&alice), "test-password"))
         .keep_headers(&["Retry-After"])
         .await;
     s.post("the account in other letters is the same account", &login)
-        .json(attempt(&alice.to_uppercase(), "test-password"))
+        .json(attempt(&address(&alice).to_uppercase(), "test-password"))
         .await;
     s.post("another account is not held up", &login)
-        .json(attempt(&bob, "test-password"))
+        .json(attempt(&address(&bob), "test-password"))
         .await;
     s.get("a session from before goes on", &format!("{API}/users/me"))
         .user(&alice)
         .await;
 
-    // The names are counted as the request gives them, before any is looked up: a
-    // spelling that finds no account waits with the name it is a spelling of, whether
-    // that name is an account or not.
+    // The addresses are counted as the request gives them, before any is looked up:
+    // a spelling that finds no account waits with the address it is a spelling of,
+    // whether that address is an account's or not.
     for account in [alice.as_str(), "limits-nobody"] {
         s.post(&format!("{account}: with a space after it"), &login)
-            .json(attempt(&format!("{account} "), "not-the-password"))
+            .json(attempt(
+                &format!("{} ", address(account)),
+                "not-the-password",
+            ))
             .await;
     }
 }
@@ -835,7 +836,7 @@ pub(crate) async fn password_limits(s: &mut Session) {
         .user(&carol)
         .await;
     s.post("a login to the account waits with it", &login)
-        .json(json!({"username": carol, "password": "test-password"}))
+        .json(json!({"email": format!("{carol}@example.com"), "password": "test-password"}))
         .await;
     s.get("the session goes on", &format!("{API}/users/me"))
         .user(&carol)

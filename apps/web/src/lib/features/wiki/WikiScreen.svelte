@@ -19,19 +19,29 @@
   as a second heading is written and taken out; it stays at the head as the
   page scrolls only with something in it.
 -->
+<script module lang="ts">
+  import { LazyChunk } from '$lib/chunk-reload.svelte.ts';
+
+  const importDocumentDialogChunk = new LazyChunk(() => import('./ImportDocumentDialog.svelte'));
+</script>
+
 <script lang="ts">
   import { tick, untrack, type Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
 
   import FilePlusIcon from '@lucide/svelte/icons/file-plus';
+  import FileUpIcon from '@lucide/svelte/icons/file-up';
   import ListTreeIcon from '@lucide/svelte/icons/list-tree';
   import XIcon from '@lucide/svelte/icons/x';
 
   import IconButton from '$lib/components/icon-button/IconButton.svelte';
+  import LazyDialog from '$lib/components/lazy-dialog/LazyDialog.svelte';
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { closeOnBack } from '$lib/layout/back.svelte.ts';
   import { focusRevealed } from '$lib/focus.ts';
   import { coverPane } from '$lib/layout/over-pane.svelte.ts';
+  import { clampWidth, paneWidths, roomMax, TREE_WIDTH } from '$lib/layout/pane-widths.svelte.ts';
+  import PaneResizer from '$lib/layout/PaneResizer.svelte';
   import { pane } from '$lib/layout/room.svelte.ts';
   import type { PagePlace } from '$lib/logic/page-moves.ts';
   import { ancestorsOf, PAGE_TITLE_MAX } from '$lib/logic/page-tree.ts';
@@ -40,6 +50,7 @@
     type PageDraft,
     type PageStore,
     type WikiPage,
+    type WikiPageDetail,
     type WikiStore,
   } from '$lib/state/index.ts';
   import { Button } from '$lib/ui/button/index.js';
@@ -112,6 +123,9 @@
   let made = $state<string | undefined>(undefined);
   /** The tree is a drawer over the page: a narrow pane. */
   const narrow = $derived(pane.measured && !pane.columns);
+  /** The tree beside the page leaves the page its room (`roomMax`); the stored width waits for a wider pane. */
+  const treeMax = $derived(roomMax(TREE_WIDTH, pane.width));
+  const treeWidth = $derived(clampWidth(paneWidths.tree, TREE_WIDTH.min, treeMax));
   /** The wiki and the page on the screen, as one key. */
   const place = $derived(`${wiki.wikiId} ${page?.pageId ?? ''}`);
   /**
@@ -164,6 +178,24 @@
   /** The page "Move…" asks a place for. */
   let moving = $state<string | undefined>(undefined);
   let movingOpen = $state(false);
+  /** Document-file import dialog state: closed automatically when switching wikis. */
+  const importClosed = (_wikiId: string): boolean => false;
+  let importOpen = $derived(importClosed(wiki.wikiId));
+  let importParentId = $state('');
+
+  function openImportDialog(parentId = ''): void {
+    importParentId = parentId;
+    importOpen = true;
+  }
+
+  function handleImported(importedPage: WikiPageDetail): void {
+    if (importedPage.parentId) {
+      open.set([importedPage.parentId, ...ancestorsOf(wiki.pages, importedPage.parentId)]);
+    }
+    if (drawerOut) drawer = false;
+    made = undefined;
+    onOpenPage(importedPage.id);
+  }
 
   /** Moves a page; the page it goes below unfolds, so that it stays in sight. */
   function move(pageId: string, to: PagePlace): Promise<boolean> {
@@ -268,11 +300,12 @@
     aria-modal={drawerOut ? 'true' : undefined}
     aria-label={drawerOut ? m.wiki_pages() : undefined}
     inert={narrow && !drawer}
+    style:width={narrow ? undefined : `${treeWidth}px`}
     class={[
       'flex min-h-0 flex-col bg-background',
       narrow
         ? 'absolute inset-y-0 left-0 z-30 w-[min(18rem,85%)] border-r shadow-lg'
-        : 'w-72 shrink-0 border-r',
+        : 'shrink-0 border-r',
       narrow &&
         (drawer
           ? '[transition:translate_200ms_ease-out]'
@@ -294,6 +327,9 @@
       {pageHref}
       onOpenPage={show}
       onCreate={(draft: PageDraft) => void create(draft)}
+      onImportDocument={(parentId?: string) => {
+        openImportDialog(parentId ?? '');
+      }}
       {onDelete}
       onMove={move}
       onMoveTo={(chosen: WikiPage) => {
@@ -304,13 +340,30 @@
     />
   </div>
 
+  <!-- Shown whenever the tree is beside the page, a compact page too (a phone on its side). -->
+  <PaneResizer
+    testId="wiki-tree-resizer"
+    visible={!narrow}
+    label={m.wiki_resize_tree()}
+    value={treeWidth}
+    min={TREE_WIDTH.min}
+    max={treeMax}
+    onChange={(px: number) => {
+      paneWidths.setTreeWidth(px);
+    }}
+    onReset={() => {
+      paneWidths.resetTreeWidth();
+    }}
+  />
+
   <div
-    class="min-w-0 flex-1 overflow-y-auto overscroll-contain"
+    class="@container/doc min-w-0 flex-1 overflow-y-auto overscroll-contain"
     inert={drawerOut}
     {@attach outline.follow}
   >
     {#if narrow || outline.mode === 'button' || (reading && outline.where === 'button')}
       <div
+        data-print-hide
         class={[
           'top-0 z-10 flex min-h-9 items-center gap-1 px-2 py-1 roomy:min-h-[calc(var(--spacing-touch)+0.5rem)]',
           (narrow || outline.mode === 'button') && 'sticky bg-background/95',
@@ -345,22 +398,36 @@
         <div class="flex max-w-md flex-col items-center gap-3">
           <p class="text-muted-foreground">{m.wiki_no_pages()}</p>
           {#if wiki.canEdit}
-            <Button
-              class="roomy:min-h-touch"
-              data-testid="wiki-first-page"
-              disabled={creating}
-              onclick={() => void create({})}
-            >
-              <FilePlusIcon aria-hidden="true" />
-              {m.wiki_first_page()}
-            </Button>
+            <div class="flex flex-wrap items-center justify-center gap-2">
+              <Button
+                class="roomy:min-h-touch"
+                data-testid="wiki-first-page"
+                disabled={creating}
+                onclick={() => void create({})}
+              >
+                <FilePlusIcon aria-hidden="true" />
+                {m.wiki_first_page()}
+              </Button>
+              <Button
+                variant="outline"
+                class="roomy:min-h-touch"
+                data-testid="wiki-empty-import-document"
+                disabled={creating}
+                onclick={() => {
+                  openImportDialog('');
+                }}
+              >
+                <FileUpIcon aria-hidden="true" />
+                {m.wiki_import_document()}
+              </Button>
+            </div>
           {/if}
         </div>
       </div>
     {:else if page?.missing}
       {@render missingPage()}
     {:else if page && shown}
-      <OutlineColumns {outline} id="{uid}-outline">
+      <OutlineColumns {outline} id="{uid}-outline" wide={paneWidths.wideContent}>
         {#if notice}{@render told(notice)}{/if}
         {#key page}
           <PageView
@@ -383,7 +450,10 @@
 
 {#snippet told(text: string)}
   <div
-    class="mx-auto mt-4 flex max-w-3xl items-center gap-2 rounded-lg border bg-muted px-3 py-2"
+    class={[
+      'mt-4 flex items-center gap-2 rounded-lg border bg-muted px-3 py-2',
+      paneWidths.wideContent ? 'mx-4 @columns/pane:mx-8' : 'mx-auto max-w-3xl',
+    ]}
     role="status"
     data-testid="wiki-notice"
   >
@@ -406,3 +476,14 @@
   pageId={moving}
   onMove={(pageId: string, to: PagePlace) => void move(pageId, to)}
 />
+
+<LazyDialog chunk={importDocumentDialogChunk} bind:open={importOpen}>
+  {#snippet children(Dialog)}
+    <Dialog
+      bind:open={importOpen}
+      {wiki}
+      initialParentId={importParentId}
+      onImported={handleImported}
+    />
+  {/snippet}
+</LazyDialog>

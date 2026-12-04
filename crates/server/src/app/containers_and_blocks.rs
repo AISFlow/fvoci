@@ -1,6 +1,6 @@
 //! Boards and blocks created together.
 
-use fvoci_model::{Container, ContainerMember, ContainersAndBlocks};
+use fvoci_model::{Block, Container, ContainerMember, ContainersAndBlocks};
 use fvoci_store::{NewContainers, StoreError};
 
 use super::{App, Changes};
@@ -21,7 +21,25 @@ impl App {
     /// category; in the last case the boards and blocks exist nonetheless.
     pub async fn create_containers_and_blocks_with_admin(
         &self,
+        created: ContainersAndBlocks,
+        user_id: &str,
+    ) -> Result<ContainersAndBlocks, AppError> {
+        self.create_with_new_cards(created, Vec::new(), user_id)
+            .await
+    }
+
+    /// Stores boards and their blocks as [`Self::create_containers_and_blocks_with_admin`]
+    /// does, with `new_cards` too: new ordinary cards at the top of one of the boards,
+    /// stored after the blocks all at once, each after the one before it
+    /// ([`NewContainers::with_new_cards`]), and given back after the blocks, as stored.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::create_containers_and_blocks_with_admin`].
+    pub(crate) async fn create_with_new_cards(
+        &self,
         mut created: ContainersAndBlocks,
+        mut new_cards: Vec<Block>,
         user_id: &str,
     ) -> Result<ContainersAndBlocks, AppError> {
         // Where a refusal points is where the board's request named it: the boards are
@@ -34,11 +52,13 @@ impl App {
                 .collab()
                 .changing_structures(self, created.containers.iter().map(|c| c.id.as_str()))
                 .await;
+            let made = NewContainers::whole(&mut created).with_new_cards(&mut new_cards);
             self.store()
-                .create_containers(NewContainers::whole(&mut created), user_id)
+                .create_containers(made, user_id)
                 .await
                 .map_err(StoreError::from)?
         };
+        created.blocks.extend(new_cards);
 
         self.recheck_made(&created.containers).await;
         self.announce_created(&created, &members).await;

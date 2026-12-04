@@ -1,0 +1,18 @@
+The Rust crates built into the WebAssembly of tidyrs-wasm (the editor's
+local code formatter), each under its own license. This file is generated
+from tidy's source with cargo-about and the repository's about.toml; see
+tidy-wasm.ts.
+
+Licenses: {{#each overview}}{{id}}{{#unless @last}} {{/unless}}{{/each}}
+{{#each licenses}}
+
+--------------------------------------------------------------------------------
+{{{name}}}
+--------------------------------------------------------------------------------
+Used by:
+{{#each used_by}}
+  {{crate.name}} {{crate.version}}{{#if crate.repository}} ({{{crate.repository}}}){{/if}}
+{{/each}}
+
+{{{text}}}
+{{/each}}

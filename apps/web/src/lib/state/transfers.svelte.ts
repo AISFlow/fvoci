@@ -210,7 +210,12 @@ export class Transfers {
    */
   upload<T>(request: UploadRequest<T>): { id: number; done: Promise<T | undefined> } {
     const { file, card } = request;
-    const id = this.#begin({ kind: 'upload', name: file.name, total: file.size, card });
+    const id = this.#begin({
+      kind: 'upload',
+      name: file.name.normalize('NFC'),
+      total: file.size,
+      card,
+    });
     return { id, done: this.#sendFile(id, request) };
   }
 

@@ -6,7 +6,7 @@
   "board": {
     "id": "92b511de-7777-5737-837e-7f4d8c182371",
     "title": "Customer contacts",
-    "description": "Keeps what was said to each customer, and when to call next, in one place. The table sums the expected amounts, and the board by stage hides the deals that are over. Every name and address in the examples is made up.",
+    "description": "Keep customer notes and follow-up dates in one place. The table totals expected deal sizes, and the stage board hides closed deals. All sample names and contact details are fictional.",
     "icon": "🤝",
     "showDescription": true,
     "dueDatePropertyId": "ad1093d4-e23c-5f26-8714-3b26df6cb0b1",
@@ -390,7 +390,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "Told them that importing does it. A demonstration is to be arranged."
+                "text": "Confirmed that archive import covers migration. Scheduling a live demo next."
               }
             ]
           }
@@ -534,7 +534,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "No budget this year. To be looked at again next year."
+                "text": "No remaining budget this year; follow up next year."
               }
             ]
           }

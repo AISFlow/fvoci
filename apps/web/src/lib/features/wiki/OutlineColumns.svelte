@@ -26,14 +26,23 @@
     outline: PageOutline;
     /** The identifier of the outline; the button that puts it back is told it (`OutlineButton`). */
     id: string;
+    /** Expands the page column across the full available width instead of capping at `outline.page` rem. */
+    wide?: boolean;
     children: Snippet;
   }
 
-  let { outline, id, children }: Props = $props();
+  let { outline, id, wide = false, children }: Props = $props();
 
   /** Laid out for the outline beside the page. */
   const laidOut = $derived(outline.where === 'side');
   const beside = $derived(outline.mode === 'side');
+  const columnsTemplate = $derived.by(() => {
+    if (!laidOut) return undefined;
+    if (wide) {
+      return beside ? `0px minmax(0, 1fr) ${outline.side}rem` : '0px minmax(0, 1fr) 0px';
+    }
+    return `minmax(0, 1fr) min(${outline.page}rem, 100% - ${outline.side}rem) minmax(${outline.side}rem, 1fr)`;
+  });
 
   async function fold(): Promise<void> {
     outline.setFolded(true);
@@ -42,12 +51,7 @@
   }
 </script>
 
-<div
-  class={[laidOut && 'grid']}
-  style:grid-template-columns={laidOut
-    ? `minmax(0, 1fr) min(${outline.page}rem, 100% - ${outline.side}rem) minmax(${outline.side}rem, 1fr)`
-    : undefined}
->
+<div data-outline-columns class={[laidOut && 'grid']} style:grid-template-columns={columnsTemplate}>
   {#if beside}
     <div
       class="sticky top-0 col-start-3 row-start-1 flex min-h-0 max-w-64 flex-col self-start pt-6 pr-4 pb-4"

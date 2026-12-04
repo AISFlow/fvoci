@@ -449,7 +449,7 @@ async fn notifications_are_read_one_by_one_and_all_at_once_by_their_reader_alone
         .await;
     assert_eq!(bad.status, StatusCode::BAD_REQUEST);
     // A number, but of a time no database holds (past 294276 AD): refused as the
-    // client's mistake on either database, not stored, and no failure of the server's.
+    // client's mistake, not stored, and no failure of the server's.
     let beyond = th
         .client2
         .post_empty("/notifications/read?through=9000000000000000000")

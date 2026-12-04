@@ -324,7 +324,8 @@ describe('the viewer opened from a file block', () => {
     const bytes = vi.fn((_fileId: string, _signal?: AbortSignal) =>
       Promise.resolve(new Blob(['%PDF'])),
     );
-    const view = viewerLinkOf({ bytes });
+    // Whose files the bodies shown name: where the document studio opens one.
+    const view = viewerLinkOf({ bytes, scope: () => 'b1' });
     const details = KNOWN['7minutes.pdf'] ?? { name: '', size: 0 };
     expect(view?.opens(details)).toBe(true);
     expect(view?.opens({ name: 'plans.zip', size: 1 })).toBe(false);
@@ -334,7 +335,11 @@ describe('the viewer opened from a file block', () => {
     const button = document.body.appendChild(document.createElement('button'));
     // The focus goes back to what the opener finds: here, as from a selected block, the editor.
     expect(await view?.open('7minutes.pdf', details, () => editor)).toBe(true);
-    expect(viewing.file).toMatchObject({ name: '회의록 2026-11.pdf', size: 2048 });
+    expect(viewing.file).toMatchObject({
+      name: '회의록 2026-11.pdf',
+      size: 2048,
+      place: { containerId: 'b1', fileId: '7minutes.pdf' },
+    });
     const signal = new AbortController().signal;
     await viewing.file?.read(signal);
     expect(bytes).toHaveBeenCalledWith('7minutes.pdf', signal);

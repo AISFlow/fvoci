@@ -249,8 +249,15 @@ test('an account of single sign-on only is asked once in its own space to set a 
     await expect(notice(first.page)).toHaveCount(0);
     await boardFromStart(first.page);
     await expect(notice(first.page)).toContainText('nothing else opens My space');
+    const dismissed = first.page.waitForResponse(
+      (answer) =>
+        answer.request().method() === 'PATCH' &&
+        answer.url().endsWith('/api/v1/users/me/client-state') &&
+        answer.ok(),
+    );
     await first.page.getByTestId('password-notice-dismiss').click();
     await expect(notice(first.page)).toHaveCount(0);
+    await dismissed;
     await reloadRead(first.page);
     await expect(notice(first.page)).toHaveCount(0);
     expect(first.errors).toEqual([]);
@@ -261,13 +268,47 @@ test('an account of single sign-on only is asked once in its own space to set a 
     await boardFromStart(page);
     await expect(notice(page)).toBeVisible();
     await pictures(page, 'password-notice', (seen) => expect(notice(seen)).toBeVisible());
+    const noticeConfirm = notice(page).getByLabel('Confirm password');
+    const noticeToggles = notice(page).getByRole('button', { name: 'Show password' });
+    await expect(noticeToggles).toHaveCount(2);
+    await expect(noticeToggles.first()).toHaveAttribute('aria-pressed', 'false');
+    await noticeToggles.first().click();
+    await expect(page.getByTestId('password-notice-field')).toHaveAttribute('type', 'text');
+    await expect(noticeToggles.first()).toHaveAttribute('aria-pressed', 'true');
+    await noticeToggles.first().click();
+    await expect(page.getByTestId('password-notice-field')).toHaveAttribute('type', 'password');
+
+    // Mismatched confirmation blocks submission locally before reaching the server.
+    await page.getByTestId('password-notice-field').fill('a long password of mine');
+    await expect(notice(page).getByTestId('password-rule-classes')).toContainText('✓');
+    await expect(notice(page).getByTestId('password-rule-distinct')).toContainText('✓');
+    await noticeConfirm.fill('another password');
+    await notice(page).getByRole('button', { name: 'Set password' }).click();
+    await expect(notice(page).getByTestId('problem-password-confirm')).toHaveText(
+      'Passwords do not match.',
+    );
+    await expect(noticeConfirm).toBeFocused();
+
     // A session older than five minutes may not give the account its password.
     ageSessions(base, 6);
-    await page.getByTestId('password-notice-field').fill('a long password of mine');
-    await notice(page).getByRole('button', { name: 'Set password' }).click();
+    await noticeConfirm.fill('a long password of mine');
+    await noticeConfirm.press('Enter');
     await expect(page.getByTestId('password-notice-problem')).toHaveText(
       'Sign in through single sign-on again, then set it within five minutes.',
     );
+    // The field it was sent from is off while it is sent: the focus comes back to it.
+    await expect(noticeConfirm).toBeFocused();
+    // In a low window, a phone on its side, it is no taller than its pane: it scrolls inside.
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect
+      .poll(() =>
+        notice(page).evaluate((element) => {
+          const { top, bottom } = element.getBoundingClientRect();
+          return top >= 0 && bottom <= window.innerHeight;
+        }),
+      )
+      .toBe(true);
+    await page.setViewportSize({ width: 1280, height: 720 });
     const boardAddress = page.url();
     const returned = page.waitForResponse((answer) =>
       answer.url().includes('/api/v1/auth/oidc/callback/'),
@@ -278,6 +319,7 @@ test('an account of single sign-on only is asked once in its own space to set a 
     await expect(page.getByTestId('board-page')).toBeVisible();
     expect(page.url()).toBe(boardAddress);
     await page.getByTestId('password-notice-field').fill('a long password of mine');
+    await notice(page).getByLabel('Confirm password').fill('a long password of mine');
     // Whether the locked space is shown at any moment from here on, also between two looks.
     await page.evaluate(() => {
       const seen = window as unknown as { locked?: boolean };
@@ -288,12 +330,15 @@ test('an account of single sign-on only is asked once in its own space to set a 
     // Read before the password is set: the session's cookie changes twice on the way, and
     // a reading of the test's own sent between the two is refused.
     const me = (await (await page.request.get('/api/v1/users/me')).json()) as Schemas['Me'];
+    // The provider's address is its identity's, not the account's own.
+    expect(me.email).toBe('');
     await notice(page).getByRole('button', { name: 'Set password' }).click();
     // Set, My space takes only a session that has shown the password, and this one shows
-    // the one it was just given: the notice says it is set and by what name to sign in, the
-    // board is where it was, and nothing asks for the password, not for a moment either.
+    // the one it was just given: the notice says it is set, and that an account the provider
+    // made signs in by it once it has an address of its own; the board is where it was, and
+    // nothing asks for the password, not for a moment either.
     await expect(page.getByTestId('password-notice-done')).toContainText(
-      `Your password is set. Your user name is ${me.username}.`,
+      'add your email address in the settings first',
     );
     await expect(page.getByTestId('board-page')).toBeVisible();
     await expect(page.getByTestId('own-space-locked')).toHaveCount(0);
@@ -349,9 +394,7 @@ test('an account of single sign-on only is asked once in its own space to set a 
     const locked = later.getByTestId('own-space-locked');
     await expect(locked).toBeVisible();
     await expect(later.getByTestId('own-space-locked-password')).toBeFocused();
-    await expect(later.getByTestId('own-space-locked-user')).toHaveText(
-      `User name: ${me.username}`,
-    );
+    await expect(later.getByTestId('own-space-locked-user')).toHaveText(`Handle: ${me.username}`);
     const refused = await later.request.get(`/api/v1/w/${ownId}/boards`);
     expect(refused.status()).toBe(401);
     expect(((await refused.json()) as { reason?: string }).reason).toBe(

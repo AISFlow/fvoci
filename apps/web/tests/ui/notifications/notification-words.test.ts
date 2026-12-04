@@ -30,6 +30,12 @@ describe('what a notification says', () => {
     expect(
       notificationText(subject({ kind: 'meeting_upcoming', title: 'Weekly Sync' }), undefined),
     ).toBe('Upcoming study meeting: Weekly Sync');
+    expect(notificationText(subject({ kind: 'due_soon', title: 'Ship Release' }), undefined)).toBe(
+      'Due tomorrow: Ship Release',
+    );
+    expect(notificationText(subject({ kind: 'due_today', title: 'Ship Release' }), undefined)).toBe(
+      'Due today: Ship Release',
+    );
   });
 
   it('counts the others who did it, and says so of whom it cannot name', () => {

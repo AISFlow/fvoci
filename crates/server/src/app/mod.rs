@@ -12,10 +12,13 @@ mod api_tokens;
 mod audience;
 mod auth;
 mod blocks;
+mod board_forms;
 mod board_ops;
 mod board_parts;
+mod board_snapshot;
 mod body_markdown;
 mod body_versions;
+mod calendar_feed;
 mod caller;
 mod card_filters;
 mod card_reverts;
@@ -36,6 +39,7 @@ mod cross_workspace_copy;
 mod diaries;
 mod doomed;
 mod download;
+mod due_reminders;
 mod email_change;
 mod export;
 mod export_markdown;
@@ -44,6 +48,7 @@ mod file_leases;
 mod file_name;
 mod file_versions;
 mod files;
+mod geo;
 mod housekeeping;
 mod import;
 mod invitations;
@@ -62,6 +67,7 @@ mod oidc_pending;
 mod oidc_purpose;
 mod oidc_settings;
 mod onboarding;
+mod operator_compliance;
 mod org_admin;
 mod organizations;
 mod overview;
@@ -73,10 +79,12 @@ mod reactions;
 mod readiness;
 mod reconcile;
 mod references;
+mod request_wall;
 mod search;
 mod server_lock;
 mod slots;
 mod snapshots;
+pub(crate) mod stamped;
 
 pub use accept_language::Device;
 pub use board_ops::{
@@ -92,6 +100,7 @@ pub use card_writes::{CREATE_CARD_DENIED, NewCardRequest, PATCH_CARD_DENIED};
 pub(crate) use changes::Changes;
 pub use comments::is_comment_on;
 pub(crate) use download::download;
+pub(crate) use due_reminders::start_upkeep as start_due_reminders_upkeep;
 pub use mail::UnsentMail;
 pub(crate) use notifications::start_upkeep as start_notification_upkeep;
 pub use notifications::tend as tend_notifications;
@@ -100,9 +109,11 @@ pub(crate) use server_lock::HeldLock;
 pub(crate) use server_lock::take_server_lock;
 use slots::Busy;
 pub use slots::Slot;
+pub use stamped::{MAX_AGE as CACHED_READS_MAX_AGE, Reuse};
 pub use startup::{check_database, migrate_database};
 pub(crate) use startup::{open_store, prepare_store};
 pub(crate) use template_stock::start_restock as start_template_restock;
+mod form_submissions;
 mod public_links;
 mod shared_reads;
 mod signups;
@@ -117,11 +128,16 @@ mod time_entries;
 mod today;
 mod trash;
 mod tree;
+mod trip_exports;
+mod trip_xlsx;
+mod trips;
 mod unit_progress;
 mod unit_reviews;
 mod uploads;
 mod users;
 mod webhooks;
+mod workspace_entry;
+mod workspace_graph;
 mod workspace_members;
 mod workspaces;
 
@@ -129,6 +145,7 @@ pub use access::{ContainerAccess, DeletedContainerAccess, as_managed};
 pub use ai::{Assisting, Suggesting, ai_key_context};
 pub use audience::{Audience, Former, UnsaidByLink};
 pub use blocks::ChangeNotification;
+pub use board_forms::OpenBoardForm;
 pub(crate) use body_markdown::comment_text_of_markdown;
 pub use body_markdown::{BodyInMarkdown, MarkdownReader, body_of_markdown};
 pub use caller::{Caller, CallerAuth};
@@ -149,10 +166,13 @@ pub use export::ExportedArchive;
 pub(crate) use export::utc_day;
 pub(crate) use file_name::check_file_name;
 pub(crate) use files::FILE;
+pub use form_submissions::{FORM_SUBMISSION_WINDOW, FormSubmissions, MAX_FORM_SUBMISSIONS};
+pub use geo::geo_key_context;
 pub use housekeeping::TrashPurged;
 pub use import::{
-    BundleLimits, ImportCounts, ImportFormat, ImportSummary, ImportWarning, ImportWarningCode,
-    Imported, MAX_REPORTED_WARNINGS, ParseImportFormatError,
+    BundleLimits, IMPORT_PROPERTIES_DENIED, IMPORT_SPREADSHEET_DENIED, ImportCounts, ImportFormat,
+    ImportSummary, ImportWarning, ImportWarningCode, Imported, MAX_REPORTED_WARNINGS,
+    ParseImportFormatError, SpreadsheetUpload, require_spreadsheet_board,
 };
 pub use invitations::{Accepting, Admission, Inviting};
 pub use limits::OrgLimits;
@@ -164,6 +184,9 @@ pub use oidc::{
 };
 pub use oidc_carry::HELD_SIGN_IN_LIFETIME_MILLIS;
 pub use oidc_settings::secret_context;
+pub use operator_compliance::{
+    OPERATOR_STEP_UP_WINDOW_MILLIS, OperatorAuditFilter, OperatorContext, OperatorRegisterQuery,
+};
 pub use overview::OverviewReader;
 pub use pages::{
     CREATE_PAGE_DENIED, DELETE_PAGE_DENIED, DUPLICATE_PAGE_DENIED, MOVE_PAGE_DENIED,
@@ -177,7 +200,9 @@ pub use references::MAX_REFERENCE_IDS;
 pub use shared_reads::{MAX_SHARED_READ_FAILURES, SHARED_READ_WINDOW, SharedReads};
 pub use signups::{ConfirmedSignup, Registrant, SignupMarker};
 pub use sso::{Asker, SessionKept, SessionMade};
+pub use teams::members_as_told;
 pub use time_entries::TimeEntryQuery;
+pub use trip_xlsx::MAX_XLSX_UPLOAD_BYTES;
 pub use unit_progress::{PROGRESS_DENIED, require_progress_recorder};
 pub(crate) use uploads::PART_IDLE_TIMEOUT;
 pub use uploads::{
@@ -185,6 +210,7 @@ pub use uploads::{
     PARTS_IN_MEMORY, PartDigest, UPLOAD_LIFETIME_MILLIS,
 };
 pub use users::sanitize;
+pub use workspace_graph::GraphAsked;
 pub use workspaces::Entered;
 
 use std::sync::Arc;
@@ -236,9 +262,10 @@ struct Reach {
     /// another workspace is not there for this handle. `None` reaches every workspace
     /// of the organization.
     workspace: Option<Arc<str>>,
-    /// Verified `(user_id, workspace_id, actor)` from [`App::in_workspace_with_actor`],
-    /// avoiding a duplicate `resolve_workspace` query inside [`App::actor`] (`1.2.1`).
-    known_actor: Option<Arc<(String, String, crate::permissions::Actor)>>,
+    /// Who the request's user was found to be in the workspace it entered
+    /// ([`App::in_workspace_with_actor`]), which [`App::actor`] does not ask again
+    /// (`1.2.1`).
+    known_actor: Option<Arc<KnownActor>>,
     /// The kinds of board this handle reaches ([`App::reaching`]): a board of another
     /// kind is not there for it, nor what is on one.
     kinds: ContainerKinds,
@@ -250,6 +277,20 @@ struct Reach {
     /// `None` for a person. Only the writes of blocks are told of as the agent's
     /// (`App::store_telling`): what the rooms of bodies write later is their editors'.
     agent: Option<Arc<crate::auth::api_token::Delegation>>,
+    /// Whether what this handle's request is let into may be answered from what an
+    /// earlier request read ([`App::reusing_cached_reads`]): never, unless said.
+    reuse: Reuse,
+}
+
+/// Who a request's user was found to be in the workspace it entered, and where the
+/// revisions of the store stood before that was read: what a board's access decided
+/// with it may be kept as current from ([`App::container_access`]).
+#[derive(Debug)]
+struct KnownActor {
+    user_id: String,
+    workspace_id: String,
+    actor: crate::permissions::Actor,
+    read_after: fvoci_store::Fence,
 }
 
 impl Reach {
@@ -261,6 +302,7 @@ impl Reach {
             kinds: ContainerKinds::EVERY,
             allowed_kinds: ContainerKinds::EVERY,
             agent: None,
+            reuse: Reuse::Never,
         }
     }
 
@@ -275,11 +317,7 @@ impl Reach {
     }
 
     /// The same, in `workspace_id` alone, where `known_actor` is who was found there.
-    fn in_workspace(
-        &self,
-        workspace_id: &str,
-        known_actor: Option<(String, String, crate::permissions::Actor)>,
-    ) -> Self {
+    fn in_workspace(&self, workspace_id: &str, known_actor: Option<KnownActor>) -> Self {
         Self {
             workspace: Some(Arc::from(workspace_id)),
             known_actor: known_actor.map(Arc::new),
@@ -335,6 +373,8 @@ struct Inner {
     /// The memory the parts of uploads to the object store may take while they are
     /// received, in KiB (`uploads::PARTS_IN_MEMORY`).
     part_memory: Arc<tokio::sync::Semaphore>,
+    /// Bounded concurrency slots for heavy file-version text extraction and diffing.
+    file_version_diffs: Arc<tokio::sync::Semaphore>,
     /// The last answer of the readiness checks.
     readiness: readiness::Kept,
     /// Whether the built-in templates are owed.
@@ -349,12 +389,18 @@ struct Inner {
     server_lock: server_lock::Holder,
     /// The limit on reads of shared boards whose token opens nothing.
     shared_reads: SharedReads,
+    /// The limit on what the intake forms take from one address.
+    form_submissions: FormSubmissions,
+    /// Revision-exact cache for workspace entry, API token reach, and container access.
+    request_wall: request_wall::RequestWall,
     /// Who has which file open in the editor (`file_leases`).
     file_leases: file_leases::FileLeases,
     /// The search of bodies, on the search server if one is configured.
     search: Search,
     /// The AI assistant's client of the provider, and its limits.
     assistant: crate::ai::Assistant,
+    /// The server-side Google Maps Platform proxy and operator-key hourly limits.
+    geo: crate::geo::GeoProxy,
     /// Optional fixed Unix timestamp in milliseconds for deterministic schedule timezone tests.
     #[cfg(feature = "test-util")]
     schedule_now_millis: std::sync::Mutex<Option<i64>>,
@@ -370,9 +416,7 @@ pub struct ServerMetadata {
     pub commit: String,
     /// The build date; empty unless set at build time.
     pub build_date: String,
-    /// The database kind: `sqlite` or `postgres`.
-    pub db_type: String,
-    /// The database's version string.
+    /// The version string of the PostgreSQL the server runs on.
     pub db_version: String,
 }
 
@@ -392,7 +436,10 @@ impl App {
         store.set_file_versions_kept(config.max_file_versions);
         // The authenticator reads what is no organization's (sessions), and asks the
         // directory whose a shared board is: it is given no organization to reach.
-        let auth = Authenticator::new(store.scoped(Tenant::Unset), &settings);
+        let unscoped_store = store.scoped(Tenant::Unset);
+        let auth = Authenticator::new(unscoped_store.clone(), &settings);
+        let request_wall =
+            request_wall::RequestWall::new(unscoped_store, auth.cached_reads_max_age().clone());
         let login_limiter =
             LoginLimiter::new(Limits::from_config(config)).with_metrics(metrics.clone());
         let password_work = HashQueue::new(
@@ -418,6 +465,8 @@ impl App {
         let search = Search::from_config(&config.search).context("unable to set up the search")?;
         let assistant = crate::ai::Assistant::new(config.ai.service()?)
             .context("unable to set up the AI assistant")?;
+        let geo = crate::geo::GeoProxy::new(config.geo.service()?)
+            .context("unable to set up the Google Maps geo proxy")?;
         // From before the first request: what changes is noted for the search server.
         if search.configured() {
             store.keep_search_outbox();
@@ -452,6 +501,9 @@ impl App {
                 upload_turns: uploads::UploadTurns::default(),
                 receiving_parts: uploads::ReceivingParts::default(),
                 part_memory: Arc::new(tokio::sync::Semaphore::new(part_memory)),
+                file_version_diffs: Arc::new(tokio::sync::Semaphore::new(
+                    file_versions::MAX_CONCURRENT_FILE_VERSION_DIFFS,
+                )),
                 readiness: readiness::Kept::default(),
                 template_stock: template_stock::TemplateStock::default(),
                 exports,
@@ -459,9 +511,12 @@ impl App {
                 collab,
                 server_lock: server_lock::Holder::default(),
                 shared_reads: SharedReads::default(),
+                form_submissions: FormSubmissions::default(),
+                request_wall,
                 file_leases: file_leases::FileLeases::default(),
                 search,
                 assistant,
+                geo,
                 #[cfg(feature = "test-util")]
                 schedule_now_millis: std::sync::Mutex::default(),
             }),
@@ -623,16 +678,21 @@ impl App {
     }
 
     /// [`App::in_workspace`], remembering the caller's verified [`crate::permissions::Actor`]
-    /// in `workspace_id` so subsequent checks in the same request do not re-query
-    /// `resolve_workspace` (`1.2.1`).
+    /// in `workspace_id`, read after `read_after`, so subsequent checks in the same
+    /// request do not re-query `resolve_workspace` (`1.2.1`).
     #[must_use]
     pub(crate) fn in_workspace_with_actor(
         &self,
         workspace_id: &str,
         user_id: &str,
-        actor: crate::permissions::Actor,
+        (actor, read_after): (crate::permissions::Actor, fvoci_store::Fence),
     ) -> Self {
-        let known = (user_id.to_owned(), workspace_id.to_owned(), actor);
+        let known = KnownActor {
+            user_id: user_id.to_owned(),
+            workspace_id: workspace_id.to_owned(),
+            actor,
+            read_after,
+        };
         Self {
             reach: self.reach.in_workspace(workspace_id, Some(known)),
             ..self.clone()
@@ -683,6 +743,11 @@ impl App {
     /// The limit on reads of shared boards whose token opens nothing.
     pub(crate) fn shared_reads(&self) -> &SharedReads {
         &self.inner.shared_reads
+    }
+
+    /// The limit on what the intake forms take from one address.
+    pub(crate) fn form_submissions(&self) -> &FormSubmissions {
+        &self.inner.form_submissions
     }
 
     /// Who has which file open in the editor.
@@ -883,8 +948,24 @@ impl App {
             search_enabled: true,
             terms_url: link(legal.terms.as_ref()),
             privacy_url: link(legal.privacy.as_ref()),
+            terms_version: String::new(),
+            privacy_version: String::new(),
             allow_hwp_viewer: config.legal.allow_hwp_viewer,
         }
+    }
+
+    /// The client configuration including the currently active `termsVersion` and
+    /// `privacyVersion` stored on the instance row.
+    ///
+    /// # Errors
+    ///
+    /// Returns the store's error if the active policy versions cannot be read.
+    pub async fn current_client_config(&self) -> Result<ClientConfig, AppError> {
+        let mut config = self.client_config();
+        let policies = self.store().instance_policies().await?;
+        config.terms_version = policies.terms_version;
+        config.privacy_version = policies.privacy_version;
+        Ok(config)
     }
 
     /// What `ping` reports.
@@ -904,7 +985,6 @@ impl App {
             build_date: option_env!("FVOCI_BUILD_DATE")
                 .unwrap_or_default()
                 .to_owned(),
-            db_type: self.store().db_type().as_str().to_owned(),
             db_version,
         }
     }

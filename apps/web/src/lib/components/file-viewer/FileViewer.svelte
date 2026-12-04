@@ -46,6 +46,7 @@
   import IconButton from '$lib/components/icon-button/IconButton.svelte';
 
   import EditingNote from './EditingNote.svelte';
+  import OpenInStudio from './OpenInStudio.svelte';
   import PageControls from './PageControls.svelte';
   import SheetTabs from './SheetTabs.svelte';
   import SlideCount from './SlideCount.svelte';
@@ -77,6 +78,8 @@
     versions?: VersionsSource | undefined;
     regional?: Regional | undefined;
     onClose: () => void;
+    /** Opens the file in the document studio, over the whole window; without it the viewer offers none. */
+    onOpenStudio?: ((place: NonNullable<ViewedFile['place']>) => void) | undefined;
     /** Opens the editor on the version shown, with the file's lease; without it the viewer offers no editing. */
     onEdit?: ((edited: EditedFile, lease: EditLease) => void) | undefined;
     /** A lease of the reader's being let go of: who edits the file is asked once it went. */
@@ -88,7 +91,8 @@
     returnFocus?: () => void;
   }
 
-  let { file, versions, regional, onClose, onEdit, released, returnFocus }: Props = $props();
+  let { file, versions, regional, onClose, onOpenStudio, onEdit, released, returnFocus }: Props =
+    $props();
 
   const uid = $props.id();
 
@@ -381,6 +385,7 @@
           {m.viewer_older_version()}
         </p>
       {/if}
+      <OpenInStudio {file} {status} canWrite={versions?.canWrite} onOpen={onOpenStudio} />
       {#if editable}
         <IconButton
           label={m.viewer_edit()}
@@ -462,6 +467,7 @@
             source={versions}
             shown={shownVersion}
             accept={extension}
+            fileName={file.name}
             {regional}
             onView={view}
             onDownload={downloadVersion}

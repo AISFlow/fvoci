@@ -17,8 +17,9 @@ components.json
 # Made from contracts/openapi.json by `pnpm run api:types`; `check` fails when it is stale.
 src/lib/api/contract.ts
 
-# A cargo-about template: its lines are the notices' lines, which Prettier would fold.
+# cargo-about templates: their lines are the notices' lines, which Prettier would fold.
 tools/licenses/rhwp-wasm.hbs
+tools/licenses/tidy-wasm.hbs
 
 # Written by pnpm for the Wrangler that deploys Storybook (tools/storybook/wrangler.ts).
 tools/storybook/wrangler/pnpm-lock.yaml

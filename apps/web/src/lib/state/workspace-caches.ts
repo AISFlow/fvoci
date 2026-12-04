@@ -258,10 +258,7 @@ export async function refreshWorkspaceSidebar<B extends CacheableBoard>(
   const before = host.containers.map((board) => board.id);
   const begun = hooks.sidebarWrites.begun;
   try {
-    const [boards, categories] = await Promise.all([
-      entry.modulesOf(host.backend, workspace),
-      host.backend.categories(workspace.id),
-    ]);
+    const { containers: boards, categories } = await entry.entryOf(host.backend, workspace);
     if (!hooks.isSession(session) || !hooks.isCurrent(reading, workspace)) return;
     host.containers = reread(host.containers, boards, before);
     caches.pruneContainers(workspace.id, host.containers, host.board);

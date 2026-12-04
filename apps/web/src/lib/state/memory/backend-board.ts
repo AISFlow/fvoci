@@ -19,7 +19,7 @@ import {
   type CardRevertInput,
   type CardRevertOutput,
   type CardPatch,
-  type CardPropertiesPatch,
+  type CardBatchWrite,
   type CardSummary,
   type CardTelling,
   type Comment,
@@ -139,7 +139,7 @@ export class MemoryBoardBackend {
     await this.gate('revertCards');
     return revertMemoryCards(this, b, cards);
   }
-  async batchPatchCards(b: string, ids: readonly string[], p: CardPropertiesPatch) {
+  async batchPatchCards(b: string, ids: readonly string[], p: CardBatchWrite) {
     await this.gate('batchPatchCards');
     return batchPatchMemoryCards(this, b, ids, p);
   }

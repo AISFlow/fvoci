@@ -224,11 +224,13 @@ fn names_column(line: &str) -> bool {
         .contains("password_confirmed_at")
 }
 
-/// One statement sets what a session confirmed: the column is named by one constant
-/// of one file, which is read wherever a session is and written by one `UPDATE`. A
-/// session is stored without it. A file is read to its end, but for its comments and
-/// the unit tests it holds (`mod tests { ... }` under `#[cfg(test)]`): what follows
-/// them, and a module of tests a server compiles, are read as well.
+/// One statement sets what a session confirmed: the column is named in one file, by
+/// one constant that one `UPDATE` writes it with, and in the text of the reads of a
+/// session, which the compiler checks against the schema (`checked_select!`, whose
+/// text is a literal) and which are plain `SELECT`s. A session is stored without it. A
+/// file is read to its end, but for its comments and the unit tests it holds
+/// (`mod tests { ... }` under `#[cfg(test)]`): what follows them, and a module of
+/// tests a server compiles, are read as well.
 #[test]
 fn what_a_session_confirmed_is_set_by_one_statement() {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -250,6 +252,7 @@ fn what_a_session_confirmed_is_set_by_one_statement() {
     }
     let mut naming = Vec::new();
     let mut uses = Vec::new();
+    let mut read = Vec::new();
     for file in files {
         let name = file
             .strip_prefix(crates)
@@ -267,6 +270,8 @@ fn what_a_session_confirmed_is_set_by_one_statement() {
             }
             if line.contains("CONFIRMED_COLUMN") && !line.starts_with("const CONFIRMED_COLUMN") {
                 uses.push(line.to_owned());
+            } else if names_column(line) && !line.starts_with("const CONFIRMED_COLUMN") {
+                read.push(line.to_owned());
             }
         }
     }
@@ -278,11 +283,13 @@ fn what_a_session_confirmed_is_set_by_one_statement() {
     );
     assert_eq!(
         uses,
-        [
-            "let mut sql = scope.sql([\"UPDATE sessions SET \", CONFIRMED_COLUMN, \" = \"]);",
-            "CONFIRMED_COLUMN,",
-            "CONFIRMED_COLUMN,",
-        ],
-        "read with a session, and set by one statement"
+        ["let mut sql = scope.sql([\"UPDATE sessions SET \", CONFIRMED_COLUMN, \" = \"]);"],
+        "set by one statement"
+    );
+    let selected = "password_confirmed_at, (SELECT users.processing_suspended_at FROM users \\";
+    assert_eq!(
+        read,
+        [selected, selected],
+        "read with a session by its two reads, each a plain SELECT"
     );
 }

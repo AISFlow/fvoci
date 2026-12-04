@@ -2,11 +2,11 @@
 //! `unit_reviews`, `unit_notes`, and `exam_scores`) on permanent purge, workspace
 //! removal, org-admin unjoining, and organization departure.
 //!
-//! Every delete statement binds `org_id` unconditionally on both PostgreSQL and SQLite so
-//! coexisting personal spaces and shared organizations on SQLite remain strictly isolated.
+//! Every delete statement binds `org_id`, so that personal spaces and shared
+//! organizations stay apart whatever the handle reaches.
 
 use crate::containers::inherited_members_source;
-use crate::db::{Dialect, Id, Scope};
+use crate::db::{Id, Scope};
 use crate::error::StoreError;
 
 /// Personal course table targeted by a lifecycle cleanup operation.
@@ -220,26 +220,7 @@ pub(crate) async fn forget_user_in_organization(
     let org = scope.org()?;
     let mut sql = scope.sql(table.delete_where_user());
     sql.changing_no_access().bind(Id(user_id));
-    match scope.dialect() {
-        Dialect::Postgres => {
-            sql.push_bind(" AND org_id = ", org);
-        }
-        Dialect::Sqlite => {
-            sql.push_bind(" AND (org_id = ", org.clone())
-                .push_bind(
-                    " OR (org_id = '' AND container_id IN (\
-                     SELECT c.id FROM containers AS c \
-                     JOIN workspaces AS w ON w.id = c.workspace_id WHERE w.org_id = ",
-                    org.clone(),
-                )
-                .push_bind(
-                    " UNION SELECT d.id FROM deleted_containers AS d \
-                     JOIN workspaces AS w ON w.id = d.workspace_id WHERE w.org_id = ",
-                    org,
-                )
-                .push(")))");
-        }
-    }
+    sql.push_bind(" AND org_id = ", org);
     scope.execute(sql).await?;
     Ok(())
 }

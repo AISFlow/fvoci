@@ -27,7 +27,7 @@ async function founder(base: string, who: Person, name: string): Promise<APIRequ
   });
   expect(registered.status(), await registered.text()).toBe(201);
   const signedIn = await api.post('/api/v1/login', {
-    data: { username: who.username, password: who.password },
+    data: { email: who.email, password: who.password },
   });
   expect(signedIn.ok(), await signedIn.text()).toBe(true);
   return api;

@@ -6,7 +6,7 @@ use fvoci_model::{
     Block, BlockPatch, BlockType, Body, BodyChange, Container, ContainerKind, ContainerVisibility,
     NewPage, PageLimits, new_id,
 };
-use fvoci_store::{DbType, SearchChange, SearchIndexMark, SearchTarget, Store, Tenant};
+use fvoci_store::{SearchChange, SearchIndexMark, SearchTarget, Store, Tenant};
 use serde_json::json;
 
 use crate::common;
@@ -617,13 +617,12 @@ async fn every_container_is_listed_for_an_index_and_the_index_remembered() {
         .expect("the template is stored");
     let mut all = vec![board.id.clone()];
     let system = test.system();
-    // On PostgreSQL another organization's boards are listed by the same statement.
-    if common::db_type() == DbType::Postgres {
-        let (other_org, _) = common::organization(&test.scoped(Tenant::Unset), "the other").await;
-        let theirs = test.for_org(&other_org).expect("an identifier");
-        let (their_board, _) = self::board(&theirs).await;
-        all.push(their_board.id);
-    }
+    // Another organization's boards are listed by the same statement.
+    let (other_org, _) = common::organization(&test.scoped(Tenant::Unset), "the other").await;
+    let theirs = test.for_org(&other_org).expect("an identifier");
+    let (their_board, _) = self::board(&theirs).await;
+    all.push(their_board.id);
+
     all.sort();
     let mark = SearchIndexMark {
         name: "fvoci".to_owned(),
@@ -794,9 +793,6 @@ async fn every_way_a_card_is_written_notes_it() {
 /// wait for each other.
 #[tokio::test]
 async fn a_row_a_write_holds_is_left_for_the_next_round() {
-    if common::db_type() != DbType::Postgres {
-        return;
-    }
     let test = common::setup().await;
     let store = &test.store;
     store.keep_search_outbox();

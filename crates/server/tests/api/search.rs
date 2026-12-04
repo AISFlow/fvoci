@@ -357,11 +357,11 @@ async fn search_boards_by_field() {
     th.teardown().await;
 }
 
-/// The searches answer the same on both databases: a property name is a name, not a
-/// path, and is found with a `null` value too; a title and a user name are matched
-/// ignoring the case of every letter; `%` and `_` are characters.
+/// A property name is a name, not a path, and is found with a `null` value too; a title
+/// and a user name are matched ignoring the case of every letter; `%` and `_` are
+/// characters.
 #[tokio::test]
-async fn searches_answer_the_same_on_both_databases() {
+async fn searches_take_names_letter_case_and_wildcards_as_written() {
     let th = Setup::native().start().await.init_basic().await;
     let user = th.client.me().await;
     let mut properties = JsonMap::new();

@@ -11,8 +11,10 @@ pub(crate) mod tag {
     pub(crate) const WIKIS: &str = "wikis";
     pub(crate) const DIARIES: &str = "diaries";
     pub(crate) const COURSES: &str = "courses";
+    pub(crate) const TRIPS: &str = "trips";
     pub(crate) const MEMBERS: &str = "members";
     pub(crate) const PUBLIC_LINKS: &str = "public-links";
+    pub(crate) const FORMS: &str = "forms";
     pub(crate) const CARDS: &str = "cards";
     pub(crate) const REFERENCES: &str = "references";
     pub(crate) const SIDEBAR: &str = "sidebar";
@@ -25,10 +27,11 @@ pub(crate) mod tag {
     pub(crate) const API_TOKENS: &str = "api-tokens";
     pub(crate) const MCP: &str = "mcp";
     pub(crate) const AI: &str = "ai";
+    pub(crate) const OPERATOR: &str = "operator";
 }
 
 /// The tags in the order the document lists them, each with what it is about.
-pub(super) const TAGS: [(&str, &str); 22] = [
+pub(super) const TAGS: [(&str, &str); 25] = [
     (
         tag::SYSTEM,
         "Whether the server is there, and what a client must know before it signs in.",
@@ -79,10 +82,22 @@ pub(super) const TAGS: [(&str, &str); 22] = [
          `/containers/{containerId}` with the course's identifier. Open courses are read \
          and searched without joining, as open wikis are.",
     ),
+    (
+        tag::TRIPS,
+        "Dedicated 4-tab Trip containers (`kind: \"trip\"`): itinerary stops & Plan B \
+         wishlist, bookings, multi-currency expenses & settlement, preparation/packing/contacts, \
+         server-proxied Google Maps Platform endpoints, offline GPX/GeoJSON/ICS exports, and \
+         `.xlsx` workbook import.",
+    ),
     (tag::MEMBERS, "Who is on a board, and with which role."),
     (
         tag::PUBLIC_LINKS,
         "Sharing a board with whoever has its public link.",
+    ),
+    (
+        tag::FORMS,
+        "The intake forms of a board: its admins make them, and whoever holds a form's \
+         address sends the board a card through it, without an account.",
     ),
     (tag::CARDS, "The blocks of type `card`, as cards."),
     (
@@ -130,5 +145,12 @@ pub(super) const TAGS: [(&str, &str); 22] = [
          the suggestions it makes about a card or a wiki page its members read. Nothing is \
          sent to the provider until an administrator turns it on, and nothing of a diary \
          ever is.",
+    ),
+    (
+        tag::OPERATOR,
+        "SaaS operator compliance endpoints for instance administrators with recent \
+         password confirmation (`confirmPassword`). Handles account/organization metadata \
+         and immutable Korean PIPA legal registers only; never exposes customer content, \
+         personal spaces, or diaries.",
     ),
 ];

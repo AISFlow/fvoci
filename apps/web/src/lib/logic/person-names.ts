@@ -33,6 +33,12 @@ export type NameChange = {
   [Member in keyof PersonName]?: Member extends 'nameShown' ? NameShown : PersonName[Member] | null;
 };
 
+/** What the reader changes of their account (`patchMe`): their name, and their handle. */
+export type AccountPatch = NameChange & {
+  /** The handle others @mention them by: not blank, without `@`, its own in any case. */
+  username?: string;
+};
+
 /** The choices, in the order the server goes down when one is empty. */
 export const NAME_SHOWN = ['name', 'latin_name', 'custom_name', 'username'] as const;
 
@@ -123,7 +129,7 @@ export function latinName(name: PersonName): string {
   return joined(trimmed(name.latinFirstName), trimmed(name.latinLastName));
 }
 
-/** The name one choice gives, empty when it has none; the login name is none. */
+/** The name one choice gives, empty when it has none; the handle is none. */
 export function nameOf(name: PersonName, shown: NameShown): string {
   if (shown === 'name') return fullName(name);
   if (shown === 'latin_name') return latinName(name);
@@ -134,7 +140,7 @@ export function nameOf(name: PersonName, shown: NameShown): string {
 /**
  * The name the person is shown by, as the server makes `displayName`: the
  * one they chose, or the next one down the list when it is empty. Empty when
- * that is the login name.
+ * that is the handle.
  */
 export function shownName(name: PersonName): string {
   const start = Math.max(0, NAME_SHOWN.indexOf(name.nameShown));

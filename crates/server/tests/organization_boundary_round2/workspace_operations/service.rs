@@ -113,6 +113,32 @@ async fn time_entries(case: &mut Case) {
         .await;
 }
 
+/// The founder mints a personal calendar feed, reads its status and RFC 5545 `.ics`
+/// response without a session (which must name nothing of the other organization), and
+/// revokes the feed.
+async fn calendar_feed(case: &mut Case, server: &TestServer) {
+    let issued = case.run("createCalendarFeed", &[], json!({})).await.value();
+    let https_url = issued["httpsUrl"].as_str().expect("httpsUrl");
+    let token = https_url
+        .rsplit_once("/calendar/")
+        .and_then(|(_, tail)| tail.strip_suffix(".ics"))
+        .expect("calendar feed token in httpsUrl");
+    let status = case.run("getCalendarFeed", &[], json!({})).await.value();
+    assert_eq!(status["active"], true, "calendar feed is active: {status}");
+    let ics = server
+        .anonymous()
+        .get(&format!("/calendar/{token}.ics"))
+        .await;
+    assert_eq!(ics.status.as_u16(), 200, "{}", ics.text());
+    assert!(
+        ics.text().starts_with("BEGIN:VCALENDAR\r\n"),
+        "valid RFC 5545 header: {}",
+        ics.text()
+    );
+    case.record("getCalendarFeedIcs", &ics);
+    case.run("deleteCalendarFeed", &[], json!({})).await;
+}
+
 async fn exam_publication(case: &mut Case, server: &TestServer) {
     let course = case
         .run(
@@ -204,9 +230,11 @@ pub(super) async fn exercise(
     notifications(case, server).await;
     exam_publication(case, server).await;
     time_entries(case).await;
+    calendar_feed(case, server).await;
     shared::exercise(case).await;
     shared::exercise_wiki(case).await;
     shared::exercise_course(case).await;
+    shared::exercise_forms(case).await;
     invitation(case, server, smtp).await;
     recovery(case, server, smtp).await;
     identity::exercise(case, server, fake).await;
@@ -263,6 +291,7 @@ pub(super) async fn exercise(
         .run("confirmPassword", &[], json!({"password": PASSWORD}))
         .await;
     case.client.token = confirmed.session_cookie().expect("rotated session cookie");
+    operator_compliance(case, server).await;
     let changed = case
         .run(
             "changePassword",
@@ -288,6 +317,120 @@ pub(super) async fn exercise(
         reverted.text()
     );
     case.record("revertEmailChange", &reverted);
+}
+
+/// Exercises all 12 SaaS operator compliance endpoints: Founder 1 (instance admin after
+/// `confirmPassword`) succeeds on every operation, whereas Founder 2 (organization owner
+/// without instance authority) receives `403 Forbidden` (`admin_required`) on every one.
+async fn operator_compliance(case: &mut Case, server: &TestServer) {
+    type OperatorCase<'a> = (&'static str, Vec<(&'a str, &'a str)>, serde_json::Value);
+    let mut disposable = fvoci_model::User {
+        id: fvoci_model::new_id(),
+        username: format!("{}-disposable", case.label),
+        email: format!("{}-disposable@example.test", case.label),
+        ..fvoci_model::User::default()
+    };
+    server
+        .app
+        .store()
+        .for_org(&case.org)
+        .expect("org scope")
+        .create_user(&mut disposable)
+        .await
+        .expect("disposable user created");
+    let target = disposable.id.clone();
+    let org = case.org.clone();
+    let reason = json!({"reason": "parity compliance check"});
+
+    let cases: [OperatorCase<'_>; 11] = [
+        ("operatorOverview", vec![], json!({})),
+        (
+            "operatorUpdatePolicies",
+            vec![],
+            json!({"termsVersion": "", "privacyVersion": "", "reason": "parity policy check"}),
+        ),
+        (
+            "operatorSearchUsers",
+            vec![],
+            json!({"query": disposable.username, "reason": "parity lookup"}),
+        ),
+        (
+            "operatorGetPersonalDataPackage",
+            vec![("userId", target.as_str())],
+            reason.clone(),
+        ),
+        (
+            "operatorSetUserSuspension",
+            vec![("userId", target.as_str())],
+            json!({"suspended": true, "reason": "parity suspend"}),
+        ),
+        (
+            "operatorVerifyUserEmail",
+            vec![("userId", target.as_str())],
+            reason.clone(),
+        ),
+        (
+            "operatorEraseUser",
+            vec![("userId", target.as_str())],
+            reason.clone(),
+        ),
+        (
+            "operatorReleaseOrgSso",
+            vec![("orgId", org.as_str())],
+            reason.clone(),
+        ),
+        ("operatorListPrivilegeRegister", vec![], json!({})),
+        ("operatorListDestructionRegister", vec![], json!({})),
+        ("operatorListAuditRegister", vec![], json!({})),
+    ];
+
+    let mut newest_audit_id = fvoci_model::new_id();
+    for (op, params, body) in cases {
+        let res = send_operator_case(case, op, &params, &body).await;
+        if case.instance_admin
+            && op == "operatorListAuditRegister"
+            && let Some(id) = res.value()["entries"][0]["id"].as_str()
+        {
+            id.clone_into(&mut newest_audit_id);
+        }
+    }
+    send_operator_case(
+        case,
+        "operatorInspectAuditRegister",
+        &[],
+        &json!({
+            "upToId": newest_audit_id,
+            "note": "parity monthly inspection"
+        }),
+    )
+    .await;
+}
+
+async fn send_operator_case(
+    case: &mut Case,
+    op: &'static str,
+    params: &[(&str, &str)],
+    body: &serde_json::Value,
+) -> super::ApiResponse {
+    let req = case.request(op, params).json(body);
+    let res = Client::send(req).await;
+    if case.instance_admin {
+        assert!(
+            res.status.is_success(),
+            "{op} failed for instance admin: {} {}",
+            res.status,
+            res.text()
+        );
+    } else {
+        assert_eq!(
+            res.status.as_u16(),
+            403,
+            "{op} must deny non-admin org founder: {}",
+            res.text()
+        );
+    }
+    case.record(op, &res);
+    res
 }
 
 /// The link that gives an account an address back, and that address.
@@ -347,6 +490,8 @@ async fn deletion(case: &mut Case, server: &TestServer) {
         "somebody else administers the organization: {standing}"
     );
     let name = case.label.clone();
+    // Signed in again at the address the account has now: another step may have moved it.
+    let me: fvoci_model::Me = case.client.get("/users/me").await.ok_json();
     case.run(
         "requestAccountDeletion",
         &[],
@@ -355,7 +500,7 @@ async fn deletion(case: &mut Case, server: &TestServer) {
     .await;
     let back = server
         .anonymous()
-        .post("/login", &json!({"username": name, "password": CHANGED}))
+        .post("/login", &json!({"email": me.email, "password": CHANGED}))
         .await;
     assert_eq!(back.status.as_u16(), 204, "an account that waits signs in");
     case.client.token = back.session_cookie().expect("login cookie");
@@ -393,6 +538,10 @@ async fn account(case: &mut Case) {
         .await;
     let settings = case.run("getUserSettings", &[], json!({})).await.value();
     assert_eq!(settings["language"], "ko", "account setting round trip");
+    case.run("reconsent", &[], json!({"confirmedAge": true}))
+        .await;
+    let user_id = case.user.clone();
+    case.present("getMyPersonalData", &[], &user_id).await;
     let options = super::with_query(case.request("getLoginOptions", &[]), "org", &case.org);
     let options = case.send("getLoginOptions", options).await.value();
     assert_eq!(
@@ -671,7 +820,7 @@ async fn recovery(case: &mut Case, server: &TestServer, smtp: &FakeSmtp) {
         .anonymous()
         .post(
             "/login",
-            &json!({"username": invited, "password": "recovered parity password"}),
+            &json!({"email": email, "password": "recovered parity password"}),
         )
         .await;
     assert_eq!(again.status.as_u16(), 204, "the new password signs in");

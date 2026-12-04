@@ -18,7 +18,7 @@ use serde_json::Value;
 
 use crate::Store;
 use crate::containers::{fetch_containers, lock_container_of_kind, select_containers_of_user};
-use crate::db::{Dialect, FromRow, Id, LockRank, OptId, OptTime, Param, Row, RowLock, Scope, Time};
+use crate::db::{FromRow, Id, LockRank, OptId, OptTime, Param, Row, RowLock, Scope, Time};
 use crate::error::StoreError;
 use crate::unit_progress::require_live_unit;
 use fvoci_model::PublicContainers;
@@ -435,20 +435,19 @@ pub(crate) async fn upsert_schedule_row(
     sql.changing_no_access()
         .bind(Id(course_id))
         .push_bind(", ", &start)
-        .push_bind(", ", &target);
-    if scope.dialect() == Dialect::Postgres {
-        sql.push_bind(", CAST(", bits).push("::bigint AS SMALLINT)");
-    } else {
-        sql.push_bind(", ", bits);
-    }
-    sql.push_bind(", ", Time(now)).push_bind(", ", org).push(
-        ") ON CONFLICT (container_id, org_id) DO UPDATE SET \
+        .push_bind(", ", &target)
+        .push_bind(", CAST(", bits)
+        .push("::bigint AS SMALLINT)")
+        .push_bind(", ", Time(now))
+        .push_bind(", ", org)
+        .push(
+            ") ON CONFLICT (container_id, org_id) DO UPDATE SET \
              start_date = excluded.start_date, \
              target_date = excluded.target_date, \
              study_days = excluded.study_days, \
              updated_at = excluded.updated_at \
              RETURNING start_date, target_date, CAST(study_days AS BIGINT), updated_at",
-    );
+        );
     scope.first(sql).await?.ok_or(StoreError::NoRows)
 }
 
@@ -567,7 +566,6 @@ async fn upsert_planned_date_row(
 ) -> Result<UnitProgress, StoreError> {
     let conflict_target = scope.tenant_conflict(&["unit_id", "user_id"]);
     let updated_expr = scope.greatest_of("unit_progress.updated_at", "excluded.updated_at");
-    let org_guard = scope.tenant_update_guard("unit_progress");
     let mut sql = scope.sql(
         "INSERT INTO unit_progress \
          (unit_id, container_id, user_id, completed_at, planned_date, last_position, \
@@ -590,7 +588,6 @@ async fn upsert_planned_date_row(
              updated_at = ",
         )
         .push(&updated_expr)
-        .push(&org_guard)
         .push(" RETURNING unit_id, completed_at, planned_date, last_position, updated_at");
     scope.first(sql).await?.ok_or(StoreError::NoRows)
 }

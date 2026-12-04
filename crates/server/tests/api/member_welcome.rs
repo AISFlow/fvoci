@@ -6,7 +6,7 @@ use fvoci_model::{
     Container, ContainerVisibility, Invitation, User, Workspace, WorkspaceRole, new_id,
 };
 use fvoci_server::app::Inviting;
-use fvoci_store::{DbType, Store, Tenant};
+use fvoci_store::{Store, Tenant};
 use serde_json::json;
 
 use crate::common::{Client, PASSWORD, ROOT_WORKSPACE_ID, ROOT_WS, Setup, TestServer};
@@ -103,9 +103,8 @@ async fn newcomer(ts: &TestServer, token: &str, username: &str, language: &str) 
 }
 
 /// Somewhere else to come into, with a link for members into it: a workspace of
-/// another organization where the database holds several, and another workspace of
-/// the test's organization where it holds one (SQLite). Returns a handle that reaches
-/// its rows, and the token of the link.
+/// another organization. Returns a handle that reaches its rows, and the token of the
+/// link.
 async fn elsewhere(ts: &TestServer) -> (Store, String) {
     let workspace = Workspace {
         id: new_id(),
@@ -113,7 +112,7 @@ async fn elsewhere(ts: &TestServer) -> (Store, String) {
         ..Workspace::default()
     };
     let store = ts.app.store();
-    let (app, theirs) = if store.db_type() == DbType::Postgres {
+    let (app, theirs) = {
         let org_id = store
             .create_organization("elsewhere", &workspace)
             .await
@@ -122,12 +121,6 @@ async fn elsewhere(ts: &TestServer) -> (Store, String) {
             ts.app.scoped(Tenant::org(&org_id).expect("an identifier")),
             store.for_org(&org_id).expect("an identifier"),
         )
-    } else {
-        store
-            .create_workspace(&workspace)
-            .await
-            .expect("a second workspace is made");
-        (ts.app.clone(), store.clone())
     };
     let mut owner = User {
         id: new_id(),

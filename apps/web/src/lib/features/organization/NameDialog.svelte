@@ -40,7 +40,7 @@
       <Dialog.Header>
         <Dialog.Title>{title}</Dialog.Title>
       </Dialog.Header>
-      <Input bind:value={name} aria-label={m.org_workspace_name()} maxlength={100} />
+      <Input bind:value={name} aria-label={m.org_workspace_name()} maxlength={64} />
       <Dialog.Footer>
         <Button
           variant="outline"

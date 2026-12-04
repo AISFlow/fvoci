@@ -20,7 +20,7 @@ const FOREIGN_ORIGIN: &str = "https://evil.example";
 const MINUTE: i64 = 60 * 1000;
 
 fn login_body() -> serde_json::Value {
-    json!({"username": USER1_USERNAME, "password": PASSWORD})
+    json!({"email": "user1@sample.com", "password": PASSWORD})
 }
 
 fn board_body() -> serde_json::Value {
@@ -94,7 +94,7 @@ async fn login_sets_the_session_cookie_and_the_body_carries_no_token() {
         .anonymous()
         .post(
             "/login",
-            &json!({"username": USER1_USERNAME, "password": "wrong password"}),
+            &json!({"email": "user1@sample.com", "password": "wrong password"}),
         )
         .await;
     refused.check_unauthorized();

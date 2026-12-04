@@ -133,7 +133,7 @@ test.describe('the top bar', () => {
       /^People viewing this board: 0, members: \d+$/,
     );
     await expect(topBar(page).getByTestId('board-presence')).toBeHidden();
-    await expect(topBar(page).getByText('The periods and the order of your tasks')).toBeHidden();
+    await expect(topBar(page).getByText('Track task dates and dependencies')).toBeHidden();
     const about = topBar(page).getByTestId('container-description');
     if (width >= 544) await expect(about).toBeVisible();
     else await expect(about).toBeHidden();
@@ -148,13 +148,13 @@ test.describe('the top bar', () => {
     await expect(about).toHaveAccessibleName('Description');
     await about.click();
     const field = page.getByTestId('container-description-field');
-    await expect(field).toHaveValue(/^The periods and the order of your tasks/);
+    await expect(field).toHaveValue(/^Track task dates and dependencies/);
     await field.fill('Where the launch stands.');
     await page.keyboard.press('Escape');
     await expect(field).toHaveCount(0);
     // Escape kept nothing of what was typed.
     await about.click();
-    await expect(field).toHaveValue(/^The periods and the order of your tasks/);
+    await expect(field).toHaveValue(/^Track task dates and dependencies/);
     await field.fill('Where the launch stands.');
     // Leaving it by a click elsewhere keeps it.
     await topBar(page).getByTestId('board-title').click();
@@ -178,7 +178,7 @@ test.describe('the top bar', () => {
     await expect(topBar(page).getByTestId('read-only')).toBeVisible();
     await about.click();
     await expect(page.getByTestId('container-description-text')).toHaveText(
-      /^One card for each thing you learn/,
+      /^Capture one concept per card/,
     );
     await expect(page.getByTestId('container-description-field')).toHaveCount(0);
   });
@@ -493,7 +493,7 @@ test.describe('the edges the device keeps', () => {
     expect(drawer?.y).toBe(0);
     expect(drawer?.height).toBe(700);
     expect(drawer?.width).toBe(288 + 30);
-    const search = await sidebar(page).getByTestId('sidebar-search').boundingBox();
+    const search = await sidebar(page).getByTestId('sidebar-open-search').boundingBox();
     expect(search?.x).toBeGreaterThanOrEqual(30);
     const close = await sidebar(page).getByTestId('close-sidebar').boundingBox();
     expect(close?.y).toBeGreaterThanOrEqual(24);
@@ -518,12 +518,9 @@ test.describe('pictures', () => {
     // The page as it loads: the sidebar in the shape of the stage.
     frame: async () => undefined,
     // The whole list of boards: the drawer, or on an expanded page (where the
-    // list is on the page anyway) the fixed sidebar with its search in use.
+    // list is on the page anyway) the fixed sidebar.
     sidebar: async (page) => {
       await showSidebar(page);
-      if ((await stageOf(page)) === 'expanded') {
-        await sidebar(page).getByTestId('sidebar-search').fill('plan');
-      }
     },
     // The menu of a board: a sheet on a compact page, a dropdown elsewhere.
     menu: async (page) => {

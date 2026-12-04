@@ -135,16 +135,19 @@ impl Hub {
     /// Returns what the last lookup failed with: unauthorized for a session that ended.
     async fn find_kept_session(&self, token: &SessionToken) -> Result<(), AppError> {
         match self.inner.auth.find_session(&token.current()).await {
+            Ok(session) if session.processing_suspended_at.is_some() => {
+                return Err(AppError::processing_suspended());
+            }
             Ok(_) => return Ok(()),
             Err(error) if error.kind() != ErrorKind::Unauthorized => return Err(error),
             Err(_) => {}
         }
         tokio::time::sleep(TOKEN_HANDOVER).await;
-        self.inner
-            .auth
-            .find_session(&token.current())
-            .await
-            .map(|_| ())
+        let session = self.inner.auth.find_session(&token.current()).await?;
+        if session.processing_suspended_at.is_some() {
+            return Err(AppError::processing_suspended());
+        }
+        Ok(())
     }
 }
 
@@ -192,7 +195,11 @@ impl Connection {
             checks.tick().await;
             match self.hub.find_kept_session(token).await {
                 Ok(()) => {}
-                Err(error) if error.kind() == ErrorKind::Unauthorized => return,
+                Err(error)
+                    if matches!(error.kind(), ErrorKind::Unauthorized | ErrorKind::Forbidden) =>
+                {
+                    return;
+                }
                 Err(error) => {
                     tracing::warn!(%error, "a websocket connection's session could not be read");
                 }

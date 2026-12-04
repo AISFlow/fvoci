@@ -64,12 +64,7 @@ pub(super) fn routes() -> OpenApiRouter<App> {
 
 #[derive(Deserialize, utoipa::ToSchema)]
 struct RequestEmailVerification {
-    /// The user name the registration was made with; or leave it empty and give the
-    /// address.
-    #[serde(default)]
-    username: String,
-    /// The address the registration was made with, used when no registration has the
-    /// given name.
+    /// The address the registration was made with, in any letter case.
     #[serde(default)]
     email: String,
     /// The requester's language tag (`ko`, `en-GB`), used when the registration's own
@@ -82,12 +77,12 @@ struct RequestEmailVerification {
 /// Mail a new confirmation link
 ///
 /// Answers 204 with an empty body whether or not a registration that is not confirmed
-/// yet has the user name (or else the address), and whatever became of the message;
+/// yet has the address, and whatever became of the message;
 /// lookup and delivery run in the background. A new link ends the one before it. A
 /// registration's address is sent at most `mail_reset_per_account_hour` messages an
 /// hour, its first link counted: more requests are answered the same, send nothing
 /// and lock nothing. Requests are limited by where they come from, with the requests
-/// for a reset link (429). A request that names neither is 400. A server that sends no
+/// for a reset link (429). A request that names no address is 400. A server that sends no
 /// mail answers 404; one that sends mail answers also after `emailVerification` was
 /// turned off, for the registrations made while it was on.
 #[utoipa::path(
@@ -101,12 +96,7 @@ async fn request(
     body: Bytes,
 ) -> ApiResult {
     let request: RequestEmailVerification = decode_object(&body)?;
-    let work = app.prepare_signup_mail(
-        &request.username,
-        &request.email,
-        &request.language,
-        address_of(client),
-    )?;
+    let work = app.prepare_signup_mail(&request.email, &request.language, address_of(client))?;
     Ok(RecoveryResponse::releasing(app, work))
 }
 
@@ -126,7 +116,7 @@ async fn request(
 /// enough. Anywhere else a token that would confirm is answered 403 with the reason
 /// `password_required`, and the request is sent again with `password`, the password the
 /// registration was made with: a wrong one is the 401 of `login` (`invalid_credentials`),
-/// counted with the failed logins to the registration's user name, and too many are
+/// counted with the failed logins to the registration's address, and too many are
 /// 429. A request that is refused so leaves the link as it was. Nothing is asked of a
 /// token that confirms nothing, so the answers tell no more of whether a registration
 /// waits than the token does.
@@ -157,7 +147,7 @@ async fn request(
         ),
         (
             status = 429,
-            description = "Too many requests from where this one comes from, or too many wrong passwords at the registration's user name.",
+            description = "Too many requests from where this one comes from, or too many wrong passwords at the registration's address.",
             body = fvoci_model::Problem,
             content_type = "application/problem+json",
             headers(("Retry-After" = u64, description = "How many seconds to wait before trying again.")),

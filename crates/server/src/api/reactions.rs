@@ -95,7 +95,11 @@ async fn reacted(
     let emoji: Emoji = emoji
         .parse()
         .map_err(|error| AppError::bad_request(error).with_parameter("emoji"))?;
-    let app = ws.app.reaching(ContainerKinds::SHARED);
+    let app = ws.app.reaching(
+        ContainerKinds::BOARDS
+            .union(ContainerKinds::WIKIS)
+            .union(ContainerKinds::COURSES),
+    );
     let on = app.reach(&ws.caller.user_id, container_id).await?;
     on.require(ContainerPermission::CommentCards, DENIED)?;
     let block = match app.block(block_id).await {

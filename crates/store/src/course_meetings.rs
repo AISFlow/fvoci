@@ -124,11 +124,6 @@ impl Store {
             }
             let id = new_id();
             let now = scope.now_millis();
-            let unit_ids_json =
-                serde_json::to_string(&new.unit_ids).map_err(|error| StoreError::Corrupt {
-                    column: "unit_ids",
-                    reason: error.to_string(),
-                })?;
             let mut sql = scope.sql(
                 "INSERT INTO course_meetings \
                  (id, org_id, container_id, title, starts_at, location, unit_ids, \
@@ -141,7 +136,7 @@ impl Store {
                 .push_bind(", ", &new.title)
                 .push_bind(", ", Time(new.starts_at))
                 .push_bind(", ", &new.location)
-                .push_bind(", ", unit_ids_json)
+                .push_bind(", ", Param::jsonb(&new.unit_ids)?)
                 .push_bind(", ", OptId(new.presenter_id.as_deref().unwrap_or("")))
                 .push_bind(", ", OptId(new.host_id.as_deref().unwrap_or("")))
                 .push_bind(", ", &new.notes)
@@ -209,17 +204,12 @@ impl Store {
             } else {
                 None
             };
-            let unit_ids_json =
-                serde_json::to_string(unit_ids).map_err(|error| StoreError::Corrupt {
-                    column: "unit_ids",
-                    reason: error.to_string(),
-                })?;
             let mut sql = scope.sql("UPDATE course_meetings SET title = ");
             sql.changing_no_access()
                 .bind(title)
                 .push_bind(", starts_at = ", Time(starts_at))
                 .push_bind(", location = ", location)
-                .push_bind(", unit_ids = ", unit_ids_json)
+                .push_bind(", unit_ids = ", Param::jsonb(unit_ids)?)
                 .push_bind(
                     ", presenter_id = ",
                     OptId(presenter_id.as_deref().unwrap_or("")),
@@ -524,6 +514,7 @@ pub(crate) fn push_active_course_members_subquery(
     .push(" AND o.deleted_at IS NULL")
     .push(" AND u.deleted_at IS NULL")
     .push(" AND u.erased_at IS NULL")
+    .push(" AND u.processing_suspended_at IS NULL")
     .push(&scope.same_organization(&[("cm", "c"), ("wm", "c"), ("w", "c")]))
     .push(" UNION SELECT im.user_id FROM ")
     .push(&inherited)
@@ -540,6 +531,7 @@ pub(crate) fn push_active_course_members_subquery(
     .push(" AND w.deleted_at IS NULL")
     .push(" AND u.deleted_at IS NULL")
     .push(" AND u.erased_at IS NULL")
+    .push(" AND u.processing_suspended_at IS NULL")
     .push(&scope.same_organization(&[("im", "c"), ("c", "w")]))
     .push(")");
 }
@@ -661,11 +653,12 @@ async fn fetch_attendance_map(
 
 impl FromRow for CourseMeeting {
     fn from_row(row: &Row) -> Result<Self, StoreError> {
-        let unit_ids_text = row.text(5)?;
         let unit_ids: Vec<String> =
-            serde_json::from_str(&unit_ids_text).map_err(|error| StoreError::Corrupt {
-                column: "unit_ids",
-                reason: error.to_string(),
+            serde_json::from_value(row.json(5, "course_meetings.unit_ids")?).map_err(|error| {
+                StoreError::Corrupt {
+                    column: "course_meetings.unit_ids",
+                    reason: error.to_string(),
+                }
             })?;
         let presenter_id = non_empty(row.id(6)?);
         let host_id = non_empty(row.id(7)?);

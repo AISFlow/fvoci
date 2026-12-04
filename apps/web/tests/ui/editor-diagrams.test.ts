@@ -550,6 +550,24 @@ describe('editing the source', () => {
     }
   });
 
+  it('draws again when entering and leaving print media', async () => {
+    const target = create(BODY);
+    await vi.waitFor(() => {
+      expect(block(target).getAttribute('data-state')).toBe('drawn');
+    });
+    expect(drawDiagram).toHaveBeenCalledTimes(1);
+
+    window.dispatchEvent(new Event('beforeprint'));
+    await vi.waitFor(() => {
+      expect(drawDiagram).toHaveBeenCalledTimes(2);
+    });
+
+    window.dispatchEvent(new Event('afterprint'));
+    await vi.waitFor(() => {
+      expect(drawDiagram).toHaveBeenCalledTimes(3);
+    });
+  });
+
   it('draws again a moment after the typing stops, once for a burst', async () => {
     vi.useFakeTimers();
     try {

@@ -1,13 +1,16 @@
 /**
  * The people of a workspace on the real server, as its administrator manages them
  * from the sidebar: the link that lets members in (made, shown once,
- * revoked), what a member is, and taking one out.
+ * revoked after asking), what a member is, and taking one out; and the way to
+ * them from a board's share dialog that finds nobody.
  */
 import { expect, test } from '@playwright/test';
 
 import {
   ADMIN,
   apiClient,
+  boardPath,
+  makeBoard,
   person,
   register,
   shot,
@@ -51,6 +54,7 @@ test('an administrator makes and revokes the link for members, changes what one 
     .getByRole('button', { name: 'Revoke link' })
     .first()
     .click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Revoke link' }).click();
   await expect.poll(async () => (await look()).status()).toBe(404);
   await expect(field).toHaveCount(0);
 
@@ -84,5 +88,28 @@ test('an administrator makes and revokes the link for members, changes what one 
   await expect(dialog.getByTestId('people-problem')).toHaveCount(0);
 
   await Promise.all([anonymous.dispose(), theirs.dispose()]);
+  expect(errors).toEqual([]);
+});
+
+test('an administrator whose share dialog finds nobody is led to invite somebody new', async ({
+  page,
+  baseURL,
+}) => {
+  const base = baseURL ?? '';
+  const board = await makeBoard(await signedIn(base, ADMIN), { title: 'Invite from sharing' });
+  const errors = watchErrors(page);
+  await page.goto(boardPath(board, board.viewId));
+  await signInOnPage(page, ADMIN);
+
+  await page.getByTestId('share-board').click();
+  const share = page.getByTestId('share-dialog');
+  await share.getByTestId('share-search').fill('nobody goes by this name');
+  await expect(share.getByRole('status')).toContainText('has that in their name');
+  await share.getByTestId('share-invite-member').click();
+  // The share dialog gives way to the people's, where the link is made.
+  await expect(share).toBeHidden();
+  const people = page.getByTestId('people-dialog');
+  await expect(people.getByTestId('people-make-link')).toBeVisible();
+  await expect(people.locator(':focus')).toHaveCount(1);
   expect(errors).toEqual([]);
 });

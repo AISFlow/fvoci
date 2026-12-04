@@ -18,7 +18,7 @@ describe('the own space that opens with the password', () => {
     const form = screen.getByRole('form', { name: 'My space opens with your password' });
     expect(form).toHaveTextContent('single sign-on alone does not open My space');
     expect(form).toHaveTextContent('You stay signed in as you are.');
-    expect(screen.getByTestId('own-space-locked-user')).toHaveTextContent('User name: grace');
+    expect(screen.getByTestId('own-space-locked-user')).toHaveTextContent('Handle: grace');
     // Nothing else had the focus: the field takes it.
     const field = screen.getByLabelText('Password');
     await waitFor(() => {

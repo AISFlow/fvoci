@@ -12,7 +12,7 @@ import RequestPasswordPage from '$lib/features/account/RequestPasswordPage.svelt
 import RevertEmailPage from '$lib/features/account/RevertEmailPage.svelte';
 import { BackendError } from '$lib/state/index.ts';
 
-import { emailOfForgotPassword, forgotPasswordHref } from '../../../src/app/recovery-links.ts';
+import { emailOfForgotPassword, forgotPasswordHref } from '$lib/logic/recovery-links.ts';
 import { parseRoute } from '../../../src/app/router.svelte.ts';
 
 afterEach(() => {

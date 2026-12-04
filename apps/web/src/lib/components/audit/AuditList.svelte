@@ -26,19 +26,29 @@
       : `@${person.username}`;
   }
 
-  /** What a change of the AI assistant changed, by its names in the record (`enabled,key_set`). */
-  function aiChanges(detail: string | null): string {
-    const said: Record<string, () => string> = {
-      enabled: m.audit_ai_enabled,
-      model: m.audit_ai_model,
-      key_set: m.audit_ai_key_set,
-      key_cleared: m.audit_ai_key_cleared,
-    };
+  /** What a change of a setting changed, by its names in the record (`enabled,key_set`). */
+  function changes(detail: string | null, said: Record<string, () => string>): string {
     return (detail ?? '')
       .split(',')
       .flatMap((name) => said[name]?.() ?? [])
       .join(', ');
   }
+
+  /** The names of a change of the AI assistant. */
+  const aiChanges: Record<string, () => string> = {
+    enabled: m.audit_ai_enabled,
+    model: m.audit_ai_model,
+    key_set: m.audit_ai_key_set,
+    key_cleared: m.audit_ai_key_cleared,
+  };
+
+  /** The names of a change of the map service, its settings removed among them. */
+  const geoChanges: Record<string, () => string> = {
+    enabled: m.audit_geo_enabled,
+    key_set: m.audit_geo_key_set,
+    key_cleared: m.audit_geo_key_cleared,
+    deleted: m.audit_geo_deleted,
+  };
 
   function said(record: AuditRecord): string {
     const actor =
@@ -123,7 +133,9 @@
       case 'api_token_revoked':
         return m.audit_api_token_revoked({ actor, subject, prefix: record.detail ?? '' });
       case 'org_ai_updated':
-        return m.audit_org_ai_updated({ actor, changes: aiChanges(record.detail) });
+        return m.audit_org_ai_updated({ actor, changes: changes(record.detail, aiChanges) });
+      case 'org_geo_updated':
+        return m.audit_org_geo_updated({ actor, changes: changes(record.detail, geoChanges) });
     }
   }
 

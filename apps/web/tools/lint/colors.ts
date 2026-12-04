@@ -13,6 +13,7 @@ import { viewportFiles } from './viewport.ts';
 /** The files where colours are written as values, and why. */
 export const COLOR_HOMES: readonly { file: string; reason: string }[] = [
   { file: 'src/styles/app.css', reason: 'the tokens of the theme, light and dark' },
+  { file: 'src/styles/print.css', reason: 'paper, ink and border tokens for @media print' },
   {
     file: 'src/lib/logic/display.ts',
     reason: "the browser's bar (`theme-color`), which no style of the page reaches",

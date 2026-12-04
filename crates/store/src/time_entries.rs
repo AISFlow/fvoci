@@ -5,26 +5,27 @@
 //! running timer per account across every organization. Cross-organization operations
 //! (`active`, `start`, `stop`, `list`, `patch`, `delete`) run with the system's reach,
 //! bind every statement strictly to `user_id = reader.user_id`, serialize per-user timer
-//! transitions on the user's row (`FOR NO KEY UPDATE` on PostgreSQL, `BEGIN IMMEDIATE` on
-//! SQLite), and fail closed against any organization the session does not open
+//! transitions on the user's row (`FOR NO KEY UPDATE`), and fail closed against any organization the session does not open
 //! ([`SessionTaken`]).
+
+mod workspace;
 
 use fvoci_model::{
     BlockType, ContainerKind, ContainerVisibility, OrgKind, StartedTimeEntry, TimeEntry,
-    TimeEntryKind, TimeEntryKindTotals, TimeEntryList, TimeEntryPatch, TimeEntrySummary,
-    TimeTargetKind, WorkspaceRole, is_id, new_id,
+    TimeEntryKind, TimeEntryList, TimeEntryPatch, TimeEntrySummary, TimeTargetKind, WorkspaceRole,
+    is_id, new_id,
 };
 
 use crate::Store;
 use crate::blocks::Paging;
 use crate::container_team_access;
-use crate::db::{Dialect, FromRow, Id, OptId, OptTime, Param, Row, Scope, Sql, Time};
+use crate::db::{FromRow, Id, OptId, OptTime, Param, Row, Scope, Sql, Time};
 use crate::directory::{IN_USE, Making, SessionTaken};
 use crate::error::StoreError;
 use crate::snapshot::Snapshot;
 use crate::users;
 
-const TIME_ENTRY_COLUMNS: &str = "id, org_id, workspace_id, container_id, block_id, target_kind, \
+pub(super) const TIME_ENTRY_COLUMNS: &str = "id, org_id, workspace_id, container_id, block_id, target_kind, \
      target_title, kind, started_at, ended_at, note, created_at, updated_at";
 
 /// Single-row `SELECT` joining the user, organization, and SSO provider so session-wall
@@ -45,10 +46,6 @@ const VISIBLE_ENTRY_SELECT: &str = "\
     JOIN users AS u ON u.id = te.user_id \
     LEFT JOIN organizations AS o ON o.id = te.org_id \
     LEFT JOIN oidc_providers AS p ON p.org_id = te.org_id AND p.sso_required = ";
-
-/// Divisor used to split SQLite millisecond sums into high/low chunks so `SUM()` never
-/// overflows 64-bit signed integers while preserving exact millisecond totals.
-const SQLITE_SUM_CHUNK: i128 = 1_000_000_000;
 
 /// Who reads or mutates their own time entries, and with which session.
 ///
@@ -172,6 +169,10 @@ impl Store {
     /// # Errors
     ///
     /// Returns [`StoreError::Database`] or [`StoreError::Corrupt`] if the query fails.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "active timer spans user open orgs"
+    )]
     pub async fn active_time_entry(
         &self,
         reader: TimeReader<'_>,
@@ -198,6 +199,10 @@ impl Store {
     /// Returns [`StoreError::UserNotFound`] if the user does not exist or is being erased,
     /// [`StoreError::NotFound`] if the user is no longer in an active `org_id`,
     /// [`StoreError::InvalidId`] if any identifier is invalid, or [`StoreError::Database`].
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "timer start stops active across orgs"
+    )]
     pub async fn start_time_entry(
         &self,
         reader: TimeReader<'_>,
@@ -245,6 +250,7 @@ impl Store {
     /// # Errors
     ///
     /// Returns [`StoreError::Database`] or [`StoreError::Corrupt`] if a statement fails.
+    #[expect(clippy::disallowed_methods, reason = "timer stop spans user open orgs")]
     pub async fn stop_time_entry(
         &self,
         reader: TimeReader<'_>,
@@ -319,6 +325,7 @@ impl Store {
     /// # Errors
     ///
     /// Returns [`StoreError::Database`] or [`StoreError::Corrupt`] if a query fails.
+    #[expect(clippy::disallowed_methods, reason = "time log spans user open orgs")]
     pub async fn list_time_entries(
         &self,
         reader: TimeReader<'_>,
@@ -372,7 +379,10 @@ impl Store {
                     })
                     .collect::<Result<Vec<_>, StoreError>>()?;
 
-                let summary = read_summary(scope, reader.user_id, &open, filter).await?;
+                let summary = workspace::read_summary_with(scope, filter, |sql| {
+                    push_filter(reader.user_id, &open, filter, sql);
+                })
+                .await?;
                 Ok(TimeEntryList { entries, summary })
             })
             .await
@@ -384,6 +394,10 @@ impl Store {
     /// # Errors
     ///
     /// Returns [`StoreError::Database`] or [`StoreError::Corrupt`] if a statement fails.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "time entry edit spans user open orgs"
+    )]
     pub async fn patch_time_entry(
         &self,
         reader: TimeReader<'_>,
@@ -437,6 +451,10 @@ impl Store {
     /// # Errors
     ///
     /// Returns [`StoreError::Database`] or [`StoreError::Corrupt`] if a statement fails.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "time entry delete spans user orgs"
+    )]
     pub async fn delete_time_entry(
         &self,
         reader: TimeReader<'_>,
@@ -470,6 +488,10 @@ impl Store {
     /// # Errors
     ///
     /// Returns [`StoreError::Database`] if the query fails.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "resolves caller personal workspace"
+    )]
     pub async fn own_space_workspace_of(
         &self,
         user_id: &str,
@@ -499,6 +521,10 @@ impl Store {
     /// # Errors
     ///
     /// Returns [`StoreError::Database`] if the query fails.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "resolves time target across user orgs"
+    )]
     pub async fn workspace_of_time_target(
         &self,
         user_id: &str,
@@ -601,7 +627,7 @@ fn push_readable_container(sql: &mut Sql, scope: &Scope<'_>, user_id: &str) {
 
 /// Lock-free check (never locks `organizations` after `users`, preserving the global lock
 /// order) that `org_id` is still active and `user_id` still owns or belongs to it.
-async fn user_present_in_active_org(
+pub(super) async fn user_present_in_active_org(
     scope: &mut Scope<'_>,
     user_id: &str,
     org_id: &str,
@@ -626,7 +652,10 @@ async fn user_present_in_active_org(
     scope.exists(sql).await
 }
 
-async fn lock_user_if_in_use(scope: &mut Scope<'_>, user_id: &str) -> Result<bool, StoreError> {
+pub(super) async fn lock_user_if_in_use(
+    scope: &mut Scope<'_>,
+    user_id: &str,
+) -> Result<bool, StoreError> {
     match users::lock_user(scope, user_id).await {
         Ok(()) => Ok(true),
         Err(StoreError::UserNotFound(_)) => Ok(false),
@@ -682,7 +711,7 @@ async fn stop_active_row(
     Ok(())
 }
 
-fn apply_patch(entry: &mut TimeEntry, patch: &TimeEntryPatch) {
+pub(super) fn apply_patch(entry: &mut TimeEntry, patch: &TimeEntryPatch) {
     if let Some(kind) = patch.kind {
         entry.kind = kind;
     }
@@ -757,6 +786,10 @@ fn push_filter(user_id: &str, open: &[String], filter: &TimeEntryFilter<'_>, sql
         .push(" AND org_id IN (")
         .bind_list(open.iter().map(|org_id| Id(org_id)))
         .push(")");
+    push_filter_clauses(filter, sql);
+}
+
+pub(super) fn push_filter_clauses(filter: &TimeEntryFilter<'_>, sql: &mut Sql) {
     // The entries that meet the window: a finished one that started in it, one that ran
     // into it from before, and the running one, which runs until now, if the window began
     // by then. A running one meets no window to come by its start: a patch may have moved
@@ -783,93 +816,7 @@ fn push_filter(user_id: &str, open: &[String], filter: &TimeEntryFilter<'_>, sql
     }
 }
 
-async fn read_summary(
-    scope: &mut Scope<'_>,
-    user_id: &str,
-    open: &[String],
-    filter: &TimeEntryFilter<'_>,
-) -> Result<TimeEntrySummary, StoreError> {
-    let dialect = scope.dialect();
-    let mut sql = scope.sql("SELECT kind, CAST(COUNT(*) AS BIGINT), ");
-    match dialect {
-        Dialect::Postgres => {
-            sql.push("CAST(LEAST(COALESCE(SUM(CASE WHEN ended_at IS NOT NULL THEN ");
-            push_ms_in_window(&mut sql, dialect, filter);
-            sql.push(" ELSE 0 END), 0), 9223372036854775807) AS BIGINT)");
-        }
-        // SQLite's SUM fails on an overflow: the sum is read in two parts.
-        Dialect::Sqlite => {
-            sql.push("COALESCE(SUM(CASE WHEN ended_at IS NOT NULL THEN (");
-            push_ms_in_window(&mut sql, dialect, filter);
-            sql.push(") / 1000000000 ELSE 0 END), 0), ")
-                .push("COALESCE(SUM(CASE WHEN ended_at IS NOT NULL THEN (");
-            push_ms_in_window(&mut sql, dialect, filter);
-            sql.push(") % 1000000000 ELSE 0 END), 0)");
-        }
-    }
-    sql.push(" FROM time_entries WHERE user_id = ");
-    push_filter(user_id, open, filter, &mut sql);
-    sql.push(" GROUP BY kind");
-
-    let mut by_kind = TimeEntryKindTotals::default();
-    let mut count = 0_i64;
-    for row in scope.fetch_all(sql).await? {
-        let kind = parse_entry_kind(&row.text(0)?)?;
-        count = count.saturating_add(row.int(1)?);
-        let duration_ms = match dialect {
-            Dialect::Postgres => row.int(2)?,
-            Dialect::Sqlite => {
-                let high = i128::from(row.int(2)?);
-                let low = i128::from(row.int(3)?);
-                i64::try_from(high * SQLITE_SUM_CHUNK + low).unwrap_or(i64::MAX)
-            }
-        };
-        by_kind.add(kind, duration_ms);
-    }
-    Ok(TimeEntrySummary {
-        total_ms: by_kind.total(),
-        by_kind,
-        count,
-    })
-}
-
-/// Pushes the milliseconds of an ended entry that fall in the filter's window: its
-/// `[started_at, ended_at)` cut to `[from, to + 1)`, and none if they do not meet. A
-/// day's total is so the time spent in that day, of an entry that ran over midnight too.
-/// SQLite subtracts the milliseconds it keeps; PostgreSQL subtracts two `timestamptz`
-/// into an interval, whose seconds (`EXTRACT(EPOCH ...)`, exact) are counted in
-/// milliseconds.
-fn push_ms_in_window(sql: &mut Sql, dialect: Dialect, filter: &TimeEntryFilter<'_>) {
-    let (greatest, least) = match dialect {
-        Dialect::Postgres => ("GREATEST(", "LEAST("),
-        Dialect::Sqlite => ("MAX(", "MIN("),
-    };
-    sql.push(greatest).push("0, ");
-    if dialect == Dialect::Postgres {
-        sql.push("EXTRACT(EPOCH FROM (");
-    }
-    match filter.to {
-        Some(to) => sql
-            .push(least)
-            .push_bind("ended_at, ", Time(to.saturating_add(1)))
-            .push(")"),
-        None => sql.push("ended_at"),
-    };
-    sql.push(" - ");
-    match filter.from {
-        Some(from) => sql
-            .push(greatest)
-            .push_bind("started_at, ", Time(from))
-            .push(")"),
-        None => sql.push("started_at"),
-    };
-    if dialect == Dialect::Postgres {
-        sql.push(")) * 1000");
-    }
-    sql.push(")");
-}
-
-fn empty_list() -> TimeEntryList {
+pub(super) fn empty_list() -> TimeEntryList {
     TimeEntryList {
         entries: Vec::new(),
         summary: TimeEntrySummary::default(),
@@ -943,7 +890,7 @@ fn opt_id(row: &Row, index: usize) -> Result<Option<String>, StoreError> {
     Ok(Some(row.id(index)?).filter(|id| !id.is_empty()))
 }
 
-fn parse_entry_kind(text: &str) -> Result<TimeEntryKind, StoreError> {
+pub(super) fn parse_entry_kind(text: &str) -> Result<TimeEntryKind, StoreError> {
     text.parse().map_err(|error| StoreError::Corrupt {
         column: "kind",
         reason: format!("{error}"),

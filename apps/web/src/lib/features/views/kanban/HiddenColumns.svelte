@@ -127,6 +127,7 @@
               <CardFace
                 card={carried}
                 templates={face.templates}
+                dueDatePropertyId={face.dueDatePropertyId}
                 shownProperties={face.shownProperties}
                 hasBody={badges.hasBody}
                 tasksTotal={badges.tasksTotal}

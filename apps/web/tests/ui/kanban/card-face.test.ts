@@ -153,6 +153,21 @@ describe('the face of a card', () => {
     expect(three.container.querySelector('[data-slot="card-count"]')).toHaveTextContent('3');
   });
 
+  it('says how it repeats by the due date its board names, not its first date', () => {
+    const START: PropertyTemplate = { id: 'start', name: 'Start', type: 'date', options: [] };
+    const DUE: PropertyTemplate = { id: 'due', name: 'Due', type: 'date', options: [] };
+    const card = cardWith({ start: { from: '2027-01-15' }, due: { from: '2027-01-31' } });
+    card.fields.recurrence = { every: 1, unit: 'month', anchor: 'due' };
+    const repeats = (more: Record<string, unknown>) =>
+      show(card, [], { templates: [START, DUE], ...more })
+        .container.querySelector('[data-slot="card-repeats"]')
+        ?.getAttribute('title');
+    expect(repeats({ dueDatePropertyId: 'due' })).toMatch(/last day/i);
+    cleanup();
+    // Where the board names none, its first date property.
+    expect(repeats({})).not.toMatch(/last day/i);
+  });
+
   it('is larger in a gallery', () => {
     const { container } = show(cardWith({}), [], { size: 'large' });
     expect(container.querySelector('[data-slot="card-face"]')).toHaveAttribute(

@@ -17,23 +17,16 @@ use crate::email_verification::{
 };
 use crate::fake_smtp::FakeSmtp;
 
-/// A server that confirms addresses; one that takes several organizations where the
-/// database holds them.
+/// A server that confirms addresses and takes several organizations.
 async fn verifying(smtp: &FakeSmtp) -> TestServer {
-    let mut setup = Setup::native()
+    Setup::native()
         .smtp(smtp.settings())
-        .configure(|config| config.mail.email_verification = true);
-    if several() {
-        setup = setup.configure(|config| {
+        .configure(|config| config.mail.email_verification = true)
+        .configure(|config| {
             fvoci_server::config::ORG_CREATION_OPEN.clone_into(&mut config.org_creation);
-        });
-    }
-    setup.start().await
-}
-
-/// Whether the server of the tests takes several organizations: SQLite holds one.
-fn several() -> bool {
-    fvoci_store::testing::db_type_of_the_tests() == fvoci_store::DbType::Postgres
+        })
+        .start()
+        .await
 }
 
 /// An organization of the server, as its founder works in it.
@@ -441,7 +434,7 @@ async fn a_replaced_registration_gives_its_use_back_wherever_its_link_is() {
         "replaced by the account"
     );
     th.anonymous()
-        .login("rae", SIGNUP_PASSWORD)
+        .login("Rae@example.test", SIGNUP_PASSWORD)
         .await
         .check_no_content();
     // Her link is used: once, by her.
@@ -454,9 +447,7 @@ async fn a_replaced_registration_gives_its_use_back_wherever_its_link_is() {
     .await
     .check_status(StatusCode::NOT_FOUND);
 
-    if several() {
-        across_organizations(&th, &smtp, &org).await;
-    }
+    across_organizations(&th, &smtp, &org).await;
     th.teardown().await;
     smtp.stop().await;
 }
@@ -527,11 +518,8 @@ async fn across_organizations(th: &TestServer, smtp: &FakeSmtp, org: &Org) {
 /// the table of the sessions is out of the store's reach: a lookup of the session fails.
 async fn preview_without_sessions(th: &TestServer, token: &str, session: &str) -> ApiResponse {
     let rename = async |from: &str, to: &str| {
-        th.app
-            .store()
-            .execute_unchecked(&format!("ALTER TABLE {from} RENAME TO {to}"))
-            .await
-            .expect("the table of the sessions is renamed");
+        th.execute_as_owner(&format!("ALTER TABLE {from} RENAME TO {to}"))
+            .await;
     };
     let cookie = format!("{SESSION_COOKIE}={session}; {SIGNUP_COOKIE}=a-marker");
     let request = th

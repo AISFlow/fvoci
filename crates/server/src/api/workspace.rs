@@ -12,7 +12,7 @@ use axum::extract::{FromRequestParts, Path, RawPathParams, State};
 use axum::http::request::Parts;
 use fvoci_model::{
     AuditRecord, Container, ContainerKinds, OrgKind, OrgRole, User, UserWorkspace, Workspace,
-    WorkspaceRole,
+    WorkspaceEntry, WorkspaceRole,
 };
 use serde::Deserialize;
 use utoipa_axum::router::OpenApiRouter;
@@ -25,7 +25,7 @@ use super::contract::params::{
 use super::contract::tag;
 use super::delegated::{Admits, NotAWall, Wall, sessions_only};
 use super::query::{PagingQuery, QueryParams};
-use super::session::caller_of;
+use super::session::{caller_of, reading};
 use super::{ApiResult, MAX_USER_IDS, RequiredSession, decode_json, json_response};
 use super::{Delegated, Read};
 
@@ -45,6 +45,7 @@ pub(super) fn routes() -> OpenApiRouter<App> {
     OpenApiRouter::new()
         .routes(routes!(handle_get_my_workspaces))
         .routes(routes!(handle_get_workspace_boards))
+        .routes(routes!(handle_get_workspace_entry))
         .routes(routes!(handle_get_workspace))
         .routes(routes!(
             handle_get_workspace_users,
@@ -125,7 +126,7 @@ impl InWorkspace {
             .find(|(name, _)| *name == WORKSPACE_ID)
             .map(|(_, value)| value.to_owned())
             .ok_or_else(|| AppError::internal("the route names no workspace"))?;
-        Self::enter_as(app, caller, workspace_id).await
+        Self::enter_as(&reading(app, &parts.extensions), caller, workspace_id).await
     }
 }
 
@@ -156,7 +157,11 @@ impl InWorkspace {
             // says otherwise (`InWiki`, `InContainer`).
             app: entered
                 .app
-                .in_workspace_with_actor(&workspace_id, &caller.user_id, actor)
+                .in_workspace_with_actor(
+                    &workspace_id,
+                    &caller.user_id,
+                    (actor, entered.read_after),
+                )
                 .reaching(ContainerKinds::BOARDS),
             caller,
             workspace_id,
@@ -327,6 +332,13 @@ delegable_wall!(
 );
 
 session_wall!(
+    /// A workspace as an operation on a trip container and its 4-tab data enters it:
+    /// [`InWorkspace`] that reaches trips (`ContainerKind::Trip`) and nothing else
+    /// (zero diary/board/wiki/course access, session-only).
+    InTrip => TRIPS
+);
+
+session_wall!(
     /// A workspace as an operation enters it that is about the people of a shared
     /// container (members, joining, leaving, groups, invitations): [`InWorkspace`] that
     /// reaches boards, wikis and courses. A diary, which is its owner's alone, is not
@@ -350,6 +362,7 @@ session_wall!(
 // works on the people of a container or copies it whole, however their declarations
 // are changed.
 const _: () = <InDiary as NotAWall<_>>::CHECKED;
+const _: () = <InTrip as NotAWall<_>>::CHECKED;
 const _: () = <InShared as NotAWall<_>>::CHECKED;
 const _: () = <InCopied as NotAWall<_>>::CHECKED;
 
@@ -423,6 +436,38 @@ async fn handle_get_workspace_boards(Delegated(ws, ..): Delegated<Read, InWorksp
     Ok(json_response(&boards))
 }
 
+/// A workspace as its member enters it
+///
+/// What a client reads of a workspace on entering it, in one answer read in one snapshot
+/// of the database: the people the user sees there (`users`), as `getWorkspaceUsers`
+/// lists them without a search; their sidebar (`categories`), as `getCategories` has it,
+/// the default category made first if they have none; and the containers they list
+/// (`containers`): the boards, the wikis, the diaries, the courses and the trips, in
+/// that order of kinds, those of a kind as `getWorkspaceBoards`, `getWikis`,
+/// `getDiaries`, `getCourses` and `listTrips` list them (oldest first, the trips the
+/// newest first). Diaries in the user's own space alone. A session's alone, as the
+/// diaries and the trips are: a personal API token is refused (403, reason
+/// `token_forbidden_endpoint`). 404 unless the user is a member of the workspace.
+#[utoipa::path(
+    get,
+    path = "/w/{workspaceId}/entry",
+    operation_id = "getWorkspaceEntry",
+    tag = tag::WORKSPACES,
+    params(MemberWorkspaceId),
+    responses((
+        status = 200,
+        description = "The people, the sidebar and the containers.",
+        body = WorkspaceEntry,
+    )),
+)]
+async fn handle_get_workspace_entry(InContainer(ws): InContainer) -> ApiResult {
+    let entry = ws
+        .app
+        .workspace_entry(&ws.caller.user_id, &ws.workspace_id, ws.role, ws.kind)
+        .await?;
+    Ok(json_response(&entry))
+}
+
 /// A workspace
 ///
 /// Its name, and whether the admins of its boards may invite guests to them.
@@ -444,7 +489,7 @@ async fn handle_get_workspace(Delegated(ws, ..): Delegated<Read, InWorkspace>) -
 ///
 /// Up to ten of the users the user sees in the workspace: whoever works there sees its
 /// members and who is on a board of it with them, a guest only who is on a board of it
-/// with them; and the user. With `search` those whose login name, display name or a
+/// with them; and the user. With `search` those whose handle, display name or a
 /// part of whose name (either way round, and the name they wrote) has that text in it,
 /// whatever the case of the letters, without it the ten oldest accounts. Oldest account
 /// first.

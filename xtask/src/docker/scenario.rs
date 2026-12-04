@@ -153,11 +153,16 @@ pub(super) fn text(value: &Value, key: &str) -> Result<String> {
         .with_context(|| format!("no {key} in {value}"))
 }
 
-/// A body of one paragraph, as the editor writes it.
-fn paragraph(words: &str) -> Value {
-    json!({"type": "doc", "content": [
-        {"type": "paragraph", "content": [{"type": "text", "text": words}]},
-    ]})
+/// A card body with one paragraph and an optional attached file block.
+fn card_body(words: &str, file_id: Option<&str>) -> Value {
+    let mut content = vec![json!({
+        "type": "paragraph",
+        "content": [{"type": "text", "text": words}],
+    })];
+    if let Some(file_id) = file_id {
+        content.push(json!({"type": "file", "attrs": {"fileId": file_id}}));
+    }
+    json!({"type": "doc", "content": content})
 }
 
 /// Percent-encodes everything but ASCII letters and digits, for a query.
@@ -240,6 +245,30 @@ pub(super) fn run(trial: &Trial, directory: &Path) -> Result<()> {
 ///
 /// Fails if the card is not made or its body not written.
 pub(super) fn write_card(client: &Client<'_>, w: &str, board: &str) -> Result<String> {
+    write_card_body(client, w, board, None)
+}
+
+/// Makes a card on the board at `w` with [`BODY`] plus an attached file block naming
+/// `file_id`, and returns its identifier.
+///
+/// # Errors
+///
+/// Fails if the card is not made or its body not written.
+pub(super) fn write_card_with_file(
+    client: &Client<'_>,
+    w: &str,
+    board: &str,
+    file_id: &str,
+) -> Result<String> {
+    write_card_body(client, w, board, Some(file_id))
+}
+
+fn write_card_body(
+    client: &Client<'_>,
+    w: &str,
+    board: &str,
+    file_id: Option<&str>,
+) -> Result<String> {
     let card = client.expect(
         "POST",
         &format!("{w}/boards/{board}/cards"),
@@ -253,7 +282,7 @@ pub(super) fn write_card(client: &Client<'_>, w: &str, board: &str) -> Result<St
     client.expect(
         "PATCH",
         &format!("{w}/cards/{card_id}"),
-        Some(&json!({"body": paragraph(BODY), "readAt": read_at})),
+        Some(&json!({"body": card_body(BODY, file_id), "readAt": read_at})),
     )?;
     Ok(card_id)
 }
@@ -264,7 +293,21 @@ pub(super) fn write_card(client: &Client<'_>, w: &str, board: &str) -> Result<St
 ///
 /// Fails if the search fails or does not find the card within [`FIND_WITHIN`].
 pub(super) fn find_card(client: &Client<'_>, w: &str, card_id: &str) -> Result<()> {
-    let path = format!("{w}/search?q={}", encoded(QUESTION));
+    find_card_for(client, w, card_id, QUESTION)
+}
+
+/// Searches the workspace at `w` for `query` until the card `card_id` is found.
+///
+/// # Errors
+///
+/// Fails if the search fails or does not find the card within [`FIND_WITHIN`].
+pub(super) fn find_card_for(
+    client: &Client<'_>,
+    w: &str,
+    card_id: &str,
+    query: &str,
+) -> Result<()> {
+    let path = format!("{w}/search?q={}", encoded(query));
     let started = Instant::now();
     loop {
         let answer = client.send("GET", &path, None)?;
@@ -276,7 +319,7 @@ pub(super) fn find_card(client: &Client<'_>, w: &str, card_id: &str) -> Result<(
             });
             if found {
                 say(&format!(
-                    "    \"{QUESTION}\" found the card in {:.1}s",
+                    "    \"{query}\" found the card in {:.1}s",
                     started.elapsed().as_secs_f64()
                 ));
                 return Ok(());
@@ -286,7 +329,7 @@ pub(super) fn find_card(client: &Client<'_>, w: &str, card_id: &str) -> Result<(
         }
         if interrupted() || started.elapsed() > FIND_WITHIN {
             bail!(
-                "\"{QUESTION}\" did not find the card within {FIND_WITHIN:?}: {}",
+                "\"{query}\" did not find the card within {FIND_WITHIN:?}: {}",
                 answer.body
             );
         }

@@ -12,14 +12,16 @@
 //!   one attempt at a time: this is what stops one password tried on many accounts,
 //!   and one address from filling the queue of password hashes.
 //!
-//! An account is whatever name the attempt gives: the user name, the email address, or
-//! both, each counted for itself. Whether such an account exists makes no difference to
-//! what is counted or answered, and nothing here is asked after the account was looked
-//! up: a limit that knew the account from the name would tell, by who has to wait,
-//! which names are accounts. (The one exception ends a lock: after a reset link proved
-//! the account, `LoginLimiter::forget_account`; its token tells as much already.) The
-//! price is that an account that is tried by its name and by its email address has the
-//! failures of each for itself.
+//! An account is whatever the attempt gives for it ([`LimitSubject`]): the email address
+//! a login is by, in any letter case, and the same address where a session gives the
+//! account's password again; or, for an account that has no address of its own, its
+//! identifier, which only its own sessions give. The two are counted apart, so that no
+//! login names an account by its identifier, whatever it sends. Whether such an
+//! account exists makes no difference to what is counted or answered, and nothing here
+//! is asked after the account was looked up: a limit that knew the account from the
+//! name would tell, by who has to wait, which names are accounts. (The one exception
+//! ends a lock: after a reset link proved the account, `LoginLimiter::forget_account`;
+//! its token tells as much already.)
 //!
 //! The records are forgotten when the process ends, and the oldest go when there are
 //! too many.
@@ -84,8 +86,20 @@ impl Limits {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RetryAfter(pub Duration);
 
-/// An account, by the name an attempt gave for it, in any letter case. Kept as a digest:
-/// the name is of the attempt's choosing and may be long.
+/// What an attempt at a password names the account by, as its failures are counted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LimitSubject<'a> {
+    /// The email address a login is by, in any letter case and with the white space
+    /// around it or not: what a login and a session of an account with an address give.
+    Email(&'a str),
+    /// The identifier of an account that has no address of its own: given only by its
+    /// own sessions, never by a login, and kept as it is. Not the handle, which its
+    /// account changes at will and anybody can send to the login as an address.
+    UserId(&'a str),
+}
+
+/// An account, by what an attempt gave for it ([`LimitSubject`]). Kept as a digest: an
+/// address is of the attempt's choosing and may be long.
 type AccountKey = [u8; 32];
 
 /// An address as it is counted: an IPv4 address, or the /64 an IPv6 address is in,
@@ -110,8 +124,21 @@ impl From<IpAddr> for AddressKey {
     }
 }
 
-fn account_key(name: &str) -> AccountKey {
-    Sha256::digest(name.trim().to_lowercase().as_bytes()).into()
+/// The digest an account is counted under. Each kind of [`LimitSubject`] has a prefix of
+/// its own, so that no address a login sends is counted where an identifier is.
+fn account_key(subject: LimitSubject<'_>) -> AccountKey {
+    let mut digest = Sha256::new();
+    match subject {
+        LimitSubject::Email(email) => {
+            digest.update(b"email:");
+            digest.update(email.trim().to_lowercase().as_bytes());
+        }
+        LimitSubject::UserId(id) => {
+            digest.update(b"user:");
+            digest.update(id.as_bytes());
+        }
+    }
+    digest.finalize().into()
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -197,23 +224,24 @@ impl LoginLimiter {
     }
 
     /// Asks whether an attempt to sign in from `address` may go ahead at `now`, and
-    /// counts it against the address if it may. `names` are the names the attempt gives
-    /// for the account, as it gives them: its user name, its email address, or both.
+    /// counts it against the address if it may. `subjects` are what the attempt gives
+    /// for the account, as it gives them: the email address a login is by, or what a
+    /// session gives the account's password again under.
     /// This is asked before the account is looked up, so that the answer cannot depend
     /// on whether there is one.
     ///
     /// # Errors
     ///
     /// Returns how long to wait if the address has made too many attempts or has one in
-    /// progress, if the address is made to wait at one of the names, or if one of the
-    /// names is locked. Of several waits it is the longest.
+    /// progress, if the address is made to wait at one of the subjects, or if one of
+    /// them is locked. Of several waits it is the longest.
     pub fn admit_login(
         &self,
-        names: &[&str],
+        subjects: &[LimitSubject<'_>],
         address: Option<IpAddr>,
         now: Instant,
     ) -> Result<Attempt, RetryAfter> {
-        let mut accounts: Vec<AccountKey> = names.iter().map(|name| account_key(name)).collect();
+        let mut accounts: Vec<AccountKey> = subjects.iter().copied().map(account_key).collect();
         accounts.sort_unstable();
         accounts.dedup();
         let address = address.map(AddressKey::from);
@@ -298,14 +326,14 @@ impl LoginLimiter {
             .map(|attempt| AddressTurn { _attempt: attempt })
     }
 
-    /// Ends the lock of each of `names`, and the wait of `address` at them. For the
+    /// Ends the lock of each of `subjects`, and the wait of `address` at them. For the
     /// owner who proved the account another way (a reset link) and chose the only
-    /// password that opens it now. What other addresses wait for at those names stays,
-    /// as it does when the owner signs in: no reason to let a guesser go on.
-    pub fn forget_account(&self, names: &[&str], address: Option<IpAddr>) {
+    /// password that opens it now. What other addresses wait for at those subjects
+    /// stays, as it does when the owner signs in: no reason to let a guesser go on.
+    pub fn forget_account(&self, subjects: &[LimitSubject<'_>], address: Option<IpAddr>) {
         let address = address.map(AddressKey::from);
         let mut records = self.records();
-        for account in names.iter().map(|name| account_key(name)) {
+        for account in subjects.iter().copied().map(account_key) {
             records.accounts.remove(&account);
             if let Some(address) = address {
                 records.pairs.remove(&(account, address));
@@ -370,16 +398,20 @@ impl LoginLimiter {
 }
 
 impl Attempt {
-    /// Makes an attempt that named no account one at the password of `name`, where a
+    /// Makes an attempt that named no account one at the password of `subject`, where a
     /// request admitted by its address alone turns out to try one: the same turn of
     /// the address, counted once.
     ///
     /// # Errors
     ///
-    /// Returns how long to wait if the name is locked at `now` or the address is made
+    /// Returns how long to wait if the subject is locked at `now` or the address is made
     /// to wait at it, as [`LoginLimiter::admit_login`] does; the turn is given up.
-    pub fn at_account(mut self, name: &str, now: Instant) -> Result<Self, RetryAfter> {
-        let accounts = vec![account_key(name)];
+    pub fn at_account(
+        mut self,
+        subject: LimitSubject<'_>,
+        now: Instant,
+    ) -> Result<Self, RetryAfter> {
+        let accounts = vec![account_key(subject)];
         let limiter = self.limiter.clone();
         limiter.wait_at(&limiter.records(), &accounts, self.address, now)?;
         self.accounts = accounts;
@@ -387,7 +419,7 @@ impl Attempt {
     }
 
     /// The attempt failed: the password was wrong, or there is no such account. It
-    /// counts at every name the attempt gave.
+    /// counts at every subject the attempt gave.
     pub fn failed(self, now: Instant) {
         let limits = self.limiter.limits;
         let mut records = self.limiter.records();
@@ -399,13 +431,13 @@ impl Attempt {
         }
     }
 
-    /// The attempt succeeded with `name` as the name of the account: the failures in a
-    /// row at that name end here, and so do those of this address at it. What other
-    /// addresses have to wait for at that name stays: the owner signing in is no reason
-    /// to let a guesser go on. So does what was counted at another name the attempt
-    /// gave: a right password for one account says nothing about that one.
-    pub fn succeeded(self, name: &str) {
-        let account = account_key(name);
+    /// The attempt succeeded at `subject`: the failures in a row there end here, and so
+    /// do those of this address at it. What other addresses have to wait for there
+    /// stays: the owner signing in is no reason to let a guesser go on. So does what was
+    /// counted at another subject the attempt gave: a right password for one account
+    /// says nothing about that one.
+    pub fn succeeded(self, subject: LimitSubject<'_>) {
+        let account = account_key(subject);
         let mut records = self.limiter.records();
         records.accounts.remove(&account);
         if let Some(address) = self.address {

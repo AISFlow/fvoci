@@ -81,7 +81,7 @@
   <label class="flex min-w-0 flex-1 items-center gap-2 text-xs text-muted-foreground">
     <span class="shrink-0">{m.card_version_compare_with()}</span>
     <select
-      class="h-8 min-w-0 flex-1 rounded-md border border-input-border bg-background px-2 text-base text-foreground sm:flex-initial md:text-sm roomy:h-touch"
+      class="h-8 max-w-full min-w-0 flex-1 rounded-lg border border-input-border bg-transparent pr-8 pl-2 text-base text-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none sm:flex-initial dark:bg-input/30 fine:md:text-sm roomy:min-h-touch"
       value={choice}
       data-testid="body-version-compare"
       onchange={(event) => {

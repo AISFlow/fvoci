@@ -233,6 +233,7 @@ async function fillDiagram(
   if (source.trim() === '') {
     // Nothing to draw: an empty figure, and no complaint.
     figure.setAttribute('data-state', 'empty');
+    figure.removeAttribute('data-diagram-dark');
     figure.replaceChildren();
     return false;
   }
@@ -246,35 +247,83 @@ async function fillDiagram(
   if (!figure.isConnected || !isCurrent()) return false;
   if (result.ok) {
     figure.setAttribute('data-state', 'drawn');
+    figure.toggleAttribute('data-diagram-dark', result.dark === true);
     figure.setAttribute('role', 'img');
     figure.setAttribute('aria-label', diagramKind(source));
     figure.replaceChildren(result.picture);
     return true;
   }
   figure.setAttribute('data-state', 'error');
+  figure.removeAttribute('data-diagram-dark');
   figure.removeAttribute('role');
   figure.removeAttribute('aria-label');
   figure.replaceChildren(...diagramProblem(page, result));
   return false;
 }
 
+/** Snapshot of the visual theme and media (`screen` vs `print`) that diagrams are drawn for. */
+export function pageLook(page: Document): string {
+  const view = page.defaultView;
+  const printing =
+    typeof view?.matchMedia === 'function' ? view.matchMedia('print').matches : false;
+  return `${page.documentElement.getAttribute('class') ?? ''}|${printing ? 'print' : 'screen'}`;
+}
+
 /**
  * Calls back when the page changes between light and dark (the class of the
- * root element changes), which is when diagrams have to be drawn again:
- * their colours are worked out from the page's when they are drawn.
+ * root element changes) or enters/leaves print media, which is when diagrams
+ * have to be drawn again: their colours are worked out from the page's when
+ * they are drawn.
  */
 export function onLookChange(page: Document, callback: () => void): () => void {
-  if (typeof MutationObserver === 'undefined') return () => undefined;
-  let last = page.documentElement.getAttribute('class');
-  const observer = new MutationObserver(() => {
-    const now = page.documentElement.getAttribute('class');
+  const view = page.defaultView;
+  const media = typeof view?.matchMedia === 'function' ? view.matchMedia('print') : null;
+  let printing = media?.matches ?? false;
+  const snapshot = (): string =>
+    `${page.documentElement.getAttribute('class') ?? ''}|${printing || Boolean(media?.matches) ? 'print' : 'screen'}`;
+  let last = snapshot();
+  const check = (): void => {
+    const now = snapshot();
     if (now === last) return;
     last = now;
     callback();
-  });
-  observer.observe(page.documentElement, { attributes: true, attributeFilter: ['class'] });
+  };
+  const undo: (() => void)[] = [];
+  if (typeof MutationObserver !== 'undefined') {
+    const observer = new MutationObserver(check);
+    observer.observe(page.documentElement, { attributes: true, attributeFilter: ['class'] });
+    undo.push(() => {
+      observer.disconnect();
+    });
+  }
+  if (media && typeof media.addEventListener === 'function') {
+    const onMedia = (): void => {
+      printing = media.matches;
+      check();
+    };
+    media.addEventListener('change', onMedia);
+    undo.push(() => {
+      media.removeEventListener('change', onMedia);
+    });
+  }
+  if (view && typeof view.addEventListener === 'function') {
+    const onBeforePrint = (): void => {
+      printing = true;
+      check();
+    };
+    const onAfterPrint = (): void => {
+      printing = false;
+      check();
+    };
+    view.addEventListener('beforeprint', onBeforePrint);
+    view.addEventListener('afterprint', onAfterPrint);
+    undo.push(() => {
+      view.removeEventListener('beforeprint', onBeforePrint);
+      view.removeEventListener('afterprint', onAfterPrint);
+    });
+  }
   return () => {
-    observer.disconnect();
+    for (const step of undo) step();
   };
 }
 
@@ -308,11 +357,16 @@ export function drawEmbeds(root: HTMLElement): () => void {
       block.after(figure);
       return [{ block, figure, source: code.textContent }];
     });
+    let generation = 0;
     const drawAll = (): void => {
+      generation += 1;
+      const current = generation;
       for (const { block, figure, source } of drawn) {
-        void fillDiagram(figure, source, () => !cancelled).then((shown) => {
-          if (!cancelled) block.hidden = shown;
-        });
+        void fillDiagram(figure, source, () => !cancelled && current === generation).then(
+          (shown) => {
+            if (!cancelled && current === generation) block.hidden = shown;
+          },
+        );
       }
     };
     drawAll();

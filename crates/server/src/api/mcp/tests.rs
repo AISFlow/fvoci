@@ -58,11 +58,14 @@ fn a_token_that_reads_is_told_of_every_tool_but_those_that_write() {
             "save_card",
             "save_cards",
             "save_page_or_unit",
-            "post_comment"
+            "post_comment",
+            "save_time_entry",
+            "delete_time_entry",
+            "record_unit_review",
         ]
     );
-    assert_eq!(all.len(), 15);
-    assert_eq!(read.len(), 11);
+    assert_eq!(all.len(), 21);
+    assert_eq!(read.len(), 14);
     for tool in TOOLS {
         assert_eq!(
             read.iter().any(|name| name == tool.name()),

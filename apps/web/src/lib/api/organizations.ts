@@ -18,9 +18,11 @@ import type {
 import type { OrgApiTokens } from '../state/api-tokens.ts';
 
 import type { OrgAi } from '../state/assistant.ts';
+import type { OrgGeo } from '../state/trip-types.ts';
 
 import { ServerOrgAi } from './ai.ts';
 import { ServerOrgApiTokens } from './api-tokens.ts';
+import { ServerOrgGeo } from './org-geo.ts';
 import { personNameOf, workspaceOf, type Schemas } from './convert.ts';
 import type { Http } from './http.ts';
 import { safeOidcAuthorizationUrl, type OidcProvider, type OidcSettings } from '../state/oidc.ts';
@@ -33,11 +35,13 @@ export class ServerOrganizations implements Organizations {
   readonly #http: Http;
   readonly apiTokens: OrgApiTokens;
   readonly ai: OrgAi;
+  readonly geo: OrgGeo;
 
   constructor(http: Http) {
     this.#http = http;
     this.apiTokens = new ServerOrgApiTokens(http);
     this.ai = new ServerOrgAi(http);
+    this.geo = new ServerOrgGeo(http);
   }
 
   async administered(workspaces: readonly WorkspaceInfo[]): Promise<string | undefined> {

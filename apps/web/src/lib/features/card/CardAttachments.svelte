@@ -3,7 +3,9 @@
   in the viewer (lib/components/file-viewer, over the card, as a file
   block's does: `viewing.svelte.ts`), which lists its versions
   (file-versions.ts), and a button beside it
-  downloads it; and, where the reader may edit, attaching more (the
+  downloads it; a text file (`.md`, `.txt`), which the viewer does not show,
+  has one that opens it in the document studio, where the reader may edit;
+  and, where the reader may edit, attaching more (the
   button, or files dropped on this part of the card; several at once),
   following an upload while it runs, giving it up, and deleting a file.
 
@@ -18,6 +20,7 @@
   import DownloadIcon from '@lucide/svelte/icons/download';
   import FileTextIcon from '@lucide/svelte/icons/file-text';
   import PaperclipIcon from '@lucide/svelte/icons/paperclip';
+  import PencilIcon from '@lucide/svelte/icons/pencil';
   import Trash2Icon from '@lucide/svelte/icons/trash-2';
   import UploadIcon from '@lucide/svelte/icons/upload';
   import XIcon from '@lucide/svelte/icons/x';
@@ -107,8 +110,11 @@
   function onView(event: MouseEvent, attachment: Attachment): void {
     if (!plainPress(event)) return;
     event.preventDefault();
-    const { id, fileId, name, size } = attachment;
-    const file = { name, size, read: (signal?: AbortSignal) => card.fileBytes(fileId, signal) };
+    const { id, fileId, size } = attachment;
+    const name = attachment.name.normalize('NFC');
+    // Where the file is kept, for the viewer to open it in the document studio.
+    const read = (signal?: AbortSignal) => card.fileBytes(fileId, signal);
+    const file = { name, size, read, place: { containerId: board.boardId, fileId } };
     // Closed, the viewer gives the focus back to the name it was opened from.
     const back = () =>
       document.querySelector<HTMLElement>(`[data-attachment="${CSS.escape(id)}"] a`);
@@ -118,6 +124,9 @@
     });
   }
 
+  /** A text file, which the viewer does not show: the document studio edits it (file-viewer/studio.ts). */
+  const isText = (name: string): boolean => /\.(?:md|markdown|txt)$/i.test(name);
+
   /** Saves a file under its own name (save.ts). */
   function download(fileId: string, name: string): void {
     // A file being read is not read again by another press.
@@ -126,7 +135,7 @@
     void card
       .fileBytes(fileId)
       .then((bytes) => {
-        if (bytes) saveBlob(bytes, name);
+        if (bytes) saveBlob(bytes, name.normalize('NFC'));
       })
       .finally(() => {
         downloading = downloading.filter((id) => id !== fileId);
@@ -253,6 +262,7 @@
       <ul class="flex flex-col gap-2">
         {#each card.attachments as attachment (attachment.id)}
           {@const url = card.fileUrl(attachment.fileId)}
+          {@const displayName = attachment.name.normalize('NFC')}
           <li
             class="flex items-center gap-3 rounded-lg border py-1 pr-1 pl-3"
             data-attachment={attachment.id}
@@ -262,29 +272,40 @@
               {#if url}
                 <a
                   href={url}
-                  download={attachment.name}
+                  download={displayName}
                   onclick={(event) => {
                     onView(event, attachment);
                   }}
-                  title={m.card_attachment_view({ name: attachment.name })}
+                  title={m.card_attachment_view({ name: displayName })}
                   class="block truncate underline-offset-2 hover:underline roomy:py-1"
                 >
-                  {attachment.name}
+                  {displayName}
                 </a>
               {:else}
-                <p class="truncate">{attachment.name}</p>
+                <p class="truncate">{displayName}</p>
               {/if}
               <!-- 0: an attachment another client made may say no size. -->
               {#if attachment.size > 0}
                 <p class="text-xs text-muted-foreground">{humanFileSize(attachment.size)}</p>
               {/if}
             </div>
+            {#if editable && viewing.studio && isText(displayName)}
+              <IconButton
+                label={m.documentStudio_edit_attachment({ name: displayName })}
+                data-testid="attachment-studio"
+                onclick={() => {
+                  viewing.studio?.({ containerId: board.boardId, fileId: attachment.fileId });
+                }}
+              >
+                <PencilIcon aria-hidden="true" />
+              </IconButton>
+            {/if}
             {#if url}
               <IconButton
-                label={m.card_attachment_download({ name: attachment.name })}
+                label={m.card_attachment_download({ name: displayName })}
                 aria-busy={downloading.includes(attachment.fileId)}
                 onclick={() => {
-                  download(attachment.fileId, attachment.name);
+                  download(attachment.fileId, displayName);
                 }}
               >
                 <DownloadIcon aria-hidden="true" />
@@ -292,7 +313,7 @@
             {/if}
             {#if editable}
               <IconButton
-                label={m.card_attachment_delete({ name: attachment.name })}
+                label={m.card_attachment_delete({ name: displayName })}
                 onclick={() => void card.deleteAttachment(attachment.id)}
               >
                 <Trash2Icon aria-hidden="true" />

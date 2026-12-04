@@ -9,7 +9,7 @@ use fvoci_model::{
 use fvoci_store::StoreError;
 use serde_json::json;
 
-use crate::common::{self};
+use crate::common;
 
 #[tokio::test]
 async fn board_ops_views_card_moves_done_when_and_gantt_cycle_rejection() {
@@ -187,6 +187,7 @@ async fn verify_card_moves_and_batch_ops(
                 group_property_id: Some(status_id.clone()),
                 group_value: Some(json!(done_id)),
                 after_card_id: Some(String::new()),
+                ..CardMovesRequest::default()
             },
             alice,
         )

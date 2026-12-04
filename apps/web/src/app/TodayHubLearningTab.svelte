@@ -1,7 +1,8 @@
 <!--
   Embedded "Today's learning" tab panel inside `TodayHubPage.svelte`: connects
   `LearningTodayView` to `LearningTodayStore` for the active workspace without
-  registering a competing `nameWindow`.
+  registering a competing `nameWindow`. A unit completed here is told to the hub
+  (`onChanged`), whose tab badges count it.
 -->
 <script lang="ts">
   import { untrack } from 'svelte';
@@ -15,9 +16,11 @@
     workspace: Workspace;
     workspaceId: string;
     router: Router;
+    /** Something due was completed here. */
+    onChanged?: (() => void) | undefined;
   }
 
-  let { workspace, workspaceId, router }: Props = $props();
+  let { workspace, workspaceId, router, onChanged }: Props = $props();
 
   const store = $derived(new LearningTodayStore(workspace));
   const serverTimeZone = $derived(
@@ -56,5 +59,6 @@
   {unitHref}
   onOpenUnit={openUnit}
   onRefresh={() => void store.load(workspaceId)}
+  {onChanged}
   embedded
 />

@@ -20,7 +20,7 @@ use sha2::{Digest as _, Sha256};
 
 use super::units::{DOC, LIBS, Part, Unit};
 
-/// The integration test unit whose ~1,600 tests dominate PostgreSQL and SQLite runs.
+/// The integration test unit whose ~1,600 tests dominate the runs.
 const API_UNIT: &str = "api";
 
 /// The integration test unit of `fvoci-store`, the next heaviest target on PostgreSQL.
@@ -35,8 +35,8 @@ const API_SUBUNITS_DIVISOR: f64 = 2.0;
 /// Default weight (seconds) of each [`API_UNIT`] subunit when unrecorded.
 ///
 /// Calibrated from PR #104 CI run `45602006012` (2026-11-25, 4-vCPU `ubuntu-24.04` runners,
-/// where 800/800/500/1 piled all 49 SQLite / 21 PostgreSQL non-`api` targets onto `3/3` at
-/// `18m27s` / `9m55s` vs `1/3` `8m30s` / `13m04s` and `2/3` `6m28s` / `17m30s`): setting
+/// where 800/800/500/1 piled all the non-`api` targets of the workspace onto `3/3` at
+/// `18m27s` vs `1/3` `8m30s` and `2/3` `6m28s`): setting
 /// `api/*` to `600`, `store` to `450`, `libs` & `collab` to `120`, `regression` & `doc` to
 /// `60`, and other units to `10` keeps `api/1`, `api/2`, and `store`+`libs` on separate
 /// shards (`1/3`, `2/3`, `3/3`) while sharing the remaining targets evenly across all three.
@@ -383,7 +383,7 @@ fn libtest_matches(arguments: &[String], test_name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test::Database;
+    use crate::test::Suite;
     use crate::test::units::{self, Services};
 
     fn part(text: &str) -> Part {
@@ -560,13 +560,14 @@ mod tests {
     }
 
     #[test]
-    fn sqlite_and_postgres_three_way_parts_separate_api_halves_and_store_covering_every_test() {
+    fn three_way_parts_separate_api_halves_and_store_covering_every_test() {
         let root = crate::workspace_root();
         let metadata =
             units::workspace_metadata(&root, &crate::steps::cargo()).expect("workspace metadata");
         let api_tests = collect_suite_tests(&root.join("crates/server/tests/api/main.rs"));
 
-        for database in [Database::Sqlite, Database::Postgres] {
+        {
+            let database = Suite::Postgres;
             let raw = database.units(&metadata).expect("database units");
             let expected_non_api: BTreeSet<String> = raw
                 .iter()
@@ -649,7 +650,7 @@ mod tests {
 
         // Single-part (`1/1`) and S3 (`--ignored` api subset) stay unsplit, and S3's
         // filtered `api` subset gets the small default weight rather than whole `api`'s.
-        let s3 = Database::S3.units("{}").expect("s3 units");
+        let s3 = Suite::S3.units("{}").expect("s3 units");
         assert_eq!(expand_units(s3.clone(), part("1/2")), s3, "s3 stays whole");
         let s3_weights = weigh_units(&s3, &HashMap::new());
         assert_eq!(
@@ -664,7 +665,7 @@ mod tests {
             filter: Vec::new(),
             slice: None,
             expected_tests: None,
-            services: Services::Sqlite,
+            services: Services::Postgres,
         }];
         assert_eq!(
             expand_units(single.clone(), part("1/1")),

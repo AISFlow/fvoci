@@ -10,7 +10,7 @@ use fvoci_model::{
 };
 use fvoci_store::Store;
 
-use crate::common::{self};
+use crate::common;
 
 fn day(text: &str) -> DiaryDate {
     text.parse().expect("valid date")

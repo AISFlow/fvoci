@@ -150,7 +150,7 @@ pub(crate) mod socket {
     /// Whether `user1` can sign in with the password.
     async fn can_log_in(th: &TestServer, password: &str) -> bool {
         let mut client = th.anonymous();
-        let response = client.login(USER1_USERNAME, password).await;
+        let response = client.login("user1@sample.com", password).await;
         match response.status {
             StatusCode::NO_CONTENT => true,
             StatusCode::UNAUTHORIZED => {
@@ -332,8 +332,9 @@ pub(crate) mod socket {
         th.teardown().await;
     }
 
-    /// Admin password resets enforce the same password rules as self-service resets: at
-    /// least eight characters and at most 1024 bytes, hashed in full.
+    /// Admin password resets of an account enforce the same password rules as self-service
+    /// resets: at least eight characters and at most 1024 bytes, hashed in full, three kinds of
+    /// character, no four alike in a row, and not the account's user name or email address.
     #[tokio::test]
     async fn admin_set_password_applies_the_password_rules() {
         let (th, socket) = start_with_admin_socket().await;
@@ -342,16 +343,36 @@ pub(crate) mod socket {
             ("a".to_owned(), "password must be at least 8 characters"),
             ("éééé".to_owned(), "password must be at least 8 characters"),
             ("x".repeat(1025), "password must be at most 1024 bytes"),
+            (
+                "Pa$$word".to_owned(),
+                "password must combine at least 3 character types",
+            ),
+            (
+                "aaaa1!bc".to_owned(),
+                "password must not contain 4 or more identical consecutive characters",
+            ),
+            (
+                "user1@sample.com".to_owned(),
+                "password must not match username or email",
+            ),
         ] {
             let body = json!({ "password": password }).to_string();
             let response = set_password(&socket, USER1_USERNAME, &body).await;
-            response.check_error(400, "bad-request", message);
+            assert_eq!(response.status, 400, "{password}: {}", response.body);
+            assert!(
+                response.body.contains(message),
+                "{password}: expected {message:?} in {}",
+                response.body
+            );
             assert!(can_log_in(&th, PASSWORD).await, "the password is unchanged");
         }
 
         // What bcrypt could not hash, or hashed in part: 73 bytes, and the longest
         // password there is.
-        for password in ["x".repeat(73), "x".repeat(1024)] {
+        for password in [
+            format!("{}a", "a1!".repeat(24)),
+            format!("{}a", "a1!".repeat(341)),
+        ] {
             let body = json!({ "password": password }).to_string();
             set_password(&socket, USER1_USERNAME, &body)
                 .await
@@ -369,15 +390,22 @@ pub(crate) mod socket {
         th.teardown().await;
     }
 
-    /// A username that no account has returns 404.
+    /// A username that no account has returns 404 whatever the password, too short and too long
+    /// included, before any rule is checked or anything hashed: only an empty one is refused first.
     #[tokio::test]
     async fn admin_set_password_of_an_unknown_user_is_not_found() {
         let (th, socket) = start_with_admin_socket().await;
 
-        let body = json!({ "password": NEW_PASSWORD }).to_string();
-        let response = set_password(&socket, "nobody", &body).await;
-
-        response.check_error(404, "not-found", "user not found");
+        let too_long = "x".repeat(1025);
+        for password in [NEW_PASSWORD, "Pa$$word", "a", too_long.as_str()] {
+            let body = json!({ "password": password }).to_string();
+            let response = set_password(&socket, "nobody", &body).await;
+            response.check_error(404, "not-found", "user not found");
+        }
+        for body in [r#"{"password":""}"#, r#"{"password":null}"#] {
+            let response = set_password(&socket, "nobody", body).await;
+            response.check_error(400, "bad-request", "password is required");
+        }
         th.teardown().await;
     }
 

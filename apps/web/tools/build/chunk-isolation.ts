@@ -4,10 +4,16 @@
  * Fails `vite build` if:
  *   (a) any static import cycle exists among emitted JS chunks (Tarjan SCC),
  *   (b) `index.html` `<link rel="modulepreload">` entries exceed `EXPECTED_BOOT_PRELOADS`,
- *   (c) pre-authentication entries (`App`, `SignInPage`, `InvitePage`, `AccountLeaving`)
- *       statically reach `WorkspaceShellHost`, `BoardPage`, or `i18n-{shell,board,org,docs}`, or
+ *   (c) pre-authentication entries (`App`, `SignInPage`, `InvitePage`, `AccountLeaving`, and
+ *       the pages a mailed link or the sign-in form opens: `ResetPasswordApp`,
+ *       `VerifyEmailApp`, `RevertEmailApp`, `ConfirmEmailApp`, and an intake form's
+ *       `FormEntry`) statically reach
+ *       `WorkspaceShellHost`, `BoardPage`, or `i18n-{shell,board,org,docs,file-versions}`, or
  *   (d) lazy-split UI modules leak back into `WorkspaceShellHost` or `BoardPage`'s
- *       static import closures.
+ *       static import closures, or
+ *   (e) a lazy feature's folder (`LAZY_FEATURES`) has a module in the boot's, a
+ *       pre-auth entry's or `WorkspaceShellHost`'s closure, or one other than
+ *       what opens it in `BoardPage`'s, `WikiPage`'s or `FileViewer`'s.
  */
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -47,19 +53,44 @@ export const PREAUTH_ENTRIES = [
   'SignInPage',
   'InvitePage',
   'AccountLeaving',
+  'ResetPasswordApp',
+  'VerifyEmailApp',
+  'RevertEmailApp',
+  'ConfirmEmailApp',
+  'FormEntry',
 ] as const;
 
 /** Chunk stems forbidden inside any pre-authentication entry's static import closure. */
 export const FORBIDDEN_IN_PREAUTH: ReadonlySet<string> = new Set([
   'WorkspaceShellHost',
   'BoardPage',
+  'OperatorAdminHost',
   'i18n-shell',
   'i18n-board',
   'i18n-org',
   'i18n-docs',
+  'i18n-file-versions',
+  'i18n-rnr',
 ]);
 
-/** Lazy-split module suffixes forbidden inside `WorkspaceShellHost` and `BoardPage` static closures. */
+/** Source module suffixes forbidden inside any pre-authentication entry's static import closure. */
+const FORBIDDEN_PREAUTH_MODULES = [
+  'src/app/WorkspaceShellHost.svelte',
+  'src/app/BoardPage.svelte',
+  'src/app/OperatorAdminHost.svelte',
+  'src/lib/features/operator-admin/OperatorAdminPage.svelte',
+  'src/lib/features/operator-admin/operator-export.ts',
+  'src/lib/state/operator-admin.svelte.ts',
+  'src/lib/api/operator.ts',
+  'src/lib/state/memory/organizations.ts',
+  'src/lib/state/memory/operator.ts',
+  'src/lib/components/file-viewer/FileVersionDiffDialog.svelte',
+  'src/lib/features/wiki/ImportDocumentDialog.svelte',
+  'src/lib/features/board-import/ImportSpreadsheetDialog.svelte',
+  'src/lib/features/board-import/spreadsheet-mapping.ts',
+] as const;
+
+/** Lazy-split module suffixes forbidden inside `WorkspaceShellHost`, `BoardPage`, `WikiPage`, and `FileViewer` static closures. */
 export const LAZY_SPLIT_MODULES = [
   'src/lib/features/search/SearchDialogBody.svelte',
   'src/lib/features/notifications/NotificationBellPanel.svelte',
@@ -69,8 +100,49 @@ export const LAZY_SPLIT_MODULES = [
   'src/lib/features/view-header/view-csv.ts',
   'src/lib/features/view-header/view-ics.ts',
   'src/lib/features/shell/NewOrganizationDialog.svelte',
+  'src/lib/features/shell/ShortcutsDialogBody.svelte',
+  'src/lib/components/file-viewer/FileVersionDiffDialog.svelte',
+  'src/lib/features/wiki/ImportDocumentDialog.svelte',
+  'src/lib/features/board-import/ImportSpreadsheetDialog.svelte',
+  'src/lib/features/board-import/spreadsheet-mapping.ts',
   'src/app/TimeHost.svelte',
   'src/app/PasswordNoticeHost.svelte',
+  'src/app/OperatorAdminHost.svelte',
+  'src/lib/features/operator-admin/OperatorAdminPage.svelte',
+  'src/lib/features/operator-admin/operator-export.ts',
+  'src/lib/state/operator-admin.svelte.ts',
+  'src/lib/api/operator.ts',
+  'src/lib/state/memory/organizations.ts',
+  'src/lib/state/memory/operator.ts',
+  'src/lib/features/academic/AcademicStudio.svelte',
+  'src/lib/features/academic/stats/ols.ts',
+  'src/lib/features/academic/export/docx.ts',
+  'src/lib/features/academic/export/hwpx.ts',
+  'src/lib/features/academic/cite/format.ts',
+  'src/app/TripPage.svelte',
+  'src/lib/features/forms/BoardFormsSection.svelte',
+  'src/lib/features/forms/FormEditorSheet.svelte',
+  'src/app/SharedTripPage.svelte',
+  'src/lib/features/trip/TripScreen.svelte',
+  'src/lib/features/trip/TripRouteMap.svelte',
+  'src/lib/state/trip.svelte.ts',
+  'src/lib/state/trip-create.ts',
+  'src/lib/api/trips.ts',
+  'src/lib/api/shared-trip.ts',
+  'src/lib/state/memory/trips.ts',
+  'src/lib/features/academic-rnr/AcademicRnrStudio.svelte',
+  'src/lib/features/academic-rnr/studio.svelte.ts',
+  'src/lib/features/academic-rnr/coverage.ts',
+  'src/lib/features/academic-rnr/parse/decision-letter.ts',
+  'src/lib/features/academic-rnr/parse/package-text.ts',
+  'src/lib/features/academic-rnr/export/latex.ts',
+  'src/lib/features/academic-rnr/export/docx.ts',
+  'src/lib/features/academic-rnr/export/hwpx.ts',
+  'src/lib/features/academic-rnr/export/markdown.ts',
+  'src/lib/state/rnr-board.ts',
+  'src/app/DocumentStudioPage.svelte',
+  'src/lib/features/document-studio/DocumentStudio.svelte',
+  'src/lib/features/document-studio/studio-package.ts',
 ] as const;
 
 /** Strips `static/` and `-[hash].js` from an emitted chunk path (`static/App-0123456789abcdef.js` -> `App`). */
@@ -164,6 +236,54 @@ export function parseModulePreloads(indexHtml: string): string[] {
   return hrefs;
 }
 
+/**
+ * Features fetched only when they are opened (a body's `/`, a board's
+ * insights), kept out by folder: no module of one is in the static closure
+ * of the boot or a pre-auth entry (`PREAUTH_ENTRIES`) or of
+ * `WorkspaceShellHost`; the pages that open one (`BoardPage`, `WikiPage`,
+ * `FileViewer`) hold only the modules that open it (`opens`, a host and its
+ * opener), never the feature itself. The board's insights have no opener of
+ * their own: `BoardPage` imports their dialog on demand.
+ */
+export const LAZY_FEATURES: readonly { directory: string; opens: readonly string[] }[] = [
+  {
+    directory: 'src/lib/features/filing-compare/',
+    opens: ['FilingCompareHost.svelte', 'opener.svelte.ts'],
+  },
+  { directory: 'src/lib/features/board-insights/', opens: [] },
+];
+
+/** The chunk stems whose closures hold no module of a lazy feature. */
+const WITHOUT_LAZY_FEATURES = [...PREAUTH_ENTRIES, 'WorkspaceShellHost'] as const;
+/** The chunk stems whose closures hold only what opens a lazy feature. */
+const OPENING_LAZY_FEATURES = ['BoardPage', 'WikiPage', 'FileViewer'] as const;
+
+/** Where a lazy feature's modules are in a closure they must stay out of (`LAZY_FEATURES`). */
+export function lazyFeatureLeaks(chunks: readonly ChunkGraphNode[]): string[] {
+  const problems: string[] = [];
+  const byFile = new Map(chunks.map((chunk) => [chunk.fileName, chunk]));
+  const stems = [...WITHOUT_LAZY_FEATURES, ...OPENING_LAZY_FEATURES];
+  for (const stem of stems) {
+    const roots = chunks.filter((chunk) => chunkStem(chunk.fileName) === stem);
+    const opening = (OPENING_LAZY_FEATURES as readonly string[]).includes(stem);
+    for (const reached of staticClosure(roots, byFile)) {
+      for (const rawId of reached.moduleIds) {
+        const norm = rawId.replaceAll('\\', '/').split('?')[0] ?? '';
+        for (const { directory, opens } of LAZY_FEATURES) {
+          const at = norm.indexOf(directory);
+          if (at < 0) continue;
+          const inside = norm.slice(at + directory.length);
+          if (opening && opens.includes(inside)) continue;
+          problems.push(
+            `"${stem}" static closure leaks lazy feature module "${directory}${inside}" via "${reached.fileName}"`,
+          );
+        }
+      }
+    }
+  }
+  return problems;
+}
+
 /** Verifies chunk cycles, `index.html` preloads, pre-auth closures, and lazy-split boundaries. */
 export function verifyChunkIsolation(
   chunks: readonly ChunkGraphNode[],
@@ -207,10 +327,7 @@ export function verifyChunkIsolation(
       }
       for (const rawId of reached.moduleIds) {
         const norm = rawId.replaceAll('\\', '/').split('?')[0] ?? '';
-        if (
-          norm.endsWith('src/app/WorkspaceShellHost.svelte') ||
-          norm.endsWith('src/app/BoardPage.svelte')
-        ) {
+        if (FORBIDDEN_PREAUTH_MODULES.some((suffix) => norm.endsWith(suffix))) {
           problems.push(
             `pre-auth chunk "${entryStem}" statically bundles "${norm}" via "${reached.fileName}"`,
           );
@@ -219,7 +336,9 @@ export function verifyChunkIsolation(
     }
   }
 
-  for (const hostStem of ['WorkspaceShellHost', 'BoardPage'] as const) {
+  problems.push(...lazyFeatureLeaks(chunks));
+
+  for (const hostStem of ['WorkspaceShellHost', 'BoardPage', 'WikiPage', 'FileViewer'] as const) {
     const roots = byStem.get(hostStem) ?? [];
     if (roots.length === 0) {
       problems.push(`missing expected host chunk stem "${hostStem}"`);
@@ -261,6 +380,7 @@ export function checkChunkIsolation(): Plugin {
       }
       const problems = verifyChunkIsolation(chunks);
       if (problems.length > 0) {
+        chunks.length = 0;
         this.error(`chunk isolation check failed:\n  ${problems.join('\n  ')}`);
       }
     },
@@ -271,8 +391,11 @@ export function checkChunkIsolation(): Plugin {
       let indexHtml: string;
       try {
         indexHtml = await readFile(htmlPath, 'utf8');
-      } catch {
-        return;
+      } catch (readError) {
+        const message = readError instanceof Error ? readError.message : String(readError);
+        this.error(
+          `chunk isolation check failed: could not read ${htmlPath} to verify modulepreload entries (${message})`,
+        );
       }
       const problems = verifyChunkIsolation(chunks, indexHtml);
       if (problems.length > 0) {

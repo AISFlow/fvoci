@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use fvoci_model::PublicContainers;
 use fvoci_model::{
     CATEGORY_CONTAINERS_SORT_ORDER_GAP, Category, CategoryContainerMetadata, CategoryContainers,
-    CategoryType, Container, ContainerCategoryWebsocketData, SidebarVisibility,
+    CategoryType, Container, ContainerCategoryWebsocketData, SidebarVisibility, WorkspaceRole,
 };
 
 use super::App;
@@ -31,7 +31,18 @@ fn default_category(user_id: &str, workspace_id: &str, existing: usize) -> Categ
     }
 }
 
-fn has_default_category(category_containers: &[CategoryContainers]) -> bool {
+/// Leaves in the categories the containers of `on` alone.
+pub(super) fn keep_only_on(category_containers: &mut [CategoryContainers], on: &[Container]) {
+    let on: HashSet<&str> = on.iter().map(|container| container.id.as_str()).collect();
+    for category in category_containers {
+        category
+            .container_metadata
+            .retain(|entry| on.contains(entry.container_id.as_str()));
+    }
+}
+
+/// Whether the user's categories hold their default one, the system's.
+pub(super) fn has_default_category(category_containers: &[CategoryContainers]) -> bool {
     category_containers
         .iter()
         .any(|entry| entry.category.category_type == CategoryType::System)
@@ -72,7 +83,7 @@ impl App {
     /// Makes the default category of a user in a workspace if they have none, and
     /// returns their categories with it. One request makes it at a time, so that two at
     /// once from a new user do not make two.
-    async fn ensure_default_category(
+    pub(super) async fn ensure_default_category(
         &self,
         user_id: &str,
         workspace_id: &str,
@@ -103,17 +114,10 @@ impl App {
         workspace_id: &str,
     ) -> Result<Vec<CategoryContainers>, AppError> {
         let mut category_containers = self.user_category_containers(user_id, workspace_id).await?;
-        let on: HashSet<String> = self
-            .readable_workspace_containers(user_id, workspace_id, fvoci_model::WorkspaceRole::Guest)
-            .await?
-            .into_iter()
-            .map(|container| container.id)
-            .collect();
-        for category in &mut category_containers {
-            category
-                .container_metadata
-                .retain(|entry| on.contains(&entry.container_id));
-        }
+        let on = self
+            .readable_workspace_containers(user_id, workspace_id, WorkspaceRole::Guest)
+            .await?;
+        keep_only_on(&mut category_containers, &on);
         Ok(category_containers)
     }
 

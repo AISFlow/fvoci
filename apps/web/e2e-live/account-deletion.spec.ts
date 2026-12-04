@@ -48,7 +48,7 @@ async function askOnPage(page: Page, who: Person): Promise<void> {
   await expect(section.getByTestId('account-deletion-text')).toContainText(
     'Your account is deleted 30 days after you ask.',
   );
-  await section.getByLabel(/^Type your user name/).fill(who.username);
+  await section.getByLabel(/^Type your handle/).fill(who.username);
   await section.getByLabel('Current password').fill(who.password);
   await section.getByRole('button', { name: 'Delete my account' }).click();
   await expect(page.getByTestId('sign-in-form')).toBeVisible();
@@ -61,7 +61,7 @@ async function askOnPage(page: Page, who: Person): Promise<void> {
 /** Signs in on the sign-in page to an account that waits: the page shows that, and no board. */
 async function signInToWaiting(page: Page, who: Person): Promise<void> {
   const form = page.getByTestId('sign-in-form');
-  await form.getByLabel(/user name or email/i).fill(who.username);
+  await form.getByLabel(/^email address$/i).fill(who.email);
   await form.getByLabel(/^password$/i).fill(who.password);
   await form.getByRole('button', { name: /^sign in$/i }).click();
   await expect(page.getByTestId('account-leaving')).toBeVisible();
@@ -105,7 +105,7 @@ test('an account is asked to be deleted, taken back, asked again and erased; wha
   await page.getByTestId('open-settings').click();
   const section = page.getByTestId('settings-dialog').getByTestId('account-deletion');
   await section.getByRole('button', { name: 'Delete account' }).click();
-  await section.getByLabel(/^Type your user name/).fill(leaver.username);
+  await section.getByLabel(/^Type your handle/).fill(leaver.username);
   await section.getByLabel('Current password').fill('not the password');
   await section.getByRole('button', { name: 'Delete my account' }).click();
   await expect(section.getByRole('alert')).toHaveText('The current password is wrong.');
@@ -144,7 +144,7 @@ test('an account is asked to be deleted, taken back, asked again and erased; wha
   expect(await operator(base, `users/${leaver.username}/erase`)).toBe(204);
   const fresh = await apiClient(base);
   const login = await fresh.post('/api/v1/login', {
-    data: { username: leaver.username, password: leaver.password },
+    data: { email: leaver.email, password: leaver.password },
   });
   expect(login.status()).toBe(401);
   expect(await operator(base, `users/${leaver.username}/erase`)).toBe(404);
@@ -206,6 +206,7 @@ test('an account that waits resets a forgotten password by mail and signs in to 
   await page.goto(link.trim());
   const renewed = { ...forgetful, password: 'a password found again' };
   await page.getByLabel('New password').fill(renewed.password);
+  await page.getByLabel('Confirm password').fill(renewed.password);
   await page.getByRole('button', { name: 'Reset password', exact: true }).click();
   await expect(page.getByRole('status')).toContainText('Your password has been reset');
 

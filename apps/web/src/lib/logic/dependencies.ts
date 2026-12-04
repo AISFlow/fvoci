@@ -21,7 +21,7 @@
  *
  * Everything here is pure: cards in, answers out.
  */
-import { daysBetween, type CalendarDate } from './dates.ts';
+import { addDays, calendarDate, daysBetween, type CalendarDate } from './dates.ts';
 import { propertyBehavior } from './properties.ts';
 import {
   cardProperties,
@@ -203,6 +203,29 @@ export interface Days {
 }
 
 /**
+ * Whether a dependency constraint (`fs`, `ss`, `ff`, `sf` with `lagDays` in
+ * whole calendar days) between `predecessor` and `successor` is violated:
+ * - `fs`: `daysBetween(predecessor.last, successor.first) < lagDays`
+ * - `ss`: `daysBetween(predecessor.first, successor.first) < lagDays`
+ * - `ff`: `daysBetween(predecessor.last, successor.last) < lagDays`
+ * - `sf`: `daysBetween(predecessor.first, successor.last) < lagDays`
+ *
+ * Equal boundary days (`daysBetween === lagDays`) satisfy the constraint; an
+ * undated card (`undefined`) never violates it.
+ */
+export function isDependencyViolated(
+  predecessor: Days | undefined,
+  successor: Days | undefined,
+  kind: RelationKind = 'fs',
+  lagDays = 0,
+): boolean {
+  if (predecessor === undefined || successor === undefined) return false;
+  const anchor = kind === 'fs' || kind === 'ff' ? predecessor.last : predecessor.first;
+  const target = kind === 'fs' || kind === 'ss' ? successor.first : successor.last;
+  return daysBetween(anchor, target) < lagDays;
+}
+
+/**
  * Whether `after` is out of order with `before` under dependency `kind` and
  * `lagDays` (whole calendar days). Same day (`daysBetween === lagDays`) is in
  * order; an undated card is never out of order.
@@ -213,10 +236,7 @@ export function daysOutOfOrder(
   kind: RelationKind = 'fs',
   lagDays = 0,
 ): boolean {
-  if (before === undefined || after === undefined) return false;
-  const anchor = kind === 'fs' || kind === 'ff' ? before.last : before.first;
-  const target = kind === 'fs' || kind === 'ss' ? after.first : after.last;
-  return daysBetween(anchor, target) < lagDays;
+  return isDependencyViolated(before, after, kind, lagDays);
 }
 
 /**
@@ -233,7 +253,7 @@ export function isOutOfOrder(
   kind: RelationKind = 'fs',
   lagDays = 0,
 ): boolean {
-  return daysOutOfOrder(
+  return isDependencyViolated(
     daysOfCard(before, template, timeZone),
     daysOfCard(after, template, timeZone),
     kind,
@@ -251,7 +271,7 @@ export function edgesOutOfOrderByDays(
   daysOf: (cardId: string) => Days | undefined,
 ): RelationEdge[] {
   return edges.filter(({ from, to, kind, lagDays }) =>
-    daysOutOfOrder(daysOf(from), daysOf(to), kind, lagDays),
+    isDependencyViolated(daysOf(from), daysOf(to), kind, lagDays),
   );
 }
 
@@ -269,4 +289,142 @@ export function edgesOutOfOrder(
       ? isOutOfOrder(before, after, template, timeZone, kind, lagDays)
       : false;
   });
+}
+
+/** One successor card's shifted date span produced by {@link cascadeAutoShift}. */
+export interface AutoShiftMove {
+  cardId: string;
+  from: Days;
+  to: Days;
+  shiftDays: number;
+}
+
+export interface AutoShiftResult {
+  /** Violated successor cards shifted forward in topological order (excluding `rootId`). */
+  moves: AutoShiftMove[];
+  /** True when a dependency cycle reachable from `rootId` was detected and safely skipped. */
+  cycleDetected: boolean;
+}
+
+const LAST_CALENDAR_DAY = calendarDate(9999, 12, 31);
+
+function forwardDeficit(pred: Days, succ: Days, edge: RelationEdge): number {
+  if (!isDependencyViolated(pred, succ, edge.kind, edge.lagDays)) return 0;
+  const anchor = edge.kind === 'fs' || edge.kind === 'ff' ? pred.last : pred.first;
+  const target = edge.kind === 'fs' || edge.kind === 'ss' ? succ.first : succ.last;
+  return Math.max(0, edge.lagDays - daysBetween(anchor, target));
+}
+
+function buildReachableDag(
+  edges: readonly RelationEdge[],
+  rootId: string,
+): {
+  reachable: Set<string>;
+  outgoing: Map<string, RelationEdge[]>;
+  incoming: Map<string, RelationEdge[]>;
+  inDegree: Map<string, number>;
+  cycleDetected: boolean;
+} {
+  const loopNodes = new Set(edgesOnLoops(edges).flatMap(({ from, to }) => [from, to]));
+  const outgoing = new Map<string, RelationEdge[]>();
+  for (const edge of edges) {
+    const list = outgoing.get(edge.from);
+    if (list) list.push(edge);
+    else outgoing.set(edge.from, [edge]);
+  }
+  let cycleDetected = loopNodes.has(rootId);
+  const reachable = new Set<string>([rootId]);
+  const stack = [rootId];
+  for (let current = stack.pop(); current !== undefined; current = stack.pop()) {
+    for (const edge of outgoing.get(current) ?? []) {
+      if (edge.to === rootId || loopNodes.has(edge.to)) {
+        cycleDetected = true;
+        continue;
+      }
+      if (!reachable.has(edge.to)) {
+        reachable.add(edge.to);
+        stack.push(edge.to);
+      }
+    }
+  }
+  const inDegree = new Map<string, number>();
+  const incoming = new Map<string, RelationEdge[]>();
+  for (const id of reachable) inDegree.set(id, 0);
+  for (const id of reachable) {
+    for (const edge of outgoing.get(id) ?? []) {
+      if (edge.to === rootId || !reachable.has(edge.to)) continue;
+      inDegree.set(edge.to, (inDegree.get(edge.to) ?? 0) + 1);
+      const list = incoming.get(edge.to);
+      if (list) list.push(edge);
+      else incoming.set(edge.to, [edge]);
+    }
+  }
+  return { reachable, outgoing, incoming, inDegree, cycleDetected };
+}
+
+/**
+ * Computes cascading forward shifts for successor cards in topological order
+ * when `rootId` is delayed to `nextRootDays`, preserving each card's duration
+ * and stopping safely without infinite loops whenever a cycle is encountered.
+ *
+ * When `canAccept` is provided, each candidate shift is validated before being
+ * recorded or propagated to downstream successors (e.g. to prevent an
+ * unencodable year-9999 timestamp shift from pushing downstream cards).
+ */
+export function cascadeAutoShift(
+  edges: readonly RelationEdge[],
+  daysOf: (cardId: string) => Days | undefined,
+  rootId: string,
+  nextRootDays: Days,
+  previousRootDays?: Days,
+  canAccept?: (cardId: string, nextDays: Days) => boolean,
+): AutoShiftResult {
+  if (
+    previousRootDays &&
+    nextRootDays.first <= previousRootDays.first &&
+    nextRootDays.last <= previousRootDays.last
+  ) {
+    return { moves: [], cycleDetected: false };
+  }
+  const dag = buildReachableDag(edges, rootId);
+  const currentDays = new Map<string, Days>([[rootId, nextRootDays]]);
+  const changed = new Set<string>([rootId]);
+  const moves: AutoShiftMove[] = [];
+  const queue = [...dag.inDegree.entries()].flatMap(([id, deg]) => (deg === 0 ? [id] : []));
+  let visited = 0;
+  for (const id of queue) {
+    visited += 1;
+    const before = id === rootId ? undefined : daysOf(id);
+    if (before !== undefined) {
+      let maxDeficit = 0;
+      for (const edge of dag.incoming.get(id) ?? []) {
+        if (!changed.has(edge.from)) continue;
+        const pred = currentDays.get(edge.from) ?? daysOf(edge.from);
+        if (!pred) continue;
+        maxDeficit = Math.max(maxDeficit, forwardDeficit(pred, before, edge));
+      }
+      const shiftDays = Math.min(
+        maxDeficit,
+        Math.max(0, daysBetween(before.last, LAST_CALENDAR_DAY)),
+      );
+      if (shiftDays > 0) {
+        const shifted: Days = {
+          first: addDays(before.first, shiftDays),
+          last: addDays(before.last, shiftDays),
+        };
+        if (canAccept === undefined || canAccept(id, shifted)) {
+          currentDays.set(id, shifted);
+          changed.add(id);
+          moves.push({ cardId: id, from: before, to: shifted, shiftDays });
+        }
+      }
+    }
+    for (const edge of dag.outgoing.get(id) ?? []) {
+      if (edge.to === rootId || !dag.reachable.has(edge.to)) continue;
+      const nextDegree = (dag.inDegree.get(edge.to) ?? 0) - 1;
+      dag.inDegree.set(edge.to, nextDegree);
+      if (nextDegree === 0) queue.push(edge.to);
+    }
+  }
+  return { moves, cycleDetected: dag.cycleDetected || visited < dag.reachable.size };
 }

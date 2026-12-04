@@ -171,6 +171,36 @@ const CASES: readonly Case[] = [
     routeKind: 'org',
     expected: 'org',
   },
+  {
+    name: 'non-admin on operatorAdmin route fetches zero operator chunks',
+    status: 'ready',
+    hasMe: true,
+    isAdmin: false,
+    hasAccount: true,
+    hasInvitation: false,
+    routeKind: 'operatorAdmin',
+    expected: 'none',
+  },
+  {
+    name: 'admin on operatorAdmin route prefetches operator-admin chunk',
+    status: 'ready',
+    hasMe: true,
+    isAdmin: true,
+    hasAccount: true,
+    hasInvitation: false,
+    routeKind: 'operatorAdmin',
+    expected: 'operator-admin',
+  },
+  {
+    name: 'signedOut admin with stale me on operatorAdmin route fetches nothing',
+    status: 'signedOut',
+    hasMe: true,
+    isAdmin: true,
+    hasAccount: true,
+    hasInvitation: false,
+    routeKind: 'operatorAdmin',
+    expected: 'none',
+  },
 ];
 
 describe('earlyChunksForRoute', () => {

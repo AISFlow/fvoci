@@ -274,6 +274,7 @@ export function patchCardRequest(
   if (Object.keys(updated).length > 0) json.updatedProperties = updated;
   const deleted = patch.deletedProperties ?? [];
   if (deleted.length > 0) json.deletedProperties = deleted;
+  if (patch.readAt !== undefined) json.readAt = patch.readAt;
   return { method: 'PATCH', json, query: { disableNotify: telling?.quiet ? 'true' : undefined } };
 }
 

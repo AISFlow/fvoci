@@ -103,7 +103,7 @@ async fn close_missing_session_on_open(
     error: &AppError,
     sink: SplitSink<WebSocket, Message>,
 ) {
-    if error.kind() == ErrorKind::Unauthorized {
+    if matches!(error.kind(), ErrorKind::Unauthorized | ErrorKind::Forbidden) {
         metrics.websocket_closed(Disconnect::SessionEnded);
     } else {
         tracing::warn!(%error, "a websocket connection ends: its session could not be read");

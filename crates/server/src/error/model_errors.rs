@@ -66,7 +66,8 @@ impl From<BlockError> for AppError {
             | BlockError::NotEntryOnDiary
             | BlockError::UnitByBlocks
             | BlockError::UnitOffCourse
-            | BlockError::NotUnitOnCourse => Self::bad_request(error).with_field("type"),
+            | BlockError::NotUnitOnCourse
+            | BlockError::BlockOnTrip => Self::bad_request(error).with_field("type"),
             BlockError::ParentNotOnContainer
             | BlockError::ParentBelowBlock
             | BlockError::CommentNotOnCardOrPage
@@ -136,10 +137,13 @@ impl AppError {
                 .with_limit(u64::from(limit));
         }
         let member = match refused {
-            ContainerError::WikiIsTemplate | ContainerError::DiaryIsTemplate => "isTemplate",
+            ContainerError::WikiIsTemplate
+            | ContainerError::DiaryIsTemplate
+            | ContainerError::TripIsTemplate => "isTemplate",
             ContainerError::WikiHasCardProperties
             | ContainerError::DiaryHasCardProperties
-            | ContainerError::CourseHasCardProperties => "cardProperties",
+            | ContainerError::CourseHasCardProperties
+            | ContainerError::TripHasCardProperties => "cardProperties",
             ContainerError::DiaryNotPrivate => "type",
             _ => "kind",
         };

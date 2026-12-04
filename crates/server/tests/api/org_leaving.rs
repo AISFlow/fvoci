@@ -133,9 +133,8 @@ async fn a_member_who_leaves_is_told_and_finds_the_organization_no_more() {
 }
 
 /// Leaving an organization takes the stars of its workspaces and no others: those of
-/// the account's own space, an organization of its own, stay. On SQLite no row policy
-/// narrows the delete to the organization left, so it is the delete's own condition
-/// that keeps them.
+/// the account's own space, an organization of its own, stay: the delete's own
+/// condition keeps them, besides the row policy.
 #[tokio::test]
 async fn who_leaves_keeps_the_stars_of_their_own_space() {
     let ts = Setup::native().start().await.init_basic().await;

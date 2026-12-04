@@ -5,8 +5,13 @@
  * revert gives cards their values and places back, and takes back the next
  * card a completion made, all or none.
  */
-import type { Recurrence } from '../../logic/recurrence.ts';
-import type { Container } from '../../logic/wire.ts';
+import {
+  anew,
+  boardLetsCardsRepeat,
+  isDoneValue,
+  type Recurrence,
+} from '../../logic/recurrence.ts';
+import { cardProperty, cardRecurrence, type Container } from '../../logic/wire.ts';
 import type {
   CardMovesInput,
   CardMovesOutput,
@@ -20,7 +25,13 @@ import { blockInBoard, withLastComment } from './block-ops.ts';
 import { batchDeleteMemoryCards, requireBoardEditor } from './board-authority.ts';
 import { noteCardChanged } from './card-activity.ts';
 import { placeAfter, placeCards } from './card-places.ts';
-import { makeNextCard, settleCardChange } from './card-recurrence.ts';
+import { keptAround } from './body-versions.ts';
+import {
+  makeNextCard,
+  movesOffChain,
+  restoreTasksBeforeCompletion,
+  settleCardChange,
+} from './card-recurrence.ts';
 import { tellBlocks, type MemoryContainerContext } from './container-ops.ts';
 import { fail } from './refuse.ts';
 import { summaryOf } from './shapes.ts';
@@ -47,6 +58,7 @@ export function moveMemoryViewCards(
     }
     return block;
   });
+  checkMovesRead(movedCards, move);
   const after = move.afterCardId;
   if (after !== undefined && after !== null && after !== '') {
     const card = ctx.world.blocks.get(after) as StoredCard | undefined;
@@ -70,6 +82,20 @@ export function moveMemoryViewCards(
   }
   const summary = (card: StoredCard) => withLastComment(ctx.world, summaryOf(card));
   return { cards: moved.map(summary), companionCards: companions.map(summary) };
+}
+
+/**
+ * Refuses a `readAt` of a card the move does not name (400), and, where the move gives
+ * the cards the group's value, a card named in it that changed since (409).
+ */
+function checkMovesRead(movedCards: readonly StoredCard[], move: CardMovesInput): void {
+  for (const [cardId, readAt] of Object.entries(move.readAt ?? {})) {
+    const card = movedCards.find((one) => one.id === cardId);
+    if (!card) fail(400, 'readAt names a card the move does not', { field: 'readAt' });
+    if (move.groupPropertyId && card.updatedAt !== readAt) {
+      fail(409, 'the card changed since it was read');
+    }
+  }
 }
 
 /** Gives the moved cards the group's value; the next cards of those it makes done go to `made`. */
@@ -113,8 +139,44 @@ function writeCard(
   changed.updatedAt = ctx.world.now();
   changed.modifiedBy = ctx.userId;
   ctx.world.blocks.set(card.id, changed);
+  keptAround(ctx.world, card, changed, ctx.userId);
   noteCardChanged(ctx.world, card, changed, ctx.userId);
   if (following) made.push(makeNextCard(ctx, board, changed, following));
+  return changed;
+}
+
+/**
+ * Whether `patch` makes done `card`, which advances its own due date (`advance_due`, as it has
+ * it or as the patch gives it back), on a board whose cards repeat: as the server's
+ * `completes_in_place`, a set back of a state it was in, not a completion.
+ */
+function completesInPlace(board: Container, card: StoredCard, patch: CardPatch): boolean {
+  const rule = board.doneWhen;
+  if (!rule || !boardLetsCardsRepeat(board)) return false;
+  const after = applyCardPatch(card, patch);
+  const done = (one: StoredCard): boolean => isDoneValue(rule, cardProperty(one, rule.propertyId));
+  return cardRecurrence(after)?.mode === 'advance_due' && !done(card) && done(after);
+}
+
+/**
+ * Writes `patch` back on `card`. One that makes done a card that advances its own due date is
+ * written without its rule, which then goes back as it was given or kept, its chain anew where
+ * the patch moves the due date off it: its due date and body stay as they are (the server's
+ * `write_back`).
+ */
+function writeBack(
+  ctx: MemoryContainerContext,
+  board: Container,
+  card: StoredCard,
+  patch: CardPatch,
+  made: StoredCard[],
+): StoredCard {
+  if (!completesInPlace(board, card, patch)) return writeCard(ctx, board, card, patch, made);
+  const after = applyCardPatch(card, patch);
+  const given = cardRecurrence(after);
+  const rule = given && movesOffChain(ctx, board, card, after) ? anew(given) : given;
+  const changed = writeCard(ctx, board, card, { ...patch, recurrence: null }, made);
+  if (rule) changed.fields.recurrence = structuredClone(rule);
   return changed;
 }
 
@@ -151,7 +213,12 @@ export function revertMemoryCards(
       fail(400, 'names no card of this board', { field: 'cards' });
     }
     const take = item.takeBackNext;
-    if (!take) return [{ item, card, goes: undefined, repeats: undefined }];
+    if (take && item.recurrence) {
+      fail(400, 'a card that takes its next card back repeats as takeBackNext says', {
+        field: 'cards',
+      });
+    }
+    if (!take) return [{ item, card, goes: undefined, repeats: item.recurrence }];
     if (card.fields.recurredTo !== take.nextId) fail(400, 'names no next card of the card');
     const next = ctx.world.blocks.get(take.nextId) as StoredCard | undefined;
     const live = next?.type === 'card' && next.containerId === boardId && !next.fields.isTemplate;
@@ -168,7 +235,7 @@ export function revertMemoryCards(
       batchDeleteMemoryCards(ctx, boardId, [goes]);
       deletedNextIds.push(goes);
     }
-    const changed = writeCard(
+    const changed = writeBack(
       ctx,
       board,
       card,
@@ -185,9 +252,18 @@ export function revertMemoryCards(
     }
     return changed;
   });
+  // The bodies come back once the values are back, as the server writes them after.
+  const tasksNotRestored = planned
+    .filter(({ item }) => item.restoreTasks)
+    .map(({ item }) => item.cardId)
+    .filter((cardId) => {
+      const card = cards.find((one) => one.id === cardId);
+      return !card || !restoreTasksBeforeCompletion(ctx, card);
+    });
   tellBlocks(ctx.world, boardId, [...cards, ...made]);
   return {
     cards: cards.map((card) => withLastComment(ctx.world, summaryOf(card))),
     deletedNextIds,
+    tasksNotRestored,
   };
 }

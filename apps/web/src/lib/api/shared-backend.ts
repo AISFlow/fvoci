@@ -32,6 +32,7 @@ import { pagesTogether } from '../state/page-reads.ts';
 import { summaryOfBody } from '../state/body-summary.ts';
 import type { Courses } from '../state/course-types.ts';
 import type { LinkedBlock } from '../state/references.ts';
+import type { SharedTripSnapshot } from '../state/trip-types.ts';
 import type { Wikis } from '../state/wiki-types.ts';
 import type { Container } from '../logic/wire.ts';
 
@@ -49,6 +50,7 @@ import {
 import { unitDetailOf, unitOf } from './courses.ts';
 import { ClientConfig } from './content-search.ts';
 import { pagesInTurn } from './pages-in-turn.ts';
+import { done, nothing, READER, refused, unwatched } from './shared-nothing.ts';
 import { Http, type ApiPath } from './http.ts';
 import { SHARED_UNIT_REVIEWS } from './unit-reviews.ts';
 import { pageDetailOf, pageOf } from './wikis.ts';
@@ -58,27 +60,6 @@ export const SHARED_CHILDREN_PER_PAGE = 100;
 
 /** The place the shared board is shown in: no workspace of anybody's. */
 export const SHARED_PLACE = 'shared';
-
-/** The reader by the link: nobody. */
-const READER: User = {
-  id: '',
-  username: '',
-  displayName: '',
-  email: '',
-  createdAt: 0,
-  updatedAt: 0,
-};
-
-/** A change, which a reader by the link does not make. */
-function refused(): Promise<never> {
-  return Promise.reject(
-    new BackendError(403, { detail: 'a reader by the link reads only', reason: 'read_only' }),
-  );
-}
-
-const nothing = (): Promise<never[]> => Promise.resolve([]);
-const done = (): Promise<void> => Promise.resolve();
-const unwatched = (): (() => void) => () => undefined;
 
 /** A path of the shared board's, as the contract writes it after `/api/v1/shared/{containerId}`. */
 type SharedPath = ApiPath extends infer P
@@ -102,6 +83,8 @@ export class SharedBackend implements Backend {
   readonly cardActivity = undefined;
   readonly watches = undefined;
   readonly favorites = undefined;
+  /** A board read by its link is no workspace: it has no graph. */
+  readonly graph = undefined;
   /** Nothing is taken out in Markdown through a public link: the board is read where it is. */
   readonly markdown = undefined;
   /** A reaction names who reacted, which a reader by the link is not told. */
@@ -154,6 +137,7 @@ export class SharedBackend implements Backend {
     deletedPages: nothing,
     createWiki: refused,
     createPage: refused,
+    importDocumentPage: refused,
     patchPage: refused,
     deletePage: refused,
     restorePage: refused,
@@ -255,6 +239,12 @@ export class SharedBackend implements Backend {
     this.#readToken = readToken;
     this.#settings = settings;
   }
+
+  /** The trip of the link, with its days and sums: its code is fetched the first time. */
+  readonly sharedTrip = (signal?: AbortSignal): Promise<SharedTripSnapshot> =>
+    import('./shared-trip.ts').then(({ sharedTripOf }) =>
+      sharedTripOf(this.#http, this.#containerId, this.#readToken, signal),
+    );
 
   /** Whether Hangul documents are opened (`allowHwpViewer`), for a reader by the link too. */
   async allowsHwpViewer(): Promise<boolean> {
@@ -431,6 +421,10 @@ export class SharedBackend implements Backend {
       hasMoreReviews: false,
       meetings: [],
       hasMoreMeetings: false,
+      trips: [],
+      hasMoreTrips: false,
+      tripCancelWarnings: [],
+      hasMoreTripCancelWarnings: false,
     });
   workspaceToday: Backend['workspaceToday'] = refused;
 

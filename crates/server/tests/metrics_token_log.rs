@@ -50,7 +50,6 @@ fn configuration(
     token: &str,
 ) -> Configuration {
     Configuration {
-        database_kind: database.db_type().as_str().to_owned(),
         database_connection: database.database_connection().to_owned(),
         file_storage: "local".to_owned(),
         file_storage_path: directory.join("uploads").display().to_string(),
@@ -77,7 +76,7 @@ async fn a_token_of_fewer_than_thirty_two_characters_keeps_the_server_from_start
         .join("metrics-token-log")
         .join(new_id());
     std::fs::create_dir_all(&directory).expect("the directory is made");
-    let database = TestDatabase::create(&directory).await;
+    let database = TestDatabase::create().await;
 
     let Err(error) = Server::new(configuration(&database, &directory, SHORT), "").await else {
         panic!("the server does not start");

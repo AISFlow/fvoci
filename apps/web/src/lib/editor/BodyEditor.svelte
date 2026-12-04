@@ -36,6 +36,7 @@
 
   import { slashEntries } from './block-menu.ts';
   import { boardViewEntry, type BoardViewOptions } from './board-view.ts';
+  import { BodyTidy, fromTidy } from './body-tidy.ts';
   import EditorTools from './EditorTools.svelte';
   import { BODY_FIELD, type BodyEditorProps, type BodyReferences } from './body-editor.ts';
   import { CheckedCollaboration, hasInvalidContent } from './content-check.ts';
@@ -85,6 +86,8 @@
     onFitsAgain,
     onDraftDropped,
     onSave,
+    academic,
+    filing,
   }: BodyEditorProps = $props();
 
   let host: HTMLDivElement;
@@ -94,11 +97,11 @@
   let unreadable = $state(false);
   /**
    * The last thing that came of something the reader did and is to be said:
-   * an image or a file block not put in (`upload`), a formula's source not
-   * kept (which an upload's does not replace). Gone once the reader writes
-   * again.
+   * an image or a file block not put in (`upload`), whole-document tidying
+   * (`tidy`), or a formula's source not kept (`formula`, which an upload's
+   * does not replace). Gone once the reader writes again.
    */
-  let said = $state<{ text: string; upload: boolean }>();
+  let said = $state<{ text: string; kind: 'formula' | 'upload' | 'tidy' }>();
 
   const status = $derived(unreadable ? m.editor_body_unreadable() : (said?.text ?? ''));
 
@@ -193,8 +196,8 @@
       }
       if (ended.outcome !== 'gone' && ended.outcome !== 'refused') return;
       // A formula's loss, said first, is not replaced.
-      if (!(said && !said.upload)) {
-        said = { text: UPLOAD_SAID[ended.kind][ended.outcome](), upload: true };
+      if (said?.kind !== 'formula') {
+        said = { text: UPLOAD_SAID[ended.kind][ended.outcome](), kind: 'upload' };
       }
     },
   });
@@ -213,11 +216,22 @@
       }
     : { allowed: false };
   const viewEntries = viewHost ? boardViewEntry(viewHost.choose) : undefined;
+  /** The studios, where the body's page offers them; read when the editor is made. */
+  const studio = untrack(() => academic);
+  const filingStudio = untrack(() => filing);
 
   /** The slash menu: the kinds of block, tables, board views, and a file where files can be added (block-menu.ts). */
   const slashMenu = SlashMenu.configure({
-    entries: (current) => slashEntries(current, uploadFile !== undefined, viewEntries),
+    entries: (current) =>
+      slashEntries(current, uploadFile !== undefined, viewEntries, studio, filingStudio),
     render: suggestionList({ kind: 'slash', label: m.editor_slash_label }),
+  });
+
+  /** Whole-document tidying via `/tidy`, mobile toolbar, or `Mod-Alt-F` (body-tidy.ts). */
+  const tidying = BodyTidy.configure({
+    onStatus: fromEditor((text: string) => {
+      said = { text, kind: 'tidy' };
+    }),
   });
 
   /** What binds the editor to a shared document, keeps the reader's moves through what the others do, and shows their carets. */
@@ -266,13 +280,15 @@
           },
         }),
         uploading,
+        tidying,
         slashMenu,
       ],
       editorProps: { attributes: rootAttributes() },
       onTransaction: fromEditor(({ transaction }: { transaction: Transaction }) => {
         changes += 1;
         // The reader writes again: what was said of before is over.
-        const reader = !fromShared(transaction) && !fromUpload(transaction);
+        const reader =
+          !fromShared(transaction) && !fromUpload(transaction) && !fromTidy(transaction);
         if (transaction.docChanged && reader) said = undefined;
       }),
       onUpdate: fromEditor(({ editor: current }: { editor: Editor }) =>
@@ -286,7 +302,7 @@
       may: () => shared !== undefined && canWrite,
       dropped: fromEditor((why: DroppedWhy) => {
         const text = why === 'gone' ? m.editor_formula_gone() : m.editor_formula_refused();
-        said = { text, upload: false };
+        said = { text, kind: 'formula' };
       }),
     });
     // What it could not draw is gone again: the editor, which took nothing from the shared

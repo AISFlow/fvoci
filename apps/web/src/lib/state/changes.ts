@@ -34,6 +34,8 @@ export type Change =
   /** Chapters and units of a course (`containerId`) that were made or changed, without their bodies. */
   | { kind: 'units'; containerId: string; units: CourseUnit[] }
   | { kind: 'members'; containerId: string; members: ContainerMember[] }
+  /** A part of a trip changed (`tripChanged`: its stops, a list, its settings): read it again. */
+  | { kind: 'trip'; containerId: string; area: string }
   /** All the reactions to a block of the container as they are now (`reactionsChanged`). */
   | { kind: 'reactions'; containerId: string; blockId: string; reactions: readonly Reaction[] }
   | { kind: 'categories'; categories: Category[] }

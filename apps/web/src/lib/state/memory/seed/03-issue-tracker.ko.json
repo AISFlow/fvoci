@@ -6,7 +6,7 @@
   "board": {
     "id": "61dfafed-a3e0-5f6f-a4fe-e2b4062f4d48",
     "title": "이슈 트래커",
-    "description": "버그와 요청을 모아 처리합니다. 누가 언제 올리고 고쳤는지는 저절로 적히고, ‘남은 이슈’ 뷰는 닫힌 것을 걸러 냅니다.",
+    "description": "버그와 기능 요청을 모아 처리합니다. 올린 사람과 최근 수정 시각은 자동으로 기록되며, ‘남은 이슈’ 뷰는 처리가 끝난 카드를 숨깁니다.",
     "icon": "🐞",
     "showDescription": true,
     "doneWhen": {
@@ -21,7 +21,7 @@
         "options": [
           {
             "id": "2ce17139-dab0-56d4-af61-78b09a7b3586",
-            "label": "새로 옴",
+            "label": "신규",
             "color": "gray"
           },
           {
@@ -31,17 +31,17 @@
           },
           {
             "id": "16f381d8-7af4-50a9-af83-f722169249ea",
-            "label": "고치는 중",
+            "label": "수정 중",
             "color": "blue"
           },
           {
             "id": "41e2d65c-a5b7-5f21-83a1-cde59a83c25d",
-            "label": "닫힘",
+            "label": "해결됨",
             "color": "green"
           },
           {
             "id": "0dc0879a-7d99-594d-ba6b-cf906869740a",
-            "label": "안 고침",
+            "label": "수정 안 함",
             "color": "brown"
           }
         ]
@@ -143,13 +143,13 @@
       },
       {
         "id": "1be99720-7c2a-5376-8e30-f9daac480026",
-        "name": "마지막으로 고친 사람",
+        "name": "최근 수정한 사람",
         "type": "updatedBy",
         "options": []
       },
       {
         "id": "e1e24824-08ba-5d36-8db5-0517fe0d5370",
-        "name": "마지막으로 고친 시각",
+        "name": "최근 수정 시각",
         "type": "updatedTime",
         "options": []
       }
@@ -337,7 +337,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "다시 내는 방법"
+                "text": "재현 방법"
               }
             ]
           },
@@ -369,7 +369,7 @@
                     "content": [
                       {
                         "type": "text",
-                        "text": "주소를 넣고 단추를 빠르게 두 번 누른다"
+                        "text": "이메일 주소를 입력하고 전송 버튼을 빠르게 두 번 누른다"
                       }
                     ]
                   }
@@ -383,7 +383,7 @@
                     "content": [
                       {
                         "type": "text",
-                        "text": "메일함을 본다"
+                        "text": "받은편지함을 확인한다"
                       }
                     ]
                   }
@@ -399,7 +399,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "기대한 것과 본 것"
+                "text": "기대 결과와 실제 결과"
               }
             ]
           },
@@ -417,7 +417,7 @@
               },
               {
                 "type": "text",
-                "text": ": 메일 한 통."
+                "text": ": 메일 한 통 수신."
               },
               {
                 "type": "hardBreak"
@@ -433,7 +433,7 @@
               },
               {
                 "type": "text",
-                "text": ": 내용이 같은 메일 두 통."
+                "text": ": 같은 내용의 메일 두 통 수신."
               }
             ]
           },
@@ -445,7 +445,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "짚이는 곳"
+                "text": "추정 원인"
               }
             ]
           },
@@ -457,7 +457,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "// The button stays enabled while the request is on its way.\nbutton.disabled = false;\nawait send(address);"
+                "text": "// 요청을 보내는 동안에도 버튼이 활성 상태로 남아 있습니다.\nbutton.disabled = false;\nawait send(address);"
               }
             ]
           }
@@ -501,7 +501,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "환불 한 건이 파일에만 빠져 있습니다. 화면이 맞습니다."
+                "text": "환불 한 건이 내보낸 파일에서만 차감되었습니다. 화면에 표시된 합계가 맞습니다."
               }
             ]
           }
@@ -567,7 +567,7 @@
     {
       "id": "7b912e28-264e-5540-8bda-328541ffe898",
       "type": "card",
-      "title": "휴대폰에서 표의 칸 너비를 바꾸고 싶다",
+      "title": "모바일에서 표 열 너비를 조절하고 싶다",
       "fields": {
         "icon": "📱",
         "isTemplate": false,
@@ -594,7 +594,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "끌어서 바꾸기는 손가락으로 어렵습니다. 칸 머리의 메뉴에 ‘더 넓게’와 ‘더 좁게’가 있으면 좋겠습니다."
+                "text": "모바일에서는 손가락으로 열 경계를 끌어 조절하기 어렵습니다. 열 머리글 메뉴에 ‘더 넓게’와 ‘더 좁게’ 항목이 있으면 좋겠습니다."
               }
             ]
           }
@@ -604,7 +604,7 @@
     {
       "id": "69938723-8f66-5682-8227-29c11ab0de54",
       "type": "card",
-      "title": "결제 단추를 두 번 누르면 두 번 결제된다",
+      "title": "결제 버튼을 두 번 누르면 중복 결제된다",
       "fields": {
         "icon": "💳",
         "isTemplate": false,
@@ -634,7 +634,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "같은 까닭이었습니다: "
+                "text": "원인은 "
               },
               {
                 "type": "reference",
@@ -644,7 +644,7 @@
               },
               {
                 "type": "text",
-                "text": " 단추를 요청이 끝날 때까지 막아서 고쳤습니다."
+                "text": " 이슈와 같았습니다. 요청이 끝날 때까지 버튼을 비활성화해 해결했습니다."
               }
             ]
           },
@@ -662,7 +662,7 @@
                     "content": [
                       {
                         "type": "text",
-                        "text": "고침"
+                        "text": "수정 완료"
                       }
                     ]
                   }
@@ -679,7 +679,7 @@
                     "content": [
                       {
                         "type": "text",
-                        "text": "시험에 넣음"
+                        "text": "회귀 테스트 추가"
                       }
                     ]
                   }
@@ -696,7 +696,7 @@
                     "content": [
                       {
                         "type": "text",
-                        "text": "배포함"
+                        "text": "배포 완료"
                       }
                     ]
                   }
@@ -730,7 +730,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "이번 분기에 지운다.",
+                "text": "이번 분기에 정리 예정.",
                 "marks": [
                   {
                     "type": "strike"
@@ -739,7 +739,7 @@
               },
               {
                 "type": "text",
-                "text": " 다음 큰 판에서 한꺼번에 지우기로 했습니다."
+                "text": " 다음 메이저 버전에서 일괄 제거하기로 했습니다."
               }
             ]
           }

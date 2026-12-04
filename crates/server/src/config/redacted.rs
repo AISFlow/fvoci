@@ -51,6 +51,7 @@ impl std::fmt::Debug for Configuration {
             .field("wiki", &self.wiki)
             .field("legal", &self.legal)
             .field("ai", &self.ai)
+            .field("geo", &self.geo)
             .field("server_url", &self.server_url)
             .field("port", &self.port)
             .field("database_kind", &self.database_kind)

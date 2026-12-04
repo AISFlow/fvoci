@@ -44,6 +44,12 @@ import {
 } from './protocol.ts';
 import { SlideOrder } from './slide-order.ts';
 
+/** Where a file is kept: its container and its identifier. */
+export interface FilePlace {
+  readonly containerId: string;
+  readonly fileId: string;
+}
+
 /** A file to view: what is known before its bytes are read, and how to read them. */
 export interface ViewedFile {
   name: string;
@@ -54,6 +60,8 @@ export interface ViewedFile {
    * elsewhere) or the reading was given up through `signal`.
    */
   read: (signal?: AbortSignal) => Promise<Blob | undefined>;
+  /** Where it is kept, for the document studio to open it there (OpenInStudio.svelte). */
+  place?: FilePlace | undefined;
 }
 
 export interface Limits {

@@ -8,8 +8,8 @@
 use std::collections::BTreeMap;
 
 use fvoci_model::{
-    CLIENT_STATE_MAX_ENTRIES, ClientStatePatch, InstanceRole, OrgRole, User, UserSettings,
-    UserSettingsPatch,
+    AdminPrivilegeChannel, CLIENT_STATE_MAX_ENTRIES, ClientStatePatch, InstanceRole, OrgRole, User,
+    UserSettings, UserSettingsPatch,
 };
 
 use crate::Store;
@@ -18,6 +18,7 @@ use crate::db::{
     FromRow, Id, InstanceHeld, LockRank, OptTime, Param, Row, RowLock, Scope, Sql, Time,
 };
 use crate::error::{StoreError, Taken};
+use crate::operator_compliance::{self, NewAdminPrivilege, NewOperatorAudit, PrivilegeChange};
 use crate::password_reset;
 use crate::person_names;
 use crate::sessions::{self, PasswordSet, SessionsEnded};
@@ -26,7 +27,9 @@ use crate::{directory, members};
 /// The columns of a user, in the order [`User::from_row`] reads them.
 pub(crate) const USER_COLUMNS: &str = concat!(
     "id, username, email, password_hash, password_locked_at, created_at, updated_at, deleted_at, \
-     is_admin, display_name, email_verified_at, ",
+     is_admin, display_name, email_verified_at, terms_version, terms_accepted_at, \
+     privacy_version, privacy_accepted_at, age_confirmed_at, processing_suspended_at, \
+     processing_suspended_reason, ",
     person_names::name_columns!()
 );
 
@@ -52,6 +55,13 @@ enum Asker {
     Administrator,
     /// The operator, through the administration socket, whom no account stands for.
     Operator,
+}
+
+struct RoleChangeAudit<'a> {
+    asker: Asker,
+    reason: &'a str,
+    client_ip: &'a str,
+    operator_audit: Option<&'a NewOperatorAudit<'a>>,
 }
 
 /// The most users a search returns.
@@ -130,8 +140,8 @@ impl Store {
 
     /// Returns the user with the given email address, unless deleted.
     ///
-    /// The address is compared without regard to case, as the unique index on it is:
-    /// all letters on PostgreSQL, the ASCII letters on SQLite. It is the account's own
+    /// The address is compared without regard to case, as the unique index on it is
+    /// (`lower`, every letter). It is the account's own
     /// address: an account made through a provider has none, and the address the
     /// provider gave for it finds nothing here.
     ///
@@ -145,8 +155,8 @@ impl Store {
 
     /// Returns the user with the given name, unless deleted.
     ///
-    /// The name is compared without regard to case, as the unique index on it is: all
-    /// letters on PostgreSQL, the ASCII letters on SQLite.
+    /// The name is compared without regard to case, as the unique index on it is
+    /// (`lower`, every letter).
     ///
     /// # Errors
     ///
@@ -216,8 +226,36 @@ impl Store {
         role: InstanceRole,
         actor_id: &str,
     ) -> Result<AdminChange, StoreError> {
-        self.change_instance_role(user_id, role, actor_id, Asker::Administrator)
+        self.set_user_admin_with_audit(user_id, role, actor_id, "instance admin role updated", "")
             .await
+    }
+
+    /// As [`Store::set_user_admin`], recording `reason` and `client_ip` into
+    /// `admin_privilege_log` in the same transaction when the administrator status changes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError::Database`] if a statement fails.
+    pub async fn set_user_admin_with_audit(
+        &self,
+        user_id: &str,
+        role: InstanceRole,
+        actor_id: &str,
+        reason: &str,
+        client_ip: &str,
+    ) -> Result<AdminChange, StoreError> {
+        self.change_instance_role(
+            user_id,
+            role,
+            actor_id,
+            RoleChangeAudit {
+                asker: Asker::Administrator,
+                reason,
+                client_ip,
+                operator_audit: None,
+            },
+        )
+        .await
     }
 
     /// Makes the user an administrator of the instance on the operator's word, as
@@ -229,9 +267,32 @@ impl Store {
     ///
     /// Returns [`StoreError::Database`] if a statement fails.
     pub async fn make_admin_by_operator(&self, user_id: &str) -> Result<AdminChange, StoreError> {
-        let role = InstanceRole::Administrator;
-        self.change_instance_role(user_id, role, user_id, Asker::Operator)
-            .await
+        self.make_admin_by_operator_with_audit(user_id, None).await
+    }
+
+    /// As [`Store::make_admin_by_operator`], optionally committing `operator_audit` into
+    /// `operator_audit_log` in the same transaction when [`AdminChange::Done`] is returned.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError::Database`] if a statement fails.
+    pub async fn make_admin_by_operator_with_audit(
+        &self,
+        user_id: &str,
+        operator_audit: Option<&NewOperatorAudit<'_>>,
+    ) -> Result<AdminChange, StoreError> {
+        self.change_instance_role(
+            user_id,
+            InstanceRole::Administrator,
+            user_id,
+            RoleChangeAudit {
+                asker: Asker::Operator,
+                reason: "unix socket make_admin",
+                client_ip: "",
+                operator_audit,
+            },
+        )
+        .await
     }
 
     async fn change_instance_role(
@@ -239,12 +300,16 @@ impl Store {
         user_id: &str,
         role: InstanceRole,
         actor_id: &str,
-        asker: Asker,
+        audit_ctx: RoleChangeAudit<'_>,
     ) -> Result<AdminChange, StoreError> {
         let is_admin = role == InstanceRole::Administrator;
-        let actor = match asker {
+        let actor = match audit_ctx.asker {
             Asker::Administrator => AuditActor::Person(actor_id.to_owned()),
             Asker::Operator => AuditActor::ServerOperator,
+        };
+        let (priv_actor, priv_channel) = match audit_ctx.asker {
+            Asker::Administrator => (Some(actor_id), AdminPrivilegeChannel::WebAdmin),
+            Asker::Operator => (None, AdminPrivilegeChannel::UnixSocket),
         };
         // The instance's organization as it is now, whose administrators are the
         // instance's; asked again in the transaction, after the instance's row is held:
@@ -265,21 +330,18 @@ impl Store {
                 let Some(current) = fetch_users(scope, sql).await?.into_iter().next() else {
                     return Ok(AdminChange::NoSuchUser);
                 };
-                if asker == Asker::Administrator {
-                    let mut sql =
-                        scope.sql("SELECT 1 FROM users WHERE deleted_at IS NULL AND is_admin = ");
+                if audit_ctx.asker == Asker::Administrator {
+                    let mut sql = scope.sql(
+                        "SELECT 1 FROM users WHERE deleted_at IS NULL \
+                         AND processing_suspended_at IS NULL AND is_admin = ",
+                    );
                     sql.bind(true).push_bind(" AND id = ", Id(actor_id));
                     if !scope.exists(sql).await? {
                         return Ok(AdminChange::NotAnAdministrator);
                     }
                 }
                 if current.is_admin && !is_admin {
-                    let mut sql =
-                        scope.sql("SELECT 1 FROM users WHERE deleted_at IS NULL AND is_admin = ");
-                    sql.bind(true)
-                        .push_bind(" AND id <> ", Id(user_id))
-                        .push(" LIMIT 1");
-                    if !scope.exists(sql).await? {
+                    if !has_another_active_admin(scope, user_id).await? {
                         return Ok(AdminChange::LastAdmin);
                     }
                     if follows && crate::org_admin::is_last_org_admin(scope, user_id).await? {
@@ -296,9 +358,29 @@ impl Store {
                         .push_bind(", updated_at = ", Time(now))
                         .push_bind(" WHERE id = ", Id(user_id));
                     scope.execute(sql).await?;
+                    operator_compliance::record_admin_privilege_in_tx(
+                        scope,
+                        &NewAdminPrivilege {
+                            actor_user_id: priv_actor,
+                            actor_channel: priv_channel,
+                            target_user_id: user_id,
+                            change: if is_admin {
+                                PrivilegeChange::Grant
+                            } else {
+                                PrivilegeChange::Revoke
+                            },
+                            reason: audit_ctx.reason,
+                            client_ip: audit_ctx.client_ip,
+                            created_at: now,
+                        },
+                    )
+                    .await?;
                     if follows {
                         members::follow_instance_role(scope, user_id, role, &actor).await?;
                     }
+                }
+                if let Some(entry) = audit_ctx.operator_audit {
+                    operator_compliance::record_operator_audit_in_tx(scope, entry).await?;
                 }
                 let user = get_user_by_id(scope, user_id).await?;
                 Ok(AdminChange::Done(Box::new(user)))
@@ -478,8 +560,8 @@ fn select_users(scope: &Scope<'_>) -> Sql {
 /// name (`PersonName::contains`) contains `search_query`, ignoring case; the ten oldest
 /// of them for an empty query.
 ///
-/// Compared here rather than in SQL, so that both databases fold every letter the same
-/// way and `%` and `_` are treated as literal characters.
+/// Compared here rather than in SQL, so that every letter folds as Rust folds it
+/// whatever the database's collation, and `%` and `_` are treated as literal characters.
 ///
 /// # Errors
 ///
@@ -547,7 +629,14 @@ impl FromRow for User {
             is_admin: row.bool(8)?,
             display_name: row.text(9)?,
             email_verified_at: row.opt_time(10)?,
-            name: person_names::name_from_row(row, 11)?,
+            terms_version: row.opt_text(11)?,
+            terms_accepted_at: row.opt_time(12)?,
+            privacy_version: row.opt_text(13)?,
+            privacy_accepted_at: row.opt_time(14)?,
+            age_confirmed_at: row.opt_time(15)?,
+            processing_suspended_at: row.opt_time(16)?,
+            processing_suspended_reason: row.opt_text(17)?,
+            name: person_names::name_from_row(row, 18)?,
         })
     }
 }
@@ -672,7 +761,17 @@ pub(crate) async fn insert_user_row(scope: &mut Scope<'_>, user: &User) -> Resul
         .push_bind(", ", OptTime(user.deleted_at))
         .push_bind(", ", user.is_admin)
         .push_bind(", ", user.name.shown())
-        .push_bind(", ", OptTime(user.email_verified_at));
+        .push_bind(", ", OptTime(user.email_verified_at))
+        .push_bind(", ", Param::OptText(user.terms_version.clone()))
+        .push_bind(", ", OptTime(user.terms_accepted_at))
+        .push_bind(", ", Param::OptText(user.privacy_version.clone()))
+        .push_bind(", ", OptTime(user.privacy_accepted_at))
+        .push_bind(", ", OptTime(user.age_confirmed_at))
+        .push_bind(", ", OptTime(user.processing_suspended_at))
+        .push_bind(
+            ", ",
+            Param::OptText(user.processing_suspended_reason.clone()),
+        );
     person_names::push_name_values(&mut sql, &user.name);
     sql.push(")");
     match scope.execute(sql).await {
@@ -691,7 +790,7 @@ pub(crate) fn unique_violation(error: sqlx::Error) -> StoreError {
     if !database_error.is_unique_violation() {
         return StoreError::Database(error);
     }
-    // PostgreSQL names the index; SQLite names the indexed expression.
+    // PostgreSQL names the index; the message stands in where it does not.
     let message = database_error.message();
     let of_index = database_error.constraint().unwrap_or(message);
     if of_index.contains("user_identities") {
@@ -800,8 +899,7 @@ pub(crate) async fn has_password(scope: &mut Scope<'_>, user_id: &str) -> Result
 }
 
 /// Holds the instance's row to the end of the transaction: the changes of who
-/// administers the instance are made one at a time. On SQLite a transaction that writes
-/// holds the whole database.
+/// administers the instance are made one at a time.
 pub(crate) async fn lock_instance<'c>(
     scope: &mut Scope<'c>,
 ) -> Result<InstanceHeld<'c>, StoreError> {
@@ -809,6 +907,21 @@ pub(crate) async fn lock_instance<'c>(
     sql.push_lock(scope.row_lock(LockRank::Instance, "1", RowLock::Update));
     scope.fetch_optional(sql).await?;
     Ok(InstanceHeld::new())
+}
+
+/// Whether another active (not deleted or processing-suspended) instance admin exists.
+pub(crate) async fn has_another_active_admin(
+    scope: &mut Scope<'_>,
+    user_id: &str,
+) -> Result<bool, StoreError> {
+    let mut sql = scope.sql(
+        "SELECT 1 FROM users WHERE deleted_at IS NULL \
+         AND processing_suspended_at IS NULL AND is_admin = ",
+    );
+    sql.bind(true)
+        .push_bind(" AND id <> ", Id(user_id))
+        .push(" LIMIT 1");
+    scope.exists(sql).await
 }
 
 /// Makes the user an administrator of the instance if `role` is the organization's
@@ -819,6 +932,7 @@ pub(crate) async fn follow_org_role<'c>(
     _held: InstanceHeld<'c>,
     user_id: &str,
     role: OrgRole,
+    actor_id: &str,
 ) -> Result<bool, StoreError> {
     let is_admin = role == OrgRole::Admin;
     if !is_admin {
@@ -827,11 +941,7 @@ pub(crate) async fn follow_org_role<'c>(
         if !scope.exists(sql).await? {
             return Ok(true);
         }
-        let mut sql = scope.sql("SELECT 1 FROM users WHERE deleted_at IS NULL AND is_admin = ");
-        sql.bind(true)
-            .push_bind(" AND id <> ", Id(user_id))
-            .push(" LIMIT 1");
-        if !scope.exists(sql).await? {
+        if !has_another_active_admin(scope, user_id).await? {
             return Ok(false);
         }
     }
@@ -841,7 +951,25 @@ pub(crate) async fn follow_org_role<'c>(
         .push_bind(", updated_at = ", Time(now))
         .push_bind(" WHERE id = ", Id(user_id))
         .push_bind(" AND is_admin <> ", is_admin);
-    scope.execute(sql).await?;
+    if scope.execute(sql).await? > 0 {
+        operator_compliance::record_admin_privilege_in_tx(
+            scope,
+            &NewAdminPrivilege {
+                actor_user_id: Some(actor_id),
+                actor_channel: AdminPrivilegeChannel::WebAdmin,
+                target_user_id: user_id,
+                change: if is_admin {
+                    PrivilegeChange::Grant
+                } else {
+                    PrivilegeChange::Revoke
+                },
+                reason: "instance organization role change",
+                client_ip: "",
+                created_at: now,
+            },
+        )
+        .await?;
+    }
     Ok(true)
 }
 

@@ -11,7 +11,7 @@ use crate::common::{Client, TestServer};
 use crate::fake_oidc::{FakeProvider, Person};
 use crate::first_password::{
     FIRST_PASSWORD, board_in_the_space, boards_of, card_in_the_space, check_asks_for_the_password,
-    counted_in_the_space, login, told_of_the_space, told_on,
+    counted_in_the_space, login, told_of_the_space, told_on, with_own_address,
 };
 use crate::oidc::{Browser, org_of, server_for, set_provider};
 use crate::own_space::workspaces_and_own;
@@ -150,7 +150,8 @@ async fn a_session_that_gave_the_password_opens_the_space_beside_its_organizatio
 
     // A session made with the password opened the space already; giving the
     // password again opens nothing of an organization that takes none.
-    let (status, by_password) = login(&ts, "ada", FIRST_PASSWORD).await;
+    with_own_address(&later, "ada@example.com").await;
+    let (status, by_password) = login(&ts, "ada@example.com", FIRST_PASSWORD).await;
     assert!(status.is_success(), "the password signs in: {status}");
     assert!(asks_for_the_provider(&by_password, &org_path).await);
     let by_password = confirm(&ts, &by_password, FIRST_PASSWORD).await;
@@ -380,7 +381,8 @@ async fn a_connection_follows_the_space_once_its_session_gave_the_password() {
 
     // The password is changed from another session: this one ends, and what it
     // confirmed with it.
-    let (status, elsewhere) = login(&ts, "ada", FIRST_PASSWORD).await;
+    with_own_address(&other, "ada@example.com").await;
+    let (status, elsewhere) = login(&ts, "ada@example.com", FIRST_PASSWORD).await;
     assert!(status.is_success(), "the password signs in: {status}");
     elsewhere
         .post(

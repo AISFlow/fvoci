@@ -54,7 +54,7 @@ pub(crate) use removal::Deletion;
 pub use removal::DeletionStage;
 pub(crate) use rooms::{AccessChange, AccessScope, Wall};
 pub use seat::{Outbox, Seat};
-pub use whole::{OverEditors, cards_written_whole};
+pub use whole::{OverEditors, cards_written_whole, values_write_body_whole, writes_body_whole};
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};

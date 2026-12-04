@@ -1,6 +1,7 @@
 <!--
-  The head of the sidebar: the name of the workspace shown, which opens the
-  list of the reader's workspaces to go to. The reader's own space comes first,
+  The workspace switcher docked in the sidebar footer: the name of the workspace
+  shown, which opens the list of the reader's workspaces above it (`side="top"`,
+  or a bottom sheet on a compact page). The reader's own space comes first,
   as "My space" with a lock (nobody else is in it), then each organization's
   workspaces together: one that is the reader's only workspace of its
   organization goes by the organization's name, those of an organization of
@@ -82,7 +83,7 @@
   ]);
 </script>
 
-<ActionMenu title={m.shell_switch_workspace()} {actions} align="start">
+<ActionMenu title={m.shell_switch_workspace()} {actions} align="start" side="top">
   {#snippet trigger(props: Record<string, unknown>)}
     <button
       {...props}
@@ -90,12 +91,14 @@
       data-testid="workspace-switcher"
       data-own-space={isOwnSpace(shown) ? '' : undefined}
       aria-label={m.shell_switch_workspace_from({ name: shownName })}
-      class="flex min-h-8 min-w-0 flex-1 items-center gap-1.5 rounded-md px-2 text-left hover:bg-sidebar-accent roomy:min-h-touch"
+      class="flex min-h-8 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-sm font-medium hover:bg-sidebar-accent roomy:min-h-touch"
     >
       {#if isOwnSpace(shown)}
-        <LockIcon class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <LockIcon class="size-5 shrink-0 p-0.5 text-muted-foreground" aria-hidden="true" />
+      {:else}
+        <UsersRoundIcon class="size-5 shrink-0 p-0.5 text-muted-foreground" aria-hidden="true" />
       {/if}
-      <span class="min-w-0 flex-1 truncate text-lg font-semibold tracking-tight">
+      <span class="min-w-0 flex-1 truncate">
         {shownName}
       </span>
       <ChevronsUpDownIcon class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />

@@ -13,7 +13,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::db::{Dialect, Id, LockRank, RowLock, Scope};
+use crate::db::{Id, LockRank, RowLock, Scope};
 use crate::error::StoreError;
 
 /// How many identifiers one statement binds.
@@ -33,10 +33,8 @@ pub(crate) async fn hold_blocks(scope: &mut Scope<'_>, ids: &[&str]) -> Result<(
         sql.bind_list(batch.iter().map(|id| Id(id)))
             .push(") ORDER BY id");
         let clause = scope.rows_lock(LockRank::Block, batch.iter().copied(), RowLock::Update);
-        if scope.dialect() == Dialect::Postgres {
-            sql.push_lock(clause);
-            scope.fetch_all(sql).await?;
-        }
+        sql.push_lock(clause);
+        scope.fetch_all(sql).await?;
     }
     Ok(())
 }

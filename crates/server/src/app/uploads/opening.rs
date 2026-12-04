@@ -2,6 +2,7 @@
 //! and the server hold back already, and the multipart upload of S3 it starts.
 
 use fvoci_model::{Upload, UploadPurpose, new_id};
+use unicode_normalization::UnicodeNormalization as _;
 
 use super::super::App;
 use super::{FileToUpload, MAX_OPEN_UPLOADS, UPLOAD_LIFETIME_MILLIS, file_to_upload};
@@ -56,8 +57,11 @@ impl App {
         user_id: &str,
         purpose: UploadPurpose,
         target: &str,
-        new: FileToUpload,
+        mut new: FileToUpload,
     ) -> Result<Upload, AppError> {
+        // Normalize macOS NFD filenames before checking the 255-char ceiling so
+        // 100-syllable Korean names don't inflate past the limit or persist as NFD.
+        new.name = new.name.nfc().collect();
         new.check()?;
         let limit = match purpose {
             UploadPurpose::File => self.limits().largest_file,

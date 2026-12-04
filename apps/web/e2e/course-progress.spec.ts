@@ -10,7 +10,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { WORKSPACE } from './address.ts';
-import { openApp, pressInBar, showSidebar, sidebar } from './shell.support.ts';
+import { barMenuLines, openApp, pressInBar, showSidebar, sidebar } from './shell.support.ts';
 import { goInside } from './wiki.support.ts';
 
 test.describe.configure({ mode: 'parallel', timeout: 90_000 });
@@ -40,7 +40,11 @@ interface Dev {
     addMember(containerId: string, userId: string, role: string): Promise<unknown>;
     course: DevCourse;
   };
-  someoneElse(): { userId: string; course: DevCourse };
+  someoneElse(): {
+    userId: string;
+    course: DevCourse;
+    addMember(containerId: string, userId: string, role: string): Promise<unknown>;
+  };
 }
 
 const unitTree = (page: Page): Locator => page.getByTestId('unit-tree');
@@ -323,4 +327,35 @@ test('keeps unjoined open-course reader read-only until joining, and isolates pu
   await expect(page.getByTestId('unit-last-position')).toHaveCount(0);
   await expect(page.getByTestId('unit-tree-progress')).toHaveCount(0);
   expect(progressCalls).toEqual([]);
+});
+
+test('a viewer of a course has its menu to save and print it, and nothing in it that changes it', async ({
+  page,
+}) => {
+  await openApp(page);
+  const courseId = await page.evaluate(async (wsId) => {
+    const dev = (window as unknown as { fvociDev: Dev }).fvociDev;
+    const other = dev.someoneElse();
+    const course = await other.course.createCourse(wsId, {
+      title: 'Read-only Seminar',
+      visibility: 'private',
+    });
+    await other.course.createUnit(course.id, { kind: 'unit', title: 'Reading 1' });
+    await other.addMember(course.id, dev.backend.userId, 'viewer');
+    return course.id;
+  }, WORKSPACE);
+
+  await goInside(page, `/w/${WORKSPACE}/courses/${courseId}`);
+  await expect(page.getByTestId('course-screen')).toBeVisible();
+  await expect(page.getByTestId('course-join')).toHaveCount(0);
+  const menu = await barMenuLines(page, 'course-menu');
+  expect(menu.actions).toEqual(expect.arrayContaining(['export', 'print']));
+  for (const managing of ['edit-course', 'delete-course', 'add-meeting', 'add-exam']) {
+    expect(menu.actions).not.toContain(managing);
+  }
+  if (!menu.narrow) {
+    expect(
+      menu.actions.filter((id) => !['export', 'export-markdown', 'print'].includes(id)),
+    ).toEqual([]);
+  }
 });

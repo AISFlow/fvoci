@@ -11,9 +11,13 @@ mod api_tokens;
 mod archive;
 mod attachments;
 mod auth;
+mod board_forms;
 mod board_ops;
+mod board_snapshot;
+mod board_spreadsheet;
 mod body;
 mod body_versions;
+mod calendar_feed;
 mod card_activity;
 mod card_comments;
 mod card_markdown;
@@ -37,6 +41,7 @@ mod favorites;
 mod file_leases;
 mod file_versions;
 mod files;
+mod graph;
 mod invitation_mail;
 mod invitations;
 mod items;
@@ -48,9 +53,11 @@ mod notifications;
 mod oidc;
 mod oidc_held;
 mod onboarding;
+mod operator;
 mod org;
 mod org_admin;
 mod org_ai;
+mod org_geo;
 mod organizations;
 mod overview;
 mod page_comments;
@@ -72,6 +79,9 @@ mod templates;
 mod time_entries;
 mod today;
 mod trash;
+mod trip_geo;
+mod trip_tabs;
+mod trips;
 mod unit_comments;
 mod unit_progress;
 mod unit_reviews;
@@ -102,7 +112,7 @@ pub(crate) use body::{
 };
 pub(crate) use delegated::{Delegated, Read, Write};
 pub(crate) use limits::WEBSOCKET_MESSAGE_LIMIT;
-pub(crate) use session::{OptionalSession, RequiredSession};
+pub(crate) use session::{OptionalSession, RequiredSession, RightsSession};
 
 use limits::{
     BodyLimit, SessionBodyLimit, UNAUTHENTICATED_BODY_LIMIT, limit_request_body,
@@ -146,7 +156,9 @@ struct Routes {
 fn routes() -> Routes {
     let json = OpenApiRouter::new()
         .merge(account_deletion::routes())
+        .merge(operator::routes())
         .merge(api_tokens::routes())
+        .merge(calendar_feed::routes())
         .merge(archive::routes())
         .merge(auth::routes())
         .merge(containers::routes())
@@ -164,6 +176,7 @@ fn routes() -> Routes {
         .merge(unit_versions::routes())
         .merge(board_ops::routes())
         .merge(views::routes())
+        .merge(board_snapshot::routes())
         .merge(attachments::routes())
         .merge(card_activity::routes())
         .merge(card_comments::routes())
@@ -190,13 +203,19 @@ fn routes() -> Routes {
         .merge(org::routes())
         .merge(org_admin::routes())
         .merge(org_ai::routes())
+        .merge(org_geo::routes())
         .merge(ai::routes())
+        .merge(trips::routes())
+        .merge(trip_tabs::routes())
+        .merge(trip_geo::routes())
         .merge(organizations::routes())
         .merge(overview::routes())
         .merge(references::routes())
+        .merge(graph::routes())
         .merge(search::routes())
         .merge(content_search::routes())
         .merge(public_links::routes())
+        .merge(board_forms::routes())
         .merge(reactions::routes())
         .merge(subscriptions::routes())
         .merge(templates::routes())
@@ -206,7 +225,10 @@ fn routes() -> Routes {
         .merge(workspace::routes());
     let uploads = OpenApiRouter::new()
         .merge(files::upload_routes())
-        .merge(uploads::part_routes());
+        .merge(uploads::part_routes())
+        .merge(wikis::upload_routes())
+        .merge(board_spreadsheet::upload_routes())
+        .merge(trips::upload_routes());
     // What asks whether the server is there needs no session either.
     let unauthenticated = OpenApiRouter::new()
         .merge(auth::unauthenticated_routes())
@@ -220,7 +242,9 @@ fn routes() -> Routes {
         json,
         unauthenticated,
         uploads,
-        shared: shared::routes(),
+        shared: shared::routes()
+            .merge(calendar_feed::feed_routes())
+            .merge(board_forms::public_routes()),
     }
 }
 
@@ -273,6 +297,7 @@ pub fn router(app: &App) -> Router<App> {
             guard_against_forgery,
         ))
         .route_layer(middleware::from_fn(mark_not_cacheable))
+        .route_layer(middleware::from_fn(session::mark_safe_reads))
 }
 
 /// The administration routes, with their full paths (`/api/v1/admin/...`).

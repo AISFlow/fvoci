@@ -1,0 +1,6 @@
+# What `sqlx::query_as!` maps the types of the schema to, for this crate's checked
+# reads (src/db/checked.rs). A `timestamptz` is the store's own milliseconds since the
+# Unix epoch, as every statement binds and reads it (src/db/time.rs): checked as a
+# column and as a parameter, where sqlx would ask for chrono or time.
+[macros.type-overrides]
+'TIMESTAMPTZ' = "crate::db::PgTime"

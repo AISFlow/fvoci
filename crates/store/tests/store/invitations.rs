@@ -279,7 +279,10 @@ async fn of_many_who_accept_a_link_for_one_at_once_one_gets_in() {
                 let acceptor = if index % 2 == 0 {
                     Acceptor::Account(&user.id)
                 } else {
-                    Acceptor::NewAccount(&mut user)
+                    Acceptor::NewAccount {
+                        user: &mut user,
+                        skip_handle: None,
+                    }
                 };
                 let accepted = accept(&store, "one", acceptor, NOW).await;
                 (user.id.clone(), index % 2 == 1, accepted)
@@ -350,10 +353,18 @@ async fn a_link_for_members_counts_everyone_it_lets_in_once() {
         let store: Store = test.store.clone();
         racers.spawn(async move {
             let mut user = newcomer(&format!("member{index}"));
-            let accepted = accept(&store, "many", Acceptor::NewAccount(&mut user), NOW)
-                .await
-                .expect("the acceptance is stored")
-                .expect("the link is live");
+            let accepted = accept(
+                &store,
+                "many",
+                Acceptor::NewAccount {
+                    user: &mut user,
+                    skip_handle: None,
+                },
+                NOW,
+            )
+            .await
+            .expect("the acceptance is stored")
+            .expect("the link is live");
             assert!(accepted.used, "{accepted:?}");
             user.id
         });
@@ -382,9 +393,17 @@ async fn a_link_for_members_counts_everyone_it_lets_in_once() {
     );
     // An ended link lets nobody in, and stores no account for who came with one.
     let mut late = newcomer("late");
-    let refused = accept(&test, "many", Acceptor::NewAccount(&mut late), LATER)
-        .await
-        .expect("the acceptance is read");
+    let refused = accept(
+        &test,
+        "many",
+        Acceptor::NewAccount {
+            user: &mut late,
+            skip_handle: None,
+        },
+        LATER,
+    )
+    .await
+    .expect("the acceptance is read");
     assert_eq!(refused, None);
     assert!(
         test.get_user_by_id(&late.id)
@@ -456,10 +475,18 @@ async fn a_link_raises_what_somebody_is_and_never_lowers_it() {
     )
     .await;
     let mut outsider = newcomer("outsider");
-    accept(&test, "second", Acceptor::NewAccount(&mut outsider), NOW)
-        .await
-        .expect("the acceptance is stored")
-        .expect("the link is live");
+    accept(
+        &test,
+        "second",
+        Acceptor::NewAccount {
+            user: &mut outsider,
+            skip_handle: None,
+        },
+        NOW,
+    )
+    .await
+    .expect("the acceptance is stored")
+    .expect("the link is live");
     assert_eq!(
         role_in_the_workspace(&test, &outsider.id).await,
         Some(WorkspaceRole::Guest)
@@ -656,7 +683,10 @@ async fn a_mailed_links_children_name_it_and_go_with_it_while_unused() {
         accept(
             &test,
             "used",
-            Acceptor::NewAccount(&mut newcomer("taker")),
+            Acceptor::NewAccount {
+                user: &mut newcomer("taker"),
+                skip_handle: None
+            },
             NOW
         )
         .await
@@ -712,7 +742,10 @@ async fn a_used_link_is_unended_until_it_ends() {
         accept(
             &test,
             "used-up",
-            Acceptor::NewAccount(&mut newcomer("first")),
+            Acceptor::NewAccount {
+                user: &mut newcomer("first"),
+                skip_handle: None
+            },
             NOW
         )
         .await

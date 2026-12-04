@@ -50,6 +50,7 @@ import { headerMenu } from './menus.ts';
 import { rowActionsOf, type RowActionsHost } from './row-actions.ts';
 import {
   buildTableRowLists,
+  itemLeftAt,
   listsHaveHierarchy,
   previewMovedRowLists,
   type RowList,
@@ -276,7 +277,7 @@ export class TableController {
     if (drag?.mode !== 'pointer' || !gap || drag.outside) return undefined;
     const list = this.#rowOrder.find((candidate) => candidate.id === gap.listId);
     if (!list) return undefined;
-    const before = list.items.filter((id) => !drag.itemIds.includes(id))[gap.index];
+    const before = itemLeftAt(list.items, drag.itemIds, gap.index);
     return before === undefined ? { endOf: list.id } : { before };
   });
 

@@ -7,6 +7,10 @@
  * outside), the entry is taken back out so that the next "back" does what the
  * person expects. Things opened on top of one another close in reverse order.
  *
+ * Something that asks before it closes (a dialog holding what was typed) can
+ * stay open when "back" comes to it: its entry is then put back, and what it
+ * opens to ask has an entry of its own over it, which the next "back" closes.
+ *
  * This is for what has no address of its own: the drawer, sheets. A card has
  * an address, and the router opens and closes it. The entries made here keep
  * the address they were made on, so the router sees no change in them.
@@ -14,14 +18,18 @@
 
 import { createContext } from 'svelte';
 
+/** Asked as "back" comes to something open: `true` keeps it open, and its entry is put back. */
+export type StaysOnBack = () => boolean;
+
 /** One thing that is open: how it is closed, and whether its entry is in the history yet. */
 interface Open {
   close: () => void;
+  stays: StaysOnBack | undefined;
   entered: boolean;
 }
 
 interface LazyBackSlot {
-  claim: (close: () => void) => Open | undefined;
+  claim: (close: () => void, stays?: StaysOnBack) => Open | undefined;
 }
 
 const [getLazyBack, setLazyBack, hasLazyBack] = createContext<LazyBackSlot>();
@@ -184,12 +192,25 @@ function onPopState(): void {
     if (ownSteps === 0) runWaiting();
     return;
   }
-  opened.pop()?.close();
+  const top = opened.pop();
+  if (top?.stays?.()) {
+    // It stays open (it asks first): its entry goes back on, under what it opens to ask.
+    enter(top);
+    return;
+  }
+  top?.close();
 }
 
-function pushOpenEntry(close: () => void): Open {
+function pushOpenEntry(close: () => void, stays?: StaysOnBack): Open {
+  const mine: Open = { close, stays, entered: false };
+  enter(mine);
+  return mine;
+}
+
+/** Puts `mine` on top of what is open, and its entry in the history once no step of ours is under way. */
+function enter(mine: Open): void {
   ensureListening();
-  const mine: Open = { close, entered: false };
+  mine.entered = false;
   opened.push(mine);
   afterOwnSteps(() => {
     // Closed, or let go of by the router, before its turn came: there is nothing to add.
@@ -201,7 +222,6 @@ function pushOpenEntry(close: () => void): Open {
     history.pushState({ ...base, [MARK]: at + 1 }, '');
     mine.entered = true;
   });
-  return mine;
 }
 
 function removeOpenEntry(mine: Open): void {
@@ -278,7 +298,7 @@ export function provideLazyCloseOnBack(
   });
 
   setLazyBack({
-    claim: (childClose) => {
+    claim: (childClose, childStays) => {
       if (!claimable || !held) return undefined;
       if (!opened.includes(held)) {
         held = undefined;
@@ -291,6 +311,7 @@ export function provideLazyCloseOnBack(
       claimable = false;
       claimedByChild = true;
       mine.close = childClose;
+      mine.stays = childStays;
       return mine;
     },
   });
@@ -305,15 +326,18 @@ function currentLazyBack(): LazyBackSlot | undefined {
   }
 }
 
-/** Call while a component is being set up. */
-export function closeOnBack(isOpen: () => boolean, close: () => void): void {
+/**
+ * Call while a component is being set up. While `stays` says so as "back"
+ * comes, it is not closed: it keeps its entry and does what `stays` does.
+ */
+export function closeOnBack(isOpen: () => boolean, close: () => void, stays?: StaysOnBack): void {
   const lazy = currentLazyBack();
   // `pre`: such effects run from the outside in. When a card and a sheet over
   // it are both open from the start, the card is entered first and the sheet
   // is what "back" closes first.
   $effect.pre(() => {
     if (!isOpen()) return;
-    const mine = lazy?.claim(close) ?? pushOpenEntry(close);
+    const mine = lazy?.claim(close, stays) ?? pushOpenEntry(close, stays);
     return () => {
       removeOpenEntry(mine);
     };

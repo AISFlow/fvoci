@@ -165,6 +165,73 @@ describe('a card that repeats, in memory', () => {
     expect(moved.cards[0]?.fields.recurredTo).toBeDefined();
     expect((await backend.cards(boardId)).filter((c) => c.title === 'Mop')).toHaveLength(2);
   });
+
+  it('advances the same card in place for advance_due and stops past until', async () => {
+    const { backend, boardId } = await chores();
+    const card = await backend.createCard(boardId, {
+      title: 'Monthly close',
+      properties: { [STATUS]: 'doing', [DUE]: { from: '2027-01-31', to: '2027-02-02' } },
+      recurrence: {
+        every: 1,
+        unit: 'month',
+        anchor: 'due',
+        until: '2027-03-31' as CalendarDate,
+        mode: 'advance_due',
+      },
+      body: {
+        type: 'doc',
+        content: [
+          {
+            type: 'taskList',
+            content: [
+              {
+                type: 'taskItem',
+                attrs: { checked: true },
+                content: [{ type: 'paragraph', content: [{ type: 'text', text: 'audit' }] }],
+              },
+            ],
+          },
+        ],
+      },
+    });
+    const step1 = await backend.patchCard(boardId, card.id, {
+      updatedProperties: { [STATUS]: 'done' },
+    });
+    expect(step1.id).toBe(card.id);
+    expect(step1.fields.recurredTo).toBeUndefined();
+    expect(step1.fields.properties).toEqual({
+      [STATUS]: 'todo',
+      [DUE]: { from: '2027-02-28', to: '2027-03-02' },
+    });
+    expect(step1.fields.recurrence).toEqual({
+      every: 1,
+      unit: 'month',
+      anchor: 'due',
+      from: '2027-01-31',
+      until: '2027-03-31',
+      mode: 'advance_due',
+    });
+    expect(
+      (await backend.card(boardId, card.id)).body?.content?.[0]?.content?.[0]?.attrs?.checked,
+    ).toBe(false);
+    expect((await backend.cards(boardId)).filter((c) => c.title === 'Monthly close')).toHaveLength(
+      1,
+    );
+
+    const step2 = await backend.patchCard(boardId, card.id, {
+      updatedProperties: { [STATUS]: 'done' },
+    });
+    expect(step2.fields.properties[DUE]).toEqual({ from: '2027-03-31', to: '2027-04-02' });
+
+    const stopped = await backend.patchCard(boardId, card.id, {
+      updatedProperties: { [STATUS]: 'done' },
+    });
+    expect(stopped.fields.properties[STATUS]).toBe('done');
+    expect(stopped.fields.recurrence).toBeUndefined();
+    expect((await backend.cards(boardId)).filter((c) => c.title === 'Monthly close')).toHaveLength(
+      1,
+    );
+  });
 });
 
 describe('the activity of a card, in memory', () => {

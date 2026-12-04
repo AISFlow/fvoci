@@ -1,5 +1,5 @@
 //! The AI assistant of a workspace: whether its members may use it, and what it
-//! suggests about a card or a wiki page.
+//! suggests about a card, a wiki page, or a course unit (including self-check `quiz`).
 //!
 //! Both routes take a session alone, and enter the workspace through the wall of the
 //! shared containers ([`InShared`]): a diary is not there to them, nor an entry of one,
@@ -59,26 +59,29 @@ async fn handle_get_ai_status(InShared(ws): InShared) -> ApiResult {
     Ok(json_response(&status))
 }
 
-/// Ask the AI assistant about a card or a page
+/// Ask the AI assistant about a card, a page, or a course unit
 ///
 /// Sends the title and the plain text of the body (mentions and references left out, up
-/// to 60,000 characters together) of a card of a board or a page of a wiki that the user
-/// reads, with what is asked (`action`, and `prompt`, the user's own words), to the
-/// provider of the organization's assistant, and answers with its suggestion. Nothing of
+/// to 60,000 characters together) of a card of a board, a page of a wiki, or a unit of a
+/// course that the user reads, together with the extracted text of files currently
+/// attached to the block (up to 24 KiB UTF-8, unless `includeAttachments` is `false`),
+/// and what is asked (`action`, and `prompt`, the user's own words), to the provider of
+/// the organization's assistant, and answers with its suggestion. The `quiz` action is
+/// available for course units alone (400 at `action` for a card or a page). Nothing of
 /// the block is changed: the user takes the suggestion, or leaves it. A guest of the
 /// workspace is not answered, as the workspace is not there for them (404). A block of
-/// another container, a block that is no card and no page, and anything of a diary are
-/// not found (404), and nothing is sent; who may see a board but not read it is
-/// refused (403). Then the organization's settings are asked: the assistant turned off
-/// is 403 (`ai_disabled`), no key to use 503 (`ai_not_configured`), a key that does not
-/// open 503 (`ai_key_unreadable`). Then a block to be rewritten whole (`improve`) whose
-/// title and body together run past the 60,000 characters the assistant is given is
-/// refused (400, at `blockId`, `too_long`): the title takes its share first, so a long
-/// title leaves the body less, and a body that does not fit in what is left is cut, and
-/// the rewrite of a cut document could not replace the body. A summary or a list of it
-/// is answered. Then the hourly limits, 429
-/// (`ai_rate_limited`) with `Retry-After`. A provider that does not take the request is
-/// 503 (`ai_unavailable`), a model that declines is 409 (`ai_refused`).
+/// another container, a block that is no card, page, or course unit, and anything of a
+/// diary (including its attachments) are not found (404), and nothing is sent; who may
+/// see a container but not read it is refused (403). Then the organization's settings are
+/// asked: the assistant turned off is 403 (`ai_disabled`), no key to use 503
+/// (`ai_not_configured`), a key that does not open 503 (`ai_key_unreadable`). Then a
+/// block to be rewritten whole (`improve`) whose title and body together run past the
+/// 60,000 characters the assistant is given is refused (400, at `blockId`, `too_long`):
+/// the title takes its share first, so a long title leaves the body less, and a body that
+/// does not fit in what is left is cut, and the rewrite of a cut document could not
+/// replace the body. A summary, checklist, or quiz of it is answered. Then the hourly
+/// limits, 429 (`ai_rate_limited`) with `Retry-After`. A provider that does not take the
+/// request is 503 (`ai_unavailable`), a model that declines is 409 (`ai_refused`).
 ///
 /// With `Accept: text/event-stream` the answer streams as server-sent events: `delta`
 /// events whose data is `{"text": …}`, the text that follows, then one `done` event

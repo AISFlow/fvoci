@@ -7,7 +7,7 @@ use fvoci_model::{
     Block, BlockError, BlockPatch, BlockType, BodyChange, Container, ContainerVisibility,
     ContainersAndBlocks, FileRecord, new_id,
 };
-use fvoci_store::{Creator, DbType, NewBodyFiles, NewContainers, StoreError};
+use fvoci_store::{Creator, NewBodyFiles, NewContainers, StoreError};
 use serde_json::json;
 
 use crate::common;
@@ -184,9 +184,6 @@ async fn a_write_that_shows_a_file_newly_needs_the_boards_file() {
 /// block shows it.
 #[tokio::test]
 async fn the_collector_skips_a_record_that_a_write_holds() {
-    if common::db_type() != DbType::Postgres {
-        return;
-    }
     let test = common::setup().await;
     let user_id = common::user(&test, "angela.martin").await;
     let workspace_id = common::workspace(&test).await;
@@ -239,9 +236,6 @@ async fn the_collector_skips_a_record_that_a_write_holds() {
 /// The purge never waits on one writer while holding rows another writer needs.
 #[tokio::test]
 async fn the_purge_skips_a_file_whose_mark_a_writer_holds() {
-    if common::db_type() != DbType::Postgres {
-        return;
-    }
     let test = common::setup().await;
     let user = common::user(&test, "mark.writer").await;
     let workspace = common::workspace(&test).await;

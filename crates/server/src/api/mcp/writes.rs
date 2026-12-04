@@ -171,6 +171,7 @@ pub(super) async fn save_cards(
         card_ids: arguments.card_ids,
         updated_properties: arguments.properties.unwrap_or_default(),
         deleted_properties: arguments.deleted_properties.unwrap_or_default(),
+        ..CardBatchPatch::default()
     };
     let cards: Vec<CompactCard> =
         batch_patch_cards_with(&ws, &arguments.board_id, &batch, ChangeNotification::Send)

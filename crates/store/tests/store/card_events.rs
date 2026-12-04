@@ -507,7 +507,7 @@ async fn a_card_moved_to_another_column_has_one_line_of_its_property() {
             card_ids: vec![card.id.clone()],
             group_property_id: Some("status".to_owned()),
             group_value: Some(json!(done)),
-            after_card_id: None,
+            ..CardMovesRequest::default()
         },
         &mover,
     )

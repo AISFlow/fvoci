@@ -177,7 +177,7 @@ async fn a_registration_opens_nothing_until_its_mailed_link_signs_it_in() {
     again.check_status(StatusCode::BAD_REQUEST);
     assert_eq!(again.refused_at(), "/token");
     th.anonymous()
-        .login("dana", "Pa$$word-1")
+        .login("dana@example.test", "Pa$$word-1")
         .await
         .check_no_content();
     th.teardown().await;
@@ -208,10 +208,10 @@ async fn names_are_held_and_logins_refused(th: &TestServer) {
 
     let mut browser = th.anonymous();
     browser
-        .login("dana", "Pa$$word-1")
+        .login("dana@example.test", "Pa$$word-1")
         .await
         .check_status(StatusCode::FORBIDDEN);
-    let refused = browser.login("dana", "Pa$$word-1").await;
+    let refused = browser.login("dana@example.test", "Pa$$word-1").await;
     assert_eq!(
         refused.error_reason(),
         "email_unverified",
@@ -222,7 +222,7 @@ async fn names_are_held_and_logins_refused(th: &TestServer) {
         "/problems/email-unverified",
         "a problem of its own"
     );
-    let wrong = browser.login("dana", "wrong-password").await;
+    let wrong = browser.login("dana@example.test", "wrong-password").await;
     wrong.check_status(StatusCode::UNAUTHORIZED);
     assert_eq!(
         wrong.error_reason(),
@@ -335,7 +335,7 @@ async fn a_server_that_does_not_ask_registers_and_answers_as_it_did() {
     accepted.check_status(StatusCode::OK);
     assert_eq!(accepted.set_cookies(), Vec::<&str>::new(), "no marker");
     th.anonymous()
-        .login("fern", "Pa$$word-1")
+        .login("fern@example.test", "Pa$$word-1")
         .await
         .check_no_content();
     assert!(th.app.finish_background(Duration::from_secs(5)).await);
@@ -392,9 +392,6 @@ async fn a_server_of_one_organization_drops_the_other_registrations_once_it_has_
 
 #[tokio::test]
 async fn a_server_of_several_organizations_starts_one_for_each_confirmed_registration() {
-    if fvoci_store::testing::db_type_of_the_tests() != fvoci_store::DbType::Postgres {
-        return;
-    }
     let smtp = FakeSmtp::start_on(0).await;
     let th = Setup::native()
         .smtp(smtp.settings())

@@ -4,7 +4,7 @@ use fvoci_model::{Container, ContainerKinds, ContainerSearchField, PublicContain
 
 use crate::Store;
 use crate::containers;
-use crate::db::{Dialect, Scope};
+use crate::db::Scope;
 use crate::error::StoreError;
 
 impl Store {
@@ -37,8 +37,8 @@ impl Store {
 
 /// Whether the title contains every space-separated word of `term`, ignoring case.
 ///
-/// Compared here rather than in SQL, so that both databases fold every letter the same
-/// way (SQLite's `lower()` folds ASCII letters only) and `%` and `_` are characters
+/// Compared here rather than in SQL, so that every letter folds as Rust folds it
+/// whatever the database's collation, and `%` and `_` are characters
 /// like any other. Words are split on single spaces, so consecutive spaces produce empty
 /// tokens that match every title.
 fn title_has_words(title: &str, term: &str) -> bool {
@@ -73,19 +73,8 @@ async fn search_containers_for_user(
     if !term.is_empty() && search_field == ContainerSearchField::PropertyName {
         // A board property of that name, whatever its value, `null` too; a name is no
         // path, so `a.b` is a name with a dot.
-        match scope.dialect() {
-            Dialect::Postgres => {
-                sql.push_bind(" AND b.properties -> ", term)
-                    .push(" IS NOT NULL");
-            }
-            Dialect::Sqlite => {
-                sql.push_bind(
-                    " AND EXISTS (SELECT 1 FROM json_each(b.properties) AS p WHERE p.key = ",
-                    term,
-                )
-                .push(")");
-            }
-        }
+        sql.push_bind(" AND b.properties -> ", term)
+            .push(" IS NOT NULL");
     }
     sql.push(containers::OLDEST_CONTAINER_FIRST);
     let containers = containers::fetch_containers(scope, sql).await?;

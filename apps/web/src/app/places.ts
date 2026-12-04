@@ -17,9 +17,9 @@ import type { RouteFields, Router } from './router.svelte.ts';
  */
 export const ANY_VIEW = '-';
 
-/** A card, a page, a diary entry, a course unit, a course meeting, or a container itself, and where it is. */
+/** A card, a page, a diary entry, a course unit, a course meeting, a trip, or a container itself, and where it is. */
 export interface Place {
-  kind: 'card' | 'page' | 'entry' | 'unit' | 'meeting' | 'container';
+  kind: 'card' | 'page' | 'entry' | 'unit' | 'meeting' | 'trip' | 'container';
   id: string;
   containerId: string;
   containerKind?: ContainerKind;
@@ -42,10 +42,13 @@ export function routeOfPlace(router: Router, place: Place): RouteFields {
         return { workspaceId, courseId: containerId };
       case 'diary':
         return { workspaceId, diaryId: containerId };
+      case 'trip':
+        return { workspaceId, tripId: containerId };
       default:
         return assertNeverContainerKind(kind);
     }
   }
+  if (place.kind === 'trip') return { workspaceId, tripId: containerId };
   if (place.kind === 'meeting') {
     return { workspaceId, courseId: containerId, courseTab: 'meetings', meetingId: id };
   }
@@ -90,9 +93,14 @@ export function goToPlace(router: Router, place: Place): void {
           kind,
         });
         return;
+      case 'trip':
+        router.go({ workspaceId: place.workspaceId, tripId: place.containerId });
+        return;
       default:
         assertNeverContainerKind(kind);
     }
+  } else if (place.kind === 'trip') {
+    router.go({ workspaceId: place.workspaceId, tripId: place.containerId });
   } else if (place.kind === 'page' && now.kind === 'wiki' && now.wikiId === place.containerId) {
     router.openPage(place.id);
   } else if (

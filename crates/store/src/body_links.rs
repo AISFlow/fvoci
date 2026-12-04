@@ -76,6 +76,39 @@ pub(crate) async fn refresh(
     Ok(())
 }
 
+/// Puts down the blocks the bodies of `blocks` name, blocks that are new and named
+/// nothing before: as [`refresh`] does for each, [`BATCH`] rows a statement for them
+/// all. Only [`crate::block_derived::refresh_new_cards`] makes it.
+pub(crate) async fn put_down_new(
+    scope: &mut Scope<'_>,
+    blocks: &[Block],
+    _: Refreshing,
+) -> Result<(), StoreError> {
+    let rows: Vec<(&Block, &str)> = blocks
+        .iter()
+        .flat_map(|block| {
+            let named: BTreeSet<&str> = block
+                .body
+                .as_ref()
+                .map_or_default(|body| body.linked_ids().into_iter().collect());
+            named.into_iter().map(move |target| (block, target))
+        })
+        .collect();
+    for batch in rows.chunks(BATCH) {
+        let mut sql =
+            scope.sql("INSERT INTO body_links (source_id, target_id, container_id) VALUES ");
+        for (index, (block, target)) in batch.iter().enumerate() {
+            sql.push(if index == 0 { "(" } else { ", (" })
+                .bind(Id(&block.id))
+                .push_bind(", ", Id(target))
+                .push_bind(", ", Id(&block.container_id))
+                .push(")");
+        }
+        scope.execute(sql).await?;
+    }
+    Ok(())
+}
+
 /// Forgets the rows of the blocks that are gone for good, those that named and those
 /// that were named: neither on a board nor in the trash of the organization of the
 /// row. A row that names a block that never was goes with them, and comes back with

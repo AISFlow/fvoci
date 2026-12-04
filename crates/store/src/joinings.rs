@@ -7,6 +7,7 @@
 
 use fvoci_model::{ContainerMember, ContainerRole};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::containers;
 use crate::db::{Id, Param, Scope};
@@ -18,12 +19,12 @@ use crate::trash;
 struct HeldRole(String, ContainerRole);
 
 /// The user's memberships of the boards of the workspace, those in the trash among them,
-/// as the text the joining keeps (`workspace_members.prior_container_roles`), by board.
+/// as the list the joining keeps (`workspace_members.prior_container_roles`), by board.
 pub(crate) async fn held_roles(
     scope: &mut Scope<'_>,
     workspace_id: &str,
     user_id: &str,
-) -> Result<String, StoreError> {
+) -> Result<Param, StoreError> {
     let mut sql = scope.sql(
         "SELECT bm.container_id, bm.role \
          FROM container_members AS bm JOIN containers AS b ON b.id = bm.container_id \
@@ -48,10 +49,7 @@ pub(crate) async fn held_roles(
             held.push(HeldRole(container_id, member.role));
         }
     }
-    serde_json::to_string(&held).map_err(|error| StoreError::Corrupt {
-        column: "prior_container_roles",
-        reason: error.to_string(),
-    })
+    Param::jsonb(&held)
 }
 
 /// Gives the user back the memberships of the boards of the workspace they held when
@@ -61,13 +59,13 @@ pub(crate) async fn give_back_roles(
     scope: &mut Scope<'_>,
     workspace_id: &str,
     user_id: &str,
-    held: &str,
+    held: Value,
 ) -> Result<(), StoreError> {
-    let held: Vec<HeldRole> = if held.is_empty() {
+    let held: Vec<HeldRole> = if held.is_null() {
         Vec::new()
     } else {
-        serde_json::from_str(held).map_err(|error| StoreError::Corrupt {
-            column: "prior_container_roles",
+        serde_json::from_value(held).map_err(|error| StoreError::Corrupt {
+            column: "workspace_members.prior_container_roles",
             reason: error.to_string(),
         })?
     };

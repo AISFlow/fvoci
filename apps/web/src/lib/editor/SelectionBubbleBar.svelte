@@ -174,6 +174,7 @@
     aria-label={m.editor_format_bar()}
     data-bubble={kind}
     data-editor-tool="bubble"
+    data-print-hide
     {@attach (bubble: HTMLElement) => placed(bubble, changes, kind, linking, describing)}
     onmousedown={keepEditorFocus}
     onfocusin={(event) => {

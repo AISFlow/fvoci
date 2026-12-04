@@ -7,9 +7,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 
 use fvoci_model::{
-    Block, BlockError, BlockPatch, BlockType, Body, CardEventKind, CardPropertyDefinition,
-    Container, ContainerVisibility, DoneWhen, DuplicateAs, FileRecord, PropertyColor,
-    PropertyOption, PropertyType, UserSettingsPatch, new_id,
+    Block, BlockError, BlockPatch, BlockType, Body, BodyChange, CardEventKind,
+    CardPropertyDefinition, Container, ContainerVisibility, DoneWhen, DuplicateAs, FileRecord,
+    PropertyColor, PropertyOption, PropertyType, UserSettingsPatch, new_id,
 };
 use fvoci_store::{BlockFilter, Paging, Previews, Store, StoreError};
 use serde_json::{Value, json};
@@ -609,4 +609,551 @@ async fn the_files_of_the_next_body_outlive_the_completed_card() {
         "the next card keeps it: {collected:?}"
     );
     assert_eq!(block(&test, &next_id).await.body, Some(body));
+    test.teardown().await;
+}
+
+/// `advance_due` mode advances the same card's due date (preserving range length and
+/// month-end chains), resets the done-rule property to the board's first open option,
+/// unchecks body tasks, spawns zero extra cards, and stops cleanly past `until`.
+#[tokio::test]
+async fn advance_due_updates_same_card_in_place_and_respects_until() {
+    let test = common::setup().await;
+    at(&test, NEW_YEAR);
+    let user = common::user(&test, "planner").await;
+    let board_id = board(&test, &user).await;
+
+    let mut card = Block {
+        id: new_id(),
+        container_id: board_id.clone(),
+        block_type: BlockType::Card,
+        title: "monthly closing".to_owned(),
+        body: Some(Body::from_stored(json!({"type": "doc", "content": [
+            {"type": "taskList", "content": [{"type": "taskItem", "attrs": {"checked": true},
+                "content": [{"type": "paragraph", "content": [{"type": "text", "text": "reconcile"}]}]}]}
+        ]}))),
+        ..Block::default()
+    };
+    card.fields.insert(
+        "properties".to_owned(),
+        json!({STATUS: DOING, DUE: {"from": "2026-01-31", "to": "2026-02-02"}}),
+    );
+    card.fields.insert(
+        "recurrence".to_owned(),
+        json!({
+            "every": 1,
+            "unit": "month",
+            "anchor": "due",
+            "until": "2026-03-31",
+            "mode": "advance_due"
+        }),
+    );
+    test.insert_block(&mut card, &user).await.expect("stored");
+
+    // 1st completion: Jan 31..Feb 2 -> Feb 28..Mar 2 (2-day span preserved), reset to TODO.
+    let step1 = set(&test, &card, &set_status(DONE), &user).await;
+    assert_eq!(step1.id, card.id);
+    assert_eq!(step1.fields.get("recurredTo"), None);
+    assert_eq!(
+        step1.fields["properties"],
+        json!({STATUS: TODO, DUE: {"from": "2026-02-28", "to": "2026-03-02"}})
+    );
+    assert_eq!(
+        step1.fields["recurrence"],
+        json!({
+            "every": 1,
+            "unit": "month",
+            "anchor": "due",
+            "from": "2026-01-31",
+            "until": "2026-03-31",
+            "mode": "advance_due"
+        })
+    );
+    assert_eq!(
+        step1
+            .body
+            .as_ref()
+            .map(|b| (b.tasks().total, b.tasks().done)),
+        Some((1, 0)),
+        "tasks reset on in-place advance"
+    );
+    assert_eq!(cards(&test, &board_id).await.len(), 1);
+
+    // 2nd completion: Feb 28..Mar 2 -> Mar 31..Apr 2 (chain from Jan 31 restores 31st!).
+    let step2 = set(&test, &step1, &set_status(DONE), &user).await;
+    assert_eq!(
+        step2.fields["properties"],
+        json!({STATUS: TODO, DUE: {"from": "2026-03-31", "to": "2026-04-02"}})
+    );
+    assert_eq!(cards(&test, &board_id).await.len(), 1);
+
+    // 3rd completion: Apr 30 exceeds until=2026-03-31 -> stays done, recurrence cleared.
+    let finished = set(&test, &step2, &set_status(DONE), &user).await;
+    assert_eq!(finished.fields["properties"][STATUS], json!(DONE));
+    assert_eq!(finished.fields.get("recurrence"), None);
+    assert_eq!(finished.fields.get("recurredTo"), None);
+    assert_eq!(cards(&test, &board_id).await.len(), 1);
+
+    test.teardown().await;
+}
+
+/// The task items a completion that advanced a card in place unchecked come back with its
+/// undo (`restore_tasks_before_completion`) while the body is as the completion left it:
+/// not for a card never completed, nor of another board, nor a second time, nor once the
+/// body was written since, which stays as it was written.
+#[tokio::test]
+async fn the_tasks_a_completion_unchecked_come_back_while_its_body_is_as_it_left_it() {
+    let test = common::setup().await;
+    at(&test, NEW_YEAR);
+    let user = common::user(&test, "planner").await;
+    let board_id = board(&test, &user).await;
+    let mut card = chore(&test, &board_id, &user).await;
+    let mut advancing = BlockPatch::default();
+    advancing.updated_fields.insert(
+        "recurrence".to_owned(),
+        json!({"every": 1, "unit": "month", "anchor": "due", "mode": "advance_due"}),
+    );
+    card = set(&test, &card, &advancing, &user).await;
+    let checked = card.body.clone();
+    let restore = async |board: &str| {
+        test.restore_tasks_before_completion(board, &card.id, &user)
+            .await
+            .expect("asked")
+    };
+    assert!(!restore(&board_id).await, "never completed");
+
+    let done = set(&test, &card, &set_status(DONE), &user).await;
+    assert_eq!(
+        done.fields["properties"][DUE],
+        json!({"from": "2027-02-15"})
+    );
+    let tasks = |block: &Block| block.body.as_ref().map(|body| body.tasks().done);
+    assert_eq!(tasks(&done), Some(0), "the completion unchecks them");
+    assert!(!restore(&new_id()).await, "of another board");
+    assert!(restore(&board_id).await, "as the completion left it");
+    let restored = block(&test, &card.id).await;
+    assert_eq!(restored.body, checked, "the tasks are checked again");
+    assert_eq!(
+        restored.fields["properties"][DUE],
+        json!({"from": "2027-02-15"}),
+        "the values are the revert's own"
+    );
+    assert!(!restore(&board_id).await, "a second time");
+
+    let again = set(&test, &restored, &set_status(DONE), &user).await;
+    assert_eq!(tasks(&again), Some(0));
+    let mut typed = again.body.clone().expect("a body").document().clone();
+    typed["content"]
+        .as_array_mut()
+        .expect("blocks")
+        .push(json!({"type": "paragraph", "content": [{"type": "text", "text": "since"}]}));
+    let writing = BlockPatch {
+        body: BodyChange::Set(Body::from_stored(typed)),
+        ..BlockPatch::default()
+    };
+    let written = set(&test, &again, &writing, &user).await;
+    assert!(!restore(&board_id).await, "written since");
+    assert_eq!(
+        block(&test, &card.id).await.body,
+        written.body,
+        "what was written stays"
+    );
+    test.teardown().await;
+}
+
+/// The undo of a completion that advanced a card in place gives back its due date before,
+/// a date of its chain: the chain is kept, so that completing the card again (the redo)
+/// advances it to the date it was advanced to, not a step from the date given back. A
+/// due date off the chain starts it anew.
+#[tokio::test]
+async fn a_due_date_given_back_onto_its_chain_keeps_the_chain() {
+    let test = common::setup().await;
+    at(&test, NEW_YEAR);
+    let user = common::user(&test, "planner").await;
+    let board_id = board(&test, &user).await;
+    let mut card = Block {
+        id: new_id(),
+        container_id: board_id.clone(),
+        block_type: BlockType::Card,
+        title: "monthly closing".to_owned(),
+        ..Block::default()
+    };
+    card.fields.insert(
+        "properties".to_owned(),
+        json!({STATUS: TODO, DUE: {"from": "2026-01-31"}}),
+    );
+    card.fields.insert(
+        "recurrence".to_owned(),
+        json!({"every": 1, "unit": "month", "anchor": "due", "mode": "advance_due"}),
+    );
+    test.insert_block(&mut card, &user).await.expect("stored");
+    let chain = json!({
+        "every": 1, "unit": "month", "anchor": "due", "from": "2026-01-31", "mode": "advance_due"
+    });
+
+    let step1 = set(&test, &card, &set_status(DONE), &user).await;
+    let step2 = set(&test, &step1, &set_status(DONE), &user).await;
+    assert_eq!(
+        step2.fields["properties"][DUE],
+        json!({"from": "2026-03-31"})
+    );
+
+    // Undone: the due date and the status before.
+    let mut undo = set_status(TODO);
+    undo.property_changes
+        .updated
+        .insert(DUE.to_owned(), json!({"from": "2026-02-28"}));
+    let undone = set(&test, &step2, &undo, &user).await;
+    assert_eq!(
+        undone.fields["properties"],
+        json!({STATUS: TODO, DUE: {"from": "2026-02-28"}})
+    );
+    assert_eq!(undone.fields["recurrence"], chain, "the chain is kept");
+
+    // Redone: the 31st of March again, not the 28th.
+    let redone = set(&test, &undone, &set_status(DONE), &user).await;
+    assert_eq!(
+        redone.fields["properties"],
+        json!({STATUS: TODO, DUE: {"from": "2026-03-31"}})
+    );
+    assert_eq!(redone.fields["recurrence"], chain);
+
+    // A date off the chain starts it anew from that date.
+    let mut moved = BlockPatch::default();
+    moved
+        .property_changes
+        .updated
+        .insert(DUE.to_owned(), json!({"from": "2026-04-15"}));
+    let moved = set(&test, &redone, &moved, &user).await;
+    assert_eq!(
+        moved.fields["recurrence"],
+        json!({"every": 1, "unit": "month", "anchor": "due", "mode": "advance_due"})
+    );
+    test.teardown().await;
+}
+
+/// Weekly `byWeekday` rules step across selected days and `spawn_next` stops cleanly when
+/// the next occurrence would exceed `until`.
+#[tokio::test]
+async fn by_weekday_and_until_stop_spawn_next_cleanly() {
+    let test = common::setup().await;
+    at(&test, NEW_YEAR);
+    let user = common::user(&test, "planner").await;
+    let board_id = board(&test, &user).await;
+
+    let mut card = Block {
+        id: new_id(),
+        container_id: board_id.clone(),
+        block_type: BlockType::Card,
+        title: "standup".to_owned(),
+        ..Block::default()
+    };
+    // 2026-04-06 is Monday.
+    card.fields.insert(
+        "properties".to_owned(),
+        json!({STATUS: TODO, DUE: {"from": "2026-04-06"}}),
+    );
+    card.fields.insert(
+        "recurrence".to_owned(),
+        json!({
+            "every": 1,
+            "unit": "week",
+            "anchor": "due",
+            "byWeekday": ["mon", "wed"],
+            "until": "2026-04-08"
+        }),
+    );
+    test.insert_block(&mut card, &user).await.expect("stored");
+
+    // Mon 2026-04-06 -> spawns Wed 2026-04-08 (inclusive of until).
+    let done1 = set(&test, &card, &set_status(DONE), &user).await;
+    let wed = next_of(&test, &done1).await;
+    assert_eq!(wed.fields["properties"][DUE], json!({"from": "2026-04-08"}));
+    assert_eq!(wed.fields["recurrence"]["byWeekday"], json!(["mon", "wed"]));
+
+    // Wed 2026-04-08 -> Mon 2026-04-13 > until 2026-04-08 -> series ends, no 3rd card.
+    let done2 = set(&test, &wed, &set_status(DONE), &user).await;
+    assert_eq!(done2.fields.get("recurrence"), None);
+    assert_eq!(done2.fields.get("recurredTo"), None);
+    assert_eq!(cards(&test, &board_id).await.len(), 2);
+
+    test.teardown().await;
+}
+
+/// Creates a board with assignee/due/status properties and one assigned card due `due_date`.
+async fn assigned_due_card(test: &TestStore, user: &str, due_date: &str) -> Block {
+    let workspace_id = common::workspace_of(test, &[user]).await;
+    let mut due_board = Container {
+        id: new_id(),
+        workspace_id,
+        visibility: ContainerVisibility::Open,
+        title: "Sprint".to_owned(),
+        card_properties: vec![
+            status(),
+            CardPropertyDefinition::new(DUE, "Due", PropertyType::Date),
+            CardPropertyDefinition::new("owner", "Owner", PropertyType::Person),
+        ],
+        done_when: Some(done_rule()),
+        due_date_property_id: Some(DUE.to_owned()),
+        ..Container::default()
+    };
+    test.insert_container(&mut due_board, user)
+        .await
+        .expect("board");
+    let mut item = Block {
+        id: new_id(),
+        container_id: due_board.id,
+        block_type: BlockType::Card,
+        title: "Ship release".to_owned(),
+        ..Block::default()
+    };
+    item.fields.insert(
+        "properties".to_owned(),
+        json!({STATUS: TODO, DUE: {"from": due_date}, "owner": user}),
+    );
+    test.insert_block(&mut item, user).await.expect("card");
+    item
+}
+
+/// The mail of a due reminder is asked about again before it is sent: not to an
+/// assignee who turned due-date reminders off, or whose address is no longer the one
+/// the sweep read.
+#[tokio::test]
+async fn a_due_reminder_mail_stands_only_while_its_assignee_still_takes_it() {
+    let test = common::setup().await;
+    let user = common::user(&test, "mailed").await;
+    assigned_due_card(&test, &user, "2026-05-10").await;
+    let system = test.system();
+    let candidate = system
+        .due_soon_card_candidates(Some("2026-05-08"), "2026-05-12", None, 50)
+        .await
+        .expect("candidates")
+        .pop()
+        .expect("the card");
+    let stands = async || {
+        system
+            .is_due_reminder_mail_still_eligible(&candidate)
+            .await
+            .expect("asked")
+    };
+    let notify_due = |on: bool| {
+        UserSettingsPatch::from_members(json!({"notifyDue": on}).as_object().expect("members"))
+            .expect("a change of the settings")
+    };
+    assert!(stands().await, "the card of a shared organization");
+    test.patch_user_settings(&user, &notify_due(false))
+        .await
+        .expect("turned off");
+    assert!(!stands().await, "reminders turned off");
+    test.patch_user_settings(&user, &notify_due(true))
+        .await
+        .expect("turned on");
+    assert!(stands().await, "reminders turned on again");
+    let hash = test
+        .account_by_id(&user)
+        .await
+        .expect("the account")
+        .password_hash;
+    test.change_email_now(&user, &hash, "moved@example.com", 1)
+        .await
+        .expect("the address is changed")
+        .expect("the account is held");
+    assert!(!stands().await, "written to the address before");
+    test.teardown().await;
+}
+
+/// A card whose assignee was reminded on its due day is no candidate of the sweep any
+/// more, matched by the due point it has now: the reminders of a due time before (a
+/// card that repeats in place keeps its identifier) do not keep its next due time out,
+/// and the records go once they are old.
+#[tokio::test]
+async fn a_card_reminded_on_its_due_day_is_no_candidate_until_its_due_point_moves() {
+    use fvoci_model::DueReminderKind;
+
+    let test = common::setup().await;
+    let user = common::user(&test, "assignee").await;
+    // A date: reminded on its due day only (it was made that day), it is done with.
+    let dated = assigned_due_card(&test, &user, "2026-05-10").await;
+    // A time: 2026-05-10 09:00 UTC.
+    let first_time: i64 = 1_778_403_600_000;
+    let mut timed_due = BlockPatch::default();
+    timed_due
+        .property_changes
+        .updated
+        .insert(DUE.to_owned(), json!({"from": first_time}));
+    let timed = assigned_due_card(&test, &user, "2026-05-10").await;
+    set(&test, &timed, &timed_due, &user).await;
+
+    let system = test.system();
+    let candidates = async || {
+        let mut found: Vec<String> = system
+            .due_soon_card_candidates(Some("2026-05-09"), "2026-05-12", None, 50)
+            .await
+            .expect("candidates")
+            .into_iter()
+            .map(|candidate| candidate.card_id)
+            .collect();
+        found.sort();
+        found
+    };
+    let mut both = vec![dated.id.clone(), timed.id.clone()];
+    both.sort();
+    assert_eq!(candidates().await, both);
+    let listed = system
+        .due_soon_card_candidates(Some("2026-05-09"), "2026-05-12", None, 50)
+        .await
+        .expect("candidates");
+    for candidate in &listed {
+        for (kind, at) in [
+            (DueReminderKind::DayBefore, 1_000),
+            (DueReminderKind::DueDay, 2_000),
+        ] {
+            if candidate.card_id == dated.id && kind == DueReminderKind::DayBefore {
+                continue;
+            }
+            assert!(
+                system
+                    .notify_due_soon_card(candidate, "2026-05-10", kind, at, 100)
+                    .await
+                    .expect("reminded")
+            );
+        }
+    }
+    assert_eq!(candidates().await, Vec::<String>::new(), "both reminded");
+
+    // Advanced a day, as a card that repeats in place: its next due time is a
+    // candidate again, though the day before it was reminded of its due day.
+    let mut next_due = BlockPatch::default();
+    next_due
+        .property_changes
+        .updated
+        .insert(DUE.to_owned(), json!({"from": first_time + 86_400_000}));
+    set(&test, &timed, &next_due, &user).await;
+    assert_eq!(candidates().await, vec![timed.id.clone()]);
+
+    // The records older than what is kept go; the card due on a date that was reminded
+    // is a candidate again, whose reminders the sweep then records anew.
+    assert_eq!(
+        system
+            .forget_due_reminders_sent_before(1_500)
+            .await
+            .expect("forgotten"),
+        1,
+        "the reminder of the day before the time"
+    );
+    assert_eq!(candidates().await, vec![timed.id.clone()]);
+    assert_eq!(
+        system
+            .forget_due_reminders_sent_before(2_500)
+            .await
+            .expect("forgotten"),
+        2
+    );
+    assert_eq!(candidates().await, both);
+    test.teardown().await;
+}
+
+/// `due_reminder_sent` records `(day_before, due_day)` independently, prevents duplicates,
+/// re-checks eligibility atomically against TOCTOU due-date changes or completion, and
+/// keeps `claim_due_reminder` idempotent for future reminder targets.
+#[tokio::test]
+async fn due_reminder_sent_deduplicates_and_guards_toctou() {
+    use fvoci_model::{DueReminderKind, NotificationFilter, NotificationKind};
+    use fvoci_store::{DueSoonCardCandidate, Making, NotificationReader};
+
+    let test = common::setup().await;
+    let user = common::user(&test, "assignee").await;
+    let item = assigned_due_card(&test, &user, "2026-05-10").await;
+
+    let system = test.system();
+    let found = system
+        .due_soon_card_candidates(Some("2026-05-08"), "2026-05-12", None, 50)
+        .await
+        .expect("candidates");
+    assert_eq!(found.len(), 1);
+    let candidate: DueSoonCardCandidate = found[0].clone();
+
+    // D-1 and D-0 fire once each, then deduplicate and skip from candidate scan.
+    for (kind, t1, t2) in [
+        (DueReminderKind::DayBefore, 1_000, 2_000),
+        (DueReminderKind::DueDay, 3_000, 4_000),
+    ] {
+        assert!(
+            system
+                .notify_due_soon_card(&candidate, "2026-05-10", kind, t1, 100)
+                .await
+                .expect("first")
+        );
+        assert!(
+            !system
+                .notify_due_soon_card(&candidate, "2026-05-10", kind, t2, 100)
+                .await
+                .expect("dup")
+        );
+    }
+    assert_eq!(
+        system
+            .due_soon_card_candidates(Some("2026-05-08"), "2026-05-12", None, 50)
+            .await
+            .expect("remaining"),
+        []
+    );
+
+    let reader = NotificationReader {
+        user_id: &user,
+        making: Making::with_password(),
+    };
+    let page = Paging {
+        page: 0,
+        per_page: std::num::NonZeroU32::new(10).expect("page"),
+    };
+    let listed = system
+        .notifications_found(reader, NotificationFilter::default(), page)
+        .await
+        .expect("notifications");
+    let kinds: Vec<NotificationKind> = listed.iter().map(|n| n.kind).collect();
+    assert!(kinds.contains(&NotificationKind::DueSoon));
+    assert!(kinds.contains(&NotificationKind::DueToday));
+
+    let mut moved = BlockPatch::default();
+    moved
+        .property_changes
+        .updated
+        .insert(DUE.to_owned(), json!({"from": "2026-05-15"}));
+    set(&test, &item, &moved, &user).await;
+    assert!(
+        !system
+            .is_due_reminder_mail_still_eligible(&candidate)
+            .await
+            .expect("eligibility")
+    );
+    assert!(
+        !system
+            .notify_due_soon_card(
+                &candidate,
+                "2026-05-15",
+                DueReminderKind::DayBefore,
+                5_000,
+                100
+            )
+            .await
+            .expect("stale candidate rejected")
+    );
+
+    let lodging_id = new_id();
+    for (time, expected) in [(6_000, true), (7_000, false)] {
+        assert_eq!(
+            test.claim_due_reminder(
+                &candidate.org_id,
+                &user,
+                &lodging_id,
+                "2026-06-01",
+                DueReminderKind::DayBefore,
+                time
+            )
+            .await
+            .expect("claim"),
+            expected
+        );
+    }
+    test.teardown().await;
 }

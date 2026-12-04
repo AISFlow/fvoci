@@ -691,13 +691,11 @@ async fn a_row_of_whom_to_tell_that_cannot_be_settled_makes_every_run_a_failed_o
 
     // Telling takes the store's table of what people were told, which is gone: the row
     // cannot be settled, and is noted for a later try, which the test brings forward so
-    // that the next run meets it too. This is how a database that fails looks, on
-    // SQLite and on PostgreSQL alike, with no row the store would refuse.
+    // that the next run meets it too. This is how a database that fails looks, with no
+    // row the store would refuse.
     let store = th.app.store();
-    store
-        .execute_unchecked("ALTER TABLE notifications RENAME TO notifications_gone")
-        .await
-        .expect("the table is put aside");
+    th.execute_as_owner("ALTER TABLE notifications RENAME TO notifications_gone")
+        .await;
     tend_notifications(&th.app).await;
     let first = scrape(&th).await;
     let kept_first = waiting(&th).await;
@@ -711,10 +709,8 @@ async fn a_row_of_whom_to_tell_that_cannot_be_settled_makes_every_run_a_failed_o
     tend_notifications(&th.app).await;
     let second = scrape(&th).await;
     let kept_second = waiting(&th).await;
-    store
-        .execute_unchecked("ALTER TABLE notifications_gone RENAME TO notifications")
-        .await
-        .expect("the table is put back");
+    th.execute_as_owner("ALTER TABLE notifications_gone RENAME TO notifications")
+        .await;
     th.teardown().await;
 
     let counted = |body: &str, name: &str| job(body, name, "tell_people");

@@ -10,8 +10,8 @@ use utoipa_axum::routes;
 
 use super::auth::address_of;
 use super::contract::tag;
-use super::session::AccountSession;
-use super::{ApiResult, RequiredSession, decode_object, json_response, no_content};
+use super::session::{AccountSession, RightsSession};
+use super::{ApiResult, decode_object, json_response, no_content};
 use crate::app::App;
 use crate::client_address::ClientAddress;
 use crate::error::AppError;
@@ -75,7 +75,8 @@ async fn handle_get_account_deletion(State(app): State<App>, account: AccountSes
 /// whose only administrator stays as the only one of an organization with other
 /// people does.
 ///
-/// `username` is the account's login name, in any letter case: another is 400 naming
+/// `username` is the account's handle (`username` of `getMe`), in any letter case, as a
+/// check of which account goes: another is 400 naming
 /// `/username`. An account with a password (`proof` is `password`) sends it: a wrong
 /// one is 400 with the reason `invalid_credentials`, naming `/password`, and too many
 /// are 429, as for `changePassword`. An account without one (`proof` is `sign_in`)
@@ -116,7 +117,7 @@ async fn handle_get_account_deletion(State(app): State<App>, account: AccountSes
 )]
 async fn handle_request_account_deletion(
     State(app): State<App>,
-    RequiredSession(session): RequiredSession,
+    RightsSession(session): RightsSession,
     client: Option<Extension<ClientAddress>>,
     body: Bytes,
 ) -> ApiResult {

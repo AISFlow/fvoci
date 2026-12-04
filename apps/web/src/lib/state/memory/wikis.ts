@@ -21,6 +21,7 @@ import { createBoard, type Container, type ContainerKind } from '../../logic/wir
 import { BackendError, type DeletedItem, type Paging } from '../backend.ts';
 import type { WithReactions } from '../reaction-types.ts';
 import type {
+  ImportPageOptions,
   PageDraft,
   PageMove,
   PagePatch,
@@ -41,6 +42,7 @@ import { fail } from './refuse.ts';
 import { commentOf, copy, memberOf, orderOf, pageOf, scramble } from './shapes.ts';
 import { checkWorkspace } from './spaces.ts';
 import { deletedPagesOf, deletion } from './trash.ts';
+import { deriveImportedTitle, parseMemoryDocument } from './wiki-doc-import.ts';
 import type { StoredBlock, StoredCard, World } from './world.ts';
 
 /** What the wikis share with the backend they are of. */
@@ -246,6 +248,22 @@ export class MemoryWikis extends MemoryPageComments implements Wikis {
 
   async createPage(wikiId: string, draft: PageDraft): Promise<WikiPageDetail> {
     await this.#enter('createPage');
+    return this.#insertPage(wikiId, draft, null);
+  }
+
+  async importDocumentPage(
+    wikiId: string,
+    file: File,
+    options: ImportPageOptions = {},
+  ): Promise<WikiPageDetail> {
+    await this.#enter('importDocumentPage');
+    this.#mayWrite(wikiId);
+    const title = checkedTitle(deriveImportedTitle(options.title, file.name));
+    const body = await parseMemoryDocument(file);
+    return this.#insertPage(wikiId, { title, parentId: options.parentId }, body);
+  }
+
+  #insertPage(wikiId: string, draft: PageDraft, body: DocNode | null): WikiPageDetail {
     this.#mayWrite(wikiId);
     // The title and the icon first, as the server checks them.
     const title = checkedTitle(draft.title ?? '');
@@ -271,7 +289,7 @@ export class MemoryWikis extends MemoryPageComments implements Wikis {
       type: 'page',
       title,
       fields: { icon },
-      body: null,
+      body,
       createdAt: now,
       updatedAt: now,
     };

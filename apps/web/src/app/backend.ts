@@ -9,10 +9,11 @@
  * own, so the app the server serves does not carry the one in memory.
  */
 import { getLocale } from '$lib/i18n/paraglide/runtime.js';
-import type { Account, Backend, People } from '$lib/state/index.ts';
+import type { Account, Backend, OperatorAdminApi, People } from '$lib/state/index.ts';
 import type { EmailChange } from '$lib/state/email-change.ts';
 import type { EmailVerification, WaitingAccount } from '$lib/state/email-verification.ts';
 import type { PasswordRecovery } from '$lib/state/password-recovery.ts';
+import type { PublicForms } from '$lib/state/board-form-types.ts';
 import type { Organizations } from '$lib/state/organization.ts';
 
 import { readBasePath } from './router.svelte.ts';
@@ -29,8 +30,12 @@ export interface StartedBackend {
   account?: Account;
   /** Managing who is in a workspace; only a backend with accounts has it. */
   people?: People;
-  /** The organization's administration and the workspaces' records; only the server has them. */
+  /** The organization's administration and the workspaces' records; provided by the server, or by the in-memory stub with `?org=1`. */
   organizations?: Organizations;
+  /** Lazily loads the SaaS operator compliance API chunk only when `/admin` mounts. */
+  loadOperatorAdmin?: () => Promise<OperatorAdminApi>;
+  /** Invalidates cached client config after operator policy version changes. */
+  onPoliciesUpdated?: () => void;
   /**
    * Whether Hangul documents are opened, to be read or edited: the server's `allowHwpViewer`.
    * In memory they are, unless the page's address says `?hwp=0`.
@@ -137,6 +142,13 @@ async function startServer(): Promise<StartedBackend> {
     account: backend,
     people: backend.people,
     organizations: new ServerOrganizations(http),
+    loadOperatorAdmin: async () => {
+      const { ServerOperatorAdmin } = await import('$lib/api/operator.ts');
+      return new ServerOperatorAdmin(http);
+    },
+    onPoliciesUpdated: () => {
+      backend.invalidateConfig();
+    },
     hangul: () => backend.allowsHwpViewer(),
   };
 }
@@ -180,6 +192,8 @@ async function startMemory(): Promise<StartedBackend> {
   world.shareRooms = 'fvoci:memory-rooms';
   // `?search=0` is a client configuration that says bodies are not searched: no search box.
   world.searchEnabled = new URLSearchParams(location.search).get('search') !== '0';
+  // `?ai=1` enables the local deterministic AI assistant stub for preview/E2E.
+  world.aiEnabled = new URLSearchParams(location.search).get('ai') === '1';
   // `?copyOut=0` is an organization that lets nothing be copied out of it (`allowCopyOut` off).
   world.allowCopyOut = new URLSearchParams(location.search).get('copyOut') !== '0';
   // `?held=<ms>` holds what the rooms send that long after a stroke of a syllable (World.heldIdle).
@@ -188,13 +202,38 @@ async function startMemory(): Promise<StartedBackend> {
   const otherIds = [...world.users.keys()].filter((id) => id !== readerId);
   const otherId = otherIds[0];
   // `?gone=1` says the other person's account was deleted: what they wrote is a deleted user's.
-  const gone = new URLSearchParams(location.search).get('gone') === '1';
+  const params = new URLSearchParams(location.search);
+  const gone = params.get('gone') === '1';
   if (gone && otherId !== undefined) eraseUser(world, otherId);
+  const reader = world.users.get(readerId);
+  if (reader) {
+    world.passwords.set(readerId, 'operator-pass-1234');
+    if (params.get('admin') === '0') reader.isAdmin = false;
+    if (params.get('legal') === '1') {
+      world.legalUrls = { termsUrl: '/terms', privacyUrl: '/privacy' };
+      world.policies = {
+        termsVersion: '2026-04-01',
+        privacyVersion: '2026-04-01',
+        policyUpdatedAt: world.now(),
+      };
+      reader.termsVersion = '2026-01-01';
+      reader.termsAcceptedAt = reader.createdAt;
+      reader.privacyVersion = '2026-01-01';
+      reader.privacyAcceptedAt = reader.createdAt;
+      reader.ageConfirmedAt = reader.createdAt;
+    }
+    if (params.get('suspended') === '1') {
+      reader.processingSuspendedAt = world.now();
+      world.userSuspensionReason.set(readerId, 'PIPA Art. 37 processing suspension requested');
+    }
+  }
   const backend = new MemoryBackend(world, readerId);
   // Long enough to see that a change shows before it is answered.
   backend.latency = 40;
-  await keepSettings(backend);
-  await keepScreenState(backend, () => world.screenState.get(readerId));
+  if (!reader?.processingSuspendedAt) {
+    await keepSettings(backend);
+    await keepScreenState(backend, () => world.screenState.get(readerId));
+  }
   const asSomeoneElse =
     otherId === undefined ? undefined : (index = 0) => backend.as(otherIds[index] ?? otherId);
   // A handle for the browser tests and for trying things by hand in the
@@ -212,8 +251,26 @@ async function startMemory(): Promise<StartedBackend> {
     math: () => import('$lib/editor/math.ts'),
   };
   // `?hwp=0` is a client configuration that does not let Hangul documents be opened.
-  const hangul = new URLSearchParams(location.search).get('hwp') !== '0';
-  return { backend, hangul: () => Promise.resolve(hangul) };
+  const hangul = params.get('hwp') !== '0';
+  // `?org=1` wires an in-memory organization admin stub so `/org/<orgId>` can be previewed/swept without a server.
+  const organizations =
+    params.get('org') === '1'
+      ? new (await import('$lib/state/memory/organizations.ts')).MemoryOrganizations(
+          world,
+          readerId,
+        )
+      : undefined;
+  return {
+    backend,
+    ...(organizations ? { organizations } : {}),
+    loadOperatorAdmin: async () => {
+      const { MemoryOperatorAdmin, ensureSeedComplianceLogs } =
+        await import('$lib/state/memory/operator.ts');
+      ensureSeedComplianceLogs(world, readerId);
+      return new MemoryOperatorAdmin(world, readerId);
+    },
+    hangul: () => Promise.resolve(hangul),
+  };
 }
 
 /** Confirming a registration's address is available before there is an account. */
@@ -239,6 +296,17 @@ export async function startEmailChange(): Promise<EmailChange> {
   ]);
   const base = readBasePath(document);
   return new ServerEmailChange(new Http(base === '' ? '' : `/${base}`));
+}
+
+/** An intake form's address is read and sent to without an account (`/forms/…`). */
+export async function startPublicForms(): Promise<PublicForms> {
+  const [{ ServerPublicForms }, { Http }] = await Promise.all([
+    import('$lib/api/public-forms.ts'),
+    import('$lib/api/http.ts'),
+  ]);
+  const base = readBasePath(document);
+  // Without cookies: what is sent by a form's link is nobody's, whoever is signed in.
+  return new ServerPublicForms(new Http(base === '' ? '' : `/${base}`, 'omit'));
 }
 
 /** Recovery is available before there is an account or a workspace to load. */

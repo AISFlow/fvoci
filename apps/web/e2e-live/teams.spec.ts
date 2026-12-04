@@ -64,7 +64,6 @@ test('an administrator creates a team, changes its name and people, and deletes 
   const box = panel.getByRole('textbox', { name: 'Group name' });
   for (const [typed, told] of [
     [name.toUpperCase(), /Letter case does not make names different/],
-    ['x'.repeat(65), /up to 64 characters/],
     ['a\u202eb', /change the direction of text/],
   ] as const) {
     await box.fill(typed);
@@ -72,6 +71,9 @@ test('an administrator creates a team, changes its name and people, and deletes 
     await expect(panel.getByRole('alert')).toHaveText(told);
     await expect(box).toHaveValue(typed);
   }
+  // The browser keeps a name to the 64 characters the server takes.
+  await box.fill('x'.repeat(65));
+  await expect(box).toHaveValue('x'.repeat(64));
   await box.fill('');
   await row.getByRole('button', { name: 'Rename', exact: true }).click();
   const renamed = `${name}-research`;

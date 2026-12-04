@@ -32,7 +32,7 @@
   } from './account-deletion.ts';
 
   interface Props {
-    /** The account's login name, which the reader types to say they mean it. */
+    /** The account's handle, which the reader types to say they mean it. */
     username: string;
     /** What deleting the account comes to, as things are now. */
     read: () => Promise<AccountDeletion>;

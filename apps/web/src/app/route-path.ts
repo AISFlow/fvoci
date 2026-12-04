@@ -6,7 +6,11 @@ import { readBasePath } from '$lib/chunk-reload.svelte.ts';
 import { buildUrl, type ContainerPlace } from '$lib/logic/urls.ts';
 import { assertNeverContainerKind } from '$lib/logic/wire.ts';
 
+import { tripPath, tripRoute, type TripRoute, type TripTab } from './trip-route.ts';
+import { diaryYear, workspaceRoute } from './workspace-route.ts';
+
 export { readBasePath };
+export type { TripTab };
 
 export type CourseTab = 'units' | 'meetings' | 'exams';
 
@@ -18,8 +22,11 @@ export type Route =
   | { readonly kind: 'emailVerify' }
   | { readonly kind: 'emailConfirm' }
   | { readonly kind: 'emailRevert' }
+  /** An intake form's address, filled in without an account. */
+  | { readonly kind: 'form'; readonly formToken: string }
   | { readonly kind: 'invite'; readonly invitation?: string }
   | { readonly kind: 'org'; readonly orgId: string }
+  | { readonly kind: 'operatorAdmin' }
   | { readonly kind: 'meTime' }
   | { readonly kind: 'todayHub' }
   | {
@@ -58,8 +65,17 @@ export type Route =
       readonly courseTab?: Exclude<CourseTab, 'units'>;
       readonly meetingId?: string;
     }
+  | TripRoute
   | { readonly kind: 'learningToday'; readonly workspaceId: string }
-  | { readonly kind: 'reviewsToday'; readonly workspaceId: string };
+  | { readonly kind: 'reviewsToday'; readonly workspaceId: string }
+  /** A file of a board, wiki, course or diary open in the document studio, over the whole window. */
+  | {
+      readonly kind: 'studio';
+      readonly workspaceId: string;
+      readonly containerId: string;
+      readonly fileId: string;
+    }
+  | { readonly kind: 'graph'; readonly workspaceId: string };
 
 /**
  * Shorthand accepted by `settled`, `routePath`, and `Router` navigation methods
@@ -73,6 +89,7 @@ export interface RouteFields {
   readonly emailConfirm?: boolean | undefined;
   readonly emailRevert?: boolean | undefined;
   readonly orgId?: string | undefined;
+  readonly operatorAdmin?: boolean | undefined;
   readonly meTime?: boolean | undefined;
   readonly todayHub?: boolean | undefined;
   readonly workspaceId?: string | undefined;
@@ -88,11 +105,17 @@ export interface RouteFields {
   readonly unitId?: string | undefined;
   readonly courseTab?: Exclude<CourseTab, 'units'> | undefined;
   readonly meetingId?: string | undefined;
+  readonly tripId?: string | undefined;
+  readonly tripTab?: TripTab | undefined;
   readonly reviewsToday?: boolean | undefined;
   readonly learningToday?: boolean | undefined;
   readonly invitation?: string | undefined;
   readonly readToken?: string | undefined;
+  readonly formToken?: string | undefined;
   readonly shared?: boolean | undefined;
+  /** With `fileId`, the container of a file open in the document studio. */
+  readonly containerId?: string | undefined;
+  readonly fileId?: string | undefined;
 }
 
 export type RouteTarget = Route | RouteFields;
@@ -119,8 +142,11 @@ export function workspaceIdOf(route: Route): string | undefined {
     case 'wiki':
     case 'diary':
     case 'course':
+    case 'trip':
     case 'learningToday':
     case 'reviewsToday':
+    case 'studio':
+    case 'graph':
       return route.workspaceId;
     default:
       return undefined;
@@ -139,6 +165,8 @@ export function shownContainerId(route: Route): string | undefined {
       return route.diaryId;
     case 'course':
       return route.courseId;
+    case 'trip':
+      return route.tripId;
     default:
       return undefined;
   }
@@ -147,11 +175,6 @@ export function shownContainerId(route: Route): string | undefined {
 /** The card `route` opens over a board, if any. */
 export function cardIdOf(route: Route): string | undefined {
   return route.kind === 'board' || route.kind === 'shared' ? route.cardId : undefined;
-}
-
-/** A four-digit year (`0001`–`9999`) for a diary page's `?year=YYYY` query; undefined for anything else. */
-function diaryYear(raw: string | null | undefined): string | undefined {
-  return raw && /^\d{4}$/.test(raw) && raw !== '0000' ? raw : undefined;
 }
 
 /** The route of a public link: a board, then a view and a card, and the read token. */
@@ -196,6 +219,9 @@ export function parseRoute(pathname: string, basePath: string, search = ''): Rou
   if (segments[0] === 'verify-email' && segments.length === 1) return { kind: 'emailVerify' };
   if (segments[0] === 'confirm-email' && segments.length === 1) return { kind: 'emailConfirm' };
   if (segments[0] === 'revert-email' && segments.length === 1) return { kind: 'emailRevert' };
+  if (segments[0] === 'forms' && segments.length === 2 && segments[1]) {
+    return { kind: 'form', formToken: segments[1] };
+  }
   if (segments[0] === 'invite') {
     if (segments.length === 1) return { kind: 'invite' };
     if (segments.length === 2) return { kind: 'invite', invitation: segments[1] };
@@ -205,70 +231,14 @@ export function parseRoute(pathname: string, basePath: string, search = ''): Rou
   if (segments[0] === 'org') {
     return segments.length === 2 ? { kind: 'org', orgId: segments[1] ?? '' } : { kind: 'unknown' };
   }
+  if (segments[0] === 'admin') {
+    return segments.length === 1 ? { kind: 'operatorAdmin' } : { kind: 'unknown' };
+  }
   if (segments[0] === 'me' && segments[1] === 'time' && segments.length === 2) {
     return { kind: 'meTime' };
   }
-  if (segments[0] === 'today' && segments.length === 1) {
-    return { kind: 'todayHub' };
-  }
-  const [w, workspaceId, section, boardId, viewId, cardId, ...rest] = segments;
-  if (w !== 'w' || workspaceId === undefined) return { kind: 'unknown' };
-  if (section === 'wikis' && boardId !== undefined && cardId === undefined) {
-    return {
-      kind: 'wiki',
-      workspaceId,
-      wikiId: boardId,
-      ...(viewId !== undefined ? { pageId: viewId } : {}),
-    };
-  }
-  if (section === 'diaries' && boardId !== undefined && cardId === undefined) {
-    const rawYear = viewId !== undefined ? new URLSearchParams(search).get('year') : null;
-    const year = diaryYear(rawYear);
-    return {
-      kind: 'diary',
-      workspaceId,
-      diaryId: boardId,
-      ...(viewId !== undefined ? { monthDay: viewId } : {}),
-      ...(year ? { year } : {}),
-    };
-  }
-  if (section === 'courses' && boardId !== undefined && cardId === undefined) {
-    const params = new URLSearchParams(search);
-    const rawTab = params.get('tab');
-    const courseTab = rawTab === 'meetings' || rawTab === 'exams' ? rawTab : undefined;
-    const rawMeeting = courseTab === 'meetings' ? params.get('meeting') : null;
-    const meetingId = rawMeeting ? rawMeeting : undefined;
-    return {
-      kind: 'course',
-      workspaceId,
-      courseId: boardId,
-      ...(viewId !== undefined ? { unitId: viewId } : {}),
-      ...(courseTab ? { courseTab } : {}),
-      ...(meetingId ? { meetingId } : {}),
-    };
-  }
-  if (section === 'learning' && boardId === 'today' && viewId === undefined) {
-    return { kind: 'learningToday', workspaceId };
-  }
-  if (
-    section === 'learning' &&
-    boardId === 'reviews' &&
-    viewId === 'today' &&
-    cardId === undefined
-  ) {
-    return { kind: 'reviewsToday', workspaceId };
-  }
-  if ((section !== undefined && section !== 'boards') || rest.length > 0) {
-    return { kind: 'unknown' };
-  }
-  if (boardId === undefined) return { kind: 'workspace', workspaceId };
-  return {
-    kind: 'board',
-    workspaceId,
-    boardId,
-    ...(viewId !== undefined ? { viewId } : {}),
-    ...(cardId !== undefined ? { cardId } : {}),
-  };
+  if (segments[0] === 'today' && segments.length === 1) return { kind: 'todayHub' };
+  return workspaceRoute(segments, search);
 }
 
 /**
@@ -283,10 +253,12 @@ export function settled(target: RouteTarget): Route {
   if (route.kind === 'emailVerify' || route.emailVerify) return { kind: 'emailVerify' };
   if (route.kind === 'emailConfirm' || route.emailConfirm) return { kind: 'emailConfirm' };
   if (route.kind === 'emailRevert' || route.emailRevert) return { kind: 'emailRevert' };
+  if (route.formToken) return { kind: 'form', formToken: route.formToken };
   if (route.kind === 'invite' || route.invitation !== undefined) {
     return route.invitation ? { kind: 'invite', invitation: route.invitation } : { kind: 'invite' };
   }
   if (route.orgId) return { kind: 'org', orgId: route.orgId };
+  if (route.kind === 'operatorAdmin' || route.operatorAdmin) return { kind: 'operatorAdmin' };
   if (route.kind === 'meTime' || route.meTime) return { kind: 'meTime' };
   if (route.kind === 'todayHub' || route.todayHub) return { kind: 'todayHub' };
   const readToken = route.readToken || undefined;
@@ -304,6 +276,9 @@ export function settled(target: RouteTarget): Route {
   }
   const workspaceId = route.workspaceId || undefined;
   if (!workspaceId) return NOWHERE;
+  if (route.containerId && route.fileId) {
+    return { kind: 'studio', workspaceId, containerId: route.containerId, fileId: route.fileId };
+  }
   if (route.wikiId) {
     const pageId = route.pageId || undefined;
     return { kind: 'wiki', workspaceId, wikiId: route.wikiId, ...(pageId ? { pageId } : {}) };
@@ -333,12 +308,14 @@ export function settled(target: RouteTarget): Route {
       ...(meetingId ? { meetingId } : {}),
     };
   }
+  if (route.tripId) return tripRoute(workspaceId, route.tripId, route.tripTab);
   if (route.kind === 'reviewsToday' || route.reviewsToday) {
     return { kind: 'reviewsToday', workspaceId };
   }
   if (route.kind === 'learningToday' || route.learningToday) {
     return { kind: 'learningToday', workspaceId };
   }
+  if (route.kind === 'graph') return { kind: 'graph', workspaceId };
   if (route.boardId) {
     const viewId = route.viewId || undefined;
     const cardId = viewId ? route.cardId || undefined : undefined;
@@ -365,6 +342,8 @@ export function placeRoute(container: ContainerPlace): Route {
       return { kind: 'diary', workspaceId, diaryId: id };
     case 'course':
       return { kind: 'course', workspaceId, courseId: id };
+    case 'trip':
+      return { kind: 'trip', workspaceId, tripId: id };
     default:
       return assertNeverContainerKind(kind);
   }
@@ -391,6 +370,8 @@ export function routePath(target: RouteTarget, basePath: string): string {
       return buildUrl('/confirm-email', basePath);
     case 'emailRevert':
       return buildUrl('/revert-email', basePath);
+    case 'form':
+      return buildUrl(`/forms/${encodeURIComponent(next.formToken)}`, basePath);
     case 'invite':
       return buildUrl(
         next.invitation ? `/invite/${encodeURIComponent(next.invitation)}` : '/invite',
@@ -398,6 +379,8 @@ export function routePath(target: RouteTarget, basePath: string): string {
       );
     case 'org':
       return buildUrl(`/org/${encodeURIComponent(next.orgId)}`, basePath);
+    case 'operatorAdmin':
+      return buildUrl('/admin', basePath);
     case 'meTime':
       return buildUrl('/me/time', basePath);
     case 'todayHub':
@@ -415,6 +398,15 @@ export function routePath(target: RouteTarget, basePath: string): string {
       );
     case 'learningToday':
       return buildUrl(`/w/${encodeURIComponent(next.workspaceId)}/learning/today`, basePath);
+    case 'trip':
+      return tripPath(next, basePath);
+    case 'studio': {
+      const [containerId, fileId] = encodeParts([next.containerId, next.fileId]);
+      const container = `/w/${encodeURIComponent(next.workspaceId)}/containers/${containerId}`;
+      return buildUrl(`${container}/files/${fileId}/studio`, basePath);
+    }
+    case 'graph':
+      return buildUrl(`/w/${encodeURIComponent(next.workspaceId)}/graph`, basePath);
     case 'board': {
       const rest = encodeParts([next.boardId, next.viewId, next.cardId]);
       return buildUrl(

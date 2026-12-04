@@ -3,9 +3,9 @@
 //! organization.
 
 use fvoci_model::{OrgKind, User, new_id};
-use fvoci_store::{DbType, Founding, StoreError, Tenant};
+use fvoci_store::{Founding, StoreError, Tenant};
 
-use crate::common::{self};
+use crate::common;
 use fvoci_store::testing::time_sql;
 
 /// Whatever handle stores an account, the account has its own space afterwards: an
@@ -57,9 +57,8 @@ async fn who_starts_an_organization_has_a_space_beside_it() {
     let test = common::setup().await;
     let system = test.system();
     let mut foundings = vec![("first", Founding::First)];
-    if common::db_type() == DbType::Postgres {
-        foundings.push(("another", Founding::New));
-    }
+    foundings.push(("another", Founding::New));
+
     for (username, founding) in foundings {
         let mut founder = User {
             id: new_id(),
@@ -116,13 +115,10 @@ async fn one_account_owns_one_space_which_stays_what_it_is() {
         )
     };
     let theirs = format!("'{owner}'");
-    let (unique_owner, owner_check) = match common::db_type() {
-        DbType::Sqlite => ("UNIQUE constraint failed", "CHECK constraint failed"),
-        DbType::Postgres => (
-            "organizations_owner_id_key",
-            "organizations_owner_of_personal",
-        ),
-    };
+    let (unique_owner, owner_check) = (
+        "organizations_owner_id_key",
+        "organizations_owner_of_personal",
+    );
     let keep_kind = "an organization does not change its kind or its owner";
     for (statement, expected, why) in [
         (
@@ -169,11 +165,10 @@ async fn one_account_owns_one_space_which_stays_what_it_is() {
     );
     test.teardown().await;
 
-    // On a database with no shared organization yet (so SQLite's one-shared-organization
-    // trigger does not mask the CHECK constraint), an owned shared organization is refused
-    // by the CHECK constraint itself on both SQLite and PostgreSQL.
-    let fresh_db = common::empty_database().await;
-    let fresh = fvoci_store::Store::connect(fresh_db.db_type(), fresh_db.database_connection())
+    // On a database with no organization of people yet, an owned one is refused by the
+    // CHECK constraint itself.
+    let fresh_db = fvoci_store::testing::TestDatabase::create().await;
+    let fresh = fvoci_store::Store::connect(fresh_db.database_connection())
         .await
         .expect("fresh store");
     let fresh_owner = common::user(&fresh.scoped(Tenant::Unset), "fresh-owner").await;
@@ -451,8 +446,7 @@ async fn seed_shared_course_activity(
     (course.id, unit.id)
 }
 
-/// Even on SQLite (where all personal spaces and the shared organization share one physical
-/// table without RLS), personal-scoped and cross-org store reads (`notifications`,
+/// Personal-scoped and cross-org store reads (`notifications`,
 /// `time_entries`, `unit_progress`, `unit_reviews`, `unit_notes`, and `search_documents`)
 /// never cross-pollinate between users or leak another user's personal diary (`1.4.3 H-5`).
 #[tokio::test]

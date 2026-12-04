@@ -17,6 +17,7 @@ use fvoci_model::{
     PageLimits, WorkspaceRole,
 };
 use serde_json::Value;
+use unicode_normalization::UnicodeNormalization as _;
 
 use super::App;
 use super::export::ARCHIVE_VERSION;
@@ -329,10 +330,10 @@ fn file_names_of(board: &Value) -> FileNames {
     names
         .iter()
         .filter_map(|(entry, name)| {
-            let name = name.as_str()?;
-            let fits =
-                check_file_name(name).is_ok() && stored_extension(name) == stored_extension(entry);
-            fits.then(|| (entry.clone(), name.to_owned()))
+            let name: String = name.as_str()?.nfc().collect();
+            let fits = check_file_name(&name).is_ok()
+                && stored_extension(&name) == stored_extension(entry);
+            fits.then_some((entry.clone(), name))
         })
         .collect()
 }
@@ -382,7 +383,7 @@ fn tally_container_counts(
             ContainerKind::Board => counts.boards += 1,
             ContainerKind::Wiki => counts.wikis += 1,
             ContainerKind::Course => counts.courses += 1,
-            ContainerKind::Diary => {}
+            ContainerKind::Diary | ContainerKind::Trip => {}
         }
         container_ids.push(id.clone());
     }
@@ -422,6 +423,7 @@ fn clear_values_of_another_kind(containers_and_blocks: &mut ContainersAndBlocks)
 
 mod archive;
 mod bundle;
+mod document;
 #[cfg(test)]
 mod external_tests;
 mod files;
@@ -434,6 +436,7 @@ mod notion;
 mod notion_csv;
 mod places;
 mod pointing;
+mod spreadsheet;
 mod staged;
 mod summary;
 #[cfg(test)]
@@ -441,6 +444,10 @@ mod tests;
 mod trello;
 mod trello_wire;
 
+pub use spreadsheet::{
+    IMPORT_PROPERTIES_DENIED, IMPORT_SPREADSHEET_DENIED, SpreadsheetUpload,
+    require_spreadsheet_board,
+};
 pub use summary::{
     BundleLimits, ImportCounts, ImportFormat, ImportSummary, ImportWarning, ImportWarningCode,
     MAX_REPORTED_WARNINGS, ParseImportFormatError,

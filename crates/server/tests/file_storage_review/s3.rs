@@ -12,7 +12,7 @@ use fvoci_model::{ContainerVisibility, new_id};
 use fvoci_server::app::{App, CLOSED_UPLOAD_GRACE_MILLIS, FileToUpload};
 use fvoci_server::auth::now_millis;
 use fvoci_server::config::{Configuration, S3Config};
-use fvoci_store::{Call, DbType, Observer, Store};
+use fvoci_store::{Call, Observer, Store};
 use sha2::{Digest as _, Sha256};
 use tokio::sync::oneshot;
 
@@ -43,7 +43,7 @@ struct BeforeFileRecord {
 impl Observer for BeforeFileRecord {
     fn called(&self, _: Call) {}
 
-    fn waited_for_connection(&self, _: DbType, _: Duration) {
+    fn waited_for_connection(&self, _: Duration) {
         // The first three calls read the parts, close the session, and reread parts.
         // The fourth records the file, after S3 has made the completed object.
         if self.connections.fetch_add(1, Ordering::SeqCst) != 3 {
@@ -121,12 +121,9 @@ async fn with_s3_a_completion_cannot_record_an_object_another_cleaner_removed() 
 
     // A second process at the same database, with the closed-session grace elapsed:
     // without the lock of the server its cleaner does not run.
-    let independent = Store::connect(
-        ts.app.store().db_type(),
-        &ts.app.config().database_connection,
-    )
-    .await
-    .expect("an independent pool");
+    let independent = Store::connect(&ts.app.config().database_connection)
+        .await
+        .expect("an independent pool");
     let second = App::new(
         ts.app.settings().clone(),
         independent.clone(),

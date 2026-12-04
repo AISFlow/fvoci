@@ -16,6 +16,9 @@ use serde_json::{Map, Value};
 /// The prefix of the environment variables that override configuration keys.
 pub const ENV_PREFIX: &str = "FVOCI_";
 
+/// The `database_kind` the server runs on, and its default: PostgreSQL, 17 to 19.
+pub const DATABASE_KIND: &str = "postgres";
+
 /// The default of `max_request_bytes`: 12 MiB. The largest block the model accepts, a
 /// title of 16,383 characters and fields of 800,000, takes up to about 3.3 MB as UTF-8,
 /// and a card's body up to 8 MiB with it, so every single valid block fits. Requests of
@@ -27,6 +30,7 @@ mod check;
 pub mod collab;
 mod defaults;
 mod environment;
+pub mod geo;
 mod keys;
 pub mod legal;
 pub mod mail;
@@ -129,9 +133,9 @@ pub struct Configuration {
     pub server_url: String,
     /// The port to listen on.
     pub port: u16,
-    /// The database kind: `sqlite` or `postgres`.
+    /// The database kind: `postgres`, the one fvoci runs on (PostgreSQL 17 to 19).
     pub database_kind: String,
-    /// The database connection: the path of an SQLite file, or a PostgreSQL URL.
+    /// The database connection: a PostgreSQL URL.
     pub database_connection: String,
     /// Maximum connections in the server's database pool: 20 unless set. At least 1.
     pub database_max_connections: u32,
@@ -322,6 +326,9 @@ pub struct Configuration {
     /// The keys `anthropic_*` and `ai_*` (the AI assistant).
     #[serde(flatten)]
     pub ai: ai::AiSettings,
+    /// The keys `google_maps_*`, `google_*_api_url`, and `geo_*` (Trip geo proxy).
+    #[serde(flatten)]
+    pub geo: geo::GeoSettings,
     /// Whether to skip importing the built-in templates at startup. Not a configuration
     /// file key; the test harness sets it so a server that does not need templates
     /// starts quickly.
@@ -457,6 +464,7 @@ impl Configuration {
             .chain(wiki::ENV_KEYS)
             .chain(legal::ENV_KEYS)
             .chain(ai::ENV_KEYS)
+            .chain(geo::ENV_KEYS)
         {
             let name = env_name(key);
             if let Some(text) = env(&name)
@@ -471,6 +479,7 @@ impl Configuration {
         mail::check_secrets_are_text(&keys)?;
         search::check_secrets_are_text(&keys)?;
         ai::check_secrets_are_text(&keys)?;
+        geo::check_secrets_are_text(&keys)?;
         let secret_key = secret_key::read(&keys, &env, is_unset)?;
         let mut config: Self = serde_json::from_value(Value::Object(keys))
             .context("a key has a value of the wrong type")?;

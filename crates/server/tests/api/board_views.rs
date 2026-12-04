@@ -421,9 +421,6 @@ async fn a_token_reads_the_views() {
 /// anew for a view made, moved or copied, or brought back from the trash.
 #[tokio::test]
 async fn a_view_stored_with_a_retired_member_is_answered_with_without_it() {
-    use fvoci_store::DbType;
-    use fvoci_store::testing::db_type_of_the_tests;
-
     let ts = Setup::native().start().await.init_basic().await;
     let board = ts
         .create_board(TEST_WORKSPACE_ID, ContainerVisibility::Open)
@@ -433,12 +430,7 @@ async fn a_view_stored_with_a_retired_member_is_answered_with_without_it() {
     let other = add_view(&ts.client, &board.id, "Other").await;
     // As it was stored before, and without a place: the next write of a view of the
     // board numbers it anew and answers with it.
-    let set = match db_type_of_the_tests() {
-        DbType::Sqlite => {
-            "json_remove(json_set(fields, '$.cardOrder', json('[\"a\"]')), '$.order')"
-        }
-        DbType::Postgres => "jsonb_set(fields, '{cardOrder}', '[\"a\"]') - 'order'",
-    };
+    let set = "jsonb_set(fields, '{cardOrder}', '[\"a\"]') - 'order'";
     let store_old = async || {
         ts.app
             .store()

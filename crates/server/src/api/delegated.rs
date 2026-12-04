@@ -26,7 +26,7 @@ use crate::error::AppError;
 /// server (`postMcp`), which a token of either scope is sent to and whose tools each ask
 /// for their own; as a test of the sources holds it. The contract says it of each of
 /// them.
-pub(crate) const TOKEN_OPERATIONS: [(&str, ApiTokenScope); 80] = [
+pub(crate) const TOKEN_OPERATIONS: [(&str, ApiTokenScope); 83] = [
     ("addReaction", ApiTokenScope::Write),
     ("appendCardMarkdown", ApiTokenScope::Write),
     ("batchPatchCards", ApiTokenScope::Write),
@@ -61,6 +61,7 @@ pub(crate) const TOKEN_OPERATIONS: [(&str, ApiTokenScope); 80] = [
     ("getFile", ApiTokenScope::Read),
     ("getFileRecord", ApiTokenScope::Read),
     ("getFileVersion", ApiTokenScope::Read),
+    ("getFileVersionDiff", ApiTokenScope::Read),
     ("getFileVersions", ApiTokenScope::Read),
     ("getMyContainerPermissions", ApiTokenScope::Read),
     ("getMyCourseProgress", ApiTokenScope::Read),
@@ -81,12 +82,14 @@ pub(crate) const TOKEN_OPERATIONS: [(&str, ApiTokenScope); 80] = [
     ("getWikis", ApiTokenScope::Read),
     ("getWorkspace", ApiTokenScope::Read),
     ("getWorkspaceBoards", ApiTokenScope::Read),
+    ("getWorkspaceGraph", ApiTokenScope::Read),
     ("getWorkspaceLearningToday", ApiTokenScope::Read),
     ("getWorkspaceOverview", ApiTokenScope::Read),
     ("getWorkspaceToday", ApiTokenScope::Read),
     ("getWorkspaceUser", ApiTokenScope::Read),
     ("getWorkspaceUsers", ApiTokenScope::Read),
     ("getWorkspaceUsersById", ApiTokenScope::Read),
+    ("importPage", ApiTokenScope::Write),
     ("listCardFiles", ApiTokenScope::Read),
     ("listContainerFiles", ApiTokenScope::Read),
     ("listCourseExams", ApiTokenScope::Read),

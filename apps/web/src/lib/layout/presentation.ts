@@ -8,6 +8,7 @@
  */
 import type { CardOpenSetting } from '../logic/display.ts';
 
+import type { CardPreferredFrame } from './pane-widths.svelte.ts';
 import type { Stage } from './room.svelte.ts';
 
 /** A menu or a picker: on a sheet that rises from the bottom edge, or next to what opened it. */
@@ -26,15 +27,17 @@ export type CardFrame = 'full' | 'panel' | 'dialog';
 
 /**
  * An open card: the whole screen on a compact page, a panel at the side on a
- * medium one, and on an expanded one what the reader chose. Of the choices
- * only the dialog in the middle is built; the others are shown as it.
+ * medium one, and on an expanded one either the centered dialog or the right
+ * side panel according to the reader's local frame preference.
  */
-export function cardFrame(stage: Stage, _setting: CardOpenSetting): CardFrame {
+export function cardFrame(
+  stage: Stage,
+  _setting: CardOpenSetting,
+  preferred: CardPreferredFrame = 'dialog',
+): CardFrame {
   if (stage === 'compact') return 'full';
   if (stage === 'medium') return 'panel';
-  // `setting` is `center`, `side` or `full`. Until the other two are built
-  // (lib/logic/display.ts, CARD_OPEN_BUILT) every one of them is the dialog.
-  return 'dialog';
+  return preferred === 'panel' ? 'panel' : 'dialog';
 }
 
 /** The shape of the sidebar. */

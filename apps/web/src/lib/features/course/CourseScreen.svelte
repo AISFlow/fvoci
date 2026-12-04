@@ -19,6 +19,8 @@
   import { closeOnBack } from '$lib/layout/back.svelte.ts';
   import { focusRevealed } from '$lib/focus.ts';
   import { coverPane } from '$lib/layout/over-pane.svelte.ts';
+  import { clampWidth, paneWidths, roomMax, TREE_WIDTH } from '$lib/layout/pane-widths.svelte.ts';
+  import PaneResizer from '$lib/layout/PaneResizer.svelte';
   import { pane } from '$lib/layout/room.svelte.ts';
   import type { CourseStore, UnitStore } from '$lib/state/index.ts';
   import { Button } from '$lib/ui/button/index.js';
@@ -116,6 +118,9 @@
     hasUnits && !unit?.missing && shown !== undefined && shown.kind !== 'chapter',
   );
   const narrow = $derived(pane.measured && !pane.columns);
+  /** The tree beside the page leaves the page its room (`roomMax`); the stored width waits for a wider pane. */
+  const treeMax = $derived(roomMax(TREE_WIDTH, pane.width));
+  const treeWidth = $derived(clampWidth(paneWidths.tree, TREE_WIDTH.min, treeMax));
 
   /** Tabs to choose between: a meeting or an exam, or a tab of them shown (`CourseTabBar`). */
   const tabbed = $derived(
@@ -224,11 +229,12 @@
     aria-modal={drawerOut ? 'true' : undefined}
     aria-label={drawerOut ? m.course_units() : undefined}
     inert={narrow && !drawer}
+    style:width={narrow ? undefined : `${treeWidth}px`}
     class={[
       'flex min-h-0 flex-col bg-background',
       narrow
         ? 'absolute inset-y-0 left-0 z-30 w-[min(18rem,85%)] border-r shadow-lg'
-        : 'w-72 shrink-0 border-r',
+        : 'shrink-0 border-r',
       narrow &&
         (drawer
           ? '[transition:translate_200ms_ease-out]'
@@ -251,13 +257,31 @@
     })}
   </div>
 
+  <!-- Shown whenever the tree is beside the page, a compact page too (a phone on its side). -->
+  <PaneResizer
+    testId="course-tree-resizer"
+    visible={!narrow}
+    label={m.wiki_resize_tree()}
+    value={treeWidth}
+    min={TREE_WIDTH.min}
+    max={treeMax}
+    onChange={(px: number) => {
+      paneWidths.setTreeWidth(px);
+    }}
+    onReset={() => {
+      paneWidths.resetTreeWidth();
+    }}
+  />
+
   <div
-    class="min-w-0 flex-1 overflow-y-auto overscroll-contain"
+    class="@container/doc min-w-0 flex-1 overflow-y-auto overscroll-contain"
     inert={drawerOut}
+    data-course-pane
     {@attach scrollAttach ?? noopAttach}
   >
     {#if narrow || showBar || tabbed}
       <div
+        data-print-hide
         class={[
           'top-0 z-10 flex min-h-10 items-center gap-2 border-b bg-background/95 px-2 py-1 roomy:min-h-[calc(var(--spacing-touch)+0.5rem)]',
           (narrow || stickyBar || tabbed) && 'sticky',
@@ -370,7 +394,10 @@
 
 {#snippet told(text: string)}
   <div
-    class="mx-auto mt-4 flex max-w-3xl items-center gap-2 rounded-lg border bg-muted px-3 py-2"
+    class={[
+      'mt-4 flex items-center gap-2 rounded-lg border bg-muted px-3 py-2',
+      paneWidths.wideContent ? 'mx-4 @columns/pane:mx-8' : 'mx-auto max-w-3xl',
+    ]}
     role="status"
     data-testid="course-notice"
   >

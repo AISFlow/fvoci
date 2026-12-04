@@ -24,8 +24,29 @@ impl App {
     /// # Errors
     /// Returns not found for an unavailable account, or the storage error.
     pub async fn password_reset_link(&self, username: &str) -> Result<String, AppError> {
+        self.password_reset_link_with_audit(username, None).await
+    }
+
+    /// As [`App::password_reset_link`], optionally committing `operator_audit` (bound to
+    /// the target `user.id`) in the same transaction.
+    ///
+    /// # Errors
+    ///
+    /// As [`App::password_reset_link`].
+    pub(crate) async fn password_reset_link_with_audit(
+        &self,
+        username: &str,
+        operator_audit: Option<&fvoci_store::NewOperatorAudit<'_>>,
+    ) -> Result<String, AppError> {
         let user = self.store().account_by_username(username).await?;
-        let link = self.reset_link_for(&user.id, Asked::ByOperator).await?;
+        let bound_audit = operator_audit.map(|entry| {
+            let mut copy = entry.clone();
+            copy.subject_user_id = Some(user.id.as_str());
+            copy
+        });
+        let link = self
+            .reset_link_for(&user.id, Asked::ByOperator(bound_audit.as_ref()))
+            .await?;
         Ok(link.into_string())
     }
 
@@ -38,9 +59,14 @@ impl App {
         let (digest, now) = (token_digest(&token), now_millis());
         let store = self.store();
         let stored = match asked {
-            Asked::ByOperator => {
+            Asked::ByOperator(operator_audit) => {
                 store
-                    .create_password_reset_by_operator(user_id, &digest, now)
+                    .create_password_reset_by_operator_with_audit(
+                        user_id,
+                        &digest,
+                        now,
+                        operator_audit,
+                    )
                     .await?
             }
             Asked::ByMail { to } => {
@@ -193,19 +219,26 @@ impl App {
     ) -> Result<(), AppError> {
         let _attempt = self.admit_registration(address)?;
         fvoci_model::check_new_password(password)?;
+        let digest = token_digest(token);
+        let invalid_link =
+            || AppError::bad_request("the reset link is invalid or expired").with_field("token");
+        let (username, email) = self
+            .store()
+            .password_reset_account(&digest, now_millis())
+            .await?
+            .ok_or_else(invalid_link)?;
+        fvoci_model::check_new_password_for(password, Some(&username), Some(&email))?;
         let hash = self.hash(password).await?;
         let fvoci_store::PasswordSet { user_id, ended } = self
             .store()
-            .consume_password_reset(&token_digest(token), &hash, now_millis())
+            .consume_password_reset(&digest, &hash, now_millis())
             .await?
-            .ok_or_else(|| {
-                AppError::bad_request("the reset link is invalid or expired").with_field("token")
-            })?;
+            .ok_or_else(invalid_link)?;
         self.ws().close(ended.into_scope());
         match self.store().account_by_id(&user_id).await {
             Ok(user) => self
                 .login_limiter()
-                .forget_account(&[&user.username, &user.email], address),
+                .forget_account(&[super::auth::password_limit_subject(&user)], address),
             // The password is set; an account deleted meanwhile has nothing to unlock.
             Err(error) if error.is_not_found() => {}
             // The password is set: what is left of the lock ends on its own.
@@ -219,7 +252,7 @@ impl App {
 /// the user records, or the person by mail, which is no one's act on them.
 #[derive(Debug, Clone, Copy)]
 enum Asked<'a> {
-    ByOperator,
+    ByOperator(Option<&'a fvoci_store::NewOperatorAudit<'a>>),
     /// To the address `to`, which was the account's when the mail was asked for.
     ByMail {
         to: &'a str,

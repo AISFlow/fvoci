@@ -10,7 +10,6 @@ use fvoci_model::{
     ContainersAndBlocks, CourseScheduleView, UnitNode, UnitProgress, WorkspaceRole,
 };
 use fvoci_server::app::Device;
-use fvoci_store::DbType;
 use serde_json::{Value, json};
 
 use crate::common::{
@@ -660,9 +659,7 @@ async fn course_duplication_permissions_own_space_guest_sso_and_cross_org_isolat
         .trusting_oidc_provider(&provider.certificate_der)
         .configure(|cfg| {
             with_key_and_private_addresses(cfg);
-            if fvoci_store::testing::db_type_of_the_tests() == fvoci_store::DbType::Postgres {
-                "open".clone_into(&mut cfg.org_creation);
-            }
+            "open".clone_into(&mut cfg.org_creation);
         })
         .start()
         .await
@@ -903,9 +900,6 @@ async fn a_course_copied_to_another_workspace_takes_no_template_schedule_it_was_
 /// org 2 CAN list and duplicate the built-in course template into its own workspace.
 #[tokio::test]
 async fn course_duplication_cross_org_isolation_and_builtin_templates() {
-    if fvoci_store::testing::db_type_of_the_tests() != DbType::Postgres {
-        return;
-    }
     let ts = Setup::native()
         .on_an_empty_database()
         .with_templates()

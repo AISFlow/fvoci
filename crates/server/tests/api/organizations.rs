@@ -5,8 +5,8 @@
 use fvoci_model::ContainerVisibility;
 use fvoci_server::Server;
 use fvoci_server::config::Configuration;
-use fvoci_store::testing::{TestDatabase, db_type_of_the_tests};
-use fvoci_store::{DbType, Store};
+use fvoci_store::Store;
+use fvoci_store::testing::TestDatabase;
 
 use crate::common::ROOT_WS;
 use crate::common::{ROOT_WORKSPACE_ID, Setup};
@@ -31,9 +31,6 @@ async fn refusal(setup: Setup) -> String {
 /// policy holds, and says why; as a role the policies hold, it starts.
 #[tokio::test]
 async fn a_server_for_several_organizations_does_not_start_past_the_wall() {
-    if db_type_of_the_tests() != DbType::Postgres {
-        return;
-    }
     let refusal = refusal(Setup::native().connecting_as_superuser().configure(open)).await;
     assert!(
         refusal.contains("superuser") && refusal.contains("org_creation"),
@@ -48,15 +45,11 @@ async fn a_server_for_several_organizations_does_not_start_past_the_wall() {
 /// made as the role that was refused, which would own it.
 #[tokio::test]
 async fn a_start_refused_over_the_role_makes_nothing_in_the_database() {
-    if db_type_of_the_tests() != DbType::Postgres {
-        return;
-    }
     let directory = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
         .join("api-tests")
         .join(fvoci_model::new_id());
-    let database = TestDatabase::create_as_superuser(&directory).await;
+    let database = TestDatabase::create_as_superuser().await;
     let config = Configuration {
-        database_kind: database.db_type().as_str().to_owned(),
         database_connection: database.database_connection().to_owned(),
         org_creation: "open".to_owned(),
         file_storage_path: directory.join("uploads").display().to_string(),
@@ -68,7 +61,7 @@ async fn a_start_refused_over_the_role_makes_nothing_in_the_database() {
         .expect_err("the server does not start as a superuser");
     assert!(format!("{refused:#}").contains("superuser"), "{refused:#}");
 
-    let store = Store::open(database.db_type(), database.database_connection())
+    let store = Store::open(database.database_connection())
         .await
         .expect("the database is reached");
     let no_table = store
@@ -88,17 +81,13 @@ async fn a_start_refused_over_the_role_makes_nothing_in_the_database() {
 /// makes nothing in the database.
 #[tokio::test]
 async fn a_server_for_several_organizations_does_not_start_as_a_role_with_bypassrls() {
-    if db_type_of_the_tests() != DbType::Postgres {
-        return;
-    }
     let directory = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
         .join("api-tests")
         .join(fvoci_model::new_id());
     // The database is made for a role that is no superuser and has BYPASSRLS, which
     // the making of it checks.
-    let database = TestDatabase::create_as_role_with_bypassrls(&directory).await;
+    let database = TestDatabase::create_as_role_with_bypassrls().await;
     let config = |org_creation: &str| Configuration {
-        database_kind: database.db_type().as_str().to_owned(),
         database_connection: database.database_connection().to_owned(),
         org_creation: org_creation.to_owned(),
         file_storage_path: directory.join("uploads").display().to_string(),
@@ -114,7 +103,7 @@ async fn a_server_for_several_organizations_does_not_start_as_a_role_with_bypass
         "the refusal says why: {refusal}"
     );
 
-    let store = Store::open(database.db_type(), database.database_connection())
+    let store = Store::open(database.database_connection())
         .await
         .expect("the database is reached");
     let no_table = store
@@ -142,9 +131,6 @@ async fn a_server_for_several_organizations_does_not_start_as_a_role_with_bypass
 /// server's own checks are.
 #[tokio::test]
 async fn a_server_of_one_organization_starts_past_the_wall_and_works() {
-    if db_type_of_the_tests() != DbType::Postgres {
-        return;
-    }
     let ts = Setup::native()
         .connecting_as_superuser()
         .start()
@@ -166,17 +152,9 @@ async fn a_server_of_one_organization_starts_past_the_wall_and_works() {
     ts.teardown().await;
 }
 
-/// `open` needs PostgreSQL: an SQLite database holds one organization. Any other word
-/// than the two is refused on either database.
+/// `org_creation` is `first_user_only` or `open`: any other word is refused.
 #[tokio::test]
-async fn org_creation_is_one_of_two_words_and_open_needs_postgresql() {
-    if db_type_of_the_tests() == DbType::Sqlite {
-        let refusal = refusal(Setup::native().configure(open)).await;
-        assert!(
-            refusal.contains("org_creation") && refusal.contains("postgres"),
-            "the refusal says why: {refusal}"
-        );
-    }
+async fn org_creation_is_one_of_two_words() {
     let refusal = refusal(Setup::native().configure(|config| {
         "everybody".clone_into(&mut config.org_creation);
     }))
@@ -272,9 +250,6 @@ async fn the_first_signup_makes_the_organization_and_a_second_start_finds_it() {
 /// organization the routes work in, a purge would not see it.)
 #[tokio::test]
 async fn the_housekeeping_reaches_every_organization() {
-    if db_type_of_the_tests() != DbType::Postgres {
-        return;
-    }
     let ts = Setup::native().start().await.init_basic().await;
     let workspace = fvoci_model::Workspace {
         id: fvoci_model::new_id(),

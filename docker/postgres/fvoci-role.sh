@@ -25,7 +25,7 @@
 #   FVOCI_DB_PASSWORD_FILE  the role's password (a Docker secret)
 set -eu
 
-for file in "${POSTGRES_PASSWORD_FILE:?the file of the superuser's password}" \
+for file in "${POSTGRES_PASSWORD_FILE:?the file of the superuser password}" \
     "${FVOCI_DB_PASSWORD_FILE:?the file of the password of the role fvoci connects as}"; do
     [ -s "$file" ] || { echo "fvoci-role: $file is empty or cannot be read" >&2; exit 1; }
 done

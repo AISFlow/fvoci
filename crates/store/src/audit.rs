@@ -361,7 +361,7 @@ pub(crate) async fn record_entry(
 
 /// Writes a record in the organization `org_id`, at this moment: for a handle with the
 /// system's reach, which names no organization of its own. Nothing here checks that
-/// the caller may write there (on SQLite no wall would); the caller has chosen
+/// the caller may write there; the caller has chosen
 /// `org_id` by what it read in the same transaction.
 pub(crate) async fn record_entry_in(
     scope: &mut Scope<'_>,
@@ -372,7 +372,7 @@ pub(crate) async fn record_entry_in(
 }
 
 /// How many records one statement of [`record_entries_in`] writes: eleven values each,
-/// far within what either database binds to one statement.
+/// far within what PostgreSQL binds to one statement.
 const ENTRIES_PER_STATEMENT: usize = 500;
 
 /// Writes the records `entries`, each in the organization it is paired with, at this

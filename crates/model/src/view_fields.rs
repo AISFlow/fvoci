@@ -15,10 +15,14 @@ use crate::card_property::{CardPropertyDefinition, PropertyType};
 use crate::date_value::is_calendar_date;
 use crate::id::is_id;
 use crate::page::{DIGITS, PAGE_ORDER_FIELD, is_order, order_between};
+use crate::view_canvas::{
+    CANVAS_POSITIONS_FIELD, CANVAS_VIEWPORT_FIELD, is_canvas_positions, is_canvas_viewport,
+};
 
-/// Closed allowlist of the 16 member names a board view's `fields` may carry. The
-/// manual order of a board's cards is the cards' own (`Card.order`), not a view's.
-pub const SHARED_VIEW_MEMBERS: [&str; 16] = [
+/// Closed allowlist of the 18 member names a board view's `fields` may carry. The
+/// manual order of a board's cards is the cards' own (`Card.order`), not a view's; the
+/// place of a card on a canvas view is the view's (`canvasPositions`).
+pub const SHARED_VIEW_MEMBERS: [&str; 18] = [
     "viewType",
     "sort",
     "shownProperties",
@@ -35,6 +39,8 @@ pub const SHARED_VIEW_MEMBERS: [&str; 16] = [
     "dependencyPropertyId",
     "ganttZoom",
     "order",
+    CANVAS_POSITIONS_FIELD,
+    CANVAS_VIEWPORT_FIELD,
 ];
 
 /// Maximum nesting depth of nested `FilterGroup`s inside a view's `filter`.
@@ -66,16 +72,19 @@ pub enum ViewType {
     Calendar,
     /// Timeline chart with optional dependency arrows.
     Gantt,
+    /// Infinite canvas the cards are placed on freely, with relation arrows.
+    Canvas,
 }
 
 impl ViewType {
     /// Every layout kind in wire order.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Board,
         Self::Table,
         Self::Gallery,
         Self::Calendar,
         Self::Gantt,
+        Self::Canvas,
     ];
 
     /// Wire spelling of the view layout kind.
@@ -87,6 +96,7 @@ impl ViewType {
             Self::Gallery => "gallery",
             Self::Calendar => "calendar",
             Self::Gantt => "gantt",
+            Self::Canvas => "canvas",
         }
     }
 }
@@ -99,7 +109,7 @@ impl fmt::Display for ViewType {
 
 /// Unrecognized [`ViewType`] wire string.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
-#[error("viewType must be one of board, table, gallery, calendar or gantt")]
+#[error("viewType must be one of board, table, gallery, calendar, gantt or canvas")]
 pub struct ParseViewTypeError;
 
 impl FromStr for ViewType {
@@ -206,7 +216,7 @@ pub enum ViewFieldsError {
     },
 }
 
-/// Validates all present members of a board view's `fields` against the closed 16-key
+/// Validates all present members of a board view's `fields` against the closed 18-key
 /// `BoardViewFields` schema. `null` on an optional member is accepted as clearing it.
 ///
 /// # Errors
@@ -236,7 +246,7 @@ fn check_view_member(name: &str, value: &Value) -> Result<(), ViewFieldsError> {
             Some(_) => Ok(()),
             None => bad(
                 "viewType",
-                "one of board, table, gallery, calendar or gantt",
+                "one of board, table, gallery, calendar, gantt or canvas",
             ),
         },
         "sort" => match value.as_array() {
@@ -287,6 +297,18 @@ fn check_view_member(name: &str, value: &Value) -> Result<(), ViewFieldsError> {
             Some(order) if order.is_empty() || is_order(order) => Ok(()),
             _ => bad("order", "an order the server made"),
         },
+        CANVAS_POSITIONS_FIELD if is_canvas_positions(value) => Ok(()),
+        CANVAS_POSITIONS_FIELD => bad(
+            CANVAS_POSITIONS_FIELD,
+            "an object of at most 5000 {x, y} points by card ID, each coordinate a finite \
+             number from -1000000 to 1000000",
+        ),
+        CANVAS_VIEWPORT_FIELD if is_canvas_viewport(value) => Ok(()),
+        CANVAS_VIEWPORT_FIELD => bad(
+            CANVAS_VIEWPORT_FIELD,
+            "an {x, y, zoom} object of finite numbers, x and y from -1000000 to 1000000 and \
+             zoom from 0.1 to 4",
+        ),
         _ => Err(ViewFieldsError::UnknownField {
             field: name.to_owned(),
         }),
@@ -621,7 +643,7 @@ pub fn spread_view_orders(count: usize) -> Vec<String> {
 pub struct NewBoardView {
     /// Display title of the view.
     pub title: String,
-    /// Layout kind (`board`, `table`, `gallery`, `calendar`, `gantt`).
+    /// Layout kind (`board`, `table`, `gallery`, `calendar`, `gantt`, `canvas`).
     pub view_type: ViewType,
     /// Optional sibling view ID to place the new view immediately after (`""` for first,
     /// omitted or `null` for last).

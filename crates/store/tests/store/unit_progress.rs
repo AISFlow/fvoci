@@ -8,9 +8,9 @@ use fvoci_model::{
     MemberCourseProgress, NewUnit, UnitKind, UnitProgress, UnitProgressChange, WorkspaceRole,
     new_id,
 };
-use fvoci_store::{DbType, Joining, Store, Tenant};
+use fvoci_store::{Joining, Store, Tenant};
 
-use crate::common::{self, db_type};
+use crate::common;
 use fvoci_store::testing::time_sql;
 
 async fn create_course(store: &Store, workspace_id: &str, owner_id: &str) -> Container {
@@ -495,14 +495,11 @@ async fn org_admin_joining_end_and_soft_deleted_org_enforce_progress_bounds() {
     test.teardown().await;
 }
 
-/// On PostgreSQL, `unit_progress` rows stay strictly behind `org_wall` RLS, an unset
-/// tenant sees nothing, and a mistaken row written by org A under org B's unit ID does
-/// not interfere with org B's progress or survive system purge.
+/// `unit_progress` rows stay strictly behind `org_wall` RLS, an unset tenant sees
+/// nothing, and a mistaken row written by org A under org B's unit ID does not interfere
+/// with org B's progress or survive system purge.
 #[tokio::test]
-async fn postgres_org_isolation_and_cross_org_key_safety() {
-    if db_type() != DbType::Postgres {
-        return;
-    }
+async fn org_isolation_and_cross_org_key_safety() {
     let test = common::setup().await;
     let unset = test.scoped(Tenant::Unset);
     let (org_b, ws_b) = common::organization(&unset, "org-b").await;

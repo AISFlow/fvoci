@@ -266,24 +266,22 @@ async fn nothing_tells_the_title_of_what_is_of_another_workspace_or_organization
     let th = Setup::native().start().await.init_basic().await;
     let root = made(&th.client, ROOT_WS, "private", HIDDEN).await;
     let mut targets: Vec<String> = root.both().map(str::to_owned).to_vec();
-    // SQLite holds one organization.
-    if fvoci_store::testing::db_type_of_the_tests() == fvoci_store::DbType::Postgres {
-        let (theirs, _, their_board) = crate::workspaces::another_organization(&th).await;
-        let members = theirs.get_members_for_container(&their_board).await;
-        let owner = members.expect("their members")[0].user_id.clone();
-        let mut card = Block {
-            id: fvoci_model::new_id(),
-            container_id: their_board,
-            block_type: BlockType::Card,
-            title: HIDDEN.to_owned(),
-            ..Block::default()
-        };
-        theirs
-            .insert_block(&mut card, &owner)
-            .await
-            .expect("their card is stored");
-        targets.push(card.id);
-    }
+    let (theirs, _, their_board) = crate::workspaces::another_organization(&th).await;
+    let members = theirs.get_members_for_container(&their_board).await;
+    let owner = members.expect("their members")[0].user_id.clone();
+    let mut card = Block {
+        id: fvoci_model::new_id(),
+        container_id: their_board,
+        block_type: BlockType::Card,
+        title: HIDDEN.to_owned(),
+        ..Block::default()
+    };
+    theirs
+        .insert_block(&mut card, &owner)
+        .await
+        .expect("their card is stored");
+    targets.push(card.id);
+
     let targets: Vec<&str> = targets.iter().map(String::as_str).collect();
     check_nothing_tells_the_title(&th, &targets).await;
     th.teardown().await;

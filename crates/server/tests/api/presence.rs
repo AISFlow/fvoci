@@ -251,23 +251,9 @@ async fn a_guest_sees_an_unshared_template_reader_only_as_a_count() {
 async fn visits_never_cross_a_workspace_or_organization_wall() {
     let th = Setup::native().start().await.init_basic().await;
     let own = table(&th, &paragraphs(&["own"])).await;
-    let (elsewhere, foreign) = if th.app.store().db_type() == fvoci_store::DbType::Postgres {
+    let (elsewhere, foreign) = {
         let (_, workspace, board) = crate::workspaces::another_organization(&th).await;
         (workspace, board)
-    } else {
-        let workspace = fvoci_model::Workspace {
-            id: fvoci_model::new_id(),
-            ..fvoci_model::Workspace::default()
-        };
-        assert!(
-            th.app
-                .store()
-                .create_organization("another", &workspace)
-                .await
-                .is_err(),
-            "SQLite enforces its single organization before any foreign presence can exist"
-        );
-        (workspace.id, fvoci_model::new_id())
     };
     let mut socket = Socket::connect_as(&th.client).await;
     for (workspace, board) in [

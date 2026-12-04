@@ -52,11 +52,19 @@ struct StoredFile {
     size: i64,
     path: String,
     created_at: i64,
+    #[serde(default)]
+    updated_at: Option<i64>,
     /// The file's newest version; 1 in what was stored before files had versions.
     #[serde(default = "first_version")]
     version: i64,
     #[serde(default)]
     created_by: String,
+    #[serde(default)]
+    search_text: String,
+    #[serde(default)]
+    search_text_extracted: bool,
+    #[serde(default)]
+    search_text_truncated: bool,
 }
 
 const fn first_version() -> i64 {
@@ -77,8 +85,12 @@ impl From<Vec<FileRecord>> for StoredFiles {
                     size: file.size,
                     path: file.path,
                     created_at: file.created_at,
+                    updated_at: file.updated_at,
                     version: file.version,
                     created_by: file.created_by,
+                    search_text: file.search_text,
+                    search_text_extracted: file.search_text_extracted,
+                    search_text_truncated: file.search_text_truncated,
                 })
                 .collect(),
         )
@@ -99,8 +111,12 @@ impl From<StoredFiles> for Vec<FileRecord> {
                 size: file.size,
                 path: file.path,
                 created_at: file.created_at,
+                updated_at: file.updated_at,
                 version: file.version,
                 created_by: file.created_by,
+                search_text: file.search_text,
+                search_text_extracted: file.search_text_extracted,
+                search_text_truncated: file.search_text_truncated,
             })
             .collect()
     }

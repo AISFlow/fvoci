@@ -1,7 +1,9 @@
 //! Moving a board into the trash with its blocks, memberships, file records and places
 //! in the sidebar, and bringing it back with them.
 
-use fvoci_model::{Container, ContainerMember, ContainerVisibility, FileRecord, new_id};
+use fvoci_model::{
+    Container, ContainerKind, ContainerMember, ContainerVisibility, FileRecord, new_id,
+};
 
 use super::block_moves::put_blocks_in_trash;
 use super::stored::{KnownUsers, StoredFiles, StoredPlace};
@@ -35,6 +37,12 @@ pub(crate) async fn delete_container(
         .map(StoredPlace::from)
         .collect();
 
+    let trip_snapshot = if container.kind == ContainerKind::Trip {
+        Some(crate::trips::snapshot_for_trash(scope, container_id).await?)
+    } else {
+        None
+    };
+
     let now = scope.now_millis();
     let deletion_id = new_id();
     put_blocks_in_trash(scope, &container_blocks, &deletion_id, now, user_id).await?;
@@ -44,7 +52,8 @@ pub(crate) async fn delete_container(
     };
     let mut sql = scope.sql(
         "INSERT INTO deleted_containers \
-         (id, workspace_id, deleted_at, deleted_by, deletion_id, container, members, files, places) \
+         (id, workspace_id, deleted_at, deleted_by, deletion_id, container, members, files, \
+          places, trip_snapshot) \
          VALUES (",
     );
     sql.bind(Id(container_id))
@@ -56,6 +65,7 @@ pub(crate) async fn delete_container(
         .push_bind(", ", Param::jsonb(&members)?)
         .push_bind(", ", Param::jsonb(&StoredFiles::from(files))?)
         .push_bind(", ", Param::jsonb(&places)?)
+        .push_bind(", ", Param::opt_jsonb(trip_snapshot.as_ref())?)
         .push(")");
     scope.execute(sql).await?;
     crate::card_numbers::keep_with_trashed(scope, container_id).await?;
@@ -80,7 +90,8 @@ pub(crate) async fn undelete_container(
     user_id: &str,
 ) -> Result<Container, StoreError> {
     let mut sql = scope.sql(
-        "SELECT container, members, files, deletion_id, places FROM deleted_containers WHERE id = ",
+        "SELECT container, members, files, deletion_id, places, trip_snapshot \
+         FROM deleted_containers WHERE id = ",
     );
     sql.bind(Id(container_id));
     // Of two requests that restore the board at once, the second waits here and then
@@ -95,6 +106,7 @@ pub(crate) async fn undelete_container(
     let files: StoredFiles = from_json(&row, 2, "files")?;
     let deletion_id = row.id(3)?;
     let places: Vec<StoredPlace> = from_json(&row, 4, "places")?;
+    let mut trip_snapshot = decode_trip_snapshot(&row, 5)?;
 
     let now = scope.now_millis();
     container.deleted_at = None;
@@ -105,6 +117,12 @@ pub(crate) async fn undelete_container(
         .forget_if_gone(scope, &mut container.created_by)
         .await?;
     containers::insert_container_row(scope, &container).await?;
+    if let Some(snapshot) = &mut trip_snapshot {
+        // A traveler links only a member of the workspace: who is gone or has left since
+        // comes back unlinked.
+        crate::trips::keep_member_travelers(scope, &container.workspace_id, snapshot).await?;
+        crate::trips::restore_from_trash(scope, container_id, snapshot).await?;
+    }
     crate::card_numbers::bring_back(scope, container_id).await?;
 
     for member in &members {
@@ -157,4 +175,20 @@ pub(crate) async fn undelete_container(
     sql.bind(Id(container_id));
     scope.execute(sql).await?;
     Ok(container)
+}
+
+fn decode_trip_snapshot(
+    row: &crate::db::Row,
+    index: usize,
+) -> Result<Option<crate::trips::TripRawData>, StoreError> {
+    let val = row.json(index, "trip_snapshot")?;
+    if val.is_null() {
+        return Ok(None);
+    }
+    serde_json::from_value(val)
+        .map(Some)
+        .map_err(|error| StoreError::Corrupt {
+            column: "trip_snapshot",
+            reason: error.to_string(),
+        })
 }

@@ -65,6 +65,11 @@ reasons! {
     SignInAgain => "sign_in_again", "Sign in again";
     /// Only an administrator of the instance may do this.
     AdminRequired => "admin_required", "Administrator required";
+    /// Recent password re-confirmation (`POST /users/me/password/confirm`) is required before
+    /// invoking SaaS operator compliance endpoints.
+    PasswordConfirmationRequired => "password_confirmation_required", "Password confirmation required";
+    /// Personal data processing is suspended for this account under PIPA Article 37.
+    ProcessingSuspended => "processing_suspended", "Processing suspended";
     /// A guest of the workspace is given no role on a board above editor.
     GuestRoleLimit => "guest_role_limit", "A guest is no more than an editor";
     /// A guest of the workspace cannot be added to a team.
@@ -101,6 +106,24 @@ reasons! {
     ArchiveTooLarge => "archive_too_large", "Archive too large";
     /// An entry of the archive unpacks to more than an entry of its kind may.
     ArchiveEntryTooLarge => "archive_entry_too_large", "Archive entry too large";
+    /// The uploaded document is password-encrypted, DRM-protected, or distribution-locked.
+    DocumentEncrypted => "document_encrypted", "Document is encrypted";
+    /// The uploaded file is not a supported `.hwp`, `.hwpx`, or `.docx` document.
+    DocumentUnsupported => "document_unsupported", "Unsupported document format";
+    /// The uploaded document is corrupt, truncated, or exceeds safe decompression bounds.
+    DocumentUnreadable => "document_unreadable", "Document could not be read";
+    /// The uploaded file is no `.csv`, `.tsv` or `.xlsx` spreadsheet.
+    SpreadsheetUnsupported => "spreadsheet_unsupported", "Unsupported spreadsheet format";
+    /// The uploaded workbook is encrypted with a password.
+    SpreadsheetEncrypted => "spreadsheet_encrypted", "Spreadsheet is encrypted";
+    /// The uploaded spreadsheet is corrupt, truncated, or text in no encoding read.
+    SpreadsheetUnreadable => "spreadsheet_unreadable", "Spreadsheet could not be read";
+    /// The uploaded spreadsheet is past a bound of what an import reads.
+    SpreadsheetTooLarge => "spreadsheet_too_large", "Spreadsheet too large";
+    /// The uploaded workbook has no sheet of the name asked for.
+    SpreadsheetSheetMissing => "spreadsheet_sheet_missing", "No such sheet";
+    /// The sheet of the uploaded spreadsheet has nothing in it.
+    SpreadsheetEmpty => "spreadsheet_empty", "Spreadsheet is empty";
     /// The body of the request is larger than its route reads.
     RequestTooLarge => "request_too_large", "Request too large";
     /// The database did not take a statement of the request in time.
@@ -301,6 +324,16 @@ reasons! {
     /// The person, or the organization's members together, asked the AI assistant as
     /// often in the last hour as they may.
     AiRateLimited => "ai_rate_limited", "Too many requests to the AI assistant";
+    /// External Google Maps proxy requests are turned off for this trip or organization.
+    ExternalGeoDisabled => "external_geo_disabled", "External geo proxy disabled";
+    /// Neither the organization nor the server operator configured a Google Maps API key.
+    GeoNotConfigured => "geo_not_configured", "Geo proxy not configured";
+    /// The organization's sealed Google Maps API key could not be decrypted with the server's key.
+    GeoKeyUnreadable => "geo_key_unreadable", "Organization geo API key unreadable";
+    /// Too many Google Maps proxy requests using the operator key within the hour.
+    GeoRateLimited => "geo_rate_limited", "Too many geo proxy requests";
+    /// Google Maps Platform did not answer or returned an invalid response.
+    GeoUnavailable => "geo_unavailable", "Geo proxy unavailable";
 }
 
 impl Reason {

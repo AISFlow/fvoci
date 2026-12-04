@@ -9,7 +9,7 @@ use tokio::fs;
 use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncSeekExt as _, AsyncWriteExt as _};
 use tokio_util::io::ReaderStream;
 
-use super::{FileStream, ObjectListing, StorageError, StoredObject};
+use super::{ObjectListing, OpenedFile, StorageError, StoredObject};
 use crate::metrics::Metrics;
 
 /// Files kept in a directory on the local disk, the `file_storage_path` setting.
@@ -141,24 +141,28 @@ impl LocalFiles {
         }
     }
 
-    pub(super) async fn read(
+    /// Opens the file at `path`, of `range` or the whole, with its length from the
+    /// metadata of the file opened.
+    pub(super) async fn open(
         &self,
         path: &str,
         range: Option<Range<u64>>,
-    ) -> Result<FileStream, StorageError> {
+    ) -> Result<OpenedFile, StorageError> {
         let mut file = fs::File::open(self.resolve(path)?)
             .await
             .map_err(|error| not_found_or_io(error, path))?;
-        match range {
-            None => Ok(ReaderStream::new(file).map_err(StorageError::from).boxed()),
+        let size = file.metadata().await?.len();
+        let stream = match range {
+            None => ReaderStream::new(file).map_err(StorageError::from).boxed(),
             Some(range) => {
                 file.seek(SeekFrom::Start(range.start)).await?;
                 let length = range.end.saturating_sub(range.start);
-                Ok(ReaderStream::new(file.take(length))
+                ReaderStream::new(file.take(length))
                     .map_err(StorageError::from)
-                    .boxed())
+                    .boxed()
             }
-        }
+        };
+        Ok(OpenedFile { stream, size })
     }
 
     pub(super) async fn copy(&self, from: &str, to: &str) -> Result<(), StorageError> {

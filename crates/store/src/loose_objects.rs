@@ -13,7 +13,7 @@ use fvoci_model::{FileKey, FileRecord};
 
 use crate::SYSTEM_ORG_ID;
 use crate::Store;
-use crate::db::{Dialect, FromRow, Id, OptId, Row, Scope, Sql, Time};
+use crate::db::{FromRow, Id, OptId, Row, Scope, Sql, Time};
 use crate::error::StoreError;
 use crate::files;
 
@@ -91,7 +91,7 @@ impl Store {
     /// Returns [`StoreError::InvalidPath`] for a place spelled otherwise than the one way,
     /// and [`StoreError::Database`] if the statement fails, as it does when the
     /// organization lists the path already. Another organization's row of the same path
-    /// is no hindrance (PostgreSQL; SQLite holds one organization).
+    /// is no hindrance.
     pub async fn mark_writing(&self, path: &str, doom_at: i64) -> Result<(), StoreError> {
         if !fvoci_model::is_storage_path(path) {
             return Err(StoreError::InvalidPath(path.to_owned()));
@@ -332,14 +332,14 @@ impl Store {
 const DOOMED_PER_STATEMENT: usize = 500;
 
 /// The statement that lists the objects at `paths` as doomed and due at once, but those
-/// listed already: by a handle that reaches every organization (PostgreSQL), each the
+/// listed already: by a handle that reaches every organization, each the
 /// organization's whose key it is, or the system organization's when that is no
 /// organization there is.
 fn unrecorded_doomed(scope: &Scope<'_>, paths: &[&str]) -> Sql {
     let now = Time(scope.now_millis());
     let doomed = LooseState::Doomed.as_str();
     let mut sql = scope.sql("INSERT INTO loose_objects (path, state, created_at, retry_at");
-    if scope.dialect() == Dialect::Postgres && !scope.has_org() {
+    if !scope.has_org() {
         sql.push_bind(", org_id) SELECT v.column1, ", doomed)
             .push_bind(", ", now)
             .push_bind(", ", now)
@@ -365,11 +365,7 @@ fn unrecorded_doomed(scope: &Scope<'_>, paths: &[&str]) -> Sql {
             .push_bind(", ", now)
             .push(")");
     }
-    let key = match scope.dialect() {
-        Dialect::Sqlite => "path",
-        Dialect::Postgres => "org_id, path",
-    };
-    sql.push([" ON CONFLICT (", key, ") DO NOTHING"]);
+    sql.push(" ON CONFLICT (org_id, path) DO NOTHING");
     sql
 }
 
@@ -399,7 +395,7 @@ pub(crate) async fn doom(
     objects: &[(String, Option<String>)],
 ) -> Result<(), StoreError> {
     let now = scope.now_millis();
-    let names_org = scope.dialect() == Dialect::Postgres && !scope.has_org();
+    let names_org = !scope.has_org();
     // A statement takes a row once: two records of one place (which only a wrong call
     // of the store makes) are one object to doom.
     let objects: Vec<&(String, Option<String>)> = objects
@@ -427,13 +423,9 @@ pub(crate) async fn doom(
         }
         // A mark of writing of the same place, which no record should outlive, gives
         // way.
-        // The key: on PostgreSQL a place is listed once by an organization.
-        let key = match scope.dialect() {
-            Dialect::Sqlite => "path",
-            Dialect::Postgres => "org_id, path",
-        };
+        // The key: a place is listed once by an organization.
         sql.push_bind(
-            [" ON CONFLICT (", key, ") DO UPDATE SET state = "],
+            " ON CONFLICT (org_id, path) DO UPDATE SET state = ",
             LooseState::Doomed.as_str(),
         )
         .push(", retry_at = excluded.retry_at");
@@ -443,9 +435,9 @@ pub(crate) async fn doom(
 }
 
 /// The organization of the rows a statement returns, where they carry it: the column
-/// to read after the others, on PostgreSQL by a handle that reaches every organization.
+/// to read after the others, by a handle that reaches every organization.
 pub(crate) fn org_column(scope: &Scope<'_>) -> Option<&'static str> {
-    (scope.dialect() == Dialect::Postgres && !scope.has_org()).then_some("org_id")
+    (!scope.has_org()).then_some("org_id")
 }
 
 impl FromRow for LooseObject {

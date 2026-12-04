@@ -130,7 +130,7 @@
     title={m.card_comment_send_hint({ shortcut: shortcutLabel('Enter') })}
     placeholder={m['CardDetail.new-comment-placeholder']()}
     data-testid="comment-field"
-    class="field-sizing-content max-h-40 min-h-8 min-w-0 flex-1 resize-none rounded-lg border border-input-border bg-transparent px-2.5 py-1 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30 roomy:min-h-touch roomy:py-2 roomy:text-base"
+    class="field-sizing-content max-h-40 min-h-8 min-w-0 flex-1 resize-none rounded-lg border border-input-border bg-transparent px-2.5 py-1 text-base outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30 fine:md:text-sm roomy:min-h-touch roomy:py-2 roomy:text-base"
     {onkeydown}
     {@attach autosize(() => draft)}></textarea>
   <Button

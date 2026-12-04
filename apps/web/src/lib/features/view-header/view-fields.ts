@@ -22,7 +22,14 @@ import {
 type ViewFields = BoardView['fields'];
 
 /** The kinds of view that can be added. */
-export const ADDABLE_VIEW_TYPES = ['board', 'table', 'gallery', 'calendar', 'gantt'] as const;
+export const ADDABLE_VIEW_TYPES = [
+  'board',
+  'table',
+  'gallery',
+  'calendar',
+  'gantt',
+  'canvas',
+] as const;
 export type AddableViewType = (typeof ADDABLE_VIEW_TYPES)[number];
 
 /** Whether a view of this kind has a grouping, and whether "no grouping" is a choice. */
@@ -31,9 +38,9 @@ export function groupingOf(viewType: ViewType): { offered: boolean; optional: bo
   return { offered: viewType === 'board' || optional, optional };
 }
 
-/** A calendar places its cards by date: it has no sort. */
+/** A calendar places its cards by date, a canvas where they were put: neither has a sort. */
 export function sortOffered(viewType: ViewType): boolean {
-  return viewType !== 'calendar';
+  return viewType !== 'calendar' && viewType !== 'canvas';
 }
 
 /** The properties a view can be grouped by. */
@@ -77,7 +84,8 @@ export function groupingFields(
  * property, a table that shows every property, a gallery that shows titles,
  * a calendar placed by the first date property (or the first kind of date;
  * by when cards were made where the board has none, and then it names none),
- * a Gantt chart placed the same way, not grouped, zoomed to weeks.
+ * a Gantt chart placed the same way, not grouped, zoomed to weeks, and a
+ * canvas that shows titles, its cards laid in a grid until they are moved.
  * A table stores no width for its title column: until the reader sets one
  * the table gives the column what the room it has allows (table/columns.ts).
  */

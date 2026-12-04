@@ -45,7 +45,7 @@
       bind:value={newName}
       aria-label={m.org_new_workspace_name()}
       placeholder={m.org_new_workspace_name()}
-      maxlength={100}
+      maxlength={64}
       class="roomy:h-touch"
       data-testid="new-workspace-name"
     />
@@ -81,6 +81,7 @@
           {#if workspace.joinedAsOrgAdmin}
             <Button
               size="sm"
+              class="roomy:min-h-touch"
               variant="outline"
               disabled={admin.busy}
               aria-label={m.org_leave_named({ name: nameOf(workspace) })}
@@ -92,6 +93,7 @@
             <div class="flex max-w-64 flex-col items-start gap-1">
               <Button
                 size="sm"
+                class="roomy:min-h-touch"
                 variant="outline"
                 disabled={admin.busy}
                 aria-label={m.org_join_named({ name: nameOf(workspace) })}
@@ -107,6 +109,7 @@
           {/if}
           <Button
             size="sm"
+            class="roomy:min-h-touch"
             variant="ghost"
             disabled={admin.busy}
             aria-label={m.org_rename_named({ name: nameOf(workspace) })}
@@ -121,7 +124,7 @@
             <Button
               size="sm"
               variant="ghost"
-              class="text-destructive"
+              class="text-destructive roomy:min-h-touch"
               disabled={admin.busy}
               aria-label={m.org_delete_named({ name: nameOf(workspace) })}
               onclick={() => {
@@ -144,6 +147,7 @@
           <span class="min-w-0 flex-1 truncate text-muted-foreground">{nameOf(workspace)}</span>
           <Button
             size="sm"
+            class="roomy:min-h-touch"
             variant="outline"
             disabled={admin.busy}
             aria-label={m.org_restore_named({ name: nameOf(workspace) })}

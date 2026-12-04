@@ -1,6 +1,6 @@
 /**
  * Korean sample world seeder for `manual-screens.spec.ts` (`FVOCI_SCREENS=1`),
- * building a realistic Korean team workspace (`플보시 제품팀`) and personal space
+ * building a realistic Korean team workspace (`fvoci 제품팀`) and personal space
  * (`내 공간`) on the in-memory backend for visual layout auditing and the
  * `docs.fvoci.dev` visual user manual.
  */
@@ -66,7 +66,7 @@ export async function seedKoreanManualWorld(page: Page): Promise<SeededManualPla
     const personal = workspaces.find((ws) => ws.kind === 'personal');
     if (!shared || !personal) throw new Error('missing seeded workspaces');
 
-    backend.world.workspace.title = '플보시 제품팀';
+    backend.world.workspace.title = 'fvoci 제품팀';
     await backend.patchSettings({ timeZone: 'Asia/Seoul' });
 
     const minjun = dev.someoneElse(0);
@@ -264,7 +264,7 @@ export async function seedKoreanManualWorld(page: Page): Promise<SeededManualPla
     // 2. Korean Wiki (`엔지니어링 핸드북`) with nested pages and multi-heading body.
     const wiki = await backend.wiki.createWiki(shared.id, {
       title: '엔지니어링 핸드북',
-      description: '플보시 아키텍처 설계 원칙, 코드 리뷰 기준, 배포 및 운영 가이드',
+      description: 'fvoci 아키텍처 설계 원칙, 코드 리뷰 기준, 배포 및 운영 가이드',
       visibility: 'open',
     });
     await backend.addMember(wiki.id, minjun.userId, 'editor');
@@ -290,7 +290,7 @@ export async function seedKoreanManualWorld(page: Page): Promise<SeededManualPla
       body: docOf(
         hNode(1, '실시간 협업 동기화 구조'),
         pNode(
-          '플보시는 보드·위키·강좌·일기 본문을 Yjs 기반 실시간 룸으로 동기화하며, 서버는 단일 권한 경계 안에서 변경 이력을 안전하게 보관합니다.',
+          'fvoci는 보드·위키·강좌·일기 본문을 Yjs 기반 실시간 룸으로 동기화하며, 서버는 단일 권한 경계 안에서 변경 이력을 안전하게 보관합니다.',
         ),
         hNode(2, '문서 룸 생명주기와 저장 시점'),
         pNode(

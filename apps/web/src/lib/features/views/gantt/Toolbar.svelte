@@ -21,6 +21,7 @@
 -->
 <script lang="ts">
   import CalendarOffIcon from '@lucide/svelte/icons/calendar-off';
+  import ChevronsRightIcon from '@lucide/svelte/icons/chevrons-right';
   import RepeatIcon from '@lucide/svelte/icons/repeat';
   import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
   import ZoomInIcon from '@lucide/svelte/icons/zoom-in';
@@ -47,6 +48,11 @@
     onloop: () => void;
     zoom: GanttZoom;
     onzoom: (zoom: GanttZoom) => void;
+    /** Dates can be changed on the chart: offers the Auto-shift toggle when dependencies are set. */
+    writable?: boolean;
+    /** Whether delaying a predecessor cascades forward to violated successors. */
+    autoShift?: boolean;
+    onAutoShift?: (next: boolean) => void;
     /** How many cards have no date, whether their list is open, and what opens it. */
     undated: number;
     /** Of those, how many are on a loop and not counted by "On a loop": "No date" says so. */
@@ -69,6 +75,9 @@
     onloop,
     zoom,
     onzoom,
+    writable = false,
+    autoShift = false,
+    onAutoShift,
     undated,
     undatedLoops = 0,
     undatedOpen,
@@ -170,6 +179,21 @@
     >
       <ZoomInIcon />
     </IconButton>
+    {#if writable && related && onAutoShift}
+      <Button
+        variant="outline"
+        data-testid="gantt-autoshift"
+        aria-pressed={autoShift}
+        title={m.gantt_autoshift_hint()}
+        class="shrink-0 gap-1.5 px-2.5 aria-pressed:border-primary aria-pressed:bg-primary/10 aria-pressed:text-primary roomy:h-touch roomy:px-3"
+        onclick={() => {
+          onAutoShift(!autoShift);
+        }}
+      >
+        <ChevronsRightIcon aria-hidden="true" />
+        <span>{m.gantt_autoshift_label()}</span>
+      </Button>
+    {/if}
     <div class="min-w-1 flex-1"></div>
     <!-- Said when a count changes, also when it comes to nothing: the buttons come and go without a word. -->
     <span class="sr-only" aria-live="polite" data-testid="gantt-problems">

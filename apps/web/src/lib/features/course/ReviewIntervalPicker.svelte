@@ -196,7 +196,7 @@
 
   {#if isCustom}
     <div class="flex flex-wrap items-end gap-2">
-      <label class="flex flex-col gap-1 text-xs text-muted-foreground" for="{uid}-days">
+      <label class="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground" for="{uid}-days">
         <span>{m.review_interval_custom_label()}</span>
         <Input
           id="{uid}-days"
@@ -209,7 +209,7 @@
           aria-invalid={validationField === 'days' ? 'true' : undefined}
           aria-describedby={validationField === 'days' ? `${uid}-error` : undefined}
           data-testid="{testId}-custom-days"
-          class="h-8 w-36 bg-background text-sm roomy:h-touch"
+          class="h-8 w-36 max-w-full bg-background text-base fine:md:text-sm roomy:min-h-touch"
           oninput={() => {
             if (allowDate && customDays.trim() !== '') customDate = '';
             if (validationError !== '') clearError();
@@ -217,7 +217,7 @@
         />
       </label>
       {#if allowDate}
-        <label class="flex flex-col gap-1 text-xs text-muted-foreground" for="{uid}-date">
+        <label class="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground" for="{uid}-date">
           <span>{m.review_interval_custom_date_label()}</span>
           <Input
             id="{uid}-date"
@@ -227,7 +227,7 @@
             aria-invalid={validationField === 'date' ? 'true' : undefined}
             aria-describedby={validationField === 'date' ? `${uid}-error` : undefined}
             data-testid="{testId}-custom-date"
-            class="h-8 w-40 bg-background text-sm roomy:h-touch"
+            class="h-8 w-40 max-w-full bg-background text-base fine:md:text-sm roomy:min-h-touch"
             oninput={() => {
               if (customDate.trim() !== '') customDays = '';
               if (validationError !== '') clearError();

@@ -114,7 +114,7 @@ impl fmt::Debug for InvitationToken {
 pub struct InvitationPreview {
     /// The name of the workspace the link leads into; empty if it was given none.
     pub workspace_name: String,
-    /// The name of who made the link: the name they are shown by, or their login name
+    /// The name of who made the link: the name they are shown by, or their handle
     /// if they have none.
     pub inviter_name: String,
     /// For a guest: the title of the board or the wiki they are invited to.

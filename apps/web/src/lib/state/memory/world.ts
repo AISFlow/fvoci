@@ -9,10 +9,15 @@ import type { DocNode } from '../../editor/schema.ts';
 import type { Block, Container, ContainerMember, BoardView, Card } from '../../logic/wire.ts';
 import type {
   AccountSettings,
+  AdminPrivilegeEntry,
   Category,
   Change,
   ChangeListener,
   CommentVersion,
+  ConsentRecord,
+  OperatorAuditEntry,
+  OperatorPolicies,
+  PrivacyDestructionEntry,
   PublicLink,
   UserOrganization,
   WorkspaceInfo,
@@ -24,6 +29,7 @@ import type { CardActivityLine } from '../activity-types.ts';
 import { reads } from './container-access.ts';
 import type { KeptOfCard } from './body-versions.ts';
 import type { StoredNotification } from './notifications.ts';
+import type { MemoryTripData } from './trip-rows.ts';
 import type { Reaction } from '../reaction-types.ts';
 import type { ContainerPlace } from './trash.ts';
 import type {
@@ -141,12 +147,42 @@ export class World {
   /** The workspace the world's people share; each also has an own space (`spaces.ts`). */
   workspace: WorkspaceInfo = { id: '', title: '' };
   readonly workspaceMembers = new Set<string>();
+  /**
+   * Who of `workspaceMembers` is a guest of the shared workspace: on the containers they were
+   * added to alone, and on none of its open ones besides, as the server has them (`spaces.ts`).
+   */
+  readonly workspaceGuests = new Set<string>();
   /** Each user's own space, by user, once it was asked for. */
   readonly ownSpaces = new Map<string, WorkspaceInfo>();
   /** Shared organizations each user belongs to, when seeded for tests (`spaces.ts`). */
   readonly organizations = new Map<string, UserOrganization[]>();
   /** The password of each user that has one (`spaces.ts`): the world signs nobody in by it. */
   readonly passwords = new Map<string, string>();
+  /** When each user last confirmed their password (ms), for operator step-up auth (15 min). */
+  readonly passwordConfirmedAt = new Map<string, number>();
+  /** Server-configured terms/privacy links for memory-mode consent tests. */
+  legalUrls: { termsUrl: string | null; privacyUrl: string | null } = {
+    termsUrl: null,
+    privacyUrl: null,
+  };
+  /** Operator-managed active policy versions (`PUT /api/v1/operator/policies`). */
+  policies: OperatorPolicies = { termsVersion: '', privacyVersion: '' };
+  /** Recorded consent history per user, newest first. */
+  readonly consents = new Map<string, ConsentRecord[]>();
+  /** Operator audit register (`operator_audit_log`). */
+  readonly operatorAuditLog: OperatorAuditEntry[] = [];
+  /** Administrator privilege register (`admin_privilege_log`). */
+  readonly adminPrivilegeLog: AdminPrivilegeEntry[] = [];
+  /** De-identified personal data destruction register (`privacy_destruction_log`). */
+  readonly privacyDestructionLog: PrivacyDestructionEntry[] = [];
+  /** Shared organizations with SSO enforcement enabled (for operator `release-sso`). */
+  readonly orgSsoRequired = new Map<string, boolean>();
+  /** Email verification timestamps by user ID. */
+  readonly userEmailVerifiedAt = new Map<string, number>();
+  /** Active PIPA Art. 37 processing suspension reason by user ID. */
+  readonly userSuspensionReason = new Map<string, string>();
+  /** Scheduled account deletion deadline (`deleteAfter`) by user ID. */
+  readonly userDeleteAfter = new Map<string, number>();
   readonly users = new Map<string, User>();
   readonly containers = new Map<string, Container>();
   readonly members = new Map<string, ContainerMember[]>();
@@ -176,6 +212,10 @@ export class World {
   readonly favorites = new Map<string, string[]>();
   /** The reactions to each block that has any, by block (`reactions.ts`). */
   readonly reactions = new Map<string, Reaction[]>();
+  /** The plan of each trip, by trip (`trips.ts`). */
+  readonly trips = new Map<string, MemoryTripData>();
+  /** The organization's map service (`OrgGeo`): none until a key is stored. */
+  tripGeo = { enabled: false, hasKey: false, keyHint: '', updatedAt: 0 };
   /** Explicit unit watch overrides per user (`userId -> Map<unitId, boolean>`). */
   readonly unitWatchers = new Map<string, Map<string, boolean>>();
   /** Personal unit progress rows per user (`userId -> Map<unitId, UnitProgress>`). */
@@ -216,6 +256,8 @@ export class World {
   /** Whether cross-workspace copies out of the shared organization are allowed (`true` by default). */
   allowCopyOut = true;
   searchEnabled = true;
+  /** Whether the local preview/E2E stub AI assistant is enabled (`false` by default). */
+  aiEnabled = false;
   /** Before a card's body is written whole: what its room's editors wrote is written into the card (`rooms.ts`). */
   bodyFlushed: ((cardId: string) => void) | undefined;
   /** Whether a card's room holds what its body does not yet (`rooms.ts`). */

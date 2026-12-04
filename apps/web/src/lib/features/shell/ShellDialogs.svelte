@@ -26,6 +26,7 @@
     templatePickerChunk,
   } from './dialog-chunks.ts';
   import { shownSpaceName } from './space-names.ts';
+  import ShortcutsDialog from './ShortcutsDialog.svelte';
   import Transfers from './Transfers.svelte';
 
   interface Props {
@@ -33,6 +34,7 @@
     picking: boolean;
     settingsOpen: boolean;
     recordsOpen: boolean;
+    shortcutsOpen?: boolean;
     worksHere: boolean;
     locales?: readonly string[] | undefined;
     language?: string | undefined;
@@ -41,6 +43,8 @@
     onSignOut?: (() => void) | undefined;
     onChangePassword?: ((oldPassword: string, newPassword: string) => Promise<void>) | undefined;
     accountSettings?: Snippet | undefined;
+    adminHref?: string | undefined;
+    onOpenOperatorAdmin?: (() => void) | undefined;
     containerHref: (container: ContainerPlace) => string;
     onOpenContainer: (container: ContainerPlace) => void;
     onCreate: (kind: NewKind, draft: ContainerDraft) => void;
@@ -53,6 +57,7 @@
     picking = $bindable(),
     settingsOpen = $bindable(),
     recordsOpen = $bindable(),
+    shortcutsOpen = $bindable(false),
     worksHere,
     locales,
     language,
@@ -61,6 +66,8 @@
     onSignOut,
     onChangePassword,
     accountSettings,
+    adminHref,
+    onOpenOperatorAdmin,
     containerHref,
     onOpenContainer,
     onCreate,
@@ -101,6 +108,8 @@
       {onSignOut}
       {onChangePassword}
       account={accountSettings}
+      {adminHref}
+      {onOpenOperatorAdmin}
       {containerHref}
       onOpenContainer={(container: ContainerPlace) => {
         settingsOpen = false;
@@ -110,6 +119,12 @@
         ? () => {
             settingsOpen = false;
             recordsOpen = true;
+          }
+        : undefined}
+      onOpenShortcuts={worksHere
+        ? () => {
+            settingsOpen = false;
+            shortcutsOpen = true;
           }
         : undefined}
     />
@@ -134,3 +149,5 @@
   {@const DevReadout = devReadoutChunk.value}
   <DevReadout />
 {/if}
+
+<ShortcutsDialog bind:open={shortcutsOpen} />

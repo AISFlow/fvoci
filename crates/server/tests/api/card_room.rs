@@ -9,8 +9,6 @@ use fvoci_model::{
 };
 use fvoci_server::app::ChangeNotification;
 use fvoci_server::collab::DeletionStage;
-use fvoci_store::DbType;
-use fvoci_store::testing::db_type_of_the_tests;
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 
@@ -24,29 +22,15 @@ use crate::rooms::Peer;
 /// of its own, as fast as the database copies rows.
 async fn clone_cards(th: &TestServer, seed_id: &str, count: u32) {
     let system = th.app.store().system();
-    let query = match db_type_of_the_tests() {
-        DbType::Sqlite => "SELECT name FROM pragma_table_info('blocks') ORDER BY cid",
-        DbType::Postgres => {
-            "SELECT column_name::text FROM information_schema.columns \
+    let query = "SELECT column_name::text FROM information_schema.columns \
              WHERE table_schema = current_schema() AND table_name = 'blocks' \
-             ORDER BY ordinal_position"
-        }
-    };
+             ORDER BY ordinal_position";
     let columns = system.texts_unchecked(query).await.expect("columns");
-    let (numbers, id, fields) = match db_type_of_the_tests() {
-        DbType::Sqlite => (
-            format!(
-                "(WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {count}) SELECT i FROM n) AS n"
-            ),
-            "printf('c1000000-0000-4000-8000-%012x', n.i)".to_owned(),
-            "json_object('order', printf('W%06x1', n.i))".to_owned(),
-        ),
-        DbType::Postgres => (
-            format!("generate_series(1, {count}) AS n(i)"),
-            "('c1000000-0000-4000-8000-' || lpad(to_hex(n.i), 12, '0'))::uuid".to_owned(),
-            "json_build_object('order', 'W' || lpad(to_hex(n.i), 6, '0') || '1')".to_owned(),
-        ),
-    };
+    let (numbers, id, fields) = (
+        format!("generate_series(1, {count}) AS n(i)"),
+        "('c1000000-0000-4000-8000-' || lpad(to_hex(n.i), 12, '0'))::uuid".to_owned(),
+        "json_build_object('order', 'W' || lpad(to_hex(n.i), 6, '0') || '1')".to_owned(),
+    );
     let values: Vec<String> = columns
         .iter()
         .map(|column| match column.as_str() {

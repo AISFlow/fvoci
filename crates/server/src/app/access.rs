@@ -10,6 +10,7 @@ use fvoci_model::{Container, ContainerMember, ContainerRole, Upload, UploadPart,
 use fvoci_store::DeletedContainer;
 
 use super::App;
+use super::request_wall::Decision;
 use crate::error::AppError;
 use crate::permissions::{self, Actor, ContainerFacts, ContainerScope, Grant};
 
@@ -71,6 +72,23 @@ impl App {
         user_id: &str,
         container_id: &str,
     ) -> Result<Option<ContainerAccess>, AppError> {
+        let wall = &self.inner.request_wall;
+        let reuse = self.cached_reads();
+        // Only what lets in is kept: a board that is not there for the user is never
+        // found here, and is read below as one that does not exist is.
+        if let Some((container, decision)) =
+            wall.container(self.store(), reuse, user_id, container_id)
+            && self.reaches_container(&container)
+        {
+            return Ok(Some(ContainerAccess {
+                container: Container::clone(&container),
+                actor: decision.actor,
+                member: decision.member,
+                team_role: decision.team_role,
+                grant: decision.grant,
+            }));
+        }
+        let read = self.store().fence();
         let facts = self
             .store()
             .container_access_facts(container_id, user_id)
@@ -88,7 +106,7 @@ impl App {
             Some(container) => &container.workspace_id,
             None => self.reach.workspace.as_deref().unwrap_or(""),
         };
-        let actor = self.actor(user_id, workspace_id).await?;
+        let (actor, actor_read) = self.actor_read_after(user_id, workspace_id).await?;
         let Some(container) = container else {
             return Ok(None);
         };
@@ -104,6 +122,20 @@ impl App {
                 },
             )
         };
+        if grant.sees() && !container.is_builtin {
+            wall.keep_container(
+                self.store(),
+                reuse,
+                (read, actor_read),
+                (user_id, &container),
+                Decision {
+                    actor,
+                    member: member.clone(),
+                    team_role,
+                    grant,
+                },
+            );
+        }
         Ok(Some(ContainerAccess {
             container,
             actor,
@@ -251,21 +283,32 @@ impl App {
     ///
     /// Returns the store's error if the membership cannot be read.
     pub async fn actor(&self, user_id: &str, workspace_id: &str) -> Result<Actor, AppError> {
+        Ok(self.actor_read_after(user_id, workspace_id).await?.0)
+    }
+
+    /// [`App::actor`], and where the revisions of the store stood before it was read.
+    async fn actor_read_after(
+        &self,
+        user_id: &str,
+        workspace_id: &str,
+    ) -> Result<(Actor, fvoci_store::Fence), AppError> {
         if !workspace_id.is_empty()
-            && let Some((known_user, known_ws, actor)) = self.reach.known_actor.as_deref()
-            && known_user == user_id
-            && known_ws == workspace_id
+            && let Some(known) = self.reach.known_actor.as_deref()
+            && known.user_id == user_id
+            && known.workspace_id == workspace_id
         {
-            return Ok(*actor);
+            return Ok((known.actor, known.read_after));
         }
-        let access = self
-            .store()
-            .resolve_workspace(user_id, workspace_id)
+        let (access, read_after) = self
+            .inner
+            .request_wall
+            .resolve_workspace(self.cached_reads(), user_id, workspace_id)
             .await?;
-        Ok(access.map_or(Actor::default(), |access| Actor {
+        let actor = access.map_or(Actor::default(), |access| Actor {
             org: access.org_role,
             workspace: Some(access.workspace_role),
-        }))
+        });
+        Ok((actor, read_after))
     }
 }
 

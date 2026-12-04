@@ -137,6 +137,7 @@
   aria-label={m.editor_format_bar()}
   data-testid="mobile-editor-toolbar"
   data-editor-tool="bar"
+  data-print-hide
   {@attach lifted}
   onmousedown={keepEditorFocus}
   onfocusin={(event) => {

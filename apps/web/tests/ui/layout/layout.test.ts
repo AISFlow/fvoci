@@ -92,6 +92,10 @@ describe('how things are presented at each stage', () => {
     expect(cardFrame('compact', 'center')).toBe('full');
     expect(cardFrame('medium', 'center')).toBe('panel');
     expect(cardFrame('expanded', 'center')).toBe('dialog');
+    expect(cardFrame('expanded', 'center', 'panel')).toBe('panel');
+    expect(cardFrame('expanded', 'center', 'dialog')).toBe('dialog');
+    expect(cardFrame('compact', 'center', 'panel')).toBe('full');
+    expect(cardFrame('medium', 'center', 'dialog')).toBe('panel');
     // The other two ways are places kept for later.
     expect(cardFrame('expanded', 'side')).toBe('dialog');
     expect(cardFrame('expanded', 'full')).toBe('dialog');

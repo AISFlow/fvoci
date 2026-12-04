@@ -49,6 +49,8 @@ export function notificationText(
       return m.notifications_meeting_upcoming({ title });
     case 'due_soon':
       return m.notifications_due_soon({ title });
+    case 'due_today':
+      return m.notifications_due_today({ title });
     case 'added_to_container':
       return m.notifications_added_to_container({ who, title });
   }

@@ -7,7 +7,9 @@
   import ChevronLeftIcon from '@lucide/svelte/icons/chevron-left';
   import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
   import ClockIcon from '@lucide/svelte/icons/clock';
+  import PlayIcon from '@lucide/svelte/icons/play';
   import PlusIcon from '@lucide/svelte/icons/plus';
+  import SquareIcon from '@lucide/svelte/icons/square';
 
   import ConfirmDialog from '$lib/components/confirm/ConfirmDialog.svelte';
   import IconButton from '$lib/components/icon-button/IconButton.svelte';
@@ -191,21 +193,56 @@
 </script>
 
 <div class="h-full overflow-y-auto overscroll-contain" data-testid="my-time-screen">
-  <div class="mx-auto flex w-full max-w-4xl flex-col gap-5 px-4 py-5 sm:px-6">
-    <div class="flex flex-wrap items-center justify-between gap-3">
+  <div
+    class="mx-auto flex w-full max-w-4xl flex-col gap-5 px-4 pt-5 pb-[calc(1.25rem+var(--safe-bottom)+var(--keyboard))] sm:px-6"
+  >
+    <div data-print-document-title data-testid="print-document-title" class="hidden">
+      {m.time_title()} · {heading}
+    </div>
+    <div class="flex flex-wrap items-center justify-between gap-3" data-print-hide>
       <p class="text-sm text-muted-foreground">{m.time_subtitle()}</p>
-      <Button
-        size="sm"
-        data-testid="time-add-button"
-        class="shrink-0 gap-1.5 roomy:min-h-touch"
-        onclick={openCreate}
-      >
-        <PlusIcon class="size-4" aria-hidden="true" />
-        {m.time_add_manual()}
-      </Button>
+      <div class="flex flex-wrap items-center gap-2">
+        {#if tracker.active}
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={tracker.busy}
+            data-testid="time-stop-timer-button"
+            class="shrink-0 gap-1.5 roomy:min-h-touch"
+            onclick={() => void tracker.stopTimer()}
+          >
+            <SquareIcon class="size-3.5 fill-current" aria-hidden="true" />
+            {m.time_stop_timer()}
+          </Button>
+        {:else}
+          <Button
+            size="sm"
+            disabled={tracker.busy}
+            data-testid="time-start-timer-button"
+            class="shrink-0 gap-1.5 roomy:min-h-touch"
+            onclick={() =>
+              void tracker.startTimer({
+                kind: filterKind === 'all' ? 'study' : filterKind,
+              })}
+          >
+            <PlayIcon class="size-3.5 fill-current" aria-hidden="true" />
+            {m.time_start_timer()}
+          </Button>
+        {/if}
+        <Button
+          variant={tracker.active ? 'default' : 'outline'}
+          size="sm"
+          data-testid="time-add-button"
+          class="shrink-0 gap-1.5 roomy:min-h-touch"
+          onclick={openCreate}
+        >
+          <PlusIcon class="size-4" aria-hidden="true" />
+          {m.time_add_manual()}
+        </Button>
+      </div>
     </div>
 
-    <div class="flex flex-wrap items-center justify-between gap-2">
+    <div class="flex flex-wrap items-center justify-between gap-2" data-print-hide>
       <div
         class="inline-flex rounded-lg border bg-muted/50 p-0.5"
         role="group"
@@ -269,7 +306,12 @@
 
     <TimeSummaryCard summary={displayedSummary} {filterKind} />
 
-    <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label={m.time_field_kind()}>
+    <div
+      class="flex flex-wrap items-center gap-1.5"
+      role="group"
+      aria-label={m.time_field_kind()}
+      data-print-hide
+    >
       <button
         type="button"
         data-testid="time-filter-all"
@@ -401,6 +443,8 @@
   mode={dialogMode}
   entry={editingEntry}
   timeZone={reg.timeZone}
+  defaultDate={anchor}
+  defaultKind={filterKind === 'all' ? undefined : filterKind}
   onCreate={handleCreate}
   onPatch={handlePatch}
 />

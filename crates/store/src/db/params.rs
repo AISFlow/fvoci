@@ -14,21 +14,22 @@ pub(crate) enum Param {
     Int(i64),
     Float(f64),
     Bool(bool),
-    /// JSON text bound to a `jsonb` column (`TEXT` on SQLite).
+    /// JSON text bound to a `jsonb` column.
     Jsonb(String),
-    /// An identifier, bound to a `uuid` column (`TEXT` on SQLite). `None` binds `NULL`.
+    /// An identifier, bound to a `uuid` column. `None` binds `NULL`.
     Id(Option<Uuid>),
-    /// JSON text for a `jsonb` column (`TEXT` on SQLite) that may be `NULL`. `None`
-    /// binds `NULL`.
+    /// JSON text for a `jsonb` column that may be `NULL`. `None` binds `NULL`.
     OptJsonb(Option<String>),
+    /// A floating-point number that may be `NULL`.
+    OptFloat(Option<f64>),
     /// An integer that may be `NULL`.
     OptInt(Option<i64>),
     /// Text that may be `NULL`.
     OptText(Option<String>),
-    /// Bytes, bound to a `bytea` column (`BLOB` on SQLite).
+    /// Bytes, bound to a `bytea` column.
     Bytes(Vec<u8>),
-    /// A time in milliseconds since the Unix epoch, bound to a `timestamptz` column
-    /// (`INTEGER` on SQLite). Made by [`Time`].
+    /// A time in milliseconds since the Unix epoch, bound to a `timestamptz` column.
+    /// Made by [`Time`].
     Time(i64),
     /// A time that may be `NULL`, as [`Self::Time`]. Made by [`OptTime`].
     OptTime(Option<i64>),
@@ -48,12 +49,12 @@ pub(crate) struct Id<'a>(pub(crate) &'a str);
 pub(crate) struct OptId<'a>(pub(crate) &'a str);
 
 /// A time as a query parameter: the milliseconds since the Unix epoch, bound to a
-/// `timestamptz` column on PostgreSQL and to an `INTEGER` one on SQLite.
+/// `timestamptz` column.
 ///
 /// `i64::MAX` and `i64::MIN`, after and before every time, are PostgreSQL's `infinity`
-/// and `-infinity`, and are kept as they are on SQLite. Any other time that neither
-/// holds (outside [`super::time::EARLIEST_MILLIS`]`..=`[`super::time::LATEST_MILLIS`])
-/// is refused on both alike: the statement does not run, and
+/// and `-infinity`. Any other time it does not hold (outside
+/// [`super::time::EARLIEST_MILLIS`]`..=`[`super::time::LATEST_MILLIS`]) is refused:
+/// the statement does not run, and
 /// [`StoreError::TimeOutOfRange`] says which.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Time(pub(crate) i64);
@@ -112,23 +113,30 @@ impl From<OptTime> for Bound {
 }
 
 impl From<Id<'_>> for Bound {
-    fn from(Id(text): Id<'_>) -> Self {
-        if is_id(text)
-            && let Ok(uuid) = Uuid::try_parse(text)
-        {
-            return Self {
-                param: Param::Id(Some(uuid)),
-                invalid_id: None,
-                invalid_time: None,
-            };
-        }
-        // No row has the nil identifier: it is no identifier itself, so no write stores
-        // it. A query bound to it matches nothing.
+    fn from(id: Id<'_>) -> Self {
+        // Read once: what is bound, and whether the text was an identifier at all.
+        let parsed = id.parsed();
         Self {
-            param: Param::Id(Some(Uuid::nil())),
-            invalid_id: Some(text.to_owned()),
+            param: Param::Id(Some(parsed.unwrap_or_else(Uuid::nil))),
+            invalid_id: parsed.is_none().then(|| id.0.to_owned()),
             invalid_time: None,
         }
+    }
+}
+
+impl Id<'_> {
+    /// The identifier, if the text is one ([`fvoci_model::is_id`]).
+    fn parsed(self) -> Option<Uuid> {
+        Some(self.0)
+            .filter(|text| is_id(text))
+            .and_then(|text| Uuid::try_parse(text).ok())
+    }
+
+    /// The identifier as it is bound, by a statement and by a checked read alike: the
+    /// nil identifier for text that is none. No row has it: it is no identifier itself,
+    /// so no write stores it, and a query bound to it matches nothing.
+    pub(crate) fn uuid(self) -> Uuid {
+        self.parsed().unwrap_or_else(Uuid::nil)
     }
 }
 
@@ -212,8 +220,8 @@ mod tests {
     use super::super::time::{EARLIEST_MILLIS, LATEST_MILLIS};
     use super::{Bound, OptTime, Param, Time};
 
-    /// A time neither database holds is caught as it is bound, and never sent: the
-    /// statement is refused for it. A time either holds, and the two ends that are no
+    /// A time the database does not hold is caught as it is bound, and never sent: the
+    /// statement is refused for it. A time it holds, and the two ends that are no
     /// time, are bound as they are.
     #[test]
     fn a_time_no_database_holds_is_caught_as_it_is_bound() {

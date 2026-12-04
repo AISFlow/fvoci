@@ -1,12 +1,10 @@
 //! Opening and migrating a [`Store`] pool.
 
 use sqlx::postgres::PgPoolOptions;
-use sqlx::sqlite::SqlitePoolOptions;
 
 use super::{
-    Arc, DEFAULT_MAX_CONNECTIONS, DbType, Duration, Inner, Pool, SchemaCheck, Store, StoreError,
-    Tenant, body_versions, clock, comment_versions, connect, db, file_versions, schema,
-    server_lock, visibility,
+    Arc, DEFAULT_MAX_CONNECTIONS, Duration, Inner, SchemaCheck, Store, StoreError, Tenant,
+    body_versions, clock, comment_versions, connect, db, file_versions, schema, visibility,
 };
 
 impl Store {
@@ -82,10 +80,11 @@ impl Store {
     ///
     /// # Errors
     ///
-    /// Returns [`StoreError::Config`] if `database_connection` cannot be used, and
-    /// [`StoreError::Database`] if the database cannot be reached.
-    pub async fn open(db_type: DbType, connection: &str) -> Result<Self, StoreError> {
-        Self::open_with_max_connections(db_type, connection, DEFAULT_MAX_CONNECTIONS).await
+    /// Returns [`StoreError::Config`] if `database_connection` cannot be used or the
+    /// database server runs a PostgreSQL older than 17, and [`StoreError::Database`] if
+    /// the database cannot be reached.
+    pub async fn open(connection: &str) -> Result<Self, StoreError> {
+        Self::open_with_max_connections(connection, DEFAULT_MAX_CONNECTIONS).await
     }
 
     /// Connects to the database with an explicit pool size limit (`max_connections`) and
@@ -95,43 +94,25 @@ impl Store {
     ///
     /// As [`Store::open`].
     pub async fn open_with_max_connections(
-        db_type: DbType,
         connection: &str,
         max_connections: u32,
     ) -> Result<Self, StoreError> {
-        let max_connections = max_connections.max(1);
-        let mut lock_file = None;
-        let longest_wait = match db_type {
-            DbType::Sqlite => connect::sqlite_settings(connection)?.busy_timeout,
-            DbType::Postgres => Duration::ZERO,
-        };
-        let pool = match db_type {
-            DbType::Sqlite => {
-                let settings = connect::sqlite_settings(connection)?;
-                let database =
-                    (!settings.in_memory).then(|| settings.options.get_filename().to_path_buf());
-                let options = if settings.in_memory {
-                    SqlitePoolOptions::new()
-                        .max_connections(1)
-                        .min_connections(1)
-                        .idle_timeout(None)
-                        .max_lifetime(None)
-                } else {
-                    SqlitePoolOptions::new().max_connections(max_connections)
-                };
-                let pool = options.connect_with(settings.options).await?;
-                lock_file = database.as_deref().map(server_lock::file_beside);
-                Pool::Sqlite(pool)
-            }
-            DbType::Postgres => {
-                let settings = connect::postgres_settings(connection)?;
-                let mut options = PgPoolOptions::new().max_connections(max_connections);
-                if let Some(timeout) = settings.connect_timeout {
-                    options = options.acquire_timeout(timeout.max(Duration::from_secs(1)));
-                }
-                Pool::Postgres(options.connect_with(settings.options).await?)
-            }
-        };
+        let settings = connect::postgres_settings(connection)?;
+        let mut options = PgPoolOptions::new().max_connections(max_connections.max(1));
+        if let Some(timeout) = settings.connect_timeout {
+            options = options.acquire_timeout(timeout.max(Duration::from_secs(1)));
+        }
+        let pool = options.connect_with(settings.options).await?;
+        let (version_num, version): (i64, String) = sqlx::query_as(
+            "SELECT current_setting('server_version_num')::bigint, \
+             current_setting('server_version')",
+        )
+        .fetch_one(&pool)
+        .await?;
+        if let Err(error) = connect::refuse_old_server(version_num, &version) {
+            pool.close().await;
+            return Err(error);
+        }
 
         Ok(Self {
             tenant: Tenant::Unset,
@@ -139,7 +120,6 @@ impl Store {
             agent: None,
             inner: Arc::new(Inner {
                 pool,
-                sqlite_writers: tokio::sync::Mutex::new(()),
                 comment_versions_kept: std::sync::atomic::AtomicUsize::new(
                     usize::try_from(comment_versions::DEFAULT_COMMENT_VERSIONS_KEPT)
                         .unwrap_or(usize::MAX),
@@ -155,12 +135,10 @@ impl Store {
                     file_versions::DEFAULT_FILE_VERSIONS_KEPT,
                 ),
                 observer: std::sync::OnceLock::new(),
-                visibility: visibility::Visibility::settling_for(visibility::settle_after(
-                    longest_wait,
-                )),
+                visibility: visibility::Visibility::settling_for(visibility::SETTLE),
+                revisions: crate::revisions::Revisions::settling_for(visibility::SETTLE),
                 other_spellings: tokio::sync::OnceCell::new(),
                 clock: clock::Clock::new(),
-                lock_file,
             }),
         })
     }

@@ -51,6 +51,8 @@ export interface CopyControls {
   button: HTMLButtonElement;
   /** The line that says what became of a press; read out. */
   status: HTMLElement;
+  /** Announces another bar action's result in the same live region, cancelling any pending copy status. */
+  say(words: string, durationMs?: number): void;
   destroy(): void;
 }
 
@@ -109,35 +111,37 @@ export function copyControls(page: Document, options: CopyOptions): CopyControls
   const status = page.createElement('span');
   status.setAttribute('class', 'doc-code-status');
   status.setAttribute('role', 'status');
+  status.setAttribute('aria-live', 'polite');
 
   let timer: ReturnType<typeof setTimeout> | undefined;
   let gone = false;
-  const say = (words: string, copied: boolean): void => {
+  const announce = (words: string, copied: boolean, durationMs: number): void => {
+    if (gone) return;
     clearTimeout(timer);
     button.toggleAttribute('data-copied', copied);
     status.textContent = words;
-    timer = setTimeout(
-      () => {
-        button.removeAttribute('data-copied');
-        status.textContent = '';
-      },
-      copied ? COPIED_FOR : FAILED_FOR,
-    );
+    timer = setTimeout(() => {
+      button.removeAttribute('data-copied');
+      status.textContent = '';
+    }, durationMs);
   };
   button.addEventListener('click', (event) => {
     event.preventDefault();
     void write(page, options.text(), options.select).then((copied) => {
       if (gone) return;
-      if (copied) say(options.texts.copied(), true);
+      if (copied) announce(options.texts.copied(), true, COPIED_FOR);
       else {
         options.select();
-        say(options.texts.failed(), false);
+        announce(options.texts.failed(), false, FAILED_FOR);
       }
     });
   });
   return {
     button,
     status,
+    say: (words: string, durationMs = COPIED_FOR) => {
+      announce(words, false, durationMs);
+    },
     destroy: () => {
       gone = true;
       clearTimeout(timer);

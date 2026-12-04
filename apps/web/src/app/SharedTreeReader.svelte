@@ -239,7 +239,7 @@
 {:else}
   <div class={['flex min-h-0 flex-1', narrow && 'flex-col']} data-testid={rootTestId}>
     {#if narrow}
-      <div class="shrink-0 border-b">
+      <div class="shrink-0 border-b" data-print-hide>
         <div class="flex items-center">
           <button
             type="button"
@@ -260,7 +260,7 @@
         {#if treeOpen}{@render tree()}{/if}
       </div>
     {:else}
-      <div class="w-72 shrink-0 overflow-y-auto border-r">{@render tree()}</div>
+      <div class="w-72 shrink-0 overflow-y-auto border-r" data-print-hide>{@render tree()}</div>
     {/if}
     <article
       class="min-w-0 flex-1 overflow-y-auto px-4"
@@ -269,6 +269,7 @@
     >
       {#if !narrow && outline.mode === 'button'}
         <div
+          data-print-hide
           class="sticky top-0 z-10 -mx-4 flex justify-end bg-background/95 px-2 py-1"
           {@attach outline.bar}
         >

@@ -14,17 +14,20 @@
   does not reach into another's.
 -->
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { tick, type Snippet } from 'svelte';
 
+  import ChevronUpIcon from '@lucide/svelte/icons/chevron-up';
   import HistoryIcon from '@lucide/svelte/icons/history';
+  import PencilIcon from '@lucide/svelte/icons/pencil';
 
   import IconButton from '$lib/components/icon-button/IconButton.svelte';
   import BodyView from '$lib/editor/BodyView.svelte';
   import { m } from '$lib/i18n/paraglide/messages.js';
   import type { CalendarDate } from '$lib/logic/dates.ts';
-  import { writable } from '$lib/logic/diary-days.ts';
+  import { writable, yearOf } from '$lib/logic/diary-days.ts';
   import { displayDayWithYear, displayWeekday, displayYear } from '$lib/logic/format.ts';
   import type { DiaryStore, EntryStore } from '$lib/state/index.ts';
+  import { Button } from '$lib/ui/button/index.js';
 
   import DayNotes from './DayNotes.svelte';
   import NotesShown from './NotesShown.svelte';
@@ -47,7 +50,28 @@
   const uid = $props.id();
   const entry = $derived(diary.entries.find((one) => one.date === date));
   const toCome = $derived(!writable(date, today));
+  const isPastYear = $derived(yearOf(date) < yearOf(today));
   const whole = $derived(displayDayWithYear(date, locale));
+
+  let expandedState = $derived({ key: `${date}:${open}`, value: false });
+  const expanded = $derived(!open && isPastYear && Boolean(entry) && expandedState.value);
+  let foldButtonRef = $state<HTMLElement | null>(null);
+  let openButtonRef = $state<HTMLButtonElement | null>(null);
+
+  async function expandEntry(): Promise<void> {
+    const hadFocus = document.activeElement === openButtonRef;
+    expandedState = { key: expandedState.key, value: true };
+    if (hadFocus) {
+      await tick();
+      foldButtonRef?.focus({ preventScroll: true });
+    }
+  }
+
+  async function foldEntry(): Promise<void> {
+    expandedState = { key: expandedState.key, value: false };
+    await tick();
+    openButtonRef?.focus({ preventScroll: true });
+  }
 </script>
 
 <section
@@ -56,6 +80,7 @@
   data-testid="diary-year"
   data-date={date}
   data-open={open && (!toCome || entry) ? '' : undefined}
+  data-expanded={expanded ? '' : undefined}
   data-written={entry ? '' : undefined}
 >
   <div class="flex items-center justify-between gap-2">
@@ -68,6 +93,36 @@
       <IconButton label={m.card_versions()} data-testid="entry-versions" onclick={onVersions}>
         <HistoryIcon aria-hidden="true" />
       </IconButton>
+    {:else if !open && entry && isPastYear}
+      <div class="flex items-center gap-1" data-print-hide>
+        {#if expanded}
+          <Button
+            bind:ref={foldButtonRef}
+            variant="ghost"
+            size="sm"
+            class="text-muted-foreground roomy:min-h-touch"
+            aria-label={m.diary_fold_entry_of({ date: whole })}
+            aria-expanded="true"
+            aria-controls="{uid}-entry"
+            data-testid="entry-fold"
+            onclick={() => void foldEntry()}
+          >
+            <ChevronUpIcon class="size-3.5" aria-hidden="true" />
+            {m.diary_fold_entry()}
+          </Button>
+        {/if}
+        <Button
+          variant="ghost"
+          size="sm"
+          class="text-muted-foreground roomy:min-h-touch"
+          aria-label={m.diary_edit_entry_of({ date: whole })}
+          data-testid="entry-edit"
+          onclick={onOpen}
+        >
+          <PencilIcon class="size-3.5" aria-hidden="true" />
+          {m.diary_edit_entry()}
+        </Button>
+      </div>
     {/if}
   </div>
   {#if entry && !open}
@@ -80,6 +135,17 @@
     {@const day = diary.day(date)}
     <DayNotes entry={day} label={whole} />
     {@render body(day, whole)}
+  {:else if entry && expanded}
+    <div id="{uid}-entry" data-testid="entry-expanded">
+      <BodyView doc={entry.body} class="text-base">
+        {#snippet empty()}
+          <p class="text-muted-foreground">{m.diary_entry_empty()}</p>
+        {/snippet}
+        {#snippet invalid()}
+          <p class="text-muted-foreground">{m.diary_body_invalid()}</p>
+        {/snippet}
+      </BodyView>
+    </div>
   {:else if entry}
     <div class="relative">
       <div
@@ -96,11 +162,16 @@
         </BodyView>
       </div>
       <button
+        bind:this={openButtonRef}
         type="button"
         class="absolute inset-0 rounded-md outline-none hover:bg-accent/30 focus-visible:ring-[3px] focus-visible:ring-ring/50"
         aria-label={m.diary_open_entry({ date: whole })}
+        aria-expanded={isPastYear ? false : undefined}
         data-testid="entry-open"
-        onclick={onOpen}
+        onclick={() => {
+          if (isPastYear) void expandEntry();
+          else onOpen();
+        }}
       ></button>
     </div>
   {:else}

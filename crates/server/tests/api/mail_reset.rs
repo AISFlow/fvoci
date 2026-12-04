@@ -97,7 +97,7 @@ async fn mail_reset_answers_uniformly_without_waiting_for_delivery() {
         .await
         .check_status(StatusCode::UNAUTHORIZED);
     th.anonymous()
-        .login("user1", "New-password-1")
+        .login("user1@sample.com", "New-password-1")
         .await
         .check_no_content();
     th.teardown().await;
@@ -286,7 +286,7 @@ async fn mail_reset_sends_an_account_its_hourly_messages_and_locks_nothing() {
     );
     // Neither the owner's sign-in nor another account's recovery is held back.
     th.anonymous()
-        .login("user1", crate::common::PASSWORD)
+        .login("user1@sample.com", crate::common::PASSWORD)
         .await
         .check_no_content();
     th.app.spawn_background(

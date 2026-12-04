@@ -1,7 +1,12 @@
 <!--
-  The reader's settings. Every change is saved at once
+  The reader's settings. Every choice is saved at once
   (`workspace.changeSettings`): it shows immediately and goes back, with a
-  line telling so, if the server refuses it.
+  line telling so, if the server refuses it. The name is the exception: it is
+  saved with its own button, and the description at the head says which is which.
+
+  Closed by `Esc`, a press outside, its button or "back" while the name has
+  edits not saved, or while a token or a calendar feed's address made here is
+  shown and not copied, it asks first (`close-guard.svelte.ts`).
 
   In groups: the screen, dates and language, notifications, data, and the
   account and its security.
@@ -33,12 +38,13 @@
   import XIcon from '@lucide/svelte/icons/x';
   import type { Snippet } from 'svelte';
 
+  import CloseGuardDialog from '$lib/components/close-guard/CloseGuardDialog.svelte';
+  import { provideCloseGuard } from '$lib/components/close-guard/close-guard.svelte.ts';
   import IconButton from '$lib/components/icon-button/IconButton.svelte';
   import { nameOfWorkspace } from '$lib/components/workspace-name.ts';
   import { codeLines } from '$lib/editor/code-lines.svelte.ts';
   import { m } from '$lib/i18n/paraglide/messages.js';
-  import { closeOnBack, isOverlayEntry } from '$lib/layout/back.svelte.ts';
-  import { userDisplayName } from '$lib/logic/users.ts';
+  import { isOverlayEntry } from '$lib/layout/back.svelte.ts';
   import { page } from '$lib/layout/room.svelte.ts';
   import type { ContainerPlace } from '$lib/logic/urls.ts';
   import {
@@ -67,11 +73,11 @@
 
   import ArchiveImportSection from './ArchiveImportSection.svelte';
   import { devReadout } from './dev.svelte.ts';
-  import NameFields from './NameFields.svelte';
+  import { shortcutsDialogBodyChunk } from './dialog-chunks.ts';
   import NotificationSettings from './NotificationSettings.svelte';
-  import PasswordChange from './PasswordChange.svelte';
   import SettingChoice from './SettingChoice.svelte';
   import SettingPicker from './SettingPicker.svelte';
+  import SettingsAccountSection from './SettingsAccountSection.svelte';
   import {
     AUTO,
     languageName,
@@ -97,8 +103,14 @@
     onChangePassword?: (oldPassword: string, newPassword: string) => Promise<void>;
     /** What else is the account's, below the password: the app's to fill. */
     account?: Snippet;
+    /** Instance operator compliance console link (`/admin`), shown only when `me.isAdmin === true`. */
+    adminHref?: string | undefined;
+    /** Navigates to `/admin` in-app when clicked. */
+    onOpenOperatorAdmin?: (() => void) | undefined;
     /** Opens the workspace's records. Without it (no server) they are not offered. */
     onOpenRecords?: (() => void) | undefined;
+    /** Opens the in-app keyboard shortcuts dialog. */
+    onOpenShortcuts?: (() => void) | undefined;
     /** Builds the href for a newly imported board or wiki. */
     containerHref?: ((container: ContainerPlace) => string) | undefined;
     /** Navigates to a newly imported board or wiki. */
@@ -115,7 +127,10 @@
     onSignOut,
     onChangePassword,
     account,
+    adminHref,
+    onOpenOperatorAdmin,
     onOpenRecords,
+    onOpenShortcuts,
     containerHref,
     onOpenContainer,
   }: Props = $props();
@@ -126,15 +141,13 @@
     lastImport = undefined;
   }
 
-  closeOnBack(
-    () => open,
-    () => {
-      open = false;
-      resetImportSession();
-    },
-  );
-
   const workspaceName = $derived(nameOfWorkspace(workspace.info, m.shell_workspace_unnamed));
+
+  function close(): void {
+    open = false;
+    resetImportSession();
+  }
+  const guard = provideCloseGuard(() => open, close);
 
   const uid = $props.id();
   /**
@@ -229,10 +242,16 @@
     data-testid="settings-dialog"
     data-frame={compact ? 'full' : 'dialog'}
     showCloseButton={false}
+    onEscapeKeydown={(event: KeyboardEvent) => {
+      guard.intercept(event, close);
+    }}
+    onInteractOutside={(event: Event) => {
+      guard.intercept(event, close);
+    }}
     class={[
       'flex flex-col gap-0 p-0',
       compact
-        ? 'top-0 left-0 h-dvh max-w-none translate-x-0 translate-y-0 rounded-none pt-(--safe-top) pr-(--safe-right) pb-(--safe-bottom) pl-(--safe-left) ring-0 sm:max-w-none'
+        ? 'top-0 left-0 h-[calc(100dvh-var(--keyboard))] max-w-none translate-x-0 translate-y-0 rounded-none pt-(--safe-top) pr-(--safe-right) pb-[max(0px,var(--safe-bottom)-var(--keyboard))] pl-(--safe-left) ring-0 sm:max-w-none'
         : 'left-[calc(50%+(var(--safe-left)-var(--safe-right))/2)] max-h-[calc(100dvh-2rem-var(--safe-top)-var(--safe-bottom)-var(--keyboard))] w-[min(28rem,calc(100%-2rem-var(--safe-left)-var(--safe-right)))] max-w-none sm:max-w-none',
     ]}
   >
@@ -243,13 +262,15 @@
           {m.shell_settings_description()}
         </Dialog.Description>
       </div>
-      <Dialog.Close>
-        {#snippet child({ props }: { props: Record<string, unknown> })}
-          <IconButton {...props} label={m.ui_close()} data-testid="close-settings">
-            <XIcon />
-          </IconButton>
-        {/snippet}
-      </Dialog.Close>
+      <IconButton
+        label={m.ui_close()}
+        data-testid="close-settings"
+        onclick={() => {
+          guard.close(close);
+        }}
+      >
+        <XIcon />
+      </IconButton>
     </Dialog.Header>
 
     <div class="grid min-h-0 flex-1 content-start gap-6 overflow-y-auto overscroll-contain p-4">
@@ -291,6 +312,29 @@
             }}
           />
         </label>
+        {#if onOpenShortcuts}
+          <div class="flex min-h-8 items-center gap-3 roomy:min-h-touch">
+            <span class="min-w-0 flex-1 font-medium">{m.shell_shortcuts()}</span>
+            <Button
+              variant="outline"
+              class="roomy:min-h-touch"
+              aria-haspopup="dialog"
+              data-testid="settings-open-shortcuts"
+              onpointerenter={() => {
+                shortcutsDialogBodyChunk.load();
+              }}
+              onfocusin={() => {
+                shortcutsDialogBodyChunk.load();
+              }}
+              onclick={() => {
+                resetImportSession();
+                onOpenShortcuts();
+              }}
+            >
+              {m.shell_shortcuts()}
+            </Button>
+          </div>
+        {/if}
       </section>
 
       <section class="grid gap-5 border-t pt-4" aria-labelledby="{uid}-regional">
@@ -392,38 +436,17 @@
       {/if}
 
       {#if hasAccount}
-        <section class="grid gap-5 border-t pt-4" aria-labelledby="{uid}-account">
-          <h3 id="{uid}-account" class={GROUP}>{m.shell_settings_group_account()}</h3>
-          {#if workspace.me}
-            <div class="border-t pt-4">
-              <NameFields {workspace} />
-            </div>
-          {/if}
-
-          {#if onChangePassword}
-            <PasswordChange onChange={onChangePassword} />
-          {/if}
-
-          {@render account?.()}
-
-          {#if onSignOut}
-            <div class="flex min-h-8 items-center gap-3 border-t pt-4 roomy:min-h-touch">
-              <span
-                class="min-w-0 flex-1 truncate text-muted-foreground"
-                data-testid="signed-in-as"
-              >
-                {m.account_signed_in_as({
-                  // The reader is not always among the people read of where they
-                  // are (somebody new there, before they are on a board).
-                  name: workspace.me ? userDisplayName(workspace.me) : '',
-                })}
-              </span>
-              <Button variant="outline" class="roomy:min-h-touch" onclick={onSignOut}>
-                {m.account_sign_out()}
-              </Button>
-            </div>
-          {/if}
-        </section>
+        <SettingsAccountSection
+          {workspace}
+          {onChangePassword}
+          {account}
+          {adminHref}
+          {onOpenOperatorAdmin}
+          {onSignOut}
+          onClose={() => {
+            open = false;
+          }}
+        />
       {/if}
 
       <!-- For whoever works on the layout: in a development build only (`?dev=1` anywhere). -->
@@ -447,3 +470,5 @@
     </div>
   </Dialog.Content>
 </Dialog.Root>
+
+<CloseGuardDialog {guard} />

@@ -22,6 +22,7 @@ import {
   cardsBefore,
   dependencyProperty,
   edgeKey,
+  MILESTONE_HALF_DIAGONAL,
   MIN_BAR_WIDTH,
   relationsOf,
   rowsOf,
@@ -405,6 +406,65 @@ describe('an arrow', () => {
         },
       ),
     );
+  });
+
+  it('anchors arrows at milestone diamond outer tips at week and month zoom across all four kinds', () => {
+    const milestone = (id: string, row: number, x: number, width: number): Bar => ({
+      ...bar(id, row, x, width),
+      milestone: true,
+    });
+    // Week zoom (0.75rem): half = 0.375 < MILESTONE_HALF_DIAGONAL (0.625)
+    const m1 = milestone('m1', 0, 5, 0.75); // center 5.375 -> outer [4.75, 6.0]
+    const m2 = milestone('m2', 1, 10, 0.5); // month zoom: center 10.25 -> outer [9.625, 10.875]
+    const m1Left = 5 + 0.375 - MILESTONE_HALF_DIAGONAL;
+    const m1Right = 5 + 0.375 + MILESTONE_HALF_DIAGONAL;
+    const m2Left = 10 + 0.25 - MILESTONE_HALF_DIAGONAL;
+    const m2Right = 10 + 0.25 + MILESTONE_HALF_DIAGONAL;
+
+    expect(arrowPoints(m1, m2, 40, 'fs')[0]).toEqual([m1Right, 0.5]);
+    expect(arrowPoints(m1, m2, 40, 'fs').at(-1)).toEqual([m2Left, 1.5]);
+    expect(arrowPoints(m1, m2, 40, 'ss')[0]).toEqual([m1Left, 0.5]);
+    expect(arrowPoints(m1, m2, 40, 'ss').at(-1)).toEqual([m2Left, 1.5]);
+    expect(arrowPoints(m1, m2, 40, 'ff')[0]).toEqual([m1Right, 0.5]);
+    expect(arrowPoints(m1, m2, 40, 'ff').at(-1)).toEqual([m2Right, 1.5]);
+    expect(arrowPoints(m1, m2, 40, 'sf')[0]).toEqual([m1Left, 0.5]);
+    expect(arrowPoints(m1, m2, 40, 'sf').at(-1)).toEqual([m2Right, 1.5]);
+
+    // Day zoom (2.25rem): bar.width / 2 = 1.125 > MILESTONE_HALF_DIAGONAL, uses bar edges
+    const mDay = milestone('mDay', 0, 4, 2.25);
+    expect(arrowPoints(mDay, m2, 40, 'fs')[0]).toEqual([6.25, 0.5]);
+    expect(arrowPoints(mDay, m2, 40, 'ss')[0]).toEqual([4, 0.5]);
+
+    // Clamped to 0..=width even when a narrow milestone is at the axis start/end
+    const atEdge = milestone('edge', 0, 0, 0.5);
+    const atEnd = milestone('end', 1, 19.5, 0.5);
+    for (const kind of RELATION_KINDS) {
+      for (const [x] of arrowPoints(atEdge, atEnd, 20, kind)) {
+        expect(x).toBeGreaterThanOrEqual(0);
+        expect(x).toBeLessThanOrEqual(20);
+      }
+    }
+
+    // barsOf marks unclipped 1-day bars as milestones and leaves clipped/multi-day bars regular
+    const monthAxis = axisOf({
+      zoom: 'month',
+      weekStart: SUNDAY,
+      today: TODAY,
+      spans: [days('2026-11-10'), days('2026-11-12', '2026-11-15')],
+    });
+    const map = barsOf(
+      monthAxis,
+      rowsOf([{ cardIds: ['one', 'many', 'off'] }]),
+      (id) =>
+        ({
+          one: days('2026-11-10'),
+          many: days('2026-11-12', '2026-11-15'),
+          off: days('0001-01-01'),
+        })[id],
+    );
+    expect(map.get('one')?.milestone).toBe(true);
+    expect(map.get('many')?.milestone).toBeUndefined();
+    expect(map.get('off')?.milestone).toBeUndefined();
   });
 
   it('trims hit paths away from bar grips and computes clear label anchors', () => {

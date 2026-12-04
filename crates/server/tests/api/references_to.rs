@@ -429,10 +429,6 @@ async fn what_names_from_a_template_a_guest_does_not_read_moves_no_page() {
 /// about as nothing is.
 #[tokio::test]
 async fn what_is_of_another_organization_neither_names_nor_is_found() {
-    // SQLite holds one organization.
-    if fvoci_store::testing::db_type_of_the_tests() != fvoci_store::DbType::Postgres {
-        return;
-    }
     let th = Setup::native().start().await.init_basic().await;
     let here = made(&th.client, TEST_WS, "open", "here").await;
     let before = naming(&th.client, TEST_WS, &here.card, "").await.text();

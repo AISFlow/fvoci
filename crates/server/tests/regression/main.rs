@@ -8,8 +8,7 @@
 //! * The permission table: 52 routes × 6 kinds of caller × 2 board types = 624 cells
 //!   (`golden/permissions_private.txt`, `golden/permissions_open.txt`).
 //!
-//! Every test starts a server of its own, on SQLite or PostgreSQL as the environment of
-//! the store's test support says. The golden files are the same for both.
+//! Every test starts a server of its own, on a PostgreSQL database of its own.
 
 #[path = "../api/common.rs"]
 mod common;

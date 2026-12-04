@@ -14,10 +14,8 @@ use fvoci_model::{
     BlockPatchBatch, BlockType, Body, BodyChange, ContainersAndBlocksError, FileRecord, JsonMap,
     Subscription, new_id,
 };
-use fvoci_store::{BlockFilter, DbType, DeletedBlock, Paging, Store, StoreError};
+use fvoci_store::{BlockFilter, DeletedBlock, Paging, Store, StoreError};
 use serde_json::{Value, json};
-use sqlx::Connection as _;
-use sqlx::sqlite::SqliteConnection;
 use tokio::sync::Barrier;
 use tokio::task::JoinSet;
 
@@ -309,14 +307,6 @@ async fn create_test_blocks_for_card(store: &Store, card_id: &str, count: usize)
         blocks.push(text);
     }
     blocks
-}
-
-/// A second connection to the SQLite database of a test, for what the store has no
-/// operation for.
-async fn sqlite_connection(test: &common::TestStore) -> SqliteConnection {
-    SqliteConnection::connect(&format!("sqlite://{}", test.database_connection()))
-        .await
-        .expect("the test database opens a second time")
 }
 
 /// Stores the record of a file that a board has under the given stored name, and
@@ -1022,7 +1012,7 @@ async fn patch_blocks() {
         "the second block has the new title"
     );
 
-    // Invalid block ID rolls back the entire batch on both SQLite and PostgreSQL.
+    // Invalid block ID rolls back the entire batch.
     let title = "Another Title";
     let batch = BlockPatchBatch {
         block_ids: strings([&first_id, &new_id()]),

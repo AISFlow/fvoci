@@ -9,8 +9,11 @@ fn empty_object_gives_the_defaults() {
     let config = Configuration::parse("{}", no_env).expect("an empty object is valid");
     assert_eq!(config.server_url, "http://localhost:8000");
     assert_eq!(config.port, 8000);
-    assert_eq!(config.database_kind, "sqlite");
-    assert_eq!(config.database_connection, "./fvoci.db");
+    assert_eq!(config.database_kind, "postgres");
+    assert_eq!(
+        config.database_connection,
+        "postgres://fvoci@localhost:5432/fvoci"
+    );
     assert_eq!(config.web_app_path, "./pack");
     assert_eq!(config.file_storage, "local");
     assert_eq!(config.file_storage_path, "./files");
@@ -81,7 +84,10 @@ fn keys_are_read_only_as_written_and_the_others_are_named_in_a_warning() {
     assert_eq!(config.port, 8000, "PORT is not port");
     assert!(!config.listen_loopback_only, "another case is another key");
     assert_eq!(config.server_url, "http://localhost:8000");
-    assert_eq!(config.database_connection, "./fvoci.db");
+    assert_eq!(
+        config.database_connection,
+        "postgres://fvoci@localhost:5432/fvoci"
+    );
     assert!(!config.allow_public_links);
     assert_eq!(config.file_storage_s3.bucket, "a");
     assert_eq!(config.file_storage_s3.access_key_id, "");
@@ -760,30 +766,64 @@ fn code_defaults() -> BTreeMap<String, Value> {
     defaults
 }
 
-/// `org_creation` is one of two words, and `open` is for PostgreSQL.
+/// `org_creation` is one of two words.
 #[test]
-fn org_creation_is_first_user_only_or_open_and_open_needs_postgresql() {
-    let with = |org_creation: &str, db_type: &str| Configuration {
+fn org_creation_is_first_user_only_or_open() {
+    let with = |org_creation: &str| Configuration {
         org_creation: org_creation.to_owned(),
-        database_kind: db_type.to_owned(),
         ..Configuration::default()
     };
     assert_eq!(Configuration::default().org_creation, "first_user_only");
-    for db_type in ["sqlite", "postgres"] {
-        with("first_user_only", db_type)
-            .check()
-            .expect("one organization on either database");
-    }
-    with("open", "postgres")
-        .check()
-        .expect("several organizations on PostgreSQL");
-    let refused = with("open", "sqlite").check().expect_err("not on SQLite");
-    assert!(refused.to_string().contains("postgres"), "{refused}");
+    with("first_user_only").check().expect("one organization");
+    with("open").check().expect("several organizations");
     for unknown in ["", "Open", "everybody"] {
-        let refused = with(unknown, "postgres")
+        let refused = with(unknown)
             .check()
             .expect_err("a word that is none of the two");
         assert!(refused.to_string().contains("org_creation"), "{refused}");
+    }
+}
+
+/// The server runs on PostgreSQL alone: `sqlite`, which it ran on before, is refused in
+/// one line that says why and what to set, from the file or the environment alike, and
+/// so is any other kind; nothing is opened for either ([`Configuration::check_database_kind`]
+/// runs before the store is).
+#[test]
+fn a_database_kind_other_than_postgres_is_refused_in_one_line() {
+    Configuration::default()
+        .check_database_kind()
+        .expect("postgres, the default");
+    // The test of the refusal of the kind of old: the one place it is named.
+    let from_file =
+        Configuration::parse(r#"{"database_kind": "sqlite"}"#, no_env).expect("the file is read");
+    let from_env = Configuration::parse("{}", |name| {
+        (name == "FVOCI_DATABASE_KIND").then(|| "sqlite".to_owned())
+    })
+    .expect("the environment is read");
+    for config in [from_file, from_env] {
+        let refused = config
+            .check_database_kind()
+            .expect_err("sqlite is no longer run on")
+            .to_string();
+        assert!(!refused.contains('\n'), "one line: {refused}");
+        for said in [
+            "sqlite",
+            "PostgreSQL 17 to 19",
+            "database_kind = \"postgres\"",
+        ] {
+            assert!(refused.contains(said), "says {said:?}: {refused}");
+        }
+        let checked = config.check().expect_err("the check refuses it first");
+        assert_eq!(checked.to_string(), refused, "the same refusal");
+    }
+    for other in ["", "Postgres", "mysql"] {
+        let refused = Configuration {
+            database_kind: other.to_owned(),
+            ..Configuration::default()
+        }
+        .check_database_kind()
+        .expect_err("a kind the server does not run on");
+        assert!(refused.to_string().contains("postgres"), "{refused}");
     }
 }
 
@@ -811,6 +851,7 @@ fn the_configuration_document_lists_every_key() {
         .chain(&super::wiki::ENV_KEYS)
         .chain(&super::legal::ENV_KEYS)
         .chain(&super::ai::ENV_KEYS)
+        .chain(&super::geo::ENV_KEYS)
         .map(|(key, _)| ((*key).to_owned(), env_name(key)))
         .collect();
     assert_eq!(

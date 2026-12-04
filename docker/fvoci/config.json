@@ -1,8 +1,8 @@
 {
     "server_url": "http://localhost:8000",
     "port": 8000,
-    "database_kind": "sqlite",
-    "database_connection": "/data/fvoci.db",
+    "database_kind": "postgres",
+    "database_connection": "postgres://fvoci@postgres:5432/fvoci?sslmode=disable",
     "serve_https": false,
     "web_app_path": "/opt/fvoci/web",
     "file_storage": "local",

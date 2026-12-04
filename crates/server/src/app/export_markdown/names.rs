@@ -7,6 +7,8 @@
 use std::collections::HashSet;
 use std::fmt::Write as _;
 
+use unicode_normalization::UnicodeNormalization as _;
+
 /// How many characters a name keeps of a title, its number or extension aside.
 const NAME_CHARS: usize = 80;
 
@@ -41,11 +43,13 @@ fn is_format(character: char) -> bool {
     )
 }
 
-/// `title` as a name, `fallback` where nothing of it is left: the characters no
+/// `title` as a name in NFC, `fallback` where nothing of it is left: the characters no
 /// system takes are `_`, the invisible ones go, spaces and dots at the ends go (Windows
-/// drops them), and it is cut to [`NAME_CHARS`].
+/// drops them), and it is cut to [`NAME_CHARS`]. It is composed after the invisible
+/// characters go, which may join the letters around them (a jamo on each side of a
+/// U+200B), so that [`Folder`] tells names apart as the archive's entries will be.
 pub(super) fn name_of(title: &str, fallback: &str) -> String {
-    let cleaned: String = title
+    let sanitized: String = title
         .chars()
         // A separator of lines parts words, as a line break does.
         .map(|character| match character {
@@ -60,8 +64,8 @@ pub(super) fn name_of(title: &str, fallback: &str) -> String {
                 character
             }
         })
-        .take(NAME_CHARS)
         .collect();
+    let cleaned: String = sanitized.nfc().take(NAME_CHARS).collect();
     let trimmed =
         cleaned.trim_matches(|character: char| character.is_whitespace() || character == '.');
     if trimmed.is_empty() {
@@ -188,6 +192,45 @@ mod tests {
         assert_eq!(name_of("one\u{2028}two\u{2029}", "untitled"), "one two");
         assert_eq!(name_of("", "untitled"), "untitled");
         assert_eq!(name_of(&"가".repeat(200), "x").chars().count(), NAME_CHARS);
+        let nfd = "\u{1112}\u{116C}\u{110B}\u{1174}\u{1105}\u{1169}\u{11A8}";
+        assert_eq!(
+            name_of(nfd, "untitled"),
+            "회의록",
+            "NFD title normalizes to NFC"
+        );
+        let nfd_50 = "\u{1100}\u{1161}\u{11A8}".repeat(50);
+        assert_eq!(
+            name_of(&nfd_50, "untitled"),
+            "각".repeat(50),
+            "NFC normalization runs before NAME_CHARS truncation"
+        );
+        assert_eq!(
+            name_of("\u{1100}\u{200B}\u{1161}", "untitled"),
+            "가",
+            "letters an invisible character parted compose once it goes"
+        );
+        assert_eq!(
+            name_of("e\u{200D}\u{0301}", "untitled"),
+            "\u{00E9}",
+            "a mark a joiner parted composes with its letter"
+        );
+    }
+
+    #[test]
+    fn names_that_compose_alike_are_told_apart_in_a_folder() {
+        let mut folder = Folder::default();
+        let composed = folder.take(&name_of("가", "page"), ".md");
+        let parted = folder.take(&name_of("\u{1100}\u{200B}\u{1161}", "page"), ".md");
+        assert_eq!(composed, "가.md");
+        assert_eq!(
+            parted, "가 (2).md",
+            "the second is its own, as the archive writes it"
+        );
+        let nfc_entry: String = parted.nfc().collect();
+        assert_eq!(
+            nfc_entry, parted,
+            "already NFC: the archive's entry is this name"
+        );
     }
 
     #[test]

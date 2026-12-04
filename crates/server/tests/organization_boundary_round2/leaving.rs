@@ -1,20 +1,17 @@
 //! Leaving an organization (`leaveOrganization`) asked about one the asker is not in: by
 //! a member or an administrator of another organization, by a guest of its workspace,
 //! about an own space, and without a session. Each is answered as about an organization
-//! that is not there, and nobody's place changes. On SQLite, which holds one
-//! organization that people work in together, every row is run but the other
-//! organization's.
+//! that is not there, and nobody's place changes.
 
 use base64::Engine as _;
 use fvoci_model::{OrgKind, UserWorkspace, Workspace, WorkspaceRole, new_id};
 use fvoci_server::auth::sealed::SecretKey;
-use fvoci_store::DbType;
 use reqwest::StatusCode;
 use serde_json::json;
 
+use super::answer;
 use super::common::{ApiResponse, Client, ROOT_WORKSPACE_ID, Setup, TestServer, UNKNOWN_ID};
 use super::fake_oidc::{CLIENT_ID, CLIENT_SECRET, FakeProvider};
-use super::{answer, db_type_of_the_tests};
 use fvoci_store::testing::time_sql;
 
 /// The organization that people work in together and the own space of the account of
@@ -131,23 +128,22 @@ async fn who_is_not_in_an_organization_does_not_leave_it() {
             founders_space,
         ),
     ];
-    if db_type_of_the_tests() == DbType::Postgres {
-        for (who, username, role) in [
-            (
-                "a member of another organization",
-                "member-elsewhere",
-                "member",
-            ),
-            (
-                "an administrator of another organization",
-                "admin-elsewhere",
-                "admin",
-            ),
-        ] {
-            let client = of_another_organization(&ts, username, role).await;
-            askers.push((who, client, org.clone()));
-        }
+    for (who, username, role) in [
+        (
+            "a member of another organization",
+            "member-elsewhere",
+            "member",
+        ),
+        (
+            "an administrator of another organization",
+            "admin-elsewhere",
+            "admin",
+        ),
+    ] {
+        let client = of_another_organization(&ts, username, role).await;
+        askers.push((who, client, org.clone()));
     }
+
     let before = every_place(&ts).await;
 
     let mut violations = Vec::new();
@@ -222,23 +218,22 @@ async fn non_admin_removal_askers(
             member_id.to_owned(),
         ),
     ];
-    if db_type_of_the_tests() == DbType::Postgres {
-        for (who, username, role) in [
-            (
-                "a member of another organization",
-                "remove-member-elsewhere",
-                "member",
-            ),
-            (
-                "an administrator of another organization",
-                "remove-admin-elsewhere",
-                "admin",
-            ),
-        ] {
-            let client = of_another_organization(ts, username, role).await;
-            askers.push((who, client, org.to_owned(), member_id.to_owned()));
-        }
+    for (who, username, role) in [
+        (
+            "a member of another organization",
+            "remove-member-elsewhere",
+            "member",
+        ),
+        (
+            "an administrator of another organization",
+            "remove-admin-elsewhere",
+            "admin",
+        ),
+    ] {
+        let client = of_another_organization(ts, username, role).await;
+        askers.push((who, client, org.to_owned(), member_id.to_owned()));
     }
+
     askers
 }
 

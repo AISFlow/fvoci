@@ -27,13 +27,13 @@
   const doneChoices = $derived(doneChoicesOf(properties));
   const selectedDoneValue = $derived(doneChoiceValue(doneWhen));
   const selectClass =
-    'h-8 rounded-md border border-input-border bg-background px-2 text-base md:text-xs group-data-[presentation=sheet]/surface:h-touch';
+    'h-8 w-full max-w-full min-w-0 rounded-lg border border-input-border bg-transparent pr-8 pl-2 text-base text-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none dark:bg-input/30 fine:md:text-sm group-data-[presentation=sheet]/surface:h-touch';
 </script>
 
 {#if dateProperties.length > 0 || doneChoices.length > 0}
   <div class="grid gap-2 border-t p-2 text-xs" data-testid="board-today-rules">
     {#if dateProperties.length > 0}
-      <label class="grid gap-1">
+      <label class="grid min-w-0 gap-1">
         <span class="font-medium text-muted-foreground">{m.view_due_date_property()}</span>
         <select
           class={selectClass}
@@ -51,7 +51,7 @@
       </label>
     {/if}
     {#if doneChoices.length > 0}
-      <label class="grid gap-1">
+      <label class="grid min-w-0 gap-1">
         <span class="font-medium text-muted-foreground">{m.view_done_when()}</span>
         <select
           class={selectClass}

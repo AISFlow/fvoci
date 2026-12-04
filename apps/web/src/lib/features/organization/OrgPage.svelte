@@ -4,7 +4,8 @@
   (`OrgSso.svelte`, one line until it is set up), the members and their roles,
   its policies (`OrgPolicy.svelte`: its name, and the switches of the public
   links, of copying out and, while it takes its single sign-on alone, of
-  personal API tokens), its AI assistant (`OrgAi.svelte`), the members'
+  personal API tokens), its AI assistant (`OrgAi.svelte`), the map service of its
+  trips (`OrgGeoSettings.svelte`), the members'
   tokens that reach it (`OrgApiTokens.svelte`), and what was done to the
   organization.
   An administrator manages here; what is in a workspace they read by joining
@@ -24,6 +25,7 @@
   import { nameWindow } from '$lib/layout/window-title.svelte.ts';
   import type { OrgAdmin, OrgRefusal } from '$lib/state/org-admin.svelte.ts';
   import type { OrgAiChange } from '$lib/state/assistant.ts';
+  import type { OrgGeoChange } from '$lib/state/trip-types.ts';
   import { safeOidcAuthorizationUrl, type OidcSettings } from '$lib/state/oidc.ts';
   import type { OrgMember } from '$lib/state/organization.ts';
   import { Button } from '$lib/ui/button/index.js';
@@ -31,6 +33,7 @@
   import PersonProfile from '$lib/components/person/PersonProfile.svelte';
 
   import OrgAi from './OrgAi.svelte';
+  import OrgGeoSettings from './OrgGeoSettings.svelte';
   import OrgApiTokens from './OrgApiTokens.svelte';
   import OrgPolicy from './OrgPolicy.svelte';
   import OrgWorkspaces from './OrgWorkspaces.svelte';
@@ -88,6 +91,8 @@
     location.assign(safeOidcAuthorizationUrl(await admin.startOidcTrial()));
   }
 
+  // Each API token names its owner: looked up, not searched, among the organization's members.
+  const membersById = $derived(new Map(admin.members.map((one) => [one.userId, one])));
   const named = (member: OrgMember): string =>
     member.displayName ? `${member.displayName} (@${member.username})` : `@${member.username}`;
 </script>
@@ -188,6 +193,7 @@
             </span>
             <Button
               size="sm"
+              class="roomy:min-h-touch"
               variant="outline"
               disabled={admin.busy}
               aria-label={member.role === 'admin'
@@ -210,6 +216,7 @@
             {#if meId !== undefined && member.userId !== meId}
               <Button
                 size="sm"
+                class="roomy:min-h-touch"
                 variant="outline"
                 disabled={admin.busy}
                 aria-label={m.org_remove_member_named({ name: named(member) })}
@@ -237,11 +244,19 @@
     {/key}
 
     {#key admin.orgId}
+      <OrgGeoSettings
+        read={() => admin.geoSettings()}
+        save={(change: OrgGeoChange) => admin.saveGeoSettings(change)}
+        remove={() => admin.removeGeoSettings()}
+      />
+    {/key}
+
+    {#key admin.orgId}
       <OrgApiTokens
         read={() => admin.apiTokens()}
         revoke={(tokenId: string) => admin.revokeApiToken(tokenId)}
         nameOf={(userId: string) => {
-          const member = admin.members.find((one) => one.userId === userId);
+          const member = membersById.get(userId);
           return member ? named(member) : m['centerPanel.unknown-user']();
         }}
       />

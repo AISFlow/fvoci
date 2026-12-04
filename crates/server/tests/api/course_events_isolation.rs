@@ -10,7 +10,6 @@ use fvoci_model::{
     AttendanceStatus, ContainerKind, CourseExam, CourseMeeting, MeetingAttendance, MyExamScore,
     Notification, NotificationKind, WorkspaceRole,
 };
-use fvoci_store::DbType;
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
@@ -199,9 +198,7 @@ async fn exam_scores_never_leak_across_roles_admins_orgs_guests_or_public_links(
     let ts = Setup::native()
         .configure(|cfg| {
             cfg.allow_public_links = true;
-            if fvoci_store::testing::db_type_of_the_tests() == DbType::Postgres {
-                "open".clone_into(&mut cfg.org_creation);
-            }
+            "open".clone_into(&mut cfg.org_creation);
         })
         .start()
         .await
@@ -518,29 +515,27 @@ async fn assert_removed_public_cross_org_and_own_space(ts: &TestServer, a: &Isol
         .check_not_found();
     }
 
-    if ts.app.store().db_type() == DbType::Postgres {
-        ts.anonymous()
-            .post(
-                "/register",
-                &json!({
-                    "username": "otherorgadmin",
-                    "email": "otherorgadmin@example.com",
-                    "password": PASSWORD,
-                    "organizationName": "Other Org"
-                }),
-            )
-            .await
-            .check_created();
-        let other = ts.login("otherorgadmin", PASSWORD).await;
-        other
-            .get(&format!("{}/courses/{}/exams", a.ws2, a.course_id))
-            .await
-            .check_not_found();
-        other
-            .get(&format!("{}/courses/{}/meetings", a.ws2, a.course_id))
-            .await
-            .check_not_found();
-    }
+    ts.anonymous()
+        .post(
+            "/register",
+            &json!({
+                "username": "otherorgadmin",
+                "email": "otherorgadmin@example.com",
+                "password": PASSWORD,
+                "organizationName": "Other Org"
+            }),
+        )
+        .await
+        .check_created();
+    let other = ts.login("otherorgadmin", PASSWORD).await;
+    other
+        .get(&format!("{}/courses/{}/exams", a.ws2, a.course_id))
+        .await
+        .check_not_found();
+    other
+        .get(&format!("{}/courses/{}/meetings", a.ws2, a.course_id))
+        .await
+        .check_not_found();
 
     let own = own_workspace(&a.alice).await;
     let own_ws = format!("/w/{}", own.id);
@@ -670,9 +665,7 @@ async fn meeting_attendance_permission_matrix() {
     let ts = Setup::native()
         .configure(|cfg| {
             cfg.allow_public_links = true;
-            if fvoci_store::testing::db_type_of_the_tests() == DbType::Postgres {
-                "open".clone_into(&mut cfg.org_creation);
-            }
+            "open".clone_into(&mut cfg.org_creation);
         })
         .start()
         .await
@@ -805,9 +798,7 @@ async fn upcoming_meeting_notifications_deliver_once_and_hide_when_access_ends()
     let ts = Setup::native()
         .configure(|cfg| {
             cfg.allow_public_links = true;
-            if fvoci_store::testing::db_type_of_the_tests() == DbType::Postgres {
-                "open".clone_into(&mut cfg.org_creation);
-            }
+            "open".clone_into(&mut cfg.org_creation);
         })
         .start()
         .await

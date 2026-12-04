@@ -9,7 +9,7 @@ use fvoci_store::{
 };
 use tokio::sync::Barrier;
 
-use crate::common::{self};
+use crate::common;
 
 fn signup(username: &str, email: &str, now: i64) -> Signup {
     Signup {
@@ -23,6 +23,10 @@ fn signup(username: &str, email: &str, now: i64) -> Signup {
         browser_hash: String::new(),
         created_at: now,
         expires_at: now + SIGNUP_LIFETIME_MILLIS,
+        terms_version: None,
+        privacy_version: None,
+        consented_at: None,
+        age_confirmed: false,
     }
 }
 
@@ -49,7 +53,7 @@ async fn a_registration_and_an_account_hold_their_names_against_each_other() {
     let store = &test.store;
     let now = now_millis();
     store
-        .create_signup(&signup("Pia", "pia@example.test", now), None, now)
+        .create_signup(&mut signup("Pia", "pia@example.test", now), None, now, None)
         .await
         .expect("stored");
     assert_eq!(
@@ -71,7 +75,7 @@ async fn a_registration_and_an_account_hold_their_names_against_each_other() {
     assert_eq!(
         taken(
             store
-                .create_signup(&signup("pia", "x@example.test", now), None, now)
+                .create_signup(&mut signup("pia", "x@example.test", now), None, now, None)
                 .await
         ),
         Taken::Username,
@@ -85,7 +89,7 @@ async fn a_registration_and_an_account_hold_their_names_against_each_other() {
     assert_eq!(
         taken(
             store
-                .create_signup(&signup("QUINN", "q@example.test", now), None, now)
+                .create_signup(&mut signup("QUINN", "q@example.test", now), None, now, None)
                 .await
         ),
         Taken::Username
@@ -93,7 +97,12 @@ async fn a_registration_and_an_account_hold_their_names_against_each_other() {
     assert_eq!(
         taken(
             store
-                .create_signup(&signup("q", &quinns.email.to_uppercase(), now), None, now)
+                .create_signup(
+                    &mut signup("q", &quinns.email.to_uppercase(), now),
+                    None,
+                    now,
+                    None
+                )
                 .await
         ),
         Taken::Email
@@ -150,7 +159,7 @@ async fn make_signup(store: &Store, barrier: &Barrier, name: &str, email: &str) 
     barrier.wait().await;
     let now = now_millis();
     match store
-        .create_signup(&signup(name, email, now), None, now)
+        .create_signup(&mut signup(name, email, now), None, now, None)
         .await
     {
         Ok(()) => true,

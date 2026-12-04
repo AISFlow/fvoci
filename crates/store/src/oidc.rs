@@ -254,12 +254,29 @@ impl Store {
     /// Returns [`StoreError::NoOrganization`] if the handle names none, and
     /// [`StoreError::Database`] if a statement fails.
     pub async fn release_sso_by_operator(&self) -> Result<Option<StoredProvider>, StoreError> {
+        self.release_sso_by_operator_with_audit(None).await
+    }
+
+    /// As [`Store::release_sso_by_operator`], optionally committing `operator_audit` into
+    /// `operator_audit_log` in the same transaction (including when `sso_required` was
+    /// already `false`).
+    ///
+    /// # Errors
+    ///
+    /// As [`Store::release_sso_by_operator`].
+    pub async fn release_sso_by_operator_with_audit(
+        &self,
+        operator_audit: Option<&crate::operator_compliance::NewOperatorAudit<'_>>,
+    ) -> Result<Option<StoredProvider>, StoreError> {
         self.transaction(async |scope| {
             hold_provider_of_organization(scope).await?;
             let mut sql = scope.sql("SELECT updated_at FROM oidc_providers WHERE org_id = ");
             sql.bind(scope.org()?)
                 .push_bind(" AND sso_required = ", true);
             let Some(row) = scope.fetch_optional(sql).await? else {
+                if let Some(entry) = operator_audit {
+                    crate::operator_compliance::record_operator_audit_in_tx(scope, entry).await?;
+                }
                 return Ok(None);
             };
             // Another state of the provider, with a later time, as every change is.
@@ -278,6 +295,9 @@ impl Store {
                 &stored.org_id,
             );
             audit::record_entry(scope, &entry).await?;
+            if let Some(entry) = operator_audit {
+                crate::operator_compliance::record_operator_audit_in_tx(scope, entry).await?;
+            }
             Ok(Some(stored))
         })
         .await
@@ -412,9 +432,9 @@ impl Store {
 }
 
 /// Holds the provider of the transaction's organization, there or not, until the
-/// transaction ends: changes and removals of it are one after the other. On PostgreSQL
-/// the organization's row is held (no key of it changes, so its references are not held
-/// up); on SQLite a transaction that writes holds the database.
+/// transaction ends: changes and removals of it are one after the other. The
+/// organization's row is held (no key of it changes, so its references are not held
+/// up).
 pub(crate) async fn hold_provider_of_organization<'c>(
     scope: &mut Scope<'c>,
 ) -> Result<OrganizationHeld<'c>, StoreError> {
@@ -432,7 +452,7 @@ pub(crate) async fn hold_provider_of_organization<'c>(
 /// ([`LockRank::Provider`]). A trial of pending settings, which writes the provider and
 /// holds the account of its trier, holds the provider first, as a sign-in and a token
 /// through it hold it before their account: the other way round, a trial and a token
-/// would wait for each other. On SQLite a transaction that writes holds the database.
+/// would wait for each other.
 pub(crate) async fn hold_provider_row(
     scope: &mut Scope<'_>,
     provider_id: &str,
@@ -606,7 +626,7 @@ pub(crate) async fn admit(
             accounts::take_address_from_signup(scope, provider_email).await?;
             user.password_hash = String::new();
             user.email = String::new();
-            accounts::insert_account(scope, user, InstanceRole::User).await?;
+            accounts::insert_account(scope, user, InstanceRole::User, None).await?;
             insert_identity(scope, identity, &user.id, provider_email, user.created_at).await?;
             join_as_member(scope, &user.id).await?;
             session.user_id.clone_from(&user.id);
@@ -630,16 +650,23 @@ pub(crate) async fn admit(
                 return Ok(Err(OidcRefusal::AccountChanged));
             }
             user_id.clone_into(&mut session.user_id);
+            // A data subject whose processing is suspended may have zero organization
+            // memberships and must still be able to sign in through a closed provider to
+            // exercise statutory self-access and account deletion without mutating
+            // memberships or discarding pending signups.
+            if matches!(signed_into, sessions::SignedInto::Suspended) {
+                return Ok(Ok(false));
+            }
             // A guest of one of its workspaces is let in as they are, and joins
             // nothing: their board is what they have there.
             let has_place = has_place(scope, user_id).await?;
             if !has_place && !auto_join {
                 return Ok(Err(OidcRefusal::JoinClosed));
             }
-            // An account that waits to be deleted is signed in to for the way back
-            // alone, through a door that is open to it: it joins nothing, and the
-            // registration at its address stays.
-            if signed_into == sessions::SignedInto::Waiting {
+            // An account that waits to be deleted comes in only by a door open to it
+            // (`JoinClosed` above still refuses a closed organization in which it has no
+            // place), and once let in joins nothing and leaves any pending registration.
+            if matches!(signed_into, sessions::SignedInto::Waiting) {
                 return Ok(Ok(false));
             }
             // Let in: only now does a registration at the address go, its link held

@@ -611,7 +611,7 @@ fn is_number_entry(text: &str) -> bool {
     digits.bytes().next().is_some_and(|b| b.is_ascii_digit())
 }
 
-fn is_email_entry(text: &str) -> bool {
+pub(crate) fn is_email_entry(text: &str) -> bool {
     if text.is_empty() {
         return true;
     }

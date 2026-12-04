@@ -10,8 +10,8 @@ use fvoci_model::{
     Block, BlockPatch, BlockType, Container, ContainerVisibility, ContainersAndBlocks, new_id,
 };
 use fvoci_store::{
-    BlockFilter, CopyChanges, CopyTitles, Creator, DbType, NewBodyFiles, NewContainers, Previews,
-    Store, StoreError,
+    BlockFilter, CopyChanges, CopyTitles, Creator, NewBodyFiles, NewContainers, Previews, Store,
+    StoreError,
 };
 use serde_json::Value;
 use tokio::sync::Barrier;
@@ -423,18 +423,11 @@ async fn a_card_from_the_trash_of_before_numbers_gets_the_next_ones() {
     test.delete_container(&board_id, &user_id)
         .await
         .expect("the board is deleted");
-    let without_numbers = match common::db_type() {
-        DbType::Sqlite => format!(
-            "UPDATE deleted_blocks SET block = json_remove(block, '$.number') \
+    let without_numbers = format!(
+        "UPDATE deleted_blocks SET block = block - 'number' \
              WHERE container_id = '{board_id}'; \
              UPDATE deleted_containers SET next_card_number = 1 WHERE id = '{board_id}';"
-        ),
-        DbType::Postgres => format!(
-            "UPDATE deleted_blocks SET block = block - 'number' \
-             WHERE container_id = '{board_id}'; \
-             UPDATE deleted_containers SET next_card_number = 1 WHERE id = '{board_id}';"
-        ),
-    };
+    );
     common::execute_raw(&test.database_connection(), &without_numbers).await;
 
     test.undelete_container(&board_id, &user_id)

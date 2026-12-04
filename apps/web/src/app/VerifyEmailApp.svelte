@@ -16,9 +16,11 @@
   const verification = startEmailVerification();
 
   /**
-   * Confirms, and goes to where the account was let in: the welcome board of an
-   * organization it started, the board or the wiki of a guest's link, or the
-   * workspace. The token leaves the address and the history on entry, and
+   * Confirms, and goes to where the account was let in: the board or the wiki of
+   * a guest's link, or the workspace, which opens on its first board. The server
+   * makes the welcome board of an organization the confirmation started (and of
+   * the account's own space) as it confirms: asking for one here would make a
+   * second. The token leaves the address and the history on entry, and
    * `sessionStorage` once settled.
    */
   async function complete(token: string, password?: string): Promise<Confirmed> {
@@ -33,15 +35,7 @@
       throw error;
     }
     forgetFragmentToken(SCOPE);
-    let route = acceptedRoute(confirmed);
-    if (confirmed.organizationStarted) {
-      // The account is in: no welcome board is no reason to keep it out.
-      const boardId = await client.welcome(confirmed.workspaceId).catch(() => undefined);
-      route = boardId
-        ? { kind: 'board', workspaceId: confirmed.workspaceId, boardId }
-        : { kind: 'workspace', workspaceId: confirmed.workspaceId };
-    }
-    location.replace(router.href(route));
+    location.replace(router.href(acceptedRoute(confirmed)));
     return confirmed;
   }
 

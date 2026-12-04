@@ -28,6 +28,7 @@ use fvoci_model::{
     relation_property_ids,
 };
 use serde_json::Value;
+use unicode_normalization::UnicodeNormalization as _;
 
 use self::board_csv::{CellNames, board_csv, related_cards};
 use self::layout::{FILES_FOLDER, Placed, layout};
@@ -212,7 +213,7 @@ impl App {
             users: self.names_seen_by(reader, &people).await?,
             files: records
                 .iter()
-                .map(|record| (record.stored_name.clone(), record.name.clone()))
+                .map(|record| (record.stored_name.clone(), record.name.nfc().collect()))
                 .collect(),
             cards: places.titles.clone(),
         };
@@ -230,6 +231,7 @@ fn kind_name(kind: ContainerKind) -> &'static str {
         ContainerKind::Wiki => "wiki",
         ContainerKind::Course => "course",
         ContainerKind::Diary => "diary",
+        ContainerKind::Trip => "trip",
     }
 }
 
@@ -282,10 +284,13 @@ fn file_places(
         if !is_stored_name(&stored) || !seen.insert(stored.clone()) {
             continue;
         }
-        let name = uploaded
+        let normalized_name: String = uploaded
             .get(stored.as_str())
             .copied()
-            .unwrap_or(stored.as_str());
+            .unwrap_or(stored.as_str())
+            .nfc()
+            .collect();
+        let name = normalized_name.as_str();
         let (stem, extension) = match name.rsplit_once('.') {
             Some((stem, extension)) if !stem.is_empty() => {
                 (stem, format!(".{}", name_of(extension, "bin")))

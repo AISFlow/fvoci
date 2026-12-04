@@ -57,7 +57,13 @@
 
   const example = exampleWorkspace({ kind: 'board', count: 1 });
   if (untrack(() => notice)) {
-    nextCardNotices(example.workspace).notice = { id: 1, number: 12, count: 1, step: 0 };
+    nextCardNotices(example.workspace).notice = {
+      id: 1,
+      kind: 'made',
+      number: 12,
+      count: 1,
+      step: 0,
+    };
   }
 </script>
 

@@ -1,5 +1,6 @@
 //! The AI assistant: an organization's settings of it as its administrators read and
-//! change them, and what a member asks of it about a card or a page of a board.
+//! change them, and what a member asks of it about a card, a wiki page, or a course unit
+//! (including self-check `quiz`).
 //!
 //! An API key is never in what the server answers: an organization's settings say
 //! whether it has one, and the last characters it is shown by.
@@ -29,9 +30,19 @@ pub const AI_MAX_PROMPT_CHARS: usize = 2000;
 /// The longest language tag taken (BCP 47 as browsers give it), in characters.
 pub const AI_MAX_LANGUAGE_CHARS: usize = 35;
 
-/// How many characters of a card's or a page's title and body together are sent to
-/// the model at most; a longer body is cut there. About 15,000 tokens of English text.
+/// How many characters of a card's, a page's, or a course unit's title and body together
+/// are sent to the model at most; a longer body is cut there. About 15,000 tokens of
+/// English text.
 pub const AI_MAX_CONTEXT_CHARS: usize = 60_000;
+
+/// How many UTF-8 bytes of attached file names and extracted text together are sent
+/// to the model at most (24 KiB); longer attachments are cut cleanly on a character
+/// boundary.
+pub const AI_MAX_ATTACHMENTS_BYTES: usize = 24 * 1024;
+
+const fn default_true() -> bool {
+    true
+}
 
 /// The most tokens the model may answer with. A rewrite of the longest body sent
 /// ([`AI_MAX_CONTEXT_CHARS`], about 15,000 tokens of English and more of Korean) takes
@@ -286,7 +297,7 @@ pub struct AiStatus {
     pub available: bool,
 }
 
-/// What the assistant is asked to do with a card or a page.
+/// What the assistant is asked to do with a card, a page, or a course unit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum AiAction {
@@ -296,18 +307,20 @@ pub enum AiAction {
     Improve,
     /// A list of what is to be done that it names.
     Checklist,
+    /// Self-check quiz questions with collapsible answers for a course unit.
+    Quiz,
 }
 
-/// What a member asks of the assistant about a card or a page they can read. The
-/// server reads the block itself; what it answers is a suggestion, which changes
-/// nothing until the member takes it.
+/// What a member asks of the assistant about a card, a page, or a course unit they can
+/// read. The server reads the block itself; what it answers is a suggestion, which
+/// changes nothing until the member takes it.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AiAssistRequest {
-    /// The board or wiki the block is in.
+    /// The board, wiki, or course the block is in.
     #[schema(max_length = 36)]
     pub container_id: String,
-    /// The card or page.
+    /// The card, page, or course unit.
     #[schema(max_length = 36)]
     pub block_id: String,
     /// What to do with it.
@@ -320,6 +333,10 @@ pub struct AiAssistRequest {
     #[serde(default)]
     #[schema(nullable = false, max_length = 35)]
     pub language: Option<String>,
+    /// Whether the extracted text of files currently attached to the block is sent with
+    /// the document. Left out, `true`.
+    #[serde(default = "default_true")]
+    pub include_attachments: bool,
 }
 
 impl AiAssistRequest {
@@ -388,6 +405,7 @@ impl fmt::Debug for AiAssistRequest {
                 &self.prompt.as_ref().map(|prompt| prompt.chars().count()),
             )
             .field("language", &self.language)
+            .field("include_attachments", &self.include_attachments)
             .finish()
     }
 }
@@ -498,6 +516,7 @@ mod tests {
             action: AiAction::Summarize,
             prompt,
             language: language.map(str::to_owned),
+            include_attachments: true,
         };
         request(Some("한국어로 짧게".to_owned()), Some("ko"))
             .validate()
@@ -535,5 +554,24 @@ mod tests {
         );
         let action: AiAction = serde_json::from_value("checklist".into()).expect("an action");
         assert_eq!(action, AiAction::Checklist);
+        let quiz: AiAction = serde_json::from_value("quiz".into()).expect("quiz action");
+        assert_eq!(quiz, AiAction::Quiz);
+        assert_eq!(serde_json::to_value(AiAction::Quiz).expect("JSON"), "quiz");
+        let id = crate::new_id();
+        let defaulted: AiAssistRequest = serde_json::from_value(serde_json::json!({
+            "containerId": id,
+            "blockId": id,
+            "action": "quiz",
+        }))
+        .expect("defaulted request");
+        assert!(defaulted.include_attachments);
+        let excluded: AiAssistRequest = serde_json::from_value(serde_json::json!({
+            "containerId": id,
+            "blockId": id,
+            "action": "summarize",
+            "includeAttachments": false,
+        }))
+        .expect("excluded request");
+        assert!(!excluded.include_attachments);
     }
 }

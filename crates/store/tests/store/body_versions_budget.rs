@@ -2,9 +2,7 @@
 //! disk-usage measurement for 4 MiB × 50 versions.
 
 use fvoci_model::{BlockPatch, Body, BodyChange, BodyVersionCause};
-use fvoci_store::{
-    ByHand, DEFAULT_BODY_VERSIONS_KEPT, DEFAULT_BODY_VERSIONS_MAX_BYTES, DbType, Store,
-};
+use fvoci_store::{ByHand, DEFAULT_BODY_VERSIONS_KEPT, DEFAULT_BODY_VERSIONS_MAX_BYTES, Store};
 use serde_json::{Value, json};
 use sqlx::Connection as _;
 
@@ -434,7 +432,7 @@ const REALISTIC_SENTENCES: [&str; 16] = [
     "운영 점검 항목: 백업 복구 훈련 시 대용량 문서의 직렬화 크기와 압축 후 디스크 점유량 차이를 주기적으로 확인해야 한다.",
     "Client synchronization replays compact updates and projects validated documents without blocking concurrent readers on adjacent boards.",
     "편집 이력 정리 정책은 개수 상한과 카드당 바이트 예산을 함께 적용하되 가장 최신 판 하나는 어떤 경우에도 즉시 삭제하지 않는다.",
-    "Checklist verification confirmed consistent behavior across SQLite local deployments and multi-tenant PostgreSQL clusters under RLS.",
+    "Checklist verification confirmed consistent behavior across single-tenant deployments and multi-tenant PostgreSQL clusters under RLS.",
     "성능 측정 결과 요약: 일반 기술 문서는 중복 구문과 JSON 키 반복 때문에 높은 압축률을 보이지만 고엔트로피 입력은 별도로 검증한다.",
     "Release checklists record schema migration compatibility, rollback caveats, and disk headroom thresholds before rolling upgrades begin.",
     "장애 대응 절차: 데이터베이스 저장 공간 경고가 발생하면 카드별 버전 바이트 합계 상위 항목을 먼저 확인하고 정리 정책을 점검한다.",
@@ -654,7 +652,7 @@ async fn run_pg_scenario(
         write_body(store, &card_id, Some(make_body(version)), &author).await;
     }
 
-    let mut conn = common::connect_past_the_store(&test.database_connection()).await;
+    let mut conn = common::connect_past_the_store(&test.owner_database_connection()).await;
     sqlx::raw_sql("VACUUM ANALYZE body_versions")
         .execute(&mut conn)
         .await
@@ -704,11 +702,6 @@ async fn run_pg_scenario(
 #[tokio::test]
 #[ignore = "PostgreSQL 4 MiB x 50 disk-usage benchmark; run explicitly with --ignored --nocapture"]
 async fn measure_postgres_body_versions_disk_usage() {
-    assert_eq!(
-        common::db_type(),
-        DbType::Postgres,
-        "this measurement requires PostgreSQL (run via `cargo xtask test --database postgres`)"
-    );
     let (real_before, real_before_full) =
         run_pg_scenario("realistic_before_50", u64::MAX, realistic_doc_version).await;
     let (real_after, real_after_full) = run_pg_scenario(

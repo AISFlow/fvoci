@@ -2,9 +2,9 @@
 //!
 //! * `cargo xtask check` — formatting, lints, unit tests, documentation, names, layers,
 //!   lengths, the contract and licenses. Starts no external service.
-//! * `cargo xtask test` — every test on SQLite and on PostgreSQL, and the S3 storage
-//!   test, in units of which none stops the others. Prepares the containers the tests
-//!   need. `--database`, `--part` and `--unit` choose fewer.
+//! * `cargo xtask test` — every test on PostgreSQL, and the S3 storage test, in units of
+//!   which none stops the others. Prepares the containers the tests need. `--part` and
+//!   `--unit` choose fewer, `--s3` the S3 storage test alone.
 //! * `cargo xtask openapi` — fails if `contracts/openapi.json` is not the document the
 //!   server prints; `--write` rewrites the file.
 //! * `cargo xtask docker` — builds the images of `docker/`, starts them as an
@@ -29,7 +29,7 @@ mod times;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::{Parser, Subcommand};
 
 /// Development tasks of the fvoci workspace.
 #[derive(Debug, Parser)]
@@ -49,20 +49,20 @@ enum Command {
         #[arg(long)]
         skip_licenses: bool,
     },
-    /// Runs every test on SQLite and on PostgreSQL, and the S3 storage test. Starts the
-    /// test containers when they are not running and stops those it started.
+    /// Runs every test on PostgreSQL, and the S3 storage test. Starts the test
+    /// containers when they are not running and stops those it started.
     ///
     /// The tests run in units: `libs` (the unit tests of the libraries and binaries),
     /// `doc` (the documentation tests) and each integration test target by its name. A
     /// failed unit stops nothing; the summary names the failed tests and the command
     /// that runs them again, and `target/xtask-times.jsonl` keeps each unit's time.
     Test {
-        /// The databases to run the tests on.
-        #[arg(long, value_enum, default_value_t = Databases::All)]
-        database: Databases,
-        /// Runs one part of the units of one database, `2/4` the second of four: for
-        /// machines that share the run. The same units and times always make the
-        /// same parts.
+        /// Runs the S3 storage test alone; `--part` and `--unit` choose among its units.
+        #[arg(long)]
+        s3: bool,
+        /// Runs one part of the units on PostgreSQL (of the S3 storage test with
+        /// `--s3`), `2/4` the second of four: for machines that share the run. The same
+        /// units and times always make the same parts.
         #[arg(long, conflicts_with = "unit")]
         part: Option<test::Part>,
         /// A time file (as `target/xtask-times.jsonl`) whose latest times of units run
@@ -71,7 +71,8 @@ enum Command {
         /// weighs the same.
         #[arg(long, requires = "part")]
         times: Option<PathBuf>,
-        /// Runs this unit of one database only; may be given more than once.
+        /// Runs this unit on PostgreSQL (of the S3 storage test with `--s3`) only; may
+        /// be given more than once.
         #[arg(long)]
         unit: Vec<String>,
         /// Arguments for the test harness of the units of `--unit` instead of their
@@ -96,31 +97,6 @@ enum Command {
         #[arg(long)]
         push_plan: bool,
     },
-}
-
-/// Which databases `cargo xtask test` covers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
-enum Databases {
-    /// SQLite, PostgreSQL and the S3 storage test.
-    All,
-    /// SQLite only; needs no container.
-    Sqlite,
-    /// PostgreSQL only.
-    Postgres,
-    /// The S3 storage tests only; they need PostgreSQL too.
-    S3,
-}
-
-impl Databases {
-    /// The one database it names, or `None` for all of them.
-    fn one(self) -> Option<test::Database> {
-        match self {
-            Self::All => None,
-            Self::Sqlite => Some(test::Database::Sqlite),
-            Self::Postgres => Some(test::Database::Postgres),
-            Self::S3 => Some(test::Database::S3),
-        }
-    }
 }
 
 /// The workspace root: the directory above this crate's manifest.
@@ -148,7 +124,7 @@ fn main() -> ExitCode {
             check::run(&root, licenses)
         }
         Command::Test {
-            database,
+            s3,
             part,
             times,
             unit,
@@ -162,7 +138,12 @@ fn main() -> ExitCode {
                 },
                 (None, true) => test::Choice::Every,
             };
-            test::run(&root, database.one(), &choice)
+            let suites = if s3 {
+                test::Suites::S3
+            } else {
+                test::Suites::All
+            };
+            test::run(&root, suites, &choice)
         }
         Command::Openapi { write } => {
             let mode = if write {

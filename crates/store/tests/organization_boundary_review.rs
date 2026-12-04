@@ -1,5 +1,10 @@
 //! The row's organization must agree with its workspace, even below server checks.
 
+#![expect(
+    clippy::disallowed_methods,
+    reason = "integration tests use cross-organization helpers to set up and inspect fixtures"
+)]
+
 #[expect(
     dead_code,
     reason = "the existing store harness is shared with other suites"
@@ -8,16 +13,13 @@
 mod common;
 
 use fvoci_model::{WorkspaceRole, new_id};
+use fvoci_store::Tenant;
 use fvoci_store::testing::time_sql;
-use fvoci_store::{DbType, Tenant};
 
 /// An explicit WITH CHECK is optional for an ALL policy: test the resulting UPDATE
 /// behavior, then exercise the error and cancellation paths of pooled transactions.
 #[tokio::test]
 async fn failed_and_cancelled_transactions_do_not_leave_an_organization_on_the_pool() {
-    if common::db_type() != DbType::Postgres {
-        return;
-    }
     let test = common::setup().await;
     let user_id = common::user(&test, "member").await;
     let (other_org, _) = common::organization(&test, "other").await;
@@ -81,9 +83,6 @@ async fn failed_and_cancelled_transactions_do_not_leave_an_organization_on_the_p
 
 #[tokio::test]
 async fn an_org_cannot_forge_membership_in_another_orgs_workspace() {
-    if common::db_type() != DbType::Postgres {
-        return;
-    }
     let test = common::setup().await;
     let user_id = common::user(&test, "member").await;
     let (other_org, other_workspace) = common::organization(&test, "other").await;
@@ -121,9 +120,6 @@ async fn an_org_cannot_forge_membership_in_another_orgs_workspace() {
 
 #[tokio::test]
 async fn an_org_cannot_attach_a_board_to_another_orgs_workspace() {
-    if common::db_type() != DbType::Postgres {
-        return;
-    }
     let test = common::setup().await;
     let user_id = common::user(&test, "member").await;
     let (_, other_workspace) = common::organization(&test, "other").await;

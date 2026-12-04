@@ -1,26 +1,26 @@
 <!--
   Sharing a board or a wiki, for its admins: who of the workspace may find and
   join it (read an open wiki unjoined) and with which role, its members and
-  their roles, adding people of the workspace, and the public link (read only,
-  for anyone who has it).
+  their roles, adding people of the workspace, the public link (read only, for
+  anyone who has it), and a board's intake forms (`board-share-section.ts`).
 
-  Every change is sent at once through its store, which shows it and
-  takes it back when the server refuses it. The people offered to add are
-  the workspace's oldest ten until something is typed, then the ten the server
+  Every change is sent at once through its store, which shows it and takes it
+  back when the server refuses it. The people offered to add are the
+  workspace's oldest ten until something is typed, then the ten the server
   finds by name (D2); members are left out. The public link is read when the
   dialog opens. The reader's own role is not changed here: that is another
   admin's to do, so that nobody locks themselves out by a slip.
 
-  To an administrator of the workspace, who reads its people, a guest of it
-  among the members is marked so, and is offered no admin role, which the
-  server refuses them (`guest_role_limit`).
+  To an administrator of the workspace, a guest among the members is marked
+  so, and is offered no admin role (`guest_role_limit`). A reader who is no
+  admin sees its members and teams alone, and changes nothing (`readOnly`). In
+  the reader's own space its admin has the public link alone (`linkOnly`).
+  Opened at the members (`at`), the dialog begins at that section. Guests and
+  groups are folded while the board or the wiki has none.
 
-  A reader who is no admin sees its members and teams alone, with their roles,
-  and changes nothing (`readOnly`). In the reader's own space, where nobody else
-  works and there are no guests and no teams, its admin has the public link
-  alone (`linkOnly`). Opened at the members (`at`, from the number
-  of members at the head of the board), the dialog begins at that section.
-  Guests and groups are folded while the board or the wiki has none.
+  Taking a member off is asked first; "back" answers it as "Cancel" does. A
+  search that finds nobody offers the workspace's administrator to invite
+  somebody new: this dialog closes and the people's opens (`people-opener.svelte.ts`).
 -->
 <script lang="ts">
   import { untrack } from 'svelte';
@@ -29,6 +29,7 @@
   import XIcon from '@lucide/svelte/icons/x';
 
   import Avatar from '$lib/components/avatar/Avatar.svelte';
+  import ConfirmDialog from '$lib/components/confirm/ConfirmDialog.svelte';
   import IconButton from '$lib/components/icon-button/IconButton.svelte';
   import PersonProfile from '$lib/components/person/PersonProfile.svelte';
   import { m } from '$lib/i18n/paraglide/messages.js';
@@ -52,6 +53,8 @@
 
   import ContainerTeams from './ContainerTeams.svelte';
   import GuestInvite from './GuestInvite.svelte';
+  import { boardShareSection, sectionBoard } from './board-share-section.ts';
+  import { invitesPeople, peopleOpener } from './people-opener.svelte.ts';
   import { ROLE_ORDER, roleOfMember } from './share-logic.ts';
   import { shareWords } from './share-words.ts';
   import SharePublicLink from './SharePublicLink.svelte';
@@ -92,6 +95,10 @@
   /** The own space: what is in it is shown to others by its public link and nothing else. */
   const linkOnly = $derived(isOwnSpace(workspace.info) && !membersOnly && !readOnly);
   const words = $derived(shareWords(shareable.container?.kind));
+  const formsSection = boardShareSection();
+  const formsBoard = $derived(
+    sectionBoard(shareable.container, !membersOnly && !readOnly && !linkOnly),
+  );
 
   const uid = $props.id();
   const compact = $derived(page.stage === 'compact');
@@ -198,6 +205,32 @@
     searchField?.focus();
     await shareable.removeMember(userId);
   }
+
+  /** The member whose taking off is asked about. */
+  let removing = $state.raw<{ userId: string; name: string } | undefined>(undefined);
+  let removeAsked = $state(false);
+  // Outside the dialog's root, the question has an entry of its own over the dialog's.
+  closeOnBack(
+    () => removeAsked,
+    () => {
+      removeAsked = false;
+    },
+  );
+  $effect.pre(() => {
+    if (!open) return;
+    return () => {
+      removeAsked = false;
+    };
+  });
+
+  /** The shell's opener of the people dialog: nobody found may be invited to the workspace. */
+  const opener = peopleOpener();
+  const invites = $derived(opener !== undefined && invitesPeople(workspace));
+
+  function inviteSomebody(): void {
+    open = false;
+    if (opener) opener.open = true;
+  }
 </script>
 
 <Dialog.Root bind:open>
@@ -209,7 +242,7 @@
     class={[
       'flex flex-col gap-0 p-0',
       compact
-        ? 'top-0 left-0 h-dvh max-w-none translate-x-0 translate-y-0 rounded-none pt-(--safe-top) pr-(--safe-right) pb-(--safe-bottom) pl-(--safe-left) ring-0 sm:max-w-none'
+        ? 'top-0 left-0 h-[calc(100dvh-var(--keyboard))] max-w-none translate-x-0 translate-y-0 rounded-none pt-(--safe-top) pr-(--safe-right) pb-[max(0px,var(--safe-bottom)-var(--keyboard))] pl-(--safe-left) ring-0 sm:max-w-none'
         : 'max-h-[calc(100dvh-2rem-var(--safe-top)-var(--safe-bottom)-var(--keyboard))] w-[min(32rem,calc(100%-2rem))] max-w-none sm:max-w-none',
     ]}
   >
@@ -251,7 +284,7 @@
             <label class="flex min-h-8 items-center gap-3 roomy:min-h-touch">
               <span class="min-w-0 flex-1 text-muted-foreground">{m.share_minimum_role()}</span>
               <select
-                class="h-8 rounded-md border border-input-border bg-background px-2 text-base md:text-sm roomy:h-touch"
+                class="h-8 max-w-full min-w-0 rounded-lg border border-input-border bg-transparent pr-8 pl-2 text-base text-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none dark:bg-input/30 fine:md:text-sm roomy:min-h-touch"
                 data-testid="share-minimum-role"
                 value={minimumRole}
                 onchange={(event) =>
@@ -338,7 +371,7 @@
                   {:else}
                     <!-- The reader's own role is another admin's to change: no locking oneself out. -->
                     <select
-                      class="h-8 rounded-md border border-input-border bg-background px-2 text-base disabled:opacity-60 md:text-sm roomy:h-touch"
+                      class="h-8 max-w-full min-w-0 rounded-lg border border-input-border bg-transparent pr-8 pl-2 text-base text-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-60 dark:bg-input/30 fine:md:text-sm roomy:min-h-touch"
                       aria-label={m.share_role_of({ name })}
                       title={mine ? m.share_you_note() : undefined}
                       disabled={mine}
@@ -357,7 +390,10 @@
                       label={m.share_remove({ name })}
                       class="text-muted-foreground"
                       disabled={mine}
-                      onclick={() => void removeMember(member.userId)}
+                      onclick={() => {
+                        removing = { userId: member.userId, name };
+                        removeAsked = true;
+                      }}
                     >
                       <XIcon />
                     </IconButton>
@@ -406,6 +442,18 @@
                 ? m.share_nobody_found({ workspace: workspaceName })
                 : ''}
             </p>
+            {#if invites && candidates.length === 0 && query.trim() !== ''}
+              <Button
+                variant="outline"
+                class="justify-self-start roomy:min-h-touch"
+                aria-haspopup="dialog"
+                data-testid="share-invite-member"
+                onclick={inviteSomebody}
+              >
+                <UserPlusIcon aria-hidden="true" />
+                {m.share_invite_member()}
+              </Button>
+            {/if}
           {/if}
         </section>
       {/if}
@@ -431,6 +479,21 @@
           {openVersion}
         />
       {/if}
+      {#if formsSection && formsBoard}
+        {@render formsSection({ workspace, board: formsBoard })}
+      {/if}
     </div>
   </Dialog.Content>
 </Dialog.Root>
+
+<ConfirmDialog
+  bind:open={removeAsked}
+  title={m.share_remove_title({ name: removing?.name ?? '' })}
+  description={m.share_remove_description()}
+  confirmLabel={m.people_remove()}
+  destructive
+  focusAfter={() => searchField}
+  onConfirm={() => {
+    if (removing) void removeMember(removing.userId);
+  }}
+/>

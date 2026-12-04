@@ -4,7 +4,8 @@
  * bulleted and a numbered list, a quote, a toggle, a callout, a code block,
  * a formula on a line of its own, a divider), then a table, then a board
  * view where the body may show one, then a file or an image where the body
- * takes files. In a table, what changes the table comes first.
+ * takes files, then the academic studio and the filing comparison studio
+ * where the page offers them. In a table, what changes the table comes first.
  *
  * Each is offered only where it can be done (`editor.can()`): no heading
  * as the first line of a list entry, nothing a cell or a quote may not hold.
@@ -14,6 +15,7 @@ import type { Editor } from '@tiptap/core';
 
 import { m } from '$lib/i18n/paraglide/messages.js';
 
+import { runEditorTidy } from './body-tidy.ts';
 import { CALLOUT } from './callout.ts';
 import { canOpenBlockFormula, openBlockFormula } from './math-nodes.ts';
 import { DEFAULT_TONE } from './schema-rules.ts';
@@ -132,21 +134,108 @@ function fileEntry(): SlashEntry {
   };
 }
 
+/** The entry that tidies the whole document (body-tidy.ts), when the editor is editable. */
+function tidyEntry(): SlashEntry {
+  return {
+    value: 'tidy',
+    label: m.editor_slash_tidy(),
+    words: ['tidy', 'format', 'clean', 'prettify', '정돈', '포맷', '정리', '문서 정돈'],
+    run: (chosen) => runEditorTidy(chosen),
+  };
+}
+
+/** The entry that opens the academic table and citation studio for the editor. */
+function academicEntry(open: (editor: Editor) => void): SlashEntry {
+  return {
+    value: 'academic',
+    label: m.academic_slash_label(),
+    words: [
+      'academic',
+      'statistics',
+      'regression',
+      'correlation',
+      'citation',
+      'cite',
+      'reference',
+      'bibliography',
+      'bibtex',
+      'apa',
+      'kci',
+      'latex',
+      '학술',
+      '통계',
+      '회귀',
+      '상관',
+      '인용',
+      '참고문헌',
+      '논문',
+    ],
+    run: (chosen) => {
+      open(chosen);
+      return true;
+    },
+  };
+}
+
+/** The entry that opens the studio comparing two years of a company's filings (DART, 10-K). */
+function filingEntry(open: (editor: Editor) => void): SlashEntry {
+  return {
+    value: 'filing',
+    label: m.filing_slash_label(),
+    words: [
+      'filing',
+      'dart',
+      'sec',
+      '10-k',
+      '10k',
+      '20-f',
+      'kam',
+      'cam',
+      'audit',
+      'footnote',
+      'disclosure',
+      'annual report',
+      '공시',
+      '주석',
+      '감사',
+      '감사보고서',
+      '사업보고서',
+      '핵심감사사항',
+      '전기',
+      '당기',
+      '비교',
+    ],
+    run: (chosen) => {
+      open(chosen);
+      return true;
+    },
+  };
+}
+
 /**
  * Everything the slash menu offers where the reader is now. `boardViews`
- * gives the entry of a board view where the body may show one (board-view.ts).
+ * gives the entry of a board view where the body may show one (board-view.ts);
+ * `academic` opens the academic studio and `filing` the filing comparison
+ * studio, each offered outside a table in a body that can be written.
  */
 export function slashEntries(
   editor: Editor,
   uploads: boolean,
   boardViews?: (editor: Editor) => SlashEntry[],
+  academic?: (editor: Editor) => void,
+  filing?: (editor: Editor) => void,
 ): SlashEntry[] {
   const tables = tableEntries(editor);
   const files = uploads ? [fileEntry()] : [];
   const views = boardViews?.(editor) ?? [];
+  const studio = [
+    ...(academic && editor.isEditable ? [academicEntry(academic)] : []),
+    ...(filing && editor.isEditable ? [filingEntry(filing)] : []),
+  ];
+  const tidy = editor.isEditable ? [tidyEntry()] : [];
   // Outside a table its one entry makes one; inside, its entries change it, and come first.
   const inTable = tables.some((entry) => entry.value !== 'table');
   return inTable
-    ? [...tables, ...blockEntries(editor), ...files]
-    : [...blockEntries(editor), ...tables, ...views, ...files];
+    ? [...tables, ...blockEntries(editor), ...files, ...tidy]
+    : [...blockEntries(editor), ...tables, ...views, ...files, ...studio, ...tidy];
 }

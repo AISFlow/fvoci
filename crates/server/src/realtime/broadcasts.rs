@@ -11,8 +11,9 @@ use fvoci_model::{
 
 use super::{
     Access, CategoryContainersReorderMessage, CategoryReorderMessage, Hub, ListenerId, Outgoing,
-    Readers, RemoveMemberMessage, RemovedMemberRef, UpdateBlockMessage, UpdateCategoryMessage,
-    UpdateClientConfigMessage, UpdateContainerMessage, UpdateMemberMessage, UpdateUserMessage,
+    Readers, RemoveMemberMessage, RemovedMemberRef, TripChangedMessage, UpdateBlockMessage,
+    UpdateCategoryMessage, UpdateClientConfigMessage, UpdateContainerMessage, UpdateMemberMessage,
+    UpdateUserMessage,
 };
 use crate::app::Former;
 use crate::auth::now_millis;
@@ -58,6 +59,27 @@ impl Hub {
             Access::Members {
                 workspace: workspace_id,
                 readers: Readers::Now(&container.id),
+                also: None,
+            },
+        )
+        .await;
+    }
+
+    /// Tells the trip's readers in the workspace that one of its tabs or settings changed.
+    pub async fn broadcast_trip_change(&self, workspace_id: &str, container_id: &str, area: &str) {
+        let message = TripChangedMessage {
+            kind: "tripChanged",
+            workspace_id,
+            container_id,
+            area,
+        };
+        let recipients = self.workspace_listeners(workspace_id);
+        self.send(
+            &recipients,
+            &message,
+            Access::Members {
+                workspace: workspace_id,
+                readers: Readers::Now(container_id),
                 also: None,
             },
         )

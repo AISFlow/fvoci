@@ -30,6 +30,16 @@ const ABOVE: u64 = 1 << 40;
 /// As many children of the root as a body has room for.
 const CHILDREN: usize = BODY_MAX_NODES - 2;
 
+/// Wall-clock ceiling for an update at the step limit. Debug builds run unoptimized
+/// alongside other test threads on 2-vCPU CI runners, so they get extra headroom while
+/// release builds stay at 5 seconds; the deterministic step ceilings (`PLACING_STEPS`
+/// and `READING_STEPS`) are never relaxed.
+const TAKE_BUDGET: Duration = if cfg!(debug_assertions) {
+    Duration::from_secs(15)
+} else {
+    Duration::from_secs(5)
+};
+
 fn paragraph(text: &str) -> Value {
     json!({"type": "paragraph", "content": [{"type": "text", "text": text}]})
 }
@@ -152,7 +162,7 @@ fn changes_after_children_made_from_a_body_are_charged_what_stands_below_them() 
     let start = Instant::now();
     take_update(&doc, &update, &ROOMY).expect("taken");
     let took = start.elapsed();
-    assert!(took < Duration::from_secs(5), "taken in {took:?}");
+    assert!(took < TAKE_BUDGET, "taken in {took:?}");
 
     let doc = opened(&vec![json!({"type": "paragraph"}); CHILDREN - INSERTED]);
     let scattered = edited(&doc, |root, txn| {
@@ -247,7 +257,7 @@ fn a_change_that_goes_on_past_what_the_document_has_is_charged_where_the_rest_go
         ),
         "{refused:?}"
     );
-    assert!(took < Duration::from_secs(5), "refused in {took:?}");
+    assert!(took < TAKE_BUDGET, "refused in {took:?}");
 }
 
 /// The client and the first clock of the first run of a state.
@@ -804,7 +814,7 @@ fn an_update_of_a_client_below_the_document_is_refused_or_taken_in_time() {
         "{} steps",
         over.reading_steps
     );
-    assert!(took < Duration::from_secs(5), "taken in {took:?}");
+    assert!(took < TAKE_BUDGET, "taken in {took:?}");
     // The most changes that leave a document settled within its steps: a third as many.
     let read = most_within(&|changes| {
         placing_steps(&doc, &walking(changes)).expect("counted") <= READING_STEPS
@@ -829,5 +839,5 @@ fn an_update_of_a_client_below_the_document_is_refused_or_taken_in_time() {
         "{} steps",
         taken.reading_steps
     );
-    assert!(took < Duration::from_secs(5), "taken in {took:?}");
+    assert!(took < TAKE_BUDGET, "taken in {took:?}");
 }

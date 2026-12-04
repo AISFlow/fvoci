@@ -2,24 +2,26 @@
  * Cards that repeat for `MemoryBackend`, as the server makes them
  * (`crates/store/src/card_recurrence.rs`): only a board with a rule of done
  * and a due date lets a card repeat (400 `recurrence_needs_board_rules`,
- * but for a copy, which drops it); the next card is named by the server
- * alone (`recurredTo`); the change that makes a card that repeats done makes
- * its next one, not done, due one period on in the completer's day, with its
- * tasks unchecked, and hands it the recurrence with the first date of its
- * chain, which a change of how the card repeats or of its due date takes
- * away. A template does not repeat.
+ * but for a copy, which drops it); on a not-done -> done transition:
+ * - `spawn_next` (default): completes the card and spawns the next occurrence
+ *   card with unchecked tasks, naming it in `recurredTo`.
+ * - `advance_due`: advances the same card's due date, resets its done-rule
+ *   property to the board's first open state, unchecks body tasks, and keeps
+ *   the recurrence chain without creating a new card.
+ * - If `until` would be exceeded, the series stops cleanly.
  */
 import type { DocNode } from '../../editor/schema.ts';
 import { valuesOfCopy } from '../../logic/dependencies.ts';
+import { handedOn, isOnChain, nextDueValue } from '../../logic/recurrence-dates.ts';
 import {
   anew,
   boardLetsCardsRepeat,
   duePropertyOf,
-  handedOn,
   isDoneValue,
-  nextDueValue,
+  modeOf,
   notDoneValue,
   sameRecurrence,
+  sameRhythm,
   type Recurrence,
 } from '../../logic/recurrence.ts';
 import {
@@ -27,16 +29,18 @@ import {
   cardRecurrence,
   type Container,
   type PropertyValue,
+  type StoredDateValue,
 } from '../../logic/wire.ts';
 import { BackendError, problemOf, refusedMember } from '../backend.ts';
 
 import { settingsOf } from './account.ts';
+import { newestBodies, sameBody, writtenWhole } from './body-versions.ts';
 import { noteCardMade } from './card-activity.ts';
 import { numberBlock } from './card-numbers.ts';
+import { placeLast } from './card-places.ts';
 import { newStoredBlock, type MemoryContainerContext } from './container-ops.ts';
 import { copy } from './shapes.ts';
 import type { StoredCard } from './world.ts';
-import { placeLast } from './card-places.ts';
 
 const NEEDS_RULES = 'a card repeats on a board with a rule of done and a due date property';
 
@@ -66,28 +70,82 @@ export function settleNewCard(board: Container, card: StoredCard, quiet: boolean
 export interface NextCard {
   id: string;
   recurrence: Recurrence;
+  nextDue: StoredDateValue | undefined;
   /** The value of the rule's property before the card was done. */
   before?: PropertyValue;
 }
 
 /**
  * How a changed card repeats (`sent`), as for the first date of its chain:
- * the one it had while it repeats as it did, the one a change gives back to a
- * card that did not repeat (an undone completion), none once how it repeats
- * or its due date is changed.
+ * kept while the rhythm stays the same and `from <= until`; dropped when the
+ * rhythm changes, or the due date moves off the chain (`offChain`).
  */
-function chained(had: Recurrence | undefined, sent: Recurrence, dueChanged: boolean): Recurrence {
-  if (dueChanged) return anew(sent);
+function chained(had: Recurrence | undefined, sent: Recurrence, offChain: boolean): Recurrence {
+  if (offChain) return anew(sent);
   if (!had) return sent;
-  if (!sameRecurrence(had, sent)) return anew(sent);
-  return { ...anew(sent), ...(had.from ? { from: had.from } : {}) };
+  if (!sameRhythm(had, sent)) return anew(sent);
+  const base = anew(sent);
+  const keepFrom = had.from && (!base.until || had.from <= base.until) ? had.from : undefined;
+  return { ...base, ...(keepFrom ? { from: keepFrom } : {}) };
+}
+
+function userTimeZone(ctx: MemoryContainerContext): string {
+  const zone = settingsOf(ctx.world, ctx.userId).timeZone;
+  return zone === 'auto' ? 'UTC' : zone;
 }
 
 /**
- * Settles how a changed card repeats before it is stored: the next card is
- * the one the card named before, a recurrence set anew is checked and
- * repeats anew, and a change that makes a card that repeats done plans the
- * next card, which the card then names and hands its recurrence to.
+ * Whether `after`, `before` as a write changes it, has its due date moved off the
+ * chain `before` repeats on, which starts the chain anew: a new due date does,
+ * unless it is a date of that chain (the undo of a completion that advanced the
+ * card gives a date of the chain back), as the server's `moves_off_chain`.
+ */
+export function movesOffChain(
+  ctx: MemoryContainerContext,
+  board: Container,
+  before: StoredCard,
+  after: StoredCard,
+): boolean {
+  const due = duePropertyOf(board);
+  if (due === undefined) return false;
+  const dueAfter = cardProperty(after, due.id);
+  if (JSON.stringify(cardProperty(before, due.id)) === JSON.stringify(dueAfter)) return false;
+  const had = cardRecurrence(before);
+  return !(had !== undefined && isOnChain(had, dueAfter, userTimeZone(ctx)));
+}
+
+function advanceInPlace(
+  board: Container,
+  after: StoredCard,
+  recurrence: Recurrence,
+  dueId: string,
+  nextDue: StoredDateValue,
+  timeZone: string,
+): void {
+  const rule = board.doneWhen;
+  const ruled = rule && board.cardProperties.find((prop) => prop.id === rule.propertyId);
+  const beforeDue = cardProperty(after, dueId);
+  const updated: Record<string, PropertyValue | undefined> = {
+    ...after.fields.properties,
+    [dueId]: nextDue,
+  };
+  if (rule && ruled) {
+    updated[rule.propertyId] = notDoneValue(ruled, rule, updated[rule.propertyId]);
+  }
+  after.fields.properties = Object.fromEntries(
+    Object.entries(updated).filter(
+      (entry): entry is [string, PropertyValue] => entry[1] !== undefined,
+    ),
+  );
+  after.fields.recurrence = handedOn(recurrence, beforeDue, timeZone);
+  delete after.fields.recurredTo;
+  delete after.fields.recurredToNumber;
+  if (after.body) after.body = unchecked(copy(after.body));
+}
+
+/**
+ * Settles how a changed card repeats before it is stored: handles both
+ * `spawn_next` and `advance_due`, and stops cleanly when `until` is exceeded.
  */
 export function settleCardChange(
   ctx: MemoryContainerContext,
@@ -112,21 +170,64 @@ export function settleCardChange(
     delete after.fields.recurredToNumber;
   }
   const due = duePropertyOf(board);
-  const dueChanged =
-    due !== undefined &&
-    JSON.stringify(cardProperty(before, due.id)) !== JSON.stringify(cardProperty(after, due.id));
-  const recurrence = chained(had, sent, dueChanged);
+  const recurrence = chained(had, sent, movesOffChain(ctx, board, before, after));
   after.fields.recurrence = recurrence;
   const rule = board.doneWhen;
   if (after.fields.isTemplate || !rule || !boardLetsCardsRepeat(board)) return undefined;
   const done = (card: StoredCard): boolean =>
     isDoneValue(rule, cardProperty(card, rule.propertyId));
   if (done(before) || !done(after)) return undefined;
+  const timeZone = userTimeZone(ctx);
+  const nextDue = due
+    ? nextDueValue(recurrence, cardProperty(after, due.id), ctx.world.now(), timeZone)
+    : undefined;
+  if (due && !nextDue) {
+    delete after.fields.recurrence;
+    delete after.fields.recurredTo;
+    delete after.fields.recurredToNumber;
+    return undefined;
+  }
+  if (modeOf(recurrence) === 'advance_due' && due && nextDue) {
+    advanceInPlace(board, after, recurrence, due.id, nextDue, timeZone);
+    return undefined;
+  }
   const id = ctx.world.newId();
   delete after.fields.recurrence;
   delete after.fields.recurredToNumber;
   after.fields.recurredTo = id;
-  return { id, recurrence, before: cardProperty(before, rule.propertyId) };
+  return { id, recurrence, nextDue, before: cardProperty(before, rule.propertyId) };
+}
+
+/**
+ * Gives `card` back the body it had before a completion that advanced it in
+ * place unchecked its task items, as the server does
+ * (`restore_tasks_before_completion`): the version before the newest, where
+ * the newest is the body the card holds and is that one with its task items
+ * unchecked; written as a version restored. Whether it was given back.
+ */
+export function restoreTasksBeforeCompletion(
+  ctx: MemoryContainerContext,
+  card: StoredCard,
+): boolean {
+  const held = card.body ?? null;
+  const [newest, before] = newestBodies(ctx.world, card.id);
+  if (newest === undefined || !before || !sameBody(newest, held) || sameBody(before, held)) {
+    return false;
+  }
+  if (!sameBody(unchecked(before), held)) return false;
+  writtenWhole(
+    ctx.world,
+    card,
+    before,
+    ctx.userId,
+    () => {
+      card.body = copy(before);
+      card.updatedAt = ctx.world.now();
+    },
+    'restored',
+  );
+  ctx.world.bodyWritten?.(card.id);
+  return true;
 }
 
 function unchecked(node: DocNode): DocNode {
@@ -146,8 +247,7 @@ export function makeNextCard(
   next: NextCard,
 ): StoredCard {
   const { world } = ctx;
-  const zone = settingsOf(world, ctx.userId).timeZone;
-  const timeZone = zone === 'auto' ? 'UTC' : zone;
+  const timeZone = userTimeZone(ctx);
   const onBoard = new Set(
     world
       .blocksOf(board.id)
@@ -163,7 +263,7 @@ export function makeNextCard(
     fresh[rule.propertyId] = notDoneValue(ruled, rule, values[rule.propertyId], next.before);
   }
   const due = duePropertyOf(board);
-  if (due) fresh[due.id] = nextDueValue(next.recurrence, values[due.id], world.now(), timeZone);
+  if (due) fresh[due.id] = next.nextDue;
   const recurrence = handedOn(next.recurrence, due && values[due.id], timeZone);
   const properties = Object.fromEntries(
     Object.entries({ ...values, ...fresh }).filter(

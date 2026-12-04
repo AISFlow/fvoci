@@ -4,6 +4,8 @@
   change that completed it (the card is not done and repeats again, and the
   next card goes) while it is the change to undo. It goes by itself after a
   while. Pressed over an open card, it leaves the card open (`CardDialog`).
+  It also says, with no Undo, that undoing a completion left the task items
+  of a card that advances itself unchecked: its body was written since.
 -->
 <script lang="ts">
   import XIcon from '@lucide/svelte/icons/x';
@@ -23,6 +25,11 @@
 
   const text = $derived.by(() => {
     if (!notice) return '';
+    if (notice.kind === 'tasksKept') {
+      return notice.count > 1
+        ? m.card_tasks_not_restored_many({ count: notice.count })
+        : m.card_tasks_not_restored();
+    }
     if (notice.count > 1) return m.card_next_made_many({ count: notice.count });
     return notice.number === undefined
       ? m.card_next_made_unnumbered()
@@ -37,18 +44,21 @@
     aria-live="polite"
     data-testid="next-card-toast"
     data-next-card-toast
+    data-print-hide
   >
     <div
       class="pointer-events-auto flex max-w-md items-center gap-1 rounded-lg border bg-popover py-1 pr-1 pl-3 text-sm text-popover-foreground shadow-md"
     >
       <p class="min-w-0 flex-1">{text}</p>
-      <Button
-        variant="ghost"
-        class="shrink-0 roomy:min-h-touch"
-        onclick={() => void notices.undo()}
-      >
-        {m.card_next_undo()}
-      </Button>
+      {#if notice.kind === 'made'}
+        <Button
+          variant="ghost"
+          class="shrink-0 roomy:min-h-touch"
+          onclick={() => void notices.undo()}
+        >
+          {m.card_next_undo()}
+        </Button>
+      {/if}
       <button
         type="button"
         class="grid size-8 shrink-0 place-items-center rounded-md hover:bg-muted roomy:size-touch"

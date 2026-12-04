@@ -16,7 +16,21 @@ fn probe() -> Container {
 fn the_postgres_container_takes_the_connections_of_the_tests() {
     let container = Container::postgres().expect("the default container");
     let asked = format!("max_connections={POSTGRES_MAX_CONNECTIONS}");
-    assert_eq!(container.command, ["-c", asked.as_str()]);
+    assert_eq!(container.command[..2], ["-c", asked.as_str()]);
+}
+
+#[test]
+fn the_postgres_container_keeps_nothing_durable() {
+    let container = Container::postgres().expect("the default container");
+    let settings: Vec<&str> = container.command.chunks(2).map(|pair| pair[1]).collect();
+    assert!(
+        container.command.chunks(2).all(|pair| pair[0] == "-c"),
+        "{:?}",
+        container.command
+    );
+    for setting in POSTGRES_WITHOUT_DURABILITY {
+        assert!(settings.contains(&setting), "{setting}: {settings:?}");
+    }
 }
 
 #[test]
@@ -222,9 +236,8 @@ fn the_test_role_is_no_superuser_and_is_held_by_row_level_security() {
         "DO $$ BEGIN CREATE ROLE fvoci; \
          EXCEPTION WHEN duplicate_object THEN NULL; END $$; \
          ALTER ROLE fvoci LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB \
-         NOCREATEROLE PASSWORD 'fvoci-test'; \
-         GRANT CREATE ON DATABASE fvoci TO fvoci;",
-        "made if missing, altered if there, and let make schemas"
+         NOCREATEROLE PASSWORD 'fvoci-test';",
+        "made if missing, and altered if there"
     );
 }
 

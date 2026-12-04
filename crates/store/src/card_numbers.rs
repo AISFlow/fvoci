@@ -135,11 +135,24 @@ pub(crate) fn number_from_row(row: &Row, index: usize) -> Result<Option<u32>, St
 /// Takes the next number of a board, which is held, and moves it on. No check of
 /// access reads it, so a card that is made keeps the permissions that are cached.
 async fn take_next(scope: &mut Scope<'_>, container_id: &str) -> Result<u32, StoreError> {
-    let mut sql =
-        scope.sql("UPDATE containers SET next_card_number = next_card_number + 1 WHERE id = ");
-    sql.bind(Id(container_id))
-        .push(" RETURNING next_card_number - 1")
-        .changing_no_access();
+    take_numbers(scope, container_id, 1).await
+}
+
+/// Takes the next `count` numbers of a board, which is held, in one statement, and
+/// returns the first: the others follow it. Nothing is taken of a `count` of zero, and
+/// the board's next number is returned.
+pub(crate) async fn take_numbers(
+    scope: &mut Scope<'_>,
+    container_id: &str,
+    count: u32,
+) -> Result<u32, StoreError> {
+    let count = i64::from(count);
+    let mut sql = scope.sql("UPDATE containers SET next_card_number = next_card_number + ");
+    sql.bind(count)
+        .push_bind(" WHERE id = ", Id(container_id))
+        .push_bind(" RETURNING next_card_number - ", count)
+        .changing_no_access()
+        .moving_only(crate::revisions::Counter::CardNumber);
     let row = scope.fetch_optional(sql).await?.ok_or_else(|| {
         StoreError::not_found(format_args!("board ID={container_id} of a numbered card"))
     })?;

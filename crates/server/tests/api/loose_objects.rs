@@ -7,8 +7,7 @@ use fvoci_server::app::{RemovedObjects, WRITING_GRACE_MILLIS};
 use fvoci_server::auth::now_millis;
 use fvoci_server::auth::secret::new_secret;
 use fvoci_server::storage::FaultyOp;
-use fvoci_store::testing::db_type_of_the_tests;
-use fvoci_store::{DbType, LooseState, Store};
+use fvoci_store::{LooseState, Store};
 use tokio::io::AsyncWriteExt as _;
 
 use crate::common::TEST_WS;
@@ -271,9 +270,6 @@ async fn abandoning_a_misbound_upload_keeps_another_boards_file() {
 /// across organizations).
 #[tokio::test]
 async fn abandoning_a_misbound_upload_keeps_another_organizations_file() {
-    if db_type_of_the_tests() != DbType::Postgres {
-        return;
-    }
     let ts = Setup::native().start().await.init_basic().await;
     let (theirs, board_id) = another_organizations_board(&ts).await;
     let path = recorded_file(&ts, &theirs, &board_id).await;
@@ -352,9 +348,6 @@ async fn a_doomed_object_that_another_board_holds_is_kept() {
 
 #[tokio::test]
 async fn a_doomed_object_that_another_organization_holds_is_kept() {
-    if db_type_of_the_tests() != DbType::Postgres {
-        return;
-    }
     let ts = Setup::native().start().await.init_basic().await;
     let (theirs, board_id) = another_organizations_board(&ts).await;
     let path = recorded_file(&ts, &theirs, &board_id).await;

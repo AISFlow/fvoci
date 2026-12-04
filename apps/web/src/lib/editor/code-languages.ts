@@ -130,3 +130,70 @@ const byName = new Map<string, CodeLanguage>(
 export function codeLanguageOf(stored: unknown): CodeLanguage | undefined {
   return typeof stored === 'string' ? byName.get(stored.toLowerCase()) : undefined;
 }
+
+/** Languages supported by the local `tidyrs-wasm` formatter. */
+export const TIDY_LANGUAGES = [
+  'js',
+  'jsx',
+  'ts',
+  'tsx',
+  'html',
+  'vue',
+  'css',
+  'scss',
+  'graphql',
+  'json',
+  'jsonc',
+  'json5',
+  'yaml',
+  'xml',
+  'toml',
+  'ini',
+  'dockerfile',
+  'md',
+] as const;
+
+export type TidyLanguage = (typeof TIDY_LANGUAGES)[number];
+
+/** Highlight-only aliases that must not be formatted under their fallback highlight language. */
+const TIDY_EXCLUDED_ALIASES: ReadonlySet<string> = new Set(['svelte']);
+
+/** Fence aliases that map directly to a narrower `tidyrs-wasm` dialect. */
+const TIDY_DIALECT_ALIASES: Readonly<Record<string, TidyLanguage>> = {
+  jsx: 'jsx',
+  tsx: 'tsx',
+  vue: 'vue',
+  jsonc: 'jsonc',
+  json5: 'json5',
+};
+
+/** Canonical `CodeLanguage.id` -> `tidyrs-wasm` language mapping. */
+const TIDY_BY_LANGUAGE_ID: Readonly<Record<string, TidyLanguage>> = {
+  javascript: 'js',
+  typescript: 'ts',
+  html: 'html',
+  css: 'css',
+  scss: 'scss',
+  graphql: 'graphql',
+  json: 'json',
+  yaml: 'yaml',
+  xml: 'xml',
+  toml: 'toml',
+  ini: 'ini',
+  dockerfile: 'dockerfile',
+  markdown: 'md',
+};
+
+/**
+ * The `tidyrs-wasm` language for a stored code block language, or `undefined`
+ * when the language is unsupported or unknown (the Format button stays hidden).
+ */
+export function tidyLanguageOf(stored: unknown): TidyLanguage | undefined {
+  if (typeof stored !== 'string') return undefined;
+  const lower = stored.toLowerCase();
+  if (TIDY_EXCLUDED_ALIASES.has(lower)) return undefined;
+  if (Object.hasOwn(TIDY_DIALECT_ALIASES, lower)) return TIDY_DIALECT_ALIASES[lower];
+  const known = byName.get(lower);
+  if (!known) return undefined;
+  return Object.hasOwn(TIDY_BY_LANGUAGE_ID, known.id) ? TIDY_BY_LANGUAGE_ID[known.id] : undefined;
+}

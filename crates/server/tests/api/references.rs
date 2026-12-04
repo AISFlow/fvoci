@@ -411,10 +411,6 @@ async fn what_is_of_another_workspace_is_resolved_as_nothing() {
 /// What is of another organization is nothing, under whichever workspace it is asked.
 #[tokio::test]
 async fn what_is_of_another_organization_is_resolved_as_nothing() {
-    // SQLite holds one organization.
-    if fvoci_store::testing::db_type_of_the_tests() != fvoci_store::DbType::Postgres {
-        return;
-    }
     let th = Setup::native().start().await.init_basic().await;
     let here = made(&th.client, TEST_WS, "open", "here").await;
     let (theirs, their_workspace, their_board) = crate::workspaces::another_organization(&th).await;

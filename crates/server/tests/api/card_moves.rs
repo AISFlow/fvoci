@@ -1,7 +1,7 @@
 //! Cards moved in a view of a board (`moveCardsInView`) where the move may complete
 //! them: the board has a rule of done, and the view groups by its property. What is
-//! not a card of the board is refused alike, whatever it is, and checked before
-//! anything is read of it; a card that repeats makes its next one, told of after it.
+//! not a card of the board is refused alike, whatever it is, by the store under the
+//! board's lock; a card that repeats makes its next one, told of after it.
 
 use fvoci_model::{Block, BlockType, Card, ContainerVisibility, new_id};
 use reqwest::StatusCode;
@@ -16,7 +16,7 @@ use crate::common::{
 };
 
 /// A view of the board, made by `client`.
-async fn view_of(client: &Client, board_id: &str) -> String {
+pub(crate) async fn view_of(client: &Client, board_id: &str) -> String {
     let made: Value = client
         .post(
             &format!("{TEST_WS}/boards/{board_id}/views"),

@@ -317,6 +317,7 @@ describe('the bar over a phone’s keyboard', () => {
       'callout',
       'table',
       'file',
+      'tidy',
       'bold',
       'italic',
       'strike',

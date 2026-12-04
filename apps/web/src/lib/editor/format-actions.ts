@@ -20,6 +20,7 @@ import PaperclipIcon from '@lucide/svelte/icons/paperclip';
 import QuoteIcon from '@lucide/svelte/icons/quote';
 import Redo2Icon from '@lucide/svelte/icons/redo-2';
 import SigmaIcon from '@lucide/svelte/icons/sigma';
+import SparklesIcon from '@lucide/svelte/icons/sparkles';
 import StrikethroughIcon from '@lucide/svelte/icons/strikethrough';
 import TableIcon from '@lucide/svelte/icons/table';
 import Undo2Icon from '@lucide/svelte/icons/undo-2';
@@ -28,6 +29,7 @@ import type { Component } from 'svelte';
 
 import { m } from '$lib/i18n/paraglide/messages.js';
 
+import { runEditorTidy } from './body-tidy.ts';
 import { inlineFormulaOf } from './math-nodes.ts';
 import type { SlashEntry } from './slash-menu.ts';
 import { tableEntries } from './table-menu.ts';
@@ -191,6 +193,15 @@ export function lineActions(uploads: boolean): FormatAction[] {
           },
         ]
       : []),
+    {
+      id: 'tidy',
+      label: m.editor_slash_tidy,
+      icon: SparklesIcon,
+      can: (editor: Editor) => editor.isEditable,
+      run: (editor: Editor) => {
+        runEditorTidy(editor);
+      },
+    },
   ];
 }
 

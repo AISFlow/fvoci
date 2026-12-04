@@ -178,37 +178,67 @@ export class LazyChunk<T> {
   loading = $state(false);
   readonly #load: () => Promise<{ default: T }>;
   #inflight: Promise<void> | undefined;
+  #prefetched = false;
+  #wanted = false;
 
   constructor(load: () => Promise<{ default: T }>) {
     this.#load = load;
   }
 
   ensure(): void {
-    if (this.value || this.#inflight) return;
+    this.#prefetched = true;
+    this.#wanted = true;
+    if (this.value) return;
+    if (this.#inflight) {
+      this.failed = false;
+      this.loading = true;
+      return;
+    }
     this.failed = false;
     this.#fetch();
   }
 
+  /**
+   * Quietly warms the chunk once on pointer/focus intent without opening any
+   * surface or flashing error state. If `ensure()` is called while a prefetch
+   * is in flight, it upgrades the existing fetch without duplicating requests.
+   */
+  prefetch(): void {
+    if (this.value || this.#inflight || this.#prefetched || this.failed) return;
+    this.#prefetched = true;
+    this.#fetch();
+  }
+
+  /** Idempotent warmup alias matching `editorChunk.load()` / `viewerChunk.load()`. */
+  load(): void {
+    this.prefetch();
+  }
+
   /** Retries after a failure while keeping `failed` true until resolved so fallback UI does not flicker. */
   retry(): void {
+    this.#prefetched = true;
+    this.#wanted = true;
     if (this.value || this.#inflight) return;
     this.#fetch();
   }
 
   #fetch(): void {
-    this.loading = true;
+    if (this.#wanted) this.loading = true;
     this.#inflight = this.#load()
       .then((mod) => {
         this.failed = false;
         this.value = mod.default;
       })
       .catch(() => {
-        this.failed = true;
-        if (!isPageUnloading()) void noteChunkFailure();
+        if (this.#wanted) {
+          this.failed = true;
+          if (!isPageUnloading()) void noteChunkFailure();
+        }
       })
       .finally(() => {
         this.loading = false;
         this.#inflight = undefined;
+        this.#wanted = false;
       });
   }
 }

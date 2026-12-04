@@ -229,9 +229,6 @@ async fn export_of_a_board_without_blocks_round_trips() {
 /// the archive, which the server then imports, as it refuses an archive with it.
 #[tokio::test]
 async fn a_view_stored_with_a_retired_member_leaves_without_it_and_round_trips() {
-    use fvoci_store::DbType;
-    use fvoci_store::testing::db_type_of_the_tests;
-
     let ts = Setup::native().start().await.init_basic().await;
     let board = board_with_card(&ts, TEST_WORKSPACE_ID).await;
     let views = format!("{TEST_WS}/boards/{}/views", board.id);
@@ -244,10 +241,7 @@ async fn a_view_stored_with_a_retired_member_leaves_without_it_and_round_trips()
         .await
         .created_json();
     let view_id = made["view"]["id"].as_str().expect("a view").to_owned();
-    let set = match db_type_of_the_tests() {
-        DbType::Sqlite => "json_set(fields, '$.cardOrder', json('[\"a\"]'))".to_owned(),
-        DbType::Postgres => "jsonb_set(fields, '{cardOrder}', '[\"a\"]')".to_owned(),
-    };
+    let set = "jsonb_set(fields, '{cardOrder}', '[\"a\"]')".to_owned();
     ts.app
         .store()
         .system()
@@ -1625,5 +1619,139 @@ async fn a_missing_file_is_listed_in_the_archive_and_imported_as_missing() {
 async fn with_s3_a_missing_file_is_listed_in_the_archive_and_imported_as_missing() {
     let ts = crate::uploads::s3_server().await;
     a_missing_file_is_listed_and_imported_as_missing(&ts).await;
+    ts.teardown().await;
+}
+
+async fn seed_legacy_nfd_board(ts: &TestServer) -> (Container, String) {
+    let nfd_title = "\u{1112}\u{116C}\u{110B}\u{1174}\u{1105}\u{1169}\u{11A8}";
+    let board: Container = ts
+        .client
+        .create_board(&Container {
+            workspace_id: TEST_WORKSPACE_ID.to_owned(),
+            visibility: ContainerVisibility::Open,
+            title: nfd_title.to_owned(),
+            ..Container::default()
+        })
+        .await
+        .created_json();
+    let secret = fvoci_server::auth::secret::new_secret();
+    let stored_name = format!("{secret}.hwp");
+    let path = crate::files::key_of(ts, &board.id, &secret).await;
+    ts.app
+        .files()
+        .write(&path, &mut &b"archive file bytes"[..])
+        .await
+        .expect("write file object");
+    ts.app
+        .store()
+        .save_file_record(&fvoci_model::FileRecord {
+            id: fvoci_model::new_id(),
+            container_id: board.id.clone(),
+            stored_name: stored_name.clone(),
+            path,
+            size: 18,
+            name: format!("{nfd_title}.hwp"),
+            extension: ".hwp".to_owned(),
+            created_at: 1_700_000_000_000,
+            updated_at: None,
+            version: 1,
+            created_by: ts.client.me().await.id,
+            search_text: String::new(),
+            search_text_extracted: true,
+            search_text_truncated: false,
+        })
+        .await
+        .expect("save legacy NFD record");
+    let card: fvoci_model::Card = ts
+        .client
+        .post(
+            &format!("{TEST_WS}/boards/{}/cards", board.id),
+            &serde_json::json!({"title": nfd_title}),
+        )
+        .await
+        .created_json();
+    ts.client
+        .post(
+            &format!(
+                "{TEST_WS}/boards/{}/cards/{}/attachments",
+                board.id, card.id
+            ),
+            &serde_json::json!({"fileId": stored_name}),
+        )
+        .await
+        .check_created();
+    (board, stored_name)
+}
+
+/// Native `.fvoci` and Markdown `.zip` exports normalize legacy NFD filenames/titles to
+/// NFC and read files directly without issuing any storage `HEAD` call.
+#[tokio::test]
+async fn exports_normalize_nfd_entries_and_avoid_storage_head_calls() {
+    let ts = Setup::native()
+        .metrics_at("127.0.0.1:0")
+        .start()
+        .await
+        .init_basic()
+        .await;
+    let (board, stored_name) = seed_legacy_nfd_board(&ts).await;
+
+    // 1. Native `.fvoci` export carries NFC in `fileNames`.
+    let fvoci = ts
+        .client
+        .get(&format!("{TEST_WS}/containers/{}/archive/export", board.id))
+        .await;
+    fvoci.check_ok();
+    let mut fvoci_zip = zip::ZipArchive::new(Cursor::new(fvoci.body)).expect("fvoci zip");
+    let mut jsonl = String::new();
+    fvoci_zip
+        .by_name(&format!("{}/container.jsonl", board.id))
+        .expect("container.jsonl")
+        .read_to_string(&mut jsonl)
+        .expect("read jsonl");
+    let first_line: serde_json::Value =
+        serde_json::from_str(jsonl.lines().next().expect("container line")).expect("json");
+    assert_eq!(
+        first_line["data"]["fileNames"][&stored_name],
+        serde_json::json!("회의록.hwp"),
+        "native export fileNames normalizes legacy NFD to NFC"
+    );
+
+    // 2. Markdown `.zip` export entry names are NFC with zero Hangul Jamo.
+    let md = ts
+        .client
+        .get(&format!(
+            "{TEST_WS}/containers/{}/markdown/export",
+            board.id
+        ))
+        .await;
+    md.check_ok();
+    let md_zip = zip::ZipArchive::new(Cursor::new(md.body)).expect("markdown zip");
+    let entries: Vec<String> = md_zip
+        .file_names()
+        .map(|name| name.expect("zip entry name").into_owned())
+        .collect();
+    assert!(
+        entries.iter().any(|e| e == "회의록/files/회의록.hwp"),
+        "markdown ZIP carries NFC attachment entry: {entries:?}"
+    );
+    assert!(
+        entries
+            .iter()
+            .all(|e| !e.chars().any(|c| ('\u{1100}'..='\u{11FF}').contains(&c))),
+        "no Hangul Jamo in any ZIP entry name: {entries:?}"
+    );
+
+    // 3. Neither export issued any storage HEAD call.
+    let metrics = crate::metrics::scrape(&ts).await;
+    let heads = crate::metrics::sample(
+        &metrics,
+        "fvoci_files_operation_duration_seconds_count",
+        &[("backend", "local"), ("operation", "head")],
+    )
+    .unwrap_or_default();
+    assert_eq!(
+        heads, 0.0,
+        "exports must perform 0 storage HEAD calls: {metrics}"
+    );
     ts.teardown().await;
 }

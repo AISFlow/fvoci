@@ -164,6 +164,36 @@ export function writtenWhole(
 }
 
 /**
+ * A write of a card changed its body (as a completion that advances it in
+ * place unchecks its task items): the body before is kept, then the body
+ * after, as the writer's, as the server keeps them within the write. Nothing
+ * for a body the write left as it was.
+ */
+export function keptAround(
+  world: World,
+  before: StoredCard,
+  after: StoredCard,
+  userId: string,
+): void {
+  if (same(before.body ?? null, after.body ?? null)) return;
+  keep(world, before);
+  keep(world, after, userId);
+}
+
+/** The bodies of a card's two newest versions, the newest first; fewer where it has fewer. */
+export function newestBodies(world: World, cardId: string): (DocNode | null)[] {
+  return keptOf(world, cardId)
+    .versions.slice(-2)
+    .reverse()
+    .map((kept) => kept.body);
+}
+
+/** Whether two bodies are the same, as the versions tell them (`same`). */
+export function sameBody(one: DocNode | null, other: DocNode | null): boolean {
+  return same(one, other);
+}
+
+/**
  * The body of a version as it is written to its card again: held to what a
  * body a client sends is held to, and refused as a conflict (409) when it
  * may not be stored any more or names a file (of an image or a file block)

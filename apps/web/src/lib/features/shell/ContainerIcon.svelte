@@ -5,7 +5,7 @@
 
   A wiki is told apart from a board: one without an icon has a book in place
   of the character, and one with an icon a small book at its corner. A diary
-  likewise, by a notebook.
+  likewise, by a notebook; a course by a cap; a trip by a plane.
 
   Always decoration: the title is written next to it, or is the name of the
   button it sits in (which says that it is a wiki).
@@ -14,6 +14,7 @@
   import BookOpenIcon from '@lucide/svelte/icons/book-open';
   import GraduationCapIcon from '@lucide/svelte/icons/graduation-cap';
   import NotebookPenIcon from '@lucide/svelte/icons/notebook-pen';
+  import PlaneIcon from '@lucide/svelte/icons/plane';
 
   import { avatarInitial } from '$lib/components/avatar/avatar.ts';
   import type { ContainerKind } from '$lib/logic/wire.ts';
@@ -29,7 +30,7 @@
 
   let { icon, title, locale, kind }: Props = $props();
 
-  /** What tells a wiki, diary, or course from a board; none for a board. */
+  /** What tells a wiki, diary, course, or trip from a board; none for a board. */
   const KindIcon = $derived(
     kind === 'wiki'
       ? BookOpenIcon
@@ -37,7 +38,9 @@
         ? NotebookPenIcon
         : kind === 'course'
           ? GraduationCapIcon
-          : undefined,
+          : kind === 'trip'
+            ? PlaneIcon
+            : undefined,
   );
 </script>
 

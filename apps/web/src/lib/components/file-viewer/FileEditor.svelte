@@ -41,6 +41,7 @@
   import type { VersionsSource } from '$lib/file-viewer/versions.svelte.ts';
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { getLocale } from '$lib/i18n/paraglide/runtime.js';
+  import { closeOnBack } from '$lib/layout/back.svelte.ts';
   import { page } from '$lib/layout/room.svelte.ts';
   import { humanFileSize } from '$lib/logic/format.ts';
   import { Button } from '$lib/ui/button/index.js';
@@ -102,6 +103,26 @@
   const saving = $derived(session.saving);
   /** Asked whether to close over changes that are not saved. */
   let discarding = $state(false);
+  /** Re-arms the back-button entry whenever Back is intercepted while the editor stays open. */
+  let backGuard = $state(0);
+
+  closeOnBack(
+    () => backGuard >= 0,
+    () => {
+      if (discarding) {
+        discarding = false;
+        backGuard += 1;
+        return;
+      }
+      if (saving.name === 'lossy' || saving.name === 'confirm' || saving.name === 'stale') {
+        session.dismiss();
+        backGuard += 1;
+        return;
+      }
+      close();
+      if (session.busy || session.dirty) backGuard += 1;
+    },
+  );
 
   const FAILURE: Record<Extract<EditStatus, { name: 'failed' }>['reason'], () => string> = {
     unreadable: m.file_editor_failed,

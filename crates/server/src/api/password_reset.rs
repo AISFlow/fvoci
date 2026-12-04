@@ -17,7 +17,9 @@ struct FinishPasswordReset {
     /// The secret from the reset link's fragment.
     #[serde(default)]
     token: String,
-    /// The new password: at least eight characters, at most 1024 bytes.
+    /// The new password: at least 8 characters with 3+ character types or 10+ characters
+    /// with 2+ types, at most 1024 UTF-8 bytes, without control characters or 4+ identical
+    /// consecutive characters, and distinct from the account's handle and email.
     password: String,
 }
 
@@ -32,12 +34,13 @@ pub(super) fn routes() -> OpenApiRouter<App> {
 /// Consumes a reset token before its one-hour expiry and sets the new password.
 /// All of the account's sessions and WebSocket connections end, and so do its other
 /// reset links, as they do when the password is changed or set by an operator. The sign-in
-/// lock of the account, at its user name and its email, ends, and so does the wait of the
+/// lock of the account, at its email address, ends, and so does the wait of the
 /// address that finished the reset. An account that waits to be deleted waits still:
 /// signing in with the new password shows the way back (`getAccountDeletion`), and
-/// taking the deletion back is the person's own act there. A missing, expired or already
-/// used token answers the same 400, naming `token` in `errors`, and so does the token of
-/// an account whose erasing began.
+/// taking the deletion back is the person's own act there. A password that violates the
+/// Korean PIPA password creation rules answers 400 naming `password` without consuming the
+/// token. A missing, expired or already used token answers the same 400, naming `token` in
+/// `errors`, and so does the token of an account whose erasing began.
 #[utoipa::path(
     post, path = "/password-reset/complete", operation_id = "completePasswordReset",
     tag = tag::AUTH, security(()), request_body = FinishPasswordReset,

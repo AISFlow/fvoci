@@ -34,81 +34,8 @@ impl Store {
         container_id: &str,
         user_id: &str,
     ) -> Result<ContainerAccessFacts, StoreError> {
-        self.with_conn(async |scope| {
-            let org = scope.org()?;
-            let mut sql = scope.sql([
-                "SELECT b.id IS NOT NULL, ",
-                containers::CONTAINER_SELECT_B,
-                ", bm.role, (\
-                 SELECT CAST(MAX(CASE bt.role \
-                   WHEN 'editor' THEN 3 \
-                   WHEN 'commenter' THEN 2 \
-                   WHEN 'viewer' THEN 1 \
-                   ELSE 99 END) AS BIGINT) \
-                 FROM container_teams bt JOIN ",
-            ]);
-            sql.push(&crate::teams::present_members(scope))
-                .push(
-                    " tm ON tm.team_id = bt.team_id \
-                     AND tm.workspace_id = bt.workspace_id \
-                     AND tm.org_id = bt.org_id \
-                     WHERE bt.org_id = ",
-                )
-                .bind(org)
-                .push_bind(" AND bt.container_id = ", Id(container_id))
-                .push_bind(" AND tm.user_id = ", Id(user_id))
-                .push(") FROM (SELECT 1) AS probe LEFT JOIN containers AS b ON b.id = ")
-                .bind(Id(container_id))
-                .push_bind(
-                    " LEFT JOIN container_members AS bm ON bm.container_id = ",
-                    Id(container_id),
-                )
-                .push_bind(" AND bm.user_id = ", Id(user_id));
-            let Some(row) = scope.fetch_optional(sql).await? else {
-                return Ok(ContainerAccessFacts {
-                    container: None,
-                    member: None,
-                    team_role: None,
-                });
-            };
-            let container = if row.bool(0)? {
-                Some(containers::container_from_row_at(&row, 1)?)
-            } else {
-                None
-            };
-            let member_col = 1 + containers::CONTAINER_COLUMN_COUNT;
-            let member = match row.opt_text(member_col)? {
-                Some(raw_role) => Some(ContainerMember {
-                    container_id: container_id.to_owned(),
-                    user_id: user_id.to_owned(),
-                    role: raw_role.parse().map_err(|_| StoreError::Corrupt {
-                        column: "role",
-                        reason: format!("unknown member role {raw_role:?}"),
-                    })?,
-                    synthetic: false,
-                    inherited_role: None,
-                }),
-                None => None,
-            };
-            let team_role = match row.opt_int(member_col + 1)? {
-                None => None,
-                Some(3) => Some(ContainerRole::Editor),
-                Some(2) => Some(ContainerRole::Commenter),
-                Some(1) => Some(ContainerRole::Viewer),
-                Some(other) => {
-                    return Err(StoreError::Corrupt {
-                        column: "role",
-                        reason: format!("invalid team board role rank {other}"),
-                    });
-                }
-            };
-            Ok(ContainerAccessFacts {
-                container,
-                member,
-                team_role,
-            })
-        })
-        .await
+        self.with_conn(async |scope| access_facts(scope, container_id, user_id).await)
+            .await
     }
     /// The highest team role of a current nonguest member on this board.
     ///
@@ -135,30 +62,127 @@ impl Store {
         &self,
         container_id: &str,
     ) -> Result<Vec<ContainerMember>, StoreError> {
-        self.with_conn(async |scope| {
-            let mut sql = containers::select_members(scope);
-            sql.push(
-                " JOIN containers b ON b.id = bm.container_id JOIN workspace_members wm \
-                 ON wm.workspace_id = b.workspace_id AND wm.user_id = bm.user_id \
-                 JOIN workspaces w ON w.id = b.workspace_id \
-                 JOIN organizations o ON o.id = w.org_id",
-            )
-            .push_bind(" WHERE bm.container_id = ", Id(container_id))
-            .push(" AND w.deleted_at IS NULL AND o.deleted_at IS NULL")
-            .push(&scope.same_organization(&[("bm", "b"), ("wm", "b"), ("w", "b")]));
-            let mut members = containers::fetch_members(scope, sql).await?;
-            let mut sql = inherited(scope)?;
-            sql.push_bind(" AND bt.container_id = ", Id(container_id))
-                .push(
-                    " AND EXISTS (SELECT 1 FROM organizations o \
-                 WHERE o.id = bt.org_id AND o.deleted_at IS NULL)",
-                );
-            extend(scope, sql, &mut members).await?;
-            members.sort_by(|a, b| a.user_id.cmp(&b.user_id));
-            Ok(members)
-        })
-        .await
+        self.with_conn(async |scope| effective_members(scope, container_id).await)
+            .await
     }
+}
+
+/// The container `container_id`, the membership of `user_id` on it and their highest
+/// active team role there, read by one statement in `scope`
+/// ([`Store::container_access_facts`]).
+///
+/// # Errors
+///
+/// Returns what [`Store::container_access_facts`] returns.
+pub(crate) async fn access_facts(
+    scope: &mut Scope<'_>,
+    container_id: &str,
+    user_id: &str,
+) -> Result<ContainerAccessFacts, StoreError> {
+    let org = scope.org()?;
+    let mut sql = scope.sql([
+        "SELECT b.id IS NOT NULL, ",
+        containers::CONTAINER_SELECT_B,
+        ", bm.role, (\
+         SELECT CAST(MAX(CASE bt.role \
+           WHEN 'editor' THEN 3 \
+           WHEN 'commenter' THEN 2 \
+           WHEN 'viewer' THEN 1 \
+           ELSE 99 END) AS BIGINT) \
+         FROM container_teams bt JOIN ",
+    ]);
+    sql.push(&crate::teams::present_members(scope))
+        .push(
+            " tm ON tm.team_id = bt.team_id \
+             AND tm.workspace_id = bt.workspace_id \
+             AND tm.org_id = bt.org_id \
+             WHERE bt.org_id = ",
+        )
+        .bind(org)
+        .push_bind(" AND bt.container_id = ", Id(container_id))
+        .push_bind(" AND tm.user_id = ", Id(user_id))
+        .push(") FROM (SELECT 1) AS probe LEFT JOIN containers AS b ON b.id = ")
+        .bind(Id(container_id))
+        .push_bind(
+            " LEFT JOIN container_members AS bm ON bm.container_id = ",
+            Id(container_id),
+        )
+        .push_bind(" AND bm.user_id = ", Id(user_id));
+    let Some(row) = scope.fetch_optional(sql).await? else {
+        return Ok(ContainerAccessFacts {
+            container: None,
+            member: None,
+            team_role: None,
+        });
+    };
+    let container = if row.bool(0)? {
+        Some(containers::container_from_row_at(&row, 1)?)
+    } else {
+        None
+    };
+    let member_col = 1 + containers::CONTAINER_COLUMN_COUNT;
+    let member = match row.opt_text(member_col)? {
+        Some(raw_role) => Some(ContainerMember {
+            container_id: container_id.to_owned(),
+            user_id: user_id.to_owned(),
+            role: raw_role.parse().map_err(|_| StoreError::Corrupt {
+                column: "role",
+                reason: format!("unknown member role {raw_role:?}"),
+            })?,
+            synthetic: false,
+            inherited_role: None,
+        }),
+        None => None,
+    };
+    let team_role = match row.opt_int(member_col + 1)? {
+        None => None,
+        Some(3) => Some(ContainerRole::Editor),
+        Some(2) => Some(ContainerRole::Commenter),
+        Some(1) => Some(ContainerRole::Viewer),
+        Some(other) => {
+            return Err(StoreError::Corrupt {
+                column: "role",
+                reason: format!("invalid team board role rank {other}"),
+            });
+        }
+    };
+    Ok(ContainerAccessFacts {
+        container,
+        member,
+        team_role,
+    })
+}
+
+/// The current members of the container `container_id`, read in `scope` as
+/// [`Store::effective_container_members`] lists them.
+///
+/// # Errors
+///
+/// Returns the database error if either membership source cannot be read.
+pub(crate) async fn effective_members(
+    scope: &mut Scope<'_>,
+    container_id: &str,
+) -> Result<Vec<ContainerMember>, StoreError> {
+    let mut sql = containers::select_members(scope);
+    sql.push(
+        " JOIN containers b ON b.id = bm.container_id JOIN workspace_members wm \
+         ON wm.workspace_id = b.workspace_id AND wm.user_id = bm.user_id \
+         JOIN workspaces w ON w.id = b.workspace_id \
+         JOIN organizations o ON o.id = w.org_id",
+    )
+    .push_bind(" WHERE bm.container_id = ", Id(container_id))
+    .push(" AND w.deleted_at IS NULL AND o.deleted_at IS NULL")
+    .push(&scope.same_organization(&[("bm", "b"), ("wm", "b"), ("w", "b")]));
+    let mut members = containers::fetch_members(scope, sql).await?;
+    let mut sql = inherited(scope)?;
+    sql.push_bind(" AND bt.container_id = ", Id(container_id))
+        .push(
+            " AND EXISTS (SELECT 1 FROM organizations o \
+         WHERE o.id = bt.org_id AND o.deleted_at IS NULL)",
+        );
+    extend(scope, sql, &mut members).await?;
+    members.sort_by(|a, b| a.user_id.cmp(&b.user_id));
+    Ok(members)
 }
 
 pub(crate) async fn role_for(

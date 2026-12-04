@@ -9,7 +9,7 @@ use fvoci_model::{
     ContainerVisibility, DIARIES_PER_SPACE, DiaryDate, DiaryMaking, ENTRIES_PER_DIARY, MonthDay,
     Mood, NewDiaryEntry, PublicLinkChange, new_id,
 };
-use fvoci_store::{DbType, Store, StoreError, Tenant};
+use fvoci_store::{Store, StoreError, Tenant};
 use serde_json::json;
 use tokio::sync::Barrier;
 use tokio::task::JoinSet;
@@ -348,8 +348,7 @@ async fn an_entry_keeps_its_day_and_its_row_follows_its_mood() {
 }
 
 /// An empty entry goes for good, not to the trash, in the organization of its space,
-/// and takes with it what is kept beside a block: a line of activity under it as well,
-/// whose row names no organization on SQLite.
+/// and takes with it what is kept beside a block: a line of activity under it as well.
 #[tokio::test]
 async fn an_empty_entry_goes_for_good_with_what_is_kept_beside_it() {
     let test = common::setup().await;
@@ -545,14 +544,10 @@ async fn a_diary_has_no_link() {
         .set_public_link(&diary_id, PublicLinkChange::On, "token", &user_id)
         .await;
     assert!(matches!(shared, Err(StoreError::NotFound(_))), "{shared:?}");
-    let org = if common::db_type() == DbType::Postgres {
-        (
-            "org_id, ",
-            "(SELECT org_id FROM containers WHERE kind = 'diary'), ",
-        )
-    } else {
-        ("", "")
-    };
+    let org = (
+        "org_id, ",
+        "(SELECT org_id FROM containers WHERE kind = 'diary'), ",
+    );
     let linked = system
         .execute_unchecked(&format!(
             "INSERT INTO public_links ({}container_id, enabled, token, updated_at) \
@@ -759,21 +754,19 @@ async fn the_days_of_a_diary_are_asked_for_by_month_and_day_and_by_range() {
     assert_eq!(on(&own, &diary_id, "02-28").await, ["2023-02-28"]);
     assert_eq!(on(&own, &diary_id, "07-04").await, Vec::<String>::new());
     assert_eq!(on(&own, &second, "11-21").await, ["2026-11-21"]);
-    // Behind the wall on PostgreSQL; on SQLite the server finds no diary of another's.
-    if common::db_type() == DbType::Postgres {
-        assert_eq!(
-            on(&other_own, &diary_id, "11-21").await,
-            Vec::<String>::new()
-        );
-        assert_eq!(on(&test, &diary_id, "11-21").await, Vec::<String>::new());
-        assert_eq!(
-            other_own
-                .get_diary_days(&diary_id, None, None)
-                .await
-                .expect("read"),
-            vec![]
-        );
-    }
+    // Behind the wall.
+    assert_eq!(
+        on(&other_own, &diary_id, "11-21").await,
+        Vec::<String>::new()
+    );
+    assert_eq!(on(&test, &diary_id, "11-21").await, Vec::<String>::new());
+    assert_eq!(
+        other_own
+            .get_diary_days(&diary_id, None, None)
+            .await
+            .expect("read"),
+        vec![]
+    );
 
     let days = async |from: Option<&str>, to: Option<&str>| -> Vec<String> {
         own.get_diary_days(&diary_id, from.map(day), to.map(day))
@@ -844,9 +837,6 @@ async fn a_diary_comes_back_from_the_trash_with_its_days() {
 /// not there. Asked where there is a wall.
 #[tokio::test]
 async fn the_days_of_a_diary_stay_in_its_space() {
-    if common::db_type() != DbType::Postgres {
-        return;
-    }
     let test = common::setup().await;
     let (one, ones, _, ones_diary) = writer(&test, "one").await;
     let (other, others, _, others_diary) = writer(&test, "other").await;

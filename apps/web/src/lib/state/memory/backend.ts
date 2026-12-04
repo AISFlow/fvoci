@@ -4,8 +4,10 @@
  * Helpers for tests: `as`, `failNext`, `latency`.
  */
 import type { FileDetails } from '../../editor/files.ts';
-import type { NameChange } from '../../logic/person-names.ts';
+import type { AccountPatch } from '../../logic/person-names.ts';
 import type { BoardView, Container, ContainerMember, ContainerPatch } from '../../logic/wire.ts';
+import type { Assistant } from '../assistant.ts';
+import type { WorkspaceGraphs } from '../graph-types.ts';
 import type {
   AccountSettings,
   AccountSettingsPatch,
@@ -40,6 +42,7 @@ import type {
 } from '../backend.ts';
 
 import { changeName, keepSettings, settingsOf } from './account.ts';
+import { MemoryAssistant } from './assistant.ts';
 import { MemoryBoardBackend } from './backend-board.ts';
 import * as boardAuth from './board-authority.ts';
 import { openMemoryRoom } from './bodies.ts';
@@ -57,6 +60,7 @@ import { fileDetailsOf, readableBlob, storeUpload } from './files.ts';
 import { MemoryMarkdowns } from './markdowns.ts';
 import { MemoryNotifications } from './notifications.ts';
 import { MemoryPresence } from './presence.ts';
+import { MemoryPrivacy } from './privacy.ts';
 import { MemoryReactions } from './reactions.ts';
 import { MemoryReferences } from './references.ts';
 import { fail } from './refuse.ts';
@@ -69,8 +73,10 @@ import { MemoryTime } from './time.ts';
 import { deletedContainersOf } from './trash.ts';
 import { MemoryWatches } from './unit-watch.ts';
 import { usersAmong, usersMatching, usersNamed } from './users.ts';
+import { MemorySpreadsheetImports } from './spreadsheet-import.ts';
 import { MemoryWikis } from './wikis.ts';
 import type { World } from './world.ts';
+import type { Trips } from '../trip-types.ts';
 
 export { LIMITS, memberOf };
 
@@ -87,11 +93,26 @@ export class MemoryBackend extends MemoryBoardBackend implements Backend {
   readonly notifications = new MemoryNotifications(this, () => this.gate('notifications'));
   readonly watches = new MemoryWatches(this, () => this.gate('watches'));
   readonly favorites = new MemoryFavorites(this, () => this.gate('favorites'));
+  #trips: Promise<Trips> | undefined;
+  /** Built on demand (`trips.ts`), with the screen of a trip. */
+  readonly trips = (): Promise<Trips> =>
+    (this.#trips ??= import('./trips.ts').then(
+      ({ MemoryTrips }) => new MemoryTrips(this.world, this.userId, () => this.gate('trips')),
+    ));
+  /** Built on demand (`graph.ts`): the screen of a graph is seldom opened. */
+  readonly graph: WorkspaceGraphs = {
+    read: async (workspaceId, query) => {
+      await this.gate('graph');
+      const { memoryGraph } = await import('./graph.ts');
+      return memoryGraph(this.world, this.userId, workspaceId, query);
+    },
+  };
   readonly markdown = new MemoryMarkdowns(this, (signal) => this.gate('markdown', signal));
   readonly reactions = new MemoryReactions(this, () => this.gate('reactions'));
   readonly time = new MemoryTime(this, () => this.gate('time'));
-  /** No assistant in memory: nothing is sent anywhere. */
-  readonly assistant = undefined;
+  readonly spreadsheets = new MemorySpreadsheetImports(this, () => this.gate('spreadsheets'));
+  readonly privacy: MemoryPrivacy;
+  readonly #assistant: MemoryAssistant;
   readonly #categories = new MemoryCategories(this, (method, workspaceId) =>
     this.gateWorkspace(method, workspaceId),
   );
@@ -101,6 +122,13 @@ export class MemoryBackend extends MemoryBoardBackend implements Backend {
     this.presence = new MemoryPresence(world, userId);
     this.bodyVersions = new MemoryBodyVersions(world, userId, () => this.gate('bodyVersions'));
     this.search = new MemoryContentSearch(world, userId, () => this.gate('search'));
+    this.privacy = new MemoryPrivacy(world, userId, () => this.gate('privacy'));
+    this.#assistant = new MemoryAssistant(world, userId);
+  }
+
+  /** Absent in memory by default (`world.aiEnabled === false`): nothing is sent anywhere. */
+  get assistant(): Assistant | undefined {
+    return this.world.aiEnabled ? this.#assistant : undefined;
   }
 
   as(userId: string): MemoryBackend {
@@ -112,7 +140,7 @@ export class MemoryBackend extends MemoryBoardBackend implements Backend {
     await this.gate('me');
     return copy(this.world.users.get(this.userId) ?? fail(401, 'no session'));
   }
-  async patchMe(patch: NameChange): Promise<User> {
+  async patchMe(patch: AccountPatch): Promise<User> {
     await this.gate('patchMe');
     return copy(changeName(this.world, this.userId, patch));
   }
@@ -122,6 +150,7 @@ export class MemoryBackend extends MemoryBoardBackend implements Backend {
   }
   async workspaces(): Promise<WorkspaceInfo[]> {
     await this.gate('workspaces');
+    this.#checkNotSuspended();
     return spaces.workspacesOf(this.world, this.userId);
   }
   async organizations(): Promise<UserOrganization[]> {
@@ -142,7 +171,14 @@ export class MemoryBackend extends MemoryBoardBackend implements Backend {
   }
   async settings(): Promise<AccountSettings> {
     await this.gate('settings');
+    this.#checkNotSuspended();
     return copy(settingsOf(this.world, this.userId));
+  }
+  #checkNotSuspended(): void {
+    const user = this.world.users.get(this.userId);
+    if (user?.processingSuspendedAt !== undefined) {
+      fail(403, 'processing is suspended for this account', { reason: 'processing_suspended' });
+    }
   }
   async patchSettings(patch: AccountSettingsPatch): Promise<AccountSettings> {
     await this.gate('patchSettings');
@@ -157,8 +193,17 @@ export class MemoryBackend extends MemoryBoardBackend implements Backend {
     storeScreenState(this.world, this.userId, updated, deleted);
   }
   async boards(workspaceId: string): Promise<Container[]> {
-    await this.gateWorkspace('boards', workspaceId);
+    await this.gate('boards');
+    this.#checkNotSuspended();
+    spaces.checkWorkspace(this.world, this.userId, workspaceId);
     return containerOps.boardsOfMemoryWorkspace(this, workspaceId);
+  }
+  /** The trips the reader reads, with the boards: none of the code of a trip (`trips.ts`) for it. */
+  async tripList(workspaceId: string): Promise<Container[]> {
+    await this.gate('tripList');
+    this.#checkNotSuspended();
+    spaces.checkWorkspace(this.world, this.userId, workspaceId);
+    return containerOps.boardsOfMemoryWorkspace(this, workspaceId, 'trip');
   }
   async trashRetentionDays(): Promise<number> {
     await this.gate('trashRetentionDays');

@@ -141,7 +141,7 @@
         required
         aria-invalid={problem ? 'true' : undefined}
         aria-describedby="{uid}-problem"
-        class="roomy:h-touch roomy:text-base"
+        class="text-base fine:md:text-sm roomy:h-touch roomy:text-base"
       />
     </div>
     <!-- In the page from the start: a live region that appears with its words is often not read. -->
@@ -237,12 +237,12 @@
       </Button>
       {#if open === CONNECT}
         <div class="grid gap-3" data-testid="linked-connect-form">
-          <div class="grid gap-1.5">
+          <div class="grid min-w-0 gap-1.5">
             <Label for="{uid}-which">{m.account_linked_which()}</Label>
             <select
               id="{uid}-which"
               bind:value={orgId}
-              class="h-9 rounded-md border bg-background px-3 text-sm roomy:h-touch roomy:text-base"
+              class="h-9 w-full max-w-full min-w-0 rounded-lg border border-input-border bg-transparent pr-8 pl-2.5 text-base text-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none dark:bg-input/30 fine:md:text-sm roomy:min-h-touch roomy:text-base"
             >
               {#each offered as one (one.orgId)}
                 <option value={one.orgId}>{one.name}</option>

@@ -74,6 +74,10 @@ impl Store {
     /// # Errors
     ///
     /// Returns [`StoreError::Database`] if a query fails.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "deletion standing spans user orgs"
+    )]
     pub async fn account_deletion_standing(
         &self,
         user_id: &str,
@@ -104,7 +108,7 @@ impl Store {
                 return Ok(None);
             };
             let kind = directory::org_kind(&row, 0)?;
-            let (mut boards, mut wikis, mut diaries, mut courses) = (0, 0, 0, 0);
+            let (mut boards, mut wikis, mut diaries, mut courses, mut trips) = (0, 0, 0, 0, 0);
             let mut sql = scope.sql(
                 "SELECT c.kind, CAST(COUNT(*) AS BIGINT) FROM containers AS c \
                  JOIN workspaces AS w ON w.id = c.workspace_id \
@@ -120,6 +124,7 @@ impl Store {
                     ContainerKind::Wiki => wikis = row.int(1)?,
                     ContainerKind::Diary => diaries = row.int(1)?,
                     ContainerKind::Course => courses = row.int(1)?,
+                    ContainerKind::Trip => trips = row.int(1)?,
                 }
             }
             let mut sql = scope.sql(
@@ -140,6 +145,7 @@ impl Store {
                 wikis: Some(wikis),
                 diaries: Some(diaries),
                 courses: Some(courses),
+                trips: Some(trips),
                 files: Some(files),
             }))
         })
@@ -155,6 +161,10 @@ impl Store {
     /// # Errors
     ///
     /// Returns [`StoreError::Database`] if a statement fails.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "deletion request spans user orgs"
+    )]
     pub async fn request_account_deletion(
         &self,
         user_id: &str,
@@ -216,6 +226,10 @@ impl Store {
     /// # Errors
     ///
     /// Returns [`StoreError::Database`] if the statement fails.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "deletion cancel opens user space"
+    )]
     pub async fn cancel_account_deletion(
         &self,
         user_id: &str,
@@ -396,7 +410,7 @@ async fn own_space(
         .transpose()
 }
 
-/// Whether the account administers the instance and no other account in use does.
+/// Whether the account administers the instance and no other active account does.
 pub(crate) async fn is_last_instance_admin(
     scope: &mut Scope<'_>,
     user_id: &str,
@@ -406,11 +420,7 @@ pub(crate) async fn is_last_instance_admin(
     if !scope.exists(sql).await? {
         return Ok(false);
     }
-    let mut sql = scope.sql("SELECT 1 FROM users WHERE deleted_at IS NULL AND is_admin = ");
-    sql.bind(true)
-        .push_bind(" AND id <> ", Id(user_id))
-        .push(" LIMIT 1");
-    Ok(!scope.exists(sql).await?)
+    Ok(!crate::users::has_another_active_admin(scope, user_id).await?)
 }
 
 /// Whether the organization has an administrator besides the user whose account is in

@@ -9,6 +9,7 @@ import type { Container } from '../logic/wire.ts';
 import {
   type Change,
   type DeletedItem,
+  type ImportPageOptions,
   type PageDraft,
   type Paging,
   type WikiPage,
@@ -277,6 +278,19 @@ export class WikiStore extends TreeContainer<WikiPage, WikiPageDetail, PageDraft
 
   createPage(draft: PageDraft): Promise<WikiPageDetail | undefined> {
     return this.writes.create(draft, 'createPage');
+  }
+
+  /**
+   * Imports a `.hwp`, `.hwpx`, or `.docx` document as a new editable page in
+   * this wiki. Rejects with `BackendError` so the import dialog can show
+   * specific 422/413/400 explanations inline.
+   */
+  async importDocumentPage(file: File, options?: ImportPageOptions): Promise<WikiPageDetail> {
+    const made = await this.writeJoined(() =>
+      this.#wikis.importDocumentPage(this.wikiId, file, options),
+    );
+    this.takeItem(made);
+    return made;
   }
 
   movePage(pageId: string, to: PagePlace): Promise<boolean> {

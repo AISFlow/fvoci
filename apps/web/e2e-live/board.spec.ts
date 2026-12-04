@@ -53,15 +53,10 @@ test('a board of the server is listed and opens with its views, cards and member
   const errors = watchErrors(page);
   await page.goto('/');
   // Waited for before signing in: the app opens the first board of the
-  // sidebar by itself, and with it reads its members' names. Ignore any
-  // `/ws` resync reread of the ten earlier workspace users.
-  const byId = page.waitForRequest((request) => {
-    if (request.method() !== 'POST' || !/\/api\/v1\/w\/[^/]+\/users$/.test(request.url())) {
-      return false;
-    }
-    const ids: unknown = request.postDataJSON();
-    return Array.isArray(ids) && ids.includes(ownerMe.id);
-  });
+  // sidebar by itself, and its snapshot brings its members' names.
+  const snapshot = page.waitForResponse((response) =>
+    response.url().endsWith(`/boards/${board.boardId}/snapshot`),
+  );
   await signInOnPage(page, reader);
 
   const sidebar = page.getByTestId('sidebar');
@@ -83,12 +78,11 @@ test('a board of the server is listed and opens with its views, cards and member
   await expect(column('Done').locator('[data-card]')).toHaveCount(1);
   await expect(column('Done').getByText('Build a fence')).toBeVisible();
 
-  // Both members' names are asked for by their identifiers, though neither is on
-  // the server's list of the workspace; the reader may only look. The header shows
+  // Both members' names come with the board's snapshot, though neither is on the
+  // server's list of the workspace; the reader may only look. The header shows
   // who else is here now (nobody; presence.spec.ts has people come and go).
-  expect(new Set((await byId).postDataJSON() as string[])).toEqual(
-    new Set([ownerMe.id, readerMe.id]),
-  );
+  const told = (await (await snapshot).json()) as Schemas['BoardSnapshot'];
+  expect(new Set(told.users.map((user) => user.id))).toEqual(new Set([ownerMe.id, readerMe.id]));
   // Nobody else here: the group says it, and there is no button of faces.
   await expect(page.getByTestId('board-people')).toHaveAccessibleName(
     /^People viewing this board: 0, members: \d+$/,

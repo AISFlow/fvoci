@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT o.allow_api_tokens FROM api_token_workspaces AS tw JOIN organizations AS o ON o.id = tw.org_id WHERE tw.token_id = $1 AND tw.workspace_id = $2 AND tw.org_id = $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "allow_api_tokens",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "organizations",
+            "name": "allow_api_tokens"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b1c9c0f6e4ce200a213848b0c777471c7b7c3f22571f8197d39601e29c2c5e69"
+}

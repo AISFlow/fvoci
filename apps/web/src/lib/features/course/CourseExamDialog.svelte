@@ -1,6 +1,9 @@
 <!--
   Modal dialog for creating or editing a course exam (editors/admins and
   personal-space owners). Supports tri-state optional `examDate` (`null` clears).
+  With fields changed since it opened, `Esc`, a press outside, its close
+  button and "back" ask before what was typed is dropped (`close-guard.svelte.ts`);
+  "Cancel" drops it without asking.
 -->
 <script lang="ts">
   import { untrack } from 'svelte';
@@ -8,9 +11,10 @@
   import ClipboardPlusIcon from '@lucide/svelte/icons/clipboard-plus';
   import XIcon from '@lucide/svelte/icons/x';
 
+  import CloseGuardDialog from '$lib/components/close-guard/CloseGuardDialog.svelte';
+  import { provideCloseGuard } from '$lib/components/close-guard/close-guard.svelte.ts';
   import IconButton from '$lib/components/icon-button/IconButton.svelte';
   import { m } from '$lib/i18n/paraglide/messages.js';
-  import { closeOnBack } from '$lib/layout/back.svelte.ts';
   import { page } from '$lib/layout/room.svelte.ts';
   import { parseCalendarDate } from '$lib/logic/dates.ts';
   import {
@@ -48,6 +52,15 @@
   let description = $state('');
   let errors = $state.raw<ExamFormErrors>({});
   let snapshotKey = '';
+  /** The fields as the dialog opened with them. */
+  let opened = '';
+  const formNow = (): string =>
+    JSON.stringify([title, examDate, String(maxScoreText), description]);
+  const close = (): void => {
+    open = false;
+  };
+  const guard = provideCloseGuard(() => open, close);
+  guard.hold(() => (open && !busy && formNow() !== opened ? 'unsaved' : undefined));
 
   $effect(() => {
     const key = open ? `${course.courseId}:${exam?.id ?? 'new'}` : '';
@@ -60,15 +73,9 @@
       maxScoreText = exam ? String(exam.maxScore) : '100';
       description = exam?.description ?? '';
       errors = {};
+      opened = formNow();
     });
   });
-
-  closeOnBack(
-    () => open,
-    () => {
-      open = false;
-    },
-  );
 
   function validate():
     { trimmedTitle: string; parsedDate: string | null; maxScore: number } | undefined {
@@ -132,8 +139,14 @@
   <Dialog.Content
     showCloseButton={false}
     data-testid="course-exam-dialog"
+    onEscapeKeydown={(event: KeyboardEvent) => {
+      guard.intercept(event, close);
+    }}
+    onInteractOutside={(event: Event) => {
+      guard.intercept(event, close);
+    }}
     class={compact
-      ? 'top-0 left-0 flex h-dvh max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none p-0 pt-(--safe-top) pr-(--safe-right) pb-(--safe-bottom) pl-(--safe-left) ring-0 sm:max-w-none'
+      ? 'top-0 left-0 flex h-[calc(100dvh-var(--keyboard))] max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none p-0 pt-(--safe-top) pr-(--safe-right) pb-[max(0px,var(--safe-bottom)-var(--keyboard))] pl-(--safe-left) ring-0 sm:max-w-none'
       : 'flex max-h-[min(40rem,calc(100dvh-2rem-var(--safe-top)-var(--safe-bottom)-var(--keyboard)))] flex-col gap-0 p-0 sm:max-w-md'}
   >
     <Dialog.Header class="shrink-0 flex-row items-center gap-2 border-b px-4 py-3">
@@ -141,17 +154,25 @@
       <Dialog.Title class="min-w-0 flex-1 text-base font-semibold">
         {editing ? m.course_exams_edit() : m.course_exams_new()}
       </Dialog.Title>
-      <Dialog.Close>
-        {#snippet child({ props }: { props: Record<string, unknown> })}
-          <IconButton {...props} label={m.ui_close()} data-testid="close-exam-dialog">
-            <XIcon />
-          </IconButton>
-        {/snippet}
-      </Dialog.Close>
+      <IconButton
+        label={m.ui_close()}
+        data-testid="close-exam-dialog"
+        onclick={() => {
+          guard.close(close);
+        }}
+      >
+        <XIcon />
+      </IconButton>
     </Dialog.Header>
 
-    <form novalidate class="flex min-h-0 flex-1 flex-col" onsubmit={(e) => void submit(e)}>
-      <div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4">
+    <form
+      novalidate
+      class="flex min-h-0 flex-1 flex-col overflow-hidden"
+      onsubmit={(e) => void submit(e)}
+    >
+      <div
+        class="grid min-h-0 flex-1 content-start gap-4 overflow-y-auto overscroll-contain px-4 py-4"
+      >
         <div class="flex flex-col gap-1">
           <Label for="{uid}-title">{m.course_exams_field_title()}</Label>
           <Input
@@ -169,9 +190,9 @@
         </div>
 
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div class="flex flex-col gap-1">
+          <div class="flex min-w-0 flex-col gap-1">
             <Label for="{uid}-date">{m.course_exams_field_date()}</Label>
-            <div class="flex items-center gap-1">
+            <div class="flex min-w-0 items-center gap-1">
               <Input
                 id="{uid}-date"
                 type="date"
@@ -199,7 +220,7 @@
             {/if}
           </div>
 
-          <div class="flex flex-col gap-1">
+          <div class="flex min-w-0 flex-col gap-1">
             <Label for="{uid}-max">{m.course_exams_field_max_score()}</Label>
             <Input
               id="{uid}-max"
@@ -240,7 +261,7 @@
         {/if}
       </div>
 
-      <Dialog.Footer class="shrink-0 border-t px-4 py-3">
+      <Dialog.Footer class={['mx-0 mb-0 shrink-0 border-t px-4 py-3', compact && 'rounded-none']}>
         <Button
           type="button"
           variant="outline"
@@ -259,3 +280,5 @@
     </form>
   </Dialog.Content>
 </Dialog.Root>
+
+<CloseGuardDialog {guard} />

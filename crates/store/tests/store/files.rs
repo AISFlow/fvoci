@@ -827,24 +827,22 @@ async fn a_boards_files_are_of_its_workspaces_organization() {
         matches!(missing, Err(StoreError::NotFound(_))),
         "{missing:?}"
     );
-    if common::db_type() == fvoci_store::DbType::Postgres {
-        let unset = test.scoped(fvoci_store::Tenant::Unset);
-        let (other_org, other_workspace) = common::organization(&unset, "the other").await;
-        let theirs = test.for_org(&other_org).expect("an identifier");
-        let other_user = common::user(&theirs, "theirs").await;
-        let other_boards =
-            common::create_test_boards(&theirs, &other_workspace, &other_user, 1).await;
-        let other_board = &other_boards[0].id;
-        assert_eq!(
-            theirs.org_of_container(other_board).await.expect("found"),
-            other_org,
-            "theirs by their handle"
-        );
-        let from_ours = test.org_of_container(other_board).await;
-        assert!(
-            matches!(from_ours, Err(StoreError::NotFound(_))),
-            "not by ours: {from_ours:?}"
-        );
-    }
+    let unset = test.scoped(fvoci_store::Tenant::Unset);
+    let (other_org, other_workspace) = common::organization(&unset, "the other").await;
+    let theirs = test.for_org(&other_org).expect("an identifier");
+    let other_user = common::user(&theirs, "theirs").await;
+    let other_boards = common::create_test_boards(&theirs, &other_workspace, &other_user, 1).await;
+    let other_board = &other_boards[0].id;
+    assert_eq!(
+        theirs.org_of_container(other_board).await.expect("found"),
+        other_org,
+        "theirs by their handle"
+    );
+    let from_ours = test.org_of_container(other_board).await;
+    assert!(
+        matches!(from_ours, Err(StoreError::NotFound(_))),
+        "not by ours: {from_ours:?}"
+    );
+
     test.teardown().await;
 }

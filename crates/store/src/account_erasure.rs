@@ -29,17 +29,24 @@
 //! Steps 1 and 3 reach every organization: a person's memberships, and the records
 //! about them, are of several.
 
+mod initiator;
+mod personal;
+
+pub use initiator::ErasureInitiator;
+
 use fvoci_model::{
-    AuditAction, ContainerMember, ContainerRole, OrgRole, OrganizationName, WorkspaceRole,
+    AuditAction, ContainerMember, ContainerRole, OrgRole, OrganizationName,
+    PrivacyDestructionChannel, PrivacyDestructionKind, WorkspaceRole,
 };
 
 use crate::account_deletion::{self, DeletionStanding, Held};
 use crate::audit::{self, AuditActor, AuditEntry};
 use crate::containers::{delete_member, find_member, save_member};
 use crate::db::{
-    DeletedContainersHeld, Id, LockRank, OrganizationHeld, Param, RowLock, Scope, Time,
+    DeletedContainersHeld, Id, LockRank, OptId, OrganizationHeld, Param, RowLock, Scope, Time,
 };
 use crate::error::StoreError;
+use crate::operator_compliance::{self, ErasureAudit, NewOperatorAudit};
 use crate::sessions::{self, EndedSessionScope, SessionsEnded};
 use crate::trash::{self, Purged, TrashedRoles};
 use crate::{
@@ -108,6 +115,8 @@ pub struct LeftFrom {
     /// neither the provider's settings nor the links it had (they went when it was put
     /// out of use), which the server's operator is to be told.
     pub kept_for_newcomer: bool,
+    /// Whether the removed organization was the account's own personal space.
+    pub removed_own_space: bool,
     /// The workspaces in use the account was the only administrator of: an
     /// administrator of the organization is to step in.
     pub workspaces_without_administrator: Vec<String>,
@@ -150,19 +159,21 @@ impl Store {
         .await
     }
 
-    /// Marks the account as being erased, from `now`, if it is to be: its wait ran out
-    /// ([`Erasing::AfterTheWait`]) or the operator says so ([`Erasing::AtOnce`]), and
-    /// nothing would be left without anybody to run it. With the mark, in the same
-    /// transaction: the account is out of use and its sessions are ended, if it was not
-    /// and they were not; and each organization that has nobody else is put out of
-    /// use, its provider removed and its links revoked, so that nobody comes into it.
-    /// Somebody who was coming into one just then, by a link or through its provider,
-    /// is waited for: with them in it the organization has other people, and its only
-    /// administrator is not erased ([`ErasureStart::Refused`]).
+    /// Reads the persisted erasure initiator metadata for `user_id`, if erasure has begun.
     ///
-    /// An asking that is taken back while this decides is taken back: the mark is set
-    /// on an account that still is to be erased, or not at all
-    /// ([`ErasureStart::Waits`]).
+    /// # Errors
+    ///
+    /// Returns [`StoreError::Database`] or [`StoreError::Corrupt`] if the query fails.
+    pub async fn erasure_initiator(
+        &self,
+        user_id: &str,
+    ) -> Result<Option<ErasureInitiator>, StoreError> {
+        self.with_conn(async |scope| ErasureInitiator::read(scope, user_id).await)
+            .await
+    }
+
+    /// Marks the account as being erased, from `now`, using default initiator metadata for
+    /// `erasing`. See [`Store::begin_account_erasure_with_initiator`].
     ///
     /// # Errors
     ///
@@ -172,6 +183,25 @@ impl Store {
         user_id: &str,
         now: i64,
         erasing: Erasing,
+    ) -> Result<ErasureStart, StoreError> {
+        let initiator = ErasureInitiator::for_erasing(erasing);
+        self.begin_account_erasure_with_initiator(user_id, now, erasing, &initiator)
+            .await
+    }
+
+    /// Marks the account as being erased, from `now`, persisting `initiator` metadata so
+    /// crash recovery preserves the original erasure kind and actor.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError::Database`] if a statement fails; nothing is changed then.
+    #[expect(clippy::disallowed_methods, reason = "erasure start spans user orgs")]
+    pub async fn begin_account_erasure_with_initiator(
+        &self,
+        user_id: &str,
+        now: i64,
+        erasing: Erasing,
+        initiator: &ErasureInitiator,
     ) -> Result<ErasureStart, StoreError> {
         self.system()
             .transaction(async |scope| {
@@ -217,7 +247,7 @@ impl Store {
                 if !standing.is_open() {
                     return Ok(ErasureStart::Refused(standing));
                 }
-                let Some(ended) = mark(scope, user_id, now, erasing).await? else {
+                let Some(ended) = mark(scope, user_id, now, erasing, initiator).await? else {
                     return Ok(ErasureStart::Waits);
                 };
                 // The account's own space goes with it whoever is in it.
@@ -236,6 +266,7 @@ impl Store {
     /// # Errors
     ///
     /// Returns [`StoreError::Database`] if the query fails.
+    #[expect(clippy::disallowed_methods, reason = "erasure lists user memberships")]
     pub async fn organizations_of_account(&self, user_id: &str) -> Result<Vec<String>, StoreError> {
         self.system()
             .with_conn(async |scope| {
@@ -318,6 +349,7 @@ impl Store {
             let mut erased = LeftFrom::default();
             if is_own_space_of(scope, user_id).await? {
                 erased.removed = Some(remove_organization(scope, held_org).await?);
+                erased.removed_own_space = true;
                 return Ok(erased);
             }
             if is_out_of_use(scope).await? && administers_organization(scope, user_id).await? {
@@ -365,28 +397,65 @@ impl Store {
         user_id: &str,
         now: i64,
     ) -> Result<ErasureEnd, StoreError> {
+        self.finish_account_erasure_with_audit(
+            user_id,
+            now,
+            ErasureAudit {
+                kind: PrivacyDestructionKind::AccountErasedGrace,
+                actor_channel: PrivacyDestructionChannel::Housekeeping,
+                actor_user_id: None,
+                personal_space_destroyed: true,
+            },
+            None,
+        )
+        .await
+    }
+
+    /// Ends the erasing of an account at `now` and atomically records legal registers
+    /// (`privacy_destruction_log`, `admin_privilege_log` if the account was an admin, and
+    /// optional `operator_audit_log`). Persisted initiator metadata from
+    /// [`Store::begin_account_erasure_with_initiator`] takes precedence over `audit`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError::Database`] if a statement fails; nothing is changed then.
+    #[expect(clippy::disallowed_methods, reason = "erasure finish checks user orgs")]
+    pub async fn finish_account_erasure_with_audit(
+        &self,
+        user_id: &str,
+        now: i64,
+        audit: ErasureAudit<'_>,
+        operator_audit: Option<&NewOperatorAudit<'_>>,
+    ) -> Result<ErasureEnd, StoreError> {
         self.system()
             .transaction(async |scope| {
                 let turn = link_locks::take_turn(scope).await?;
-                let addresses = addresses_of(scope, user_id).await?;
-                hold_organizations_of_links_to(scope, turn, &addresses).await?;
-                let mut sql =
-                    scope.sql("SELECT erase_started_at, erased_at FROM users WHERE id = ");
+                let addresses = personal::addresses_of(scope, user_id).await?;
+                personal::hold_organizations_of_links_to(scope, turn, &addresses).await?;
+                let mut sql = scope.sql(
+                    "SELECT erase_started_at, erased_at, is_admin, erase_kind, \
+                     erase_actor_channel, erase_actor_user_id FROM users WHERE id = ",
+                );
                 sql.bind(Id(user_id));
                 sql.push_lock(scope.row_lock(LockRank::Users, user_id, RowLock::Update));
                 let Some(row) = scope.fetch_optional(sql).await? else {
                     return Ok(ErasureEnd::NotBegun);
                 };
                 if row.opt_time(1)?.is_some() {
+                    if let Some(entry) = operator_audit {
+                        operator_compliance::record_operator_audit_in_tx(scope, entry).await?;
+                    }
                     return Ok(ErasureEnd::ErasedBefore);
                 }
                 if row.opt_time(0)?.is_none() {
                     return Ok(ErasureEnd::NotBegun);
                 }
+                let was_admin = row.bool(2)?.then_some(());
+                let persisted = ErasureInitiator::from_row_at(&row, 3, 4, 5)?;
                 if has_a_place(scope, user_id).await? {
                     return Ok(ErasureEnd::StillPlaced);
                 }
-                forget_addresses(scope, &addresses).await?;
+                personal::forget_addresses(scope, &addresses).await?;
                 // A trial of pending provider settings it started and did not end.
                 let mut sql = scope.sql("DELETE FROM oidc_login_flows WHERE pending_by = ");
                 sql.bind(Id(user_id));
@@ -401,60 +470,38 @@ impl Store {
                 scope.execute(sql).await?;
                 crate::api_tokens::forget_names_of_tokens_of(scope, user_id).await?;
                 crate::card_events::forget_actor(scope, user_id).await?;
-                for delete in PERSONAL_DELETES {
-                    let mut sql = scope.sql(delete);
-                    sql.bind(Id(user_id));
-                    scope.execute(sql).await?;
-                }
+                crate::trips::forget_erased_traveler(scope, user_id).await?;
+                let counts = personal::delete_personal_rows(scope, user_id).await?;
                 let mut sql = scope.sql(
                     "UPDATE users SET username = '', email = '', email_verified_at = NULL, \
                      display_name = '', custom_name = '', first_name = '', last_name = '', \
                      latin_first_name = '', latin_last_name = '', title = '', \
                      credentials = '', name_shown = 'name', password_hash = '', \
-                     delete_after = NULL, is_admin = ",
+                     delete_after = NULL, terms_version = NULL, terms_accepted_at = NULL, \
+                     privacy_version = NULL, privacy_accepted_at = NULL, \
+                     age_confirmed_at = NULL, processing_suspended_at = NULL, \
+                     processing_suspended_reason = NULL, is_admin = ",
                 );
                 sql.bind(false)
                     .push_bind(", erased_at = ", Time(now))
                     .push_bind(", updated_at = ", Time(now))
                     .push_bind(" WHERE id = ", Id(user_id));
                 scope.execute(sql).await?;
+                let effective = persisted
+                    .as_ref()
+                    .map_or(audit, |origin| origin.override_audit(audit));
+                operator_compliance::record_account_erasure_registers(
+                    scope, user_id, was_admin, counts, effective, now,
+                )
+                .await?;
+                if let Some(entry) = operator_audit {
+                    operator_compliance::record_operator_audit_in_tx(scope, entry).await?;
+                }
                 Ok(ErasureEnd::Erased)
             })
             .await
     }
 }
-
-/// The tables of what is a person's alone, and the column that names them: what goes
-/// when their account is erased, whichever organization a row is of. An upload that
-/// was open is not among them: nobody sends its parts any more, and its clean-up needs
-/// the row to throw away what was sent (`uploads.rs`).
-///
-/// `meeting_attendance` and `course_meetings` (`presenter_id`, `host_id`) are intentionally
-/// excluded: shared study meeting history stays under the erased user's tombstone identifier.
-const PERSONAL_DELETES: [&str; 22] = [
-    "DELETE FROM notifications WHERE recipient_id = ",
-    "DELETE FROM notification_outbox WHERE recipient_id = ",
-    "DELETE FROM card_due_notices WHERE user_id = ",
-    "DELETE FROM card_assignees WHERE user_id = ",
-    "DELETE FROM time_entries WHERE user_id = ",
-    "DELETE FROM user_identities WHERE user_id = ",
-    "DELETE FROM email_changes WHERE user_id = ",
-    "DELETE FROM email_reverts WHERE user_id = ",
-    "DELETE FROM sessions WHERE user_id = ",
-    "DELETE FROM api_tokens WHERE user_id = ",
-    "DELETE FROM user_settings WHERE user_id = ",
-    "DELETE FROM user_client_state WHERE user_id = ",
-    "DELETE FROM password_resets WHERE user_id = ",
-    "DELETE FROM subscriptions WHERE user_id = ",
-    "DELETE FROM reactions WHERE user_id = ",
-    "DELETE FROM category_containers WHERE user_id = ",
-    "DELETE FROM categories WHERE user_id = ",
-    "DELETE FROM favorites WHERE user_id = ",
-    "DELETE FROM unit_progress WHERE user_id = ",
-    "DELETE FROM exam_scores WHERE user_id = ",
-    "DELETE FROM unit_reviews WHERE user_id = ",
-    "DELETE FROM unit_notes WHERE user_id = ",
-];
 
 /// Marks the account as being erased from `now`, puts it out of use if it was in use,
 /// and ends its sessions and credentials. Returns the sessions it ended, or `None`
@@ -465,9 +512,16 @@ async fn mark(
     user_id: &str,
     now: i64,
     erasing: Erasing,
+    initiator: &ErasureInitiator,
 ) -> Result<Option<SessionsEnded>, StoreError> {
     let mut sql = scope.sql("UPDATE users SET erase_started_at = ");
     sql.bind(Time(now))
+        .push_bind(", erase_kind = ", initiator.kind.as_str())
+        .push_bind(", erase_actor_channel = ", initiator.actor_channel.as_str())
+        .push_bind(
+            ", erase_actor_user_id = ",
+            OptId(initiator.actor_user_id.as_deref().unwrap_or_default()),
+        )
         .push_bind(", deleted_at = COALESCE(deleted_at, ", Time(now))
         .push_bind("), updated_at = ", Time(now))
         .push_bind(
@@ -492,8 +546,7 @@ async fn mark(
 /// an organization, or refused, before it is asked who is in it; whoever comes after
 /// waits for this transaction, and finds the provider gone and the link revoked. The
 /// providers of every organization are held before the links of any, in the order of
-/// the organizations, as their ranks have them. SQLite's writers wait for each other
-/// already.
+/// the organizations, as their ranks have them.
 async fn wait_for_who_comes_in(
     scope: &mut Scope<'_>,
     organizations: &[OrganizationName],
@@ -796,7 +849,7 @@ pub(crate) async fn leave_organization<'c>(
     // Their stars on every workspace of it, as soon as they leave it: not only once
     // the account is erased for good (`PERSONAL_DELETES`).
     crate::favorites::forget_user_in_organization(scope, user_id).await?;
-    let mut due_sql = scope.sql("DELETE FROM card_due_notices WHERE user_id = ");
+    let mut due_sql = scope.sql("DELETE FROM due_reminder_sent WHERE user_id = ");
     due_sql
         .bind(Id(user_id))
         .push_bind(" AND org_id = ", scope.org()?);
@@ -891,70 +944,4 @@ async fn has_a_place(scope: &mut Scope<'_>, user_id: &str) -> Result<bool, Store
         }
     }
     Ok(false)
-}
-
-/// The address of the account that is its own (`users.email`), as a list: none for an
-/// account that is not there, or has none left. What a provider gave for an identity of
-/// the account is the provider's word, checked by nobody: it may be somebody else's
-/// address, and nothing mailed to it is touched. The identities go with their rows.
-async fn addresses_of(scope: &mut Scope<'_>, user_id: &str) -> Result<Vec<String>, StoreError> {
-    let mut sql = scope.sql("SELECT email FROM users WHERE id = ");
-    sql.bind(Id(user_id));
-    let mut addresses = Vec::new();
-    for row in scope.fetch_all(sql).await? {
-        let address = row.text(0)?;
-        if !address.is_empty() {
-            addresses.push(address);
-        }
-    }
-    Ok(addresses)
-}
-
-/// Holds the row of each organization that has a link mailed to one of the addresses,
-/// in the order of their identifiers: the caller holds the turn, and holds the links
-/// after this.
-async fn hold_organizations_of_links_to(
-    scope: &mut Scope<'_>,
-    _turn: link_locks::Turn,
-    addresses: &[String],
-) -> Result<(), StoreError> {
-    if addresses.is_empty() {
-        return Ok(());
-    }
-    // The letters are folded by the database on both sides, as it folds them wherever
-    // an address is compared.
-    let mut sql = scope.sql("SELECT DISTINCT org_id FROM invitations WHERE ");
-    for (index, address) in addresses.iter().enumerate() {
-        let or = if index == 0 { "" } else { " OR " };
-        sql.push(or)
-            .push_bind("lower(recipient) = lower(", address.as_str())
-            .push(")");
-    }
-    sql.push(" ORDER BY org_id");
-    let organizations: Vec<String> = scope.all(sql).await?;
-    for org_id in &organizations {
-        link_locks::hold_organization(scope, org_id).await?;
-    }
-    Ok(())
-}
-
-/// Removes the links that were mailed to one of the addresses and that nobody used,
-/// takes the address out of those that were used, and removes the sign-ins through a
-/// provider that are held for somebody of the address to say that the account is
-/// theirs. The caller holds the organizations of the links.
-async fn forget_addresses(scope: &mut Scope<'_>, addresses: &[String]) -> Result<(), StoreError> {
-    for address in addresses {
-        let mut sql =
-            scope.sql("DELETE FROM invitations WHERE uses = 0 AND lower(recipient) = lower(");
-        sql.bind(address.as_str()).push(")").push(UNLIKE_ANY);
-        scope.execute(sql).await?;
-        let mut sql =
-            scope.sql("UPDATE invitations SET recipient = NULL WHERE lower(recipient) = lower(");
-        sql.bind(address.as_str()).push(")");
-        scope.execute(sql).await?;
-        let mut sql = scope.sql("DELETE FROM oidc_held_sign_ins WHERE lower(email) = lower(");
-        sql.bind(address.as_str()).push(")");
-        scope.execute(sql).await?;
-    }
-    Ok(())
 }

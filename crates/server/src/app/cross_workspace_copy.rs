@@ -123,7 +123,11 @@ impl App {
             .enter_workspace(session, source_ws_id)
             .await?
             .ok_or_else(|| AppError::not_found("board"))?;
-        let copyable_kinds = ContainerKinds::SHARED;
+        // A trip's plan lives in its own tables, which this copy of blocks does not
+        // carry: a trip is duplicated in its workspace, never copied to another.
+        let copyable_kinds = ContainerKinds::BOARDS
+            .union(ContainerKinds::WIKIS)
+            .union(ContainerKinds::COURSES);
         let source_app = source_entered
             .app
             .clone()

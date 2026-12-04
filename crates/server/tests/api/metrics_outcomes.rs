@@ -125,18 +125,16 @@ async fn what_a_client_sends_makes_no_problem_of_its_own() {
 async fn the_calls_of_the_database_are_measured() {
     let server = server_with_metrics().await;
     let before = scrape(&server).await;
-    let db = server.app.store().db_type().as_str();
     let reads = |body: &str| {
         sample(
             body,
             "fvoci_db_call_duration_seconds_count",
-            &[("access", "read"), ("db", db)],
+            &[("access", "read")],
         )
         .unwrap_or_default()
     };
-    let waits = |body: &str| {
-        sample(body, "fvoci_db_pool_wait_seconds_count", &[("db", db)]).unwrap_or_default()
-    };
+    let waits =
+        |body: &str| sample(body, "fvoci_db_pool_wait_seconds_count", &[]).unwrap_or_default();
     let response = server.client.get("/ping").await;
     assert_eq!(response.status, StatusCode::OK);
     let after = scrape(&server).await;
@@ -152,17 +150,17 @@ async fn the_calls_of_the_database_are_measured() {
             sample(
                 &after,
                 "fvoci_db_call_failures_total",
-                &[("access", access), ("db", db)]
+                &[("access", access)]
             ),
             Some(0.0),
             "nothing failed, and the count is there from the start: {after}"
         );
     }
     for line in after.lines().filter(|line| line.starts_with("fvoci_db_")) {
-        let db_named = ["db=\"sqlite\"", "db=\"postgres\""]
-            .iter()
-            .any(|value| line.contains(value));
-        assert!(db_named || !line.contains("db="), "{line}");
+        assert!(
+            !line.contains("db="),
+            "no label of the database kind: {line}"
+        );
         if line.contains("access=") {
             assert!(
                 line.contains("access=\"read\"") || line.contains("access=\"write\""),
@@ -190,7 +188,7 @@ struct NoObserver;
 impl fvoci_store::Observer for NoObserver {
     fn called(&self, _: fvoci_store::Call) {}
 
-    fn waited_for_connection(&self, _: fvoci_store::DbType, _: std::time::Duration) {}
+    fn waited_for_connection(&self, _: std::time::Duration) {}
 }
 
 /// How many operations on the file storage were measured, and how many failed.

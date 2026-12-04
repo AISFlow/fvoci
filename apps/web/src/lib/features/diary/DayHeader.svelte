@@ -5,7 +5,7 @@
   after, and the calendar of written days (`WrittenDays`).
 -->
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, type Snippet } from 'svelte';
   import CalendarIcon from '@lucide/svelte/icons/calendar-days';
   import ChevronLeftIcon from '@lucide/svelte/icons/chevron-left';
   import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
@@ -35,13 +35,31 @@
     onToday: () => void;
     /** A day was picked, of any year up to today. */
     onPick: (date: CalendarDate) => void;
+    /** Currently active editable date on the page, if any (highlights Today when viewing a past year). */
+    openDate?: CalendarDate | undefined;
+    /** Optional diary volume title rendered only on printed paper (`@media print`). */
+    diaryTitle?: string | undefined;
+    actions?: Snippet | undefined;
   }
 
-  let { calendar, monthDay, today, locale, weekStart, onStep, onToday, onPick }: Props = $props();
+  let {
+    calendar,
+    monthDay,
+    today,
+    locale,
+    weekStart,
+    onStep,
+    onToday,
+    onPick,
+    openDate,
+    diaryTitle,
+    actions,
+  }: Props = $props();
 
   /** The day of the year shown, written for this leap year: `02-29` is one of them. */
   const shown = $derived(`2000-${monthDay}` as CalendarDate);
-  const isToday = $derived(monthDayOf(today) === monthDay);
+  const isTodayDay = $derived(monthDayOf(today) === monthDay);
+  const awayFromToday = $derived(!isTodayDay || (openDate !== undefined && openDate !== today));
   let picking = $state(false);
   /**
    * The calendar opens on the day shown in its latest year up to today (last
@@ -74,6 +92,11 @@
   }
 </script>
 
+{#if diaryTitle}
+  <div data-print-document-title data-testid="print-document-title" class="hidden">
+    {diaryTitle}
+  </div>
+{/if}
 <header
   class="flex flex-col gap-1.5 border-b pb-3 @columns/pane:flex-row @columns/pane:items-center @columns/pane:justify-between @columns/pane:gap-2"
   data-testid="diary-head"
@@ -96,6 +119,7 @@
     {/if}
   </div>
   <div class="flex shrink-0 items-center gap-1">
+    {@render actions?.()}
     <IconButton
       label={m.diary_previous_day()}
       data-testid="diary-previous"
@@ -106,10 +130,14 @@
       <ChevronLeftIcon />
     </IconButton>
     <Button
-      variant="outline"
+      variant={awayFromToday ? 'secondary' : 'outline'}
       size="sm"
-      class="roomy:min-h-touch"
-      aria-current={isToday ? 'date' : undefined}
+      class={[
+        'roomy:min-h-touch',
+        awayFromToday && 'border-primary/60 font-semibold text-foreground ring-1 ring-primary/25',
+      ]}
+      aria-current={!awayFromToday ? 'date' : undefined}
+      data-highlighted={awayFromToday ? '' : undefined}
       data-testid="diary-today"
       onclick={onToday}
     >

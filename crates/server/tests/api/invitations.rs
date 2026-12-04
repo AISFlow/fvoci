@@ -3,8 +3,6 @@
 use fvoci_model::{
     Container, ContainerVisibility, INVITATION_LIFETIME_MILLIS, Invitation, UserWorkspace,
 };
-use fvoci_store::DbType;
-use fvoci_store::testing::db_type_of_the_tests;
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 
@@ -197,9 +195,6 @@ async fn open_board(client: &Client, workspace_id: &str) -> Container {
 /// and neither reaches anything of the other's.
 #[tokio::test]
 async fn where_everybody_starts_an_organization_each_has_one_of_their_own() {
-    if db_type_of_the_tests() != DbType::Postgres {
-        return;
-    }
     let TwoOrganizations {
         th,
         alice,
@@ -275,9 +270,6 @@ async fn where_everybody_starts_an_organization_each_has_one_of_their_own() {
 /// the link's workspace and of its organization, and stays what they are in their own.
 #[tokio::test]
 async fn who_accepts_a_link_of_another_organization_is_a_member_of_both() {
-    if db_type_of_the_tests() != DbType::Postgres {
-        return;
-    }
     let TwoOrganizations {
         th,
         alice,

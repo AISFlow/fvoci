@@ -14,6 +14,7 @@ import type { WithReactions } from '../state/reaction-types.ts';
 import type { DeletedItem, Paging } from '../state/trash-reads.ts';
 import { BlockTurns } from '../state/write.ts';
 import type {
+  ImportPageOptions,
   PageDraft,
   PageMove,
   PagePatch,
@@ -181,6 +182,28 @@ export class ServerWikis implements Wikis {
         '/wikis/{wikiId}/pages',
         { wikiId },
         { method: 'POST', json: request },
+      ),
+    );
+  }
+
+  async importDocumentPage(
+    wikiId: string,
+    file: File,
+    options: ImportPageOptions = {},
+  ): Promise<WikiPageDetail> {
+    const form = new FormData();
+    form.set('file', file, file.name.normalize('NFC'));
+    if (options.title !== undefined && options.title !== '') {
+      form.set('title', options.title.normalize('NFC'));
+    }
+    if (options.parentId !== undefined && options.parentId !== '') {
+      form.set('parentId', options.parentId);
+    }
+    return pageDetailOf(
+      await this.#request<Schemas['Page']>(
+        '/wikis/{wikiId}/pages/import',
+        { wikiId },
+        { method: 'POST', form },
       ),
     );
   }

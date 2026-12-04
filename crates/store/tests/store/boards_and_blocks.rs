@@ -1,6 +1,6 @@
 //! Integration tests for atomic multi-board and block creation, deletion, and
 //! duplication. Every identifier is generated, referenced workspaces and users are stored
-//! first, and atomic rollback assertions run on both SQLite and PostgreSQL.
+//! first, and atomic rollback is asserted.
 
 use fvoci_model::{
     BLOCK_TITLE_MAX_CHARS, Block, BlockError, BlockPatch, BlockType, Container, ContainerKinds,

@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  adjacentUnits,
   ancestorsOf,
   comparePlaces,
   firstPage,
   firstUnit,
+  orderedUnits,
   pageRows,
   pageTree,
   withDescendants,
@@ -128,6 +130,43 @@ describe('the two-level tree of a course', () => {
     ];
     expect(firstUnit(nodes)?.id).toBe('u1');
     expect(firstUnit([node('ch1', 'chapter', '', 'V')])).toBeUndefined();
+  });
+
+  it('flattens units across chapters and finds previous/next adjacent units', () => {
+    const nodes = [
+      node('ch0', 'chapter', '', 'T'),
+      node('ch1', 'chapter', '', 'U'),
+      node('u2', 'unit', 'ch1', 'W'),
+      node('u1', 'unit', 'ch1', 'V'),
+      node('u3', 'unit', '', 'X'),
+      node('ch2', 'chapter', '', 'Y'),
+      node('u4', 'unit', 'ch2', 'V'),
+    ];
+    expect(orderedUnits(nodes).map((u) => u.id)).toEqual(['u1', 'u2', 'u3', 'u4']);
+    expect(adjacentUnits(nodes, 'u1')).toMatchObject({
+      previous: undefined,
+      next: { id: 'u2' },
+      index: 0,
+      total: 4,
+    });
+    expect(adjacentUnits(nodes, 'u2')).toMatchObject({
+      previous: { id: 'u1' },
+      next: { id: 'u3' },
+      index: 1,
+      total: 4,
+    });
+    expect(adjacentUnits(nodes, 'u4')).toMatchObject({
+      previous: { id: 'u3' },
+      next: undefined,
+      index: 3,
+      total: 4,
+    });
+    expect(adjacentUnits(nodes, 'missing')).toEqual({
+      previous: undefined,
+      next: undefined,
+      index: -1,
+      total: 4,
+    });
   });
 
   it('enforces chapter-only parenting and top-only chapters for moves', () => {

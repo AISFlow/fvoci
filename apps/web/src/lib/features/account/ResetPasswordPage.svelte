@@ -1,10 +1,12 @@
 <script lang="ts">
+  import { tick } from 'svelte';
+
+  import NewPasswordFields from '$lib/components/password/NewPasswordFields.svelte';
   import { m } from '$lib/i18n/paraglide/messages.js';
+  import type { PasswordConfirmHandle } from '$lib/logic/password-policy.ts';
   import { nameWindow } from '$lib/layout/window-title.svelte.ts';
   import { isBackendError } from '$lib/state/index.ts';
-  import { Button } from '$lib/ui/button/index.js';
-  import { Input } from '$lib/ui/input/index.js';
-  import { Label } from '$lib/ui/label/index.js';
+  import SubmitButton from '$lib/components/submit-button/SubmitButton.svelte';
   import { formProblemsOf } from './problems.ts';
 
   let {
@@ -18,19 +20,25 @@
   } = $props();
 
   let password = $state('');
+  let passwordRef = $state<HTMLInputElement | null>(null);
+  let passwordFields = $state.raw<PasswordConfirmHandle | null>(null);
   nameWindow(() => [m.reset_title()]);
   let working = $state(false);
   let done = $state(false);
+  let fieldProblem = $state<string | undefined>(undefined);
   let problem = $state<string | undefined>(undefined);
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (working || done) return;
-    working = true;
+    fieldProblem = undefined;
     problem = undefined;
+    if (passwordFields && !(await passwordFields.checkConfirm())) return;
+    working = true;
     try {
       await complete(token, password);
       password = '';
+      passwordFields?.resetConfirm();
       done = true;
       history.replaceState(null, '', location.pathname);
     } catch (error) {
@@ -38,7 +46,13 @@
         problem = m.reset_invalid();
       } else {
         const refused = formProblemsOf(error, { '/password': 'password' });
-        problem = refused.fields.password ?? refused.problem;
+        fieldProblem = refused.fields.password;
+        problem = fieldProblem ? undefined : refused.problem;
+        if (fieldProblem) {
+          working = false;
+          await tick();
+          passwordRef?.focus();
+        }
       }
     } finally {
       working = false;
@@ -62,24 +76,22 @@
         onsubmit={(event) => void submit(event)}
         data-testid="reset-password-form"
       >
-        <div class="grid gap-1.5">
-          <Label for="reset-password">{m.reset_password()}</Label>
-          <Input
-            id="reset-password"
-            type="password"
-            autocomplete="new-password"
-            bind:value={password}
-            required
-            disabled={working}
-            aria-describedby={problem ? 'reset-problem' : undefined}
-          />
-        </div>
-        {#if problem}<p id="reset-problem" class="text-sm text-destructive" role="alert">
+        <NewPasswordFields
+          bind:this={passwordFields}
+          bind:ref={passwordRef}
+          id="reset-password"
+          label={m.reset_password()}
+          bind:value={password}
+          disabled={working}
+          problem={fieldProblem}
+          problemTestid="problem-password"
+        />
+        {#if problem}
+          <p id="reset-problem" class="text-sm text-destructive" role="alert">
             {problem}
-          </p>{/if}
-        <Button type="submit" disabled={working} class="roomy:min-h-touch">
-          {m.reset_submit()}
-        </Button>
+          </p>
+        {/if}
+        <SubmitButton {working}>{m.reset_submit()}</SubmitButton>
       </form>
     {/if}
     <a href={homeHref} class="text-center text-sm underline underline-offset-4">

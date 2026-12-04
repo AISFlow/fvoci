@@ -82,3 +82,24 @@ export function previewMovedRowLists(
     return { ...list, cards: rows.map((row) => row.card), rows };
   });
 }
+
+/**
+ * The item at `index` once the carried ones (`away`) are taken out of
+ * `items`: the row a drop there lands above, or undefined past the end. The
+ * marker of a row dragged by a pointer asks on every move of it, so the list
+ * is walked once and the list that is left is not built.
+ */
+export function itemLeftAt(
+  items: readonly string[],
+  carried: readonly string[],
+  index: number,
+): string | undefined {
+  const away = new Set(carried);
+  let left = 0;
+  for (const id of items) {
+    if (away.has(id)) continue;
+    if (left === index) return id;
+    left += 1;
+  }
+  return undefined;
+}

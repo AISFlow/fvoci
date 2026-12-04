@@ -5,8 +5,6 @@
 //! for anybody, and the public links of the organization close and open again.
 
 use fvoci_model::{Container, ContainerVisibility, PublicLinkChange, UserWorkspace, WorkspaceRole};
-use fvoci_store::DbType;
-use fvoci_store::testing::db_type_of_the_tests;
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 
@@ -281,9 +279,6 @@ async fn an_org_admin_makes_and_renames_a_workspace_and_nobody_else_reaches_the_
 /// The administrator of another organization reaches none of this one's routes.
 #[tokio::test]
 async fn the_administrator_of_another_organization_reaches_none_of_its_routes() {
-    if db_type_of_the_tests() != DbType::Postgres {
-        return;
-    }
     let ts = Setup::native()
         .configure(|config| "open".clone_into(&mut config.org_creation))
         .start()

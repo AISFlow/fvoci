@@ -2,11 +2,13 @@
   How a new account is used, in the form that makes it: on one's own (the
   first choice: the account starts in its own space), or together with
   others, which asks for the name of the organization they work in and starts
-  it with the account. Where the server needs that name (`required`: its
-  first account starts its organization) there is no choice, and the page
-  says why the name is asked.
+  it with the account (choosing that puts the focus in the name). Where the
+  server needs that name (`required`: its first account starts its
+  organization) there is no choice, and the page says why the name is asked.
 -->
 <script lang="ts">
+  import { tick } from 'svelte';
+
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { Input } from '$lib/ui/input/index.js';
   import { Label } from '$lib/ui/label/index.js';
@@ -24,6 +26,14 @@
 
   const uid = $props.id();
   const asked = $derived(required || together);
+  let nameField = $state<HTMLInputElement | null>(null);
+
+  async function choose(shared: boolean): Promise<void> {
+    together = shared;
+    if (!shared) return;
+    await tick();
+    nameField?.focus();
+  }
 </script>
 
 {#if required}
@@ -47,9 +57,7 @@
       name="{uid}-use"
       value={shared ? 'together' : 'solo'}
       checked={together === shared}
-      onchange={() => {
-        together = shared;
-      }}
+      onchange={() => void choose(shared)}
       data-testid={shared ? 'register-together' : 'register-solo'}
       class="mt-1 size-4 accent-primary"
     />
@@ -67,8 +75,10 @@
       id="account-organizationName"
       name="organizationName"
       data-testid="register-organization-name"
+      bind:ref={nameField}
       bind:value={name}
       autocomplete="organization"
+      maxlength={64}
       required
       aria-invalid={problem ? 'true' : undefined}
       aria-describedby={problem

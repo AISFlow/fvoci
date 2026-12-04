@@ -8,23 +8,30 @@ use serde_json::json;
 
 use crate::common::{ApiResponse, Client, PASSWORD, Setup, TestServer, USER1_USERNAME};
 
-fn credentials(username: &str, password: &str) -> serde_json::Value {
-    json!({"username": username, "password": password})
+/// The address of the account named `name` of the fixture, or of nobody.
+fn address(name: &str) -> String {
+    format!("{name}@sample.com")
 }
 
-async fn login(th: &TestServer, username: &str, password: &str) -> ApiResponse {
+fn credentials(email: &str, password: &str) -> serde_json::Value {
+    json!({"email": email, "password": password})
+}
+
+/// A login at the address of `name`.
+async fn login(th: &TestServer, name: &str, password: &str) -> ApiResponse {
     th.anonymous()
-        .post("/login", &credentials(username, password))
+        .post("/login", &credentials(&address(name), password))
         .await
 }
 
-/// A login as it arrives through the reverse proxy the server trusts, from `address`.
-async fn login_from(th: &TestServer, address: &str, username: &str, password: &str) -> ApiResponse {
+/// A login at the address of `name` as it arrives through the reverse proxy the
+/// server trusts, from `from`.
+async fn login_from(th: &TestServer, from: &str, name: &str, password: &str) -> ApiResponse {
     let request = th
         .anonymous()
         .request(Method::POST, "/login")
-        .header("X-Forwarded-For", address)
-        .json(&credentials(username, password));
+        .header("X-Forwarded-For", from)
+        .json(&credentials(&address(name), password));
     Client::send(request).await
 }
 
@@ -94,10 +101,10 @@ async fn an_address_that_keeps_failing_at_an_account_is_made_to_wait() {
 }
 
 /// Who has to wait is decided by what the attempts said, never by what was found: an
-/// attempt is counted at the names it gives before any of them is looked up. Otherwise
-/// a second spelling of a name, which finds no account, would wait with the name when
-/// there is no such account and not when there is one, and the wait would tell them
-/// apart.
+/// attempt is counted at the address it gives before it is looked up, and a spelling of
+/// the address (white space around it, another letter case) is the address. Otherwise
+/// the wait of a spelling would tell an address that is an account's from one that is
+/// nobody's.
 #[tokio::test]
 async fn who_has_to_wait_does_not_tell_which_names_are_accounts() {
     let th = Setup::native()
@@ -111,10 +118,12 @@ async fn who_has_to_wait_does_not_tell_which_names_are_accounts() {
         .await;
     let wrong = "a wrong password";
 
-    // A spelling that finds no account either way: the name with a space after it.
+    // The address with a space after it, an account's or nobody's.
     for name in [USER1_USERNAME, "nobody-by-this-name"] {
+        let spelled = format!("{} ", address(name));
         for _ in 0..3 {
-            login(&th, &format!("{name} "), wrong)
+            th.anonymous()
+                .post("/login", &credentials(&spelled, wrong))
                 .await
                 .check_error(StatusCode::UNAUTHORIZED, "incorrect login");
         }
@@ -122,26 +131,23 @@ async fn who_has_to_wait_does_not_tell_which_names_are_accounts() {
         assert!((29..=30).contains(&wait), "{name}: about 30 s, was {wait}");
     }
 
-    // An email address, tried beside names that are nobody's.
+    // In another letter case, an account's address or nobody's.
     for email in ["user2@sample.com", "nobody@sample.com"] {
-        for attempt in 0..3 {
-            let body = json!({
-                "username": format!("no-such-user-{attempt}"),
-                "email": email,
-                "password": wrong,
-            });
+        for _ in 0..3 {
             th.anonymous()
-                .post("/login", &body)
+                .post("/login", &credentials(email, wrong))
                 .await
                 .check_error(StatusCode::UNAUTHORIZED, "incorrect login");
         }
-        let by_email = json!({"email": email.to_uppercase(), "password": wrong});
+        let by_email = credentials(&email.to_uppercase(), wrong);
         let wait = retry_after(&th.anonymous().post("/login", &by_email).await);
         assert!((29..=30).contains(&wait), "{email}: about 30 s, was {wait}");
     }
-    // The name and the email address of an account are counted each for itself: what
-    // was failed at the address of user2 does not hold up user2 by name.
-    login(&th, "user2", PASSWORD).await.check_no_content();
+    // A handle is no address, also in the place of one: refused as nobody's address is.
+    th.anonymous()
+        .post("/login", &credentials(USER1_USERNAME, PASSWORD))
+        .await
+        .check_error(StatusCode::UNAUTHORIZED, "incorrect login");
 
     th.teardown().await;
 }
@@ -180,7 +186,7 @@ async fn the_old_password_is_not_guessed_at_through_a_session() {
     let wait = retry_after(&change("a wrong guess").await);
     assert!((29..=30).contains(&wait), "about 30 s, was {wait}");
     retry_after(&change(PASSWORD).await);
-    // The same count as signing in to the account by its name.
+    // The same count as signing in to the account at its address.
     retry_after(&login(&th, USER1_USERNAME, PASSWORD).await);
     // Nothing was changed, and the session goes on.
     th.client.get("/users/me").await.check_ok();
@@ -189,7 +195,7 @@ async fn the_old_password_is_not_guessed_at_through_a_session() {
 }
 
 /// Nor through confirming it in a session: the guesses are counted with the logins to
-/// the account by its name, wait as long, and are answered as a wrong old password is.
+/// the account at its address, wait as long, and are answered as a wrong old password is.
 #[tokio::test]
 async fn the_password_is_not_guessed_at_through_confirming_it() {
     let th = Setup::native()
@@ -218,7 +224,7 @@ async fn the_password_is_not_guessed_at_through_confirming_it() {
     let wait = retry_after(&confirm("a wrong guess").await);
     assert!((29..=30).contains(&wait), "about 30 s, was {wait}");
     retry_after(&confirm(PASSWORD).await);
-    // The same count as signing in to the account by its name.
+    // The same count as signing in to the account at its address.
     retry_after(&login(&th, USER1_USERNAME, PASSWORD).await);
     // Nothing was recorded, and the session goes on under the cookie it had.
     th.client.get("/users/me").await.check_ok();
@@ -227,7 +233,7 @@ async fn the_password_is_not_guessed_at_through_confirming_it() {
 }
 
 /// Nor through asking to change the account's address: the guesses are counted with the
-/// logins to the account by its name and wait as long, and nothing is asked for.
+/// logins to the account at its address and wait as long, and nothing is asked for.
 #[tokio::test]
 async fn the_password_is_not_guessed_at_through_changing_the_address() {
     let th = Setup::native()
@@ -259,7 +265,7 @@ async fn the_password_is_not_guessed_at_through_changing_the_address() {
     let wait = retry_after(&ask("a wrong guess").await);
     assert!((29..=30).contains(&wait), "about 30 s, was {wait}");
     retry_after(&ask(PASSWORD).await);
-    // The same count as signing in to the account by its name.
+    // The same count as signing in to the account at its address.
     retry_after(&login(&th, USER1_USERNAME, PASSWORD).await);
     // The address is as it was, and the session goes on.
     let me: fvoci_model::Me = th.client.get("/users/me").await.ok_json();
@@ -393,6 +399,9 @@ async fn an_address_makes_only_so_many_attempts_a_minute() {
         display_name: String::new(),
         organization_name: "The Firm".to_owned(),
         language: String::new(),
+        accepted_terms: false,
+        accepted_privacy: false,
+        confirmed_age: false,
     };
 
     // A registration, a success, and two failures at accounts that do not exist.
@@ -455,7 +464,7 @@ async fn logins_beyond_the_queue_of_password_work_are_told_to_come_back() {
             client
                 .post(
                     "/login",
-                    &credentials(&format!("nobody-{index}"), "a wrong password"),
+                    &credentials(&address(&format!("nobody-{index}")), "a wrong password"),
                 )
                 .await
         }

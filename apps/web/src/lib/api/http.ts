@@ -102,6 +102,8 @@ export interface RequestOptions {
   json?: unknown;
   /** Sent as they are (`application/octet-stream`), in place of `json`. */
   bytes?: Blob;
+  /** Sent as `multipart/form-data`, in place of `json` or `bytes`. */
+  form?: FormData;
   /** More headers. */
   headers?: Record<string, string>;
   /** Gives the request up; it then rejects with the signal's reason. */
@@ -297,8 +299,10 @@ export class Http {
     const zone = deviceTimeZone();
     if (zone !== undefined) headers[TIME_ZONE_HEADER] = zone;
     Object.assign(headers, options.headers);
-    let body: string | Blob | undefined;
-    if (options.bytes !== undefined) {
+    let body: string | Blob | FormData | undefined;
+    if (options.form !== undefined) {
+      body = options.form;
+    } else if (options.bytes !== undefined) {
       headers['Content-Type'] = 'application/octet-stream';
       body = options.bytes;
     } else if (options.json !== undefined) {

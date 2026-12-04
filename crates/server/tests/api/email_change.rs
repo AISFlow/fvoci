@@ -322,21 +322,18 @@ async fn the_answer_does_not_tell_whether_an_address_is_taken() {
 #[tokio::test]
 async fn the_mail_that_follows_does_not_tell_whether_an_address_is_taken() {
     let smtp = FakeSmtp::start_on(0).await;
-    // A registration beside the server's organization starts another: PostgreSQL's.
-    let several = fvoci_store::testing::db_type_of_the_tests() == fvoci_store::DbType::Postgres;
+    // A registration beside the server's organization starts another.
     let mut th = mailing(&smtp).await;
-    if several {
-        fvoci_server::config::ORG_CREATION_OPEN.clone_into(&mut th.config.org_creation);
-    }
+    fvoci_server::config::ORG_CREATION_OPEN.clone_into(&mut th.config.org_creation);
+
     let th = switched_on(th, &smtp).await;
     let mut cases = vec![(&th.client, "mine@example.test", "User2@sample.com")];
-    if several {
-        th.anonymous()
-            .post("/register", &registration("kim", "en"))
-            .await
-            .check_status(StatusCode::ACCEPTED);
-        cases.push((&th.client2, "other@example.test", "Kim@example.test"));
-    }
+    th.anonymous()
+        .post("/register", &registration("kim", "en"))
+        .await
+        .check_status(StatusCode::ACCEPTED);
+    cases.push((&th.client2, "other@example.test", "Kim@example.test"));
+
     let asking = cases.len();
     for (client, own, taken) in cases {
         ask(client, own).await;
@@ -418,7 +415,7 @@ async fn a_change_that_waits_ends_with_the_password_and_the_account() {
         .anonymous()
         .post(
             "/login",
-            &json!({"username": USER2_USERNAME, "password": PASSWORD}),
+            &json!({"email": "user2@sample.com", "password": PASSWORD}),
         )
         .await;
     let leaving = th.client_with_token(&leaving.session_cookie().expect("a cookie"));

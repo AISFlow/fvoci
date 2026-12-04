@@ -52,6 +52,7 @@ type Message = { workspaceId?: string } & (
       member: { containerId: string; userId: string };
     }
   | { type: 'userChanged'; userId: string }
+  | { type: 'tripChanged'; containerId: string; area: string }
   | {
       type: 'reactionsChanged';
       containerId: string;
@@ -139,6 +140,9 @@ export async function dispatchLiveMessage(
     await sink.readMembers(message.member.containerId);
   } else if (CATEGORY_MESSAGE_TYPES.has(message.type)) {
     sink.sidebarSoon();
+  } else if (message.type === 'tripChanged' && 'containerId' in message) {
+    const { containerId, area } = message;
+    sink.tellContainer(containerId, { kind: 'trip', containerId, area }, false);
   }
 }
 

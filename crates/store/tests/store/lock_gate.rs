@@ -5,7 +5,7 @@
 
 use std::time::Duration;
 
-use fvoci_store::{DbType, Store};
+use fvoci_store::Store;
 use sqlx::PgConnection;
 use tokio::task::JoinHandle;
 
@@ -40,9 +40,10 @@ impl Gate {
     /// Closes a gate before each `event` (`INSERT`, `UPDATE` or `DELETE`) of the rows of
     /// `table` that `when` picks (a trigger's condition, of `OLD` and `NEW`). The
     /// transaction stops holding what it held before, and for an update or a deletion
-    /// the row too: a row trigger runs once its row is locked.
+    /// the row too: a row trigger runs once its row is locked. The owner of the tables
+    /// puts the trigger there.
     pub(crate) async fn before(test: &TestStore, event: &str, table: &str, when: &str) -> Self {
-        let mut conn = common::connect_past_the_store(&test.database_connection()).await;
+        let mut conn = common::connect_past_the_store(&test.owner_database_connection()).await;
         let key: i64 = sqlx::query_scalar("SELECT pg_backend_pid()::bigint")
             .fetch_one(&mut conn)
             .await
@@ -136,7 +137,7 @@ impl Gate {
             "{database_connection}{separator}application_name={SECOND}-{}",
             self.key
         );
-        Store::connect(DbType::Postgres, &named)
+        Store::connect(&named)
             .await
             .expect("a second store connects")
             .for_org(org_id)

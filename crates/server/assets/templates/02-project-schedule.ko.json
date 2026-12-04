@@ -12,9 +12,7 @@
     "dueDatePropertyId": "88342316-ebe4-5a49-880c-fa57c660421f",
     "doneWhen": {
       "propertyId": "6c9349df-a282-5b45-9fff-80ccf96accd6",
-      "optionIds": [
-        "f4b6ca92-4a4b-511b-bce0-0b0bf93235af"
-      ]
+      "optionIds": ["f4b6ca92-4a4b-511b-bce0-0b0bf93235af"]
     },
     "cardProperties": [
       {
@@ -39,7 +37,7 @@
           },
           {
             "id": "f4b6ca92-4a4b-511b-bce0-0b0bf93235af",
-            "label": "끝남",
+            "label": "완료",
             "color": "green"
           }
         ]
@@ -56,7 +54,7 @@
           },
           {
             "id": "5ba0164d-fee6-5595-adf6-841b4bfbf46b",
-            "label": "만들기",
+            "label": "개발",
             "color": "blue"
           },
           {
@@ -86,7 +84,7 @@
       },
       {
         "id": "1c966bee-b3ab-53a6-b2ea-61e262ee8494",
-        "name": "예상 시간",
+        "name": "예상 시간(시간)",
         "type": "number",
         "options": []
       },
@@ -408,7 +406,7 @@
                     "content": [
                       {
                         "type": "text",
-                        "text": "가입 화면의 흐름"
+                        "text": "가입 화면 흐름 잡기"
                       }
                     ]
                   }
@@ -425,7 +423,7 @@
                     "content": [
                       {
                         "type": "text",
-                        "text": "내보내기 화면"
+                        "text": "내보내기 화면 설계"
                       }
                     ]
                   }
@@ -442,7 +440,7 @@
                     "content": [
                       {
                         "type": "text",
-                        "text": "검토 받기"
+                        "text": "설계 검토 받기"
                       }
                     ]
                   }
@@ -465,7 +463,7 @@
               },
               {
                 "type": "text",
-                "text": " 에 있습니다."
+                "text": " 카드에 정리되어 있습니다."
               }
             ]
           }
@@ -517,7 +515,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "flowchart LR\n  설계 --> 개발 --> 시험 --> 출시\n  설계 --> 문서 --> 출시"
+                "text": "flowchart LR\n  설계 --> 개발 --> 테스트 --> 출시\n  설계 --> 문서 --> 출시"
               }
             ]
           }
@@ -527,7 +525,7 @@
     {
       "id": "3229bbc0-56ec-57ca-955b-c42d9b672dc9",
       "type": "card",
-      "title": "도움말 쓰기",
+      "title": "도움말 작성",
       "fields": {
         "icon": "📖",
         "isTemplate": false,
@@ -557,7 +555,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "개발과 나란히 갑니다. 글은 위키에 쓰고, 여기에는 무엇이 남았는지만 적습니다."
+                "text": "개발과 나란히 진행합니다. 본문은 위키에 작성하고, 이 카드에는 남은 항목만 적습니다."
               }
             ]
           },
@@ -575,7 +573,7 @@
                     "content": [
                       {
                         "type": "text",
-                        "text": "가입하기"
+                        "text": "가입 안내 문서"
                       }
                     ]
                   }
@@ -592,7 +590,7 @@
                     "content": [
                       {
                         "type": "text",
-                        "text": "내역 내보내기"
+                        "text": "내역 내보내기 안내"
                       }
                     ]
                   }
@@ -606,7 +604,7 @@
     {
       "id": "3f5e36b3-a342-55b7-bec9-54c0601bc2c4",
       "type": "card",
-      "title": "시험",
+      "title": "테스트",
       "fields": {
         "icon": "🧪",
         "isTemplate": false,
@@ -645,7 +643,7 @@
                     "content": [
                       {
                         "type": "text",
-                        "text": "가입부터 첫 결제까지 한 번에 해 보기"
+                        "text": "가입부터 첫 결제까지 한 흐름으로 점검하기"
                       }
                     ]
                   }
@@ -659,7 +657,7 @@
                     "content": [
                       {
                         "type": "text",
-                        "text": "지난 분기의 내역을 내보내 금액 맞춰 보기"
+                        "text": "지난 분기 내역을 내보내 금액 대조하기"
                       }
                     ]
                   }
@@ -673,7 +671,7 @@
                     "content": [
                       {
                         "type": "text",
-                        "text": "찾은 문제는 이슈 트래커에 올리기"
+                        "text": "발견한 문제는 이슈 트래커에 등록하기"
                       }
                     ]
                   }
@@ -722,7 +720,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "하루짜리 카드는 간트에서 점처럼 보입니다. 시험과 도움말이 모두 끝나야 합니다."
+                "text": "하루짜리 카드는 간트 차트에서 짧은 표시로 나타납니다. 테스트와 도움말 작성이 모두 끝나야 출시합니다."
               }
             ]
           },
@@ -740,7 +738,7 @@
                     "content": [
                       {
                         "type": "text",
-                        "text": "공지 올리기"
+                        "text": "출시 공지 올리기"
                       }
                     ]
                   }
@@ -757,7 +755,7 @@
                     "content": [
                       {
                         "type": "text",
-                        "text": "첫 주 동안 문의 지켜보기"
+                        "text": "출시 첫 주 문의 모니터링"
                       }
                     ]
                   }

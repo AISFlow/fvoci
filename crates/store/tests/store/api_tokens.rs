@@ -3,7 +3,7 @@
 
 use fvoci_model::{ApiTokenScope, LoginOrigin, OrgRole, Session, Workspace, WorkspaceRole, new_id};
 use fvoci_store::{
-    DbType, GrantedWorkspace, Identity, Issuance, Store, TokenToIssue, Unlinked, WorkspaceTrashing,
+    GrantedWorkspace, Identity, Issuance, Store, TokenToIssue, Unlinked, WorkspaceTrashing,
 };
 
 use crate::common::{self, TestStore};
@@ -356,7 +356,7 @@ async fn a_token_made_through_a_provider_ends_with_an_identity_unlinked() {
         };
     }
     // As if made through the identity of another issuer, as the provider of another
-    // organization of the account's would make one (SQLite holds one organization).
+    // organization of the account's would make one.
     store
         .execute_unchecked(
             "UPDATE api_tokens SET origin_issuer = 'https://one.example.com' \
@@ -428,28 +428,26 @@ async fn an_administrator_sees_and_takes_back_the_tokens_of_their_organization()
             .collect::<Vec<_>>(),
         [token_id.as_str()]
     );
-    // An SQLite database holds one organization: the wall is PostgreSQL's to keep.
-    if common::db_type() == DbType::Postgres {
-        let system = test.system();
-        let (elsewhere, _) = common::organization(&system, "elsewhere").await;
-        let elsewhere = system.for_org(&elsewhere).expect("an identifier");
-        assert!(
-            elsewhere
-                .api_tokens_of_organization(T0 + 1)
-                .await
-                .expect("listed")
-                .is_empty(),
-            "another organization sees none of them"
-        );
-        assert!(
-            !elsewhere
-                .revoke_api_token_of_organization(&admin, &token_id, T0 + 2)
-                .await
-                .expect("asked"),
-            "nor takes one back"
-        );
-        assert!(!reaches(&elsewhere, &token_id, &workspace).await);
-    }
+    let system = test.system();
+    let (elsewhere, _) = common::organization(&system, "elsewhere").await;
+    let elsewhere = system.for_org(&elsewhere).expect("an identifier");
+    assert!(
+        elsewhere
+            .api_tokens_of_organization(T0 + 1)
+            .await
+            .expect("listed")
+            .is_empty(),
+        "another organization sees none of them"
+    );
+    assert!(
+        !elsewhere
+            .revoke_api_token_of_organization(&admin, &token_id, T0 + 2)
+            .await
+            .expect("asked"),
+        "nor takes one back"
+    );
+    assert!(!reaches(&elsewhere, &token_id, &workspace).await);
+
     assert!(
         store
             .revoke_api_token_of_organization(&admin, &token_id, T0 + 2)
@@ -466,10 +464,6 @@ async fn an_administrator_sees_and_takes_back_the_tokens_of_their_organization()
 
 #[tokio::test]
 async fn an_administrator_takes_a_token_out_of_their_organization_alone() {
-    // An SQLite database holds one organization.
-    if common::db_type() != DbType::Postgres {
-        return;
-    }
     let test = common::setup().await;
     let store = &test.store;
     let admin = org_admin(&test, "admin").await;

@@ -6,6 +6,7 @@ import ArrowDownIcon from '@lucide/svelte/icons/arrow-down';
 import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
 import CopyIcon from '@lucide/svelte/icons/copy';
 import FilePlusIcon from '@lucide/svelte/icons/file-plus';
+import FileUpIcon from '@lucide/svelte/icons/file-up';
 import FolderInputIcon from '@lucide/svelte/icons/folder-input';
 import ListPlusIcon from '@lucide/svelte/icons/list-plus';
 import PencilIcon from '@lucide/svelte/icons/pencil';
@@ -89,6 +90,7 @@ export interface RowActionContext<P extends TreeItem> {
   alt: string;
   unfold: (id: string) => void;
   onCreate: (draft: PageDraft) => void;
+  onImportUnder?: ((parentId: string) => void) | undefined;
   onRename?: ((item: P) => void) | undefined;
   onMoveBy: (id: string, step: MoveStep) => void;
   onMoveTo?: ((item: P) => void) | undefined;
@@ -157,6 +159,18 @@ export function buildTreeActions<P extends TreeItem>(ctx: RowActionContext<P>): 
       run: () => {
         ctx.unfold(item.id);
         ctx.onCreate({ parentId: item.id });
+      },
+    });
+  }
+  if (item.kind === undefined && ctx.onImportUnder) {
+    const importUnder = ctx.onImportUnder;
+    actions.push({
+      id: 'import-child',
+      label: m.wiki_import_child(),
+      icon: FileUpIcon,
+      run: () => {
+        ctx.unfold(item.id);
+        importUnder(item.id);
       },
     });
   }

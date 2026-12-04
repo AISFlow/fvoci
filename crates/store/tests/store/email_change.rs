@@ -269,7 +269,7 @@ async fn an_address_that_is_somebodys_is_not_taken_by_a_link() {
     assert_eq!(email_of(store, &bob.id).await, bob.email);
 
     // A registration's that has not ended.
-    let signup = Signup {
+    let mut signup = Signup {
         id: new_id(),
         username: "cy".to_owned(),
         email: "Cy@example.test".to_owned(),
@@ -280,9 +280,13 @@ async fn an_address_that_is_somebodys_is_not_taken_by_a_link() {
         browser_hash: String::new(),
         created_at: T0,
         expires_at: T0 + SIGNUP_LIFETIME_MILLIS,
+        terms_version: None,
+        privacy_version: None,
+        consented_at: None,
+        age_confirmed: false,
     };
     store
-        .create_signup(&signup, None, T0)
+        .create_signup(&mut signup, None, T0, None)
         .await
         .expect("a registration");
     assert!(

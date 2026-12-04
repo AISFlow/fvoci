@@ -8,7 +8,6 @@
     busy = false,
     long = false,
   }: { populated?: boolean; invalid?: boolean; busy?: boolean; long?: boolean } = $props();
-  let username = $derived(populated ? 'example-reader' : '');
   let displayName = $derived(
     populated
       ? long
@@ -21,7 +20,6 @@
   const problems = $derived(
     invalid
       ? {
-          username: m.account_username_taken(),
           displayName: m.account_display_name_too_long(),
           email: m.account_email_invalid(),
           password: m.account_password_too_short(),
@@ -37,6 +35,6 @@
   }}
 >
   <fieldset disabled={busy} class="grid gap-4" aria-busy={busy}>
-    <AccountFields bind:username bind:displayName bind:email bind:password {problems} />
+    <AccountFields bind:displayName bind:email bind:password {problems} />
   </fieldset>
 </form>

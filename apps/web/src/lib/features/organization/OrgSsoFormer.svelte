@@ -46,7 +46,7 @@
     </dd>
   </dl>
   <Button
-    class="justify-self-start"
+    class="justify-self-start roomy:min-h-touch"
     size="sm"
     variant="outline"
     disabled={busy}

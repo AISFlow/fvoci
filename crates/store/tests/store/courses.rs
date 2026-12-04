@@ -5,11 +5,11 @@ use fvoci_model::{
     Block, BlockError, BlockType, Body, CHAPTERS_PER_COURSE, Container, ContainerKind,
     ContainerVisibility, CourseLimits, NewUnit, UNITS_PER_COURSE, UnitKind, UnitMove, new_id,
 };
-use fvoci_store::{DbType, Store, StoreError, Written};
+use fvoci_store::{Store, StoreError, Written};
 use serde_json::json;
 
 use crate::boards::new_board;
-use crate::common::{self, db_type};
+use crate::common;
 
 async fn a_course(store: &Store, workspace_id: &str, user_id: &str) -> Container {
     let mut course = Container {
@@ -547,29 +547,15 @@ async fn deleting_and_undeleting_chapters_and_orphaned_units_behave_consistently
 /// Inserts `count` rows into `blocks` by cloning `template_id` with unique IDs and ranks.
 async fn bulk_clone_blocks(test: &common::TestStore, template_id: &str, prefix: &str, count: u32) {
     let system = test.system();
-    let query = match db_type() {
-        DbType::Sqlite => "SELECT name FROM pragma_table_info('blocks') ORDER BY cid",
-        DbType::Postgres => {
-            "SELECT column_name::text FROM information_schema.columns \
+    let query = "SELECT column_name::text FROM information_schema.columns \
              WHERE table_schema = current_schema() AND table_name = 'blocks' \
-             ORDER BY ordinal_position"
-        }
-    };
+             ORDER BY ordinal_position";
     let columns = system.texts_unchecked(query).await.expect("columns");
-    let (numbers, id_expr, fields_expr) = match db_type() {
-        DbType::Sqlite => (
-            format!(
-                "(WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {count}) SELECT i FROM n) AS n"
-            ),
-            format!("printf('{prefix}-0000-4000-8000-%012x', n.i)"),
-            "json_object('order', printf('V%06x', n.i))".to_owned(),
-        ),
-        DbType::Postgres => (
-            format!("generate_series(1, {count}) AS n(i)"),
-            format!("('{prefix}-0000-4000-8000-' || lpad(to_hex(n.i), 12, '0'))::uuid"),
-            "jsonb_build_object('order', 'V' || lpad(to_hex(n.i), 6, '0'))".to_owned(),
-        ),
-    };
+    let (numbers, id_expr, fields_expr) = (
+        format!("generate_series(1, {count}) AS n(i)"),
+        format!("('{prefix}-0000-4000-8000-' || lpad(to_hex(n.i), 12, '0'))::uuid"),
+        "jsonb_build_object('order', 'V' || lpad(to_hex(n.i), 6, '0'))".to_owned(),
+    );
     let values: Vec<String> = columns
         .iter()
         .map(|col| match col.as_str() {

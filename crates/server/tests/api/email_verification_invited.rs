@@ -150,7 +150,11 @@ async fn a_new_account_by_a_link_for_members_waits_for_its_address_and_joins_wit
             .is_err_and(|error| error.is_not_found()),
         "no account yet"
     );
-    let refused = scene.th.anonymous().login("pat", "Pa$$word-1").await;
+    let refused = scene
+        .th
+        .anonymous()
+        .login("pat@example.test", "Pa$$word-1")
+        .await;
     assert_eq!(refused.error_reason(), "email_unverified", "not yet");
 
     let messages = scene.smtp.received(2).await;
@@ -360,7 +364,7 @@ async fn the_operator_confirms_a_registration_and_records_it_where_it_joins() {
     scene
         .th
         .anonymous()
-        .login("Uma", "Pa$$word-1")
+        .login("uma@example.test", "Pa$$word-1")
         .await
         .check_no_content();
     socket_request(&socket, "POST", target, "")

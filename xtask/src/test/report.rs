@@ -14,7 +14,7 @@ use crate::times::{Scope, TestName, UnitTime, Verdict};
 /// One unit after its turn.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct UnitResult {
-    /// The database's name as `--database` takes it.
+    /// The name of its suite, `postgres` or `s3` ([`crate::test::Suite`]).
     pub(crate) database: &'static str,
     pub(crate) unit: String,
     pub(crate) scope: Scope,
@@ -109,7 +109,7 @@ impl UnitResult {
     }
 }
 
-/// The commands that run the failures of `results` again: for each database, one for
+/// The commands that run the failures of `results` again: for each suite, one for
 /// the tests named (every unit given runs every name, so a name also runs in a unit
 /// that has a test of that name and passed it), and one for the units whose failures
 /// were not all named, or are documentation tests, which run whole.
@@ -128,7 +128,11 @@ pub(crate) fn reruns(results: &[UnitResult]) -> Vec<String> {
         let (named, whole): (Vec<&UnitResult>, Vec<&UnitResult>) =
             failed.partition(|result| result.reruns_by_name());
         let command = |units: &[&UnitResult]| {
-            let mut command = format!("cargo xtask test --database {database}");
+            let mut command = if database == "s3" {
+                "cargo xtask test --s3".to_owned()
+            } else {
+                "cargo xtask test".to_owned()
+            };
             let mut seen: Vec<&str> = Vec::new();
             for result in units {
                 let unit = shards::base_name(&result.unit);
@@ -374,7 +378,7 @@ mod tests {
     }
 
     #[test]
-    fn one_command_per_database_runs_every_named_failure_again() {
+    fn one_command_per_suite_runs_every_named_failure_again() {
         let results = [
             result(
                 "postgres",
@@ -390,7 +394,7 @@ mod tests {
             ),
             result("postgres", "api", Exit::Success, finished(&["api::e"], &[])),
             result(
-                "sqlite",
+                "s3",
                 "doc",
                 Exit::Failure,
                 finished(&[], &["src/lib.rs - f (line 3)"]),
@@ -399,9 +403,9 @@ mod tests {
         assert_eq!(
             reruns(&results),
             [
-                "cargo xtask test --database postgres --unit rooms --unit web -- --exact \
+                "cargo xtask test --unit rooms --unit web -- --exact \
                  rooms::a rooms::b web::d",
-                "cargo xtask test --database sqlite --unit doc",
+                "cargo xtask test --s3 --unit doc",
             ],
             "a unit that passed is left out; documentation tests run again whole"
         );
@@ -415,22 +419,22 @@ mod tests {
     #[test]
     fn a_name_with_spaces_is_one_word_of_the_command() {
         let results = [result(
-            "sqlite",
+            "s3",
             "regression",
             Exit::Failure,
             finished(&[], &["case it's a"]),
         )];
         assert_eq!(
             reruns(&results),
-            [r"cargo xtask test --database sqlite --unit regression -- --exact 'case it'\''s a'"]
+            [r"cargo xtask test --s3 --unit regression -- --exact 'case it'\''s a'"]
         );
     }
 
     #[test]
     fn a_unit_whose_failures_are_not_all_named_runs_again_whole() {
-        let crashed = result("sqlite", "api", Exit::Failure, Report::default());
+        let crashed = result("s3", "api", Exit::Failure, Report::default());
         let short = result(
-            "sqlite",
+            "s3",
             "web",
             Exit::Failure,
             Report {
@@ -439,7 +443,7 @@ mod tests {
             },
         );
         let died = result(
-            "sqlite",
+            "s3",
             "libs",
             Exit::Failure,
             Report {
@@ -448,19 +452,14 @@ mod tests {
             },
         );
         // Every test passed and the command failed: a binary died after its result.
-        let after = result("sqlite", "card", Exit::Failure, finished(&["card::a"], &[]));
-        let named = result(
-            "sqlite",
-            "store",
-            Exit::Failure,
-            finished(&[], &["store::x"]),
-        );
+        let after = result("s3", "card", Exit::Failure, finished(&["card::a"], &[]));
+        let named = result("s3", "store", Exit::Failure, finished(&[], &["store::x"]));
         let results = [crashed, short, died, after, named];
         assert_eq!(
             reruns(&results),
             [
-                "cargo xtask test --database sqlite --unit store -- --exact store::x",
-                "cargo xtask test --database sqlite --unit api --unit web --unit libs --unit card",
+                "cargo xtask test --s3 --unit store -- --exact store::x",
+                "cargo xtask test --s3 --unit api --unit web --unit libs --unit card",
             ]
         );
         let text = lines(&results, &[], 0);
@@ -480,32 +479,32 @@ mod tests {
 
     #[test]
     fn a_unit_fails_on_a_named_failure_a_binary_that_never_reported_or_a_rerun_of_nothing() {
-        assert!(result("sqlite", "x", Exit::Success, finished(&[], &["x::a"])).failed());
+        assert!(result("s3", "x", Exit::Success, finished(&[], &["x::a"])).failed());
         let silent = Report {
             started: 1,
             ..Report::default()
         };
         assert!(
-            result("sqlite", "x", Exit::Success, silent).failed(),
+            result("s3", "x", Exit::Success, silent).failed(),
             "a test ended the process before its binary reported"
         );
-        assert!(!result("sqlite", "x", Exit::Success, finished(&["x::a"], &[])).failed());
+        assert!(!result("s3", "x", Exit::Success, finished(&["x::a"], &[])).failed());
     }
 
     #[test]
     fn a_unit_that_was_asked_to_stop_is_interrupted_and_runs_again_whole() {
-        let mut stopped = result("sqlite", "x", Exit::Failure, finished(&["x::a"], &["x::b"]));
+        let mut stopped = result("s3", "x", Exit::Failure, finished(&["x::a"], &["x::b"]));
         stopped.run.interrupted = true;
         assert_eq!(stopped.time().verdict, Verdict::Interrupted);
         let text = lines(std::slice::from_ref(&stopped), &[], 0);
-        assert!(text.contains("STOP  sqlite    x"), "{text}");
+        assert!(text.contains("STOP  s3        x"), "{text}");
         assert!(
             text.contains("(stopped before its end: it runs again whole)"),
             "{text}"
         );
         assert_eq!(
             reruns(&[stopped]),
-            ["cargo xtask test --database sqlite --unit x"],
+            ["cargo xtask test --s3 --unit x"],
             "the binaries after the one it stopped in did not start"
         );
     }
@@ -514,7 +513,7 @@ mod tests {
     fn a_binary_cargo_counts_as_failed_beside_one_that_named_its_failure_is_unnamed() {
         // Binary A named `x::b`; binary B said `test result: ok` and then died.
         let mut died = result(
-            "sqlite",
+            "s3",
             "x",
             Exit::Failure,
             Report {
@@ -527,7 +526,7 @@ mod tests {
         assert!(!died.time().every_failure_named);
         assert_eq!(
             reruns(std::slice::from_ref(&died)),
-            ["cargo xtask test --database sqlite --unit x"]
+            ["cargo xtask test --s3 --unit x"]
         );
         died.run.failed_targets = Some(1);
         assert!(
@@ -543,28 +542,28 @@ mod tests {
 
     #[test]
     fn the_summary_lists_units_slowest_first_then_failures_then_flaky_tests() {
-        let mut fast = result("sqlite", "libs", Exit::Success, finished(&[], &[]));
+        let mut fast = result("s3", "libs", Exit::Success, finished(&[], &[]));
         fast.run.elapsed = Duration::from_secs(2);
-        let slow = result("sqlite", "api", Exit::Failure, finished(&[], &["api::x"]));
+        let slow = result("s3", "api", Exit::Failure, finished(&[], &["api::x"]));
         let flaky = [
-            (test_name("sqlite", "web", Some("web::y")), 1000),
-            (test_name("sqlite", "doc", None), 1535),
+            (test_name("s3", "web", Some("web::y")), 1000),
+            (test_name("s3", "doc", None), 1535),
         ];
         let text = lines(&[fast, slow], &flaky, 1600);
-        let api = text.find("FAIL  sqlite    api").expect(&text);
-        let libs = text.find("PASS  sqlite    libs").expect(&text);
+        let api = text.find("FAIL  s3        api").expect(&text);
+        let libs = text.find("PASS  s3        libs").expect(&text);
         assert!(api < libs, "slowest first: {text}");
         assert!(text.contains("  1m23.4s  FAIL"), "{text}");
         assert!(
-            text.contains("\n  cargo xtask test --database sqlite --unit api -- --exact api::x\n"),
+            text.contains("\n  cargo xtask test --s3 --unit api -- --exact api::x\n"),
             "{text}"
         );
         assert!(
-            text.contains("  sqlite web: web::y  (failed 10m00.0s ago)"),
+            text.contains("  s3 web: web::y  (failed 10m00.0s ago)"),
             "{text}"
         );
         assert!(
-            text.contains("  sqlite doc: (the whole unit)  (failed 1m05.0s ago)"),
+            text.contains("  s3 doc: (the whole unit)  (failed 1m05.0s ago)"),
             "{text}"
         );
     }
@@ -579,7 +578,7 @@ mod tests {
         )];
         let earlier = BTreeMap::from([
             (test_name("postgres", "api", Some("api::y")), 7),
-            (test_name("sqlite", "api", Some("api::x")), 8),
+            (test_name("s3", "api", Some("api::x")), 8),
         ]);
         let flaky = flaky(&results, &earlier);
         assert_eq!(
@@ -592,7 +591,7 @@ mod tests {
     #[test]
     fn a_pass_beside_a_binary_that_died_is_not_flaky() {
         let died = result(
-            "sqlite",
+            "s3",
             "libs",
             Exit::Failure,
             Report {
@@ -600,7 +599,7 @@ mod tests {
                 ..finished(&["tests::a"], &[])
             },
         );
-        let earlier = BTreeMap::from([(test_name("sqlite", "libs", Some("tests::a")), 3)]);
+        let earlier = BTreeMap::from([(test_name("s3", "libs", Some("tests::a")), 3)]);
         assert_eq!(
             flaky(&[died], &earlier),
             [],
@@ -611,7 +610,7 @@ mod tests {
     #[test]
     fn a_name_that_passed_in_one_binary_and_failed_in_another_is_not_flaky() {
         let both = result(
-            "sqlite",
+            "s3",
             "libs",
             Exit::Failure,
             Report {
@@ -620,17 +619,17 @@ mod tests {
                 ..finished(&["tests::a"], &["tests::a"])
             },
         );
-        let earlier = BTreeMap::from([(test_name("sqlite", "libs", Some("tests::a")), 3)]);
+        let earlier = BTreeMap::from([(test_name("s3", "libs", Some("tests::a")), 3)]);
         assert_eq!(flaky(&[both], &earlier), []);
     }
 
     #[test]
     fn a_unit_that_failed_unnamed_is_flaky_only_when_it_passes_whole() {
-        let earlier = BTreeMap::from([(test_name("sqlite", "api", None), 5)]);
-        let whole = result("sqlite", "api", Exit::Success, finished(&["api::x"], &[]));
+        let earlier = BTreeMap::from([(test_name("s3", "api", None), 5)]);
+        let whole = result("s3", "api", Exit::Success, finished(&["api::x"], &[]));
         assert_eq!(
             flaky(std::slice::from_ref(&whole), &earlier),
-            [(test_name("sqlite", "api", None), 5)]
+            [(test_name("s3", "api", None), 5)]
         );
         let chosen = UnitResult {
             scope: Scope::Chosen,
@@ -661,7 +660,7 @@ mod tests {
         ];
         assert_eq!(
             reruns(&results),
-            ["cargo xtask test --database postgres --unit api -- --exact boards::a users::b"]
+            ["cargo xtask test --unit api -- --exact boards::a users::b"]
         );
     }
 
@@ -765,7 +764,7 @@ mod tests {
         assert!(!mismatch.time().every_failure_named);
         assert_eq!(
             reruns(std::slice::from_ref(&mismatch)),
-            ["cargo xtask test --database postgres --unit api"],
+            ["cargo xtask test --unit api"],
             "mismatched subunit reruns whole under its base unit"
         );
         let summary = lines(std::slice::from_ref(&mismatch), &[], 0);

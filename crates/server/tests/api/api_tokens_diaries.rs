@@ -140,6 +140,7 @@ async fn a_token_given_the_own_space_finds_no_diary_by_the_routes_it_takes() {
         format!("{file}/info"),
         format!("{file}/versions"),
         format!("{file}/versions/1"),
+        format!("{file}/versions/1/diff/1"),
         format!("{container}/files"),
     ] {
         check_not_there(&agent.get(&path).await);

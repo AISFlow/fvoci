@@ -17,7 +17,8 @@ export interface SignInFlowContext {
   account: Account | undefined;
   workspace: Workspace | undefined;
   router: Router;
-  registered: { username: string; email: string } | undefined;
+  /** The address of the account just made on this page. */
+  registered: { email: string } | undefined;
   clearRegistered(): void;
   leaveAccount(): void;
   followsLanguage(settings: AccountSettings): boolean;
@@ -25,10 +26,10 @@ export interface SignInFlowContext {
 
 export async function completePasswordSignIn(
   ctx: SignInFlowContext,
-  login: string,
+  email: string,
   password: string,
 ): Promise<void> {
-  await ctx.account?.signIn(login, password);
+  await ctx.account?.signIn(email, password);
   const { workspace, router } = ctx;
   const before = workspace?.me;
   if (workspace && before) {
@@ -41,7 +42,7 @@ export async function completePasswordSignIn(
     return;
   }
   if (router.route.kind === 'unknown') router.go({}, { replace: true });
-  const isNew = login === ctx.registered?.username || login === ctx.registered?.email;
+  const isNew = email.trim().toLowerCase() === ctx.registered?.email.trim().toLowerCase();
   await workspace?.load(
     workspaceIdOf(router.route),
     isNew ? undefined : (settings) => ctx.followsLanguage(settings),

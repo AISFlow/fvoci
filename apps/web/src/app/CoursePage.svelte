@@ -8,9 +8,11 @@
   `BodyVersions`), and `features/shell/` (`TrashDialog`, `ShareDialog`).
 -->
 <script lang="ts">
+  import type { Editor as TiptapEditor } from '@tiptap/core';
   import { untrack, type Snippet } from 'svelte';
 
   import { holdSaveKey } from '$lib/editor/save-key.ts';
+  import AiAssist from '$lib/features/ai/AiAssist.svelte';
   import BodyVersions from '$lib/features/card/BodyVersions.svelte';
   import { unitVersions, VersionsReading } from '$lib/features/card/body-versions.svelte.ts';
   import CourseExamsTab from '$lib/features/course/CourseExamsTab.svelte';
@@ -32,9 +34,12 @@
   import { TreeOpen } from '$lib/features/wiki/tree-open.svelte.ts';
   import WikiJoin from '$lib/features/wiki/WikiJoin.svelte';
   import { m } from '$lib/i18n/paraglide/messages.js';
+  import { afterOwnSteps } from '$lib/layout/back.svelte.ts';
+  import { paneWidths } from '$lib/layout/pane-widths.svelte.ts';
   import { nameWindow } from '$lib/layout/window-title.svelte.ts';
   import { courseTreeRules, type PagePlace } from '$lib/logic/page-moves.ts';
   import { ancestorsOf, firstUnit } from '$lib/logic/page-tree.ts';
+  import { offersAssistant } from '$lib/state/assistant.ts';
   import {
     CourseStore,
     referenceTitles,
@@ -71,6 +76,17 @@
   );
 
   const course = $derived(courseId ? new CourseStore(workspace, courseId) : undefined);
+
+  /** The editor of the shown unit's body, once its room's editor is made: not reactive on purpose. */
+  let unitEditor: { unitId: string; editor: TiptapEditor } | undefined;
+
+  /** Puts a suggestion of the assistant at the end of the unit's body, as the reader's own change. */
+  async function insertInto(targetUnitId: string, markdown: string): Promise<boolean> {
+    const held = unitEditor;
+    if (held?.unitId !== targetUnitId) return false;
+    const { appendMarkdown } = await import('$lib/editor/append-markdown.ts');
+    return appendMarkdown(held.editor, markdown);
+  }
   // Named here alone, by the unit shown (the course's first where the address names none).
   nameWindow(() => {
     const openUnit = course?.openUnit;
@@ -123,6 +139,9 @@
               title: store.course?.title || m.course_untitled(),
               canEdit: store.canEdit,
               canManage: store.canManage,
+              workspace,
+              containerId: store.courseId,
+              joinable: store.joinable,
               onShare:
                 !isSharedRoute(router.route) && !store.course?.isTemplate
                   ? () => {
@@ -132,13 +151,20 @@
               onTrash: () => {
                 page.openTrash(store);
               },
+              // Opened once the tab's entry is in: on a phone the bar's menu steps
+              // back as it closes, and the tab waits for that, so a dialog opened at
+              // once would take its entry under the tab's, and "back" would leave it.
               onNewMeeting: () => {
                 router.openCourseTab('meetings');
-                page.makingMeeting = true;
+                afterOwnSteps(() => {
+                  page.makingMeeting = true;
+                });
               },
               onNewExam: () => {
                 router.openCourseTab('exams');
-                page.makingExam = true;
+                afterOwnSteps(() => {
+                  page.makingExam = true;
+                });
               },
               onEdit: () => {
                 page.settingsOpen = true;
@@ -289,6 +315,9 @@
     {#snippet progressHeader()}<CourseProgressBar course={store} /><CourseSchedulePanel
         course={store}
       />{/snippet}
+    <div data-print-document-title data-testid="print-document-title" class="hidden">
+      {store.course?.title || m.course_untitled()}
+    </div>
     <div class="min-h-0 flex-1">
       <CourseScreen
         course={store}
@@ -350,7 +379,7 @@
           {/if}
         {/snippet}
         {#snippet outlineWrap(content: Snippet)}
-          <OutlineColumns {outline} id="{uid}-outline">
+          <OutlineColumns {outline} id="{uid}-outline" wide={paneWidths.wideContent}>
             {@render content()}
           </OutlineColumns>
         {/snippet}
@@ -360,6 +389,19 @@
         {#snippet unitActions(unit: UnitStore)}
           {@const shown = store.unit(unit.unitId)}
           {#if shown?.kind === 'unit'}
+            {@const assistant = workspace.backend.assistant}
+            {@const workspaceId = store.course?.workspaceId}
+            {#if assistant && workspaceId && offersAssistant(workspace.info) && !isSharedRoute(router.route) && workspace.me?.id}
+              {#key unit.unitId}
+                <AiAssist
+                  {assistant}
+                  {workspaceId}
+                  target={{ kind: 'unit', courseId: store.courseId, unitId: unit.unitId }}
+                  canEdit={store.canEdit}
+                  insert={(markdown: string) => insertInto(unit.unitId, markdown)}
+                />
+              {/key}
+            {/if}
             {#if !isSharedRoute(router.route) && !store.course?.isTemplate && workspace.backend.time && workspace.me?.id}
               <TimeTargetControl
                 {workspace}
@@ -389,7 +431,23 @@
           <NotFound {router} />
         {/snippet}
         {#snippet body(unit: UnitStore)}
-          <CourseUnitContent {workspace} {store} {unit} {openings} outlined={outline.source} />
+          <CourseUnitContent
+            {workspace}
+            {store}
+            {unit}
+            {openings}
+            outlined={outline.source}
+            unitHref={(id: string) =>
+              router.href({
+                workspaceId: workspaceIdOf(router.route),
+                courseId,
+                unitId: id,
+              })}
+            onOpenUnit={page.openUnit}
+            onEditor={(editor: TiptapEditor) => {
+              unitEditor = { unitId: unit.unitId, editor };
+            }}
+          />
         {/snippet}
       </CourseScreen>
     </div>

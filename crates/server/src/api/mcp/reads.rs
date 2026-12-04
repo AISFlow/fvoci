@@ -10,9 +10,9 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::arguments::{
-    CardOrder, ContentKind, FindPeopleArguments, GetItemArguments, GetOutlineArguments, ItemKind,
-    ListActivityArguments, ListCardsArguments, ListCommentsArguments, ListFilesArguments,
-    SearchArguments, WorkspaceArguments,
+    CardOrder, ContentKind, FindPeopleArguments, GetFileTextArguments, GetItemArguments,
+    GetOutlineArguments, ItemKind, ListActivityArguments, ListCardsArguments,
+    ListCommentsArguments, ListFilesArguments, SearchArguments, WorkspaceArguments,
 };
 use super::tools::{ToolError, enter};
 use crate::api::card_activity::card_activity_of;
@@ -22,6 +22,7 @@ use crate::api::cards::{
 use crate::api::comments::comments_of;
 use crate::api::content_search::{ContentSearchQuery, search_content};
 use crate::api::courses::{READ_DENIED as UNIT_READ_DENIED, unit_tree_read, unit_with_permission};
+use crate::api::files::{container_file_record, require_file_reader};
 use crate::api::items::{CardItem, ItemPath, PageItem, UnitItem};
 use crate::api::lists::{files_of_card, files_of_container};
 use crate::api::overview::overview_of;
@@ -29,12 +30,15 @@ use crate::api::query::PagingQuery;
 use crate::api::unit_progress::my_progress_in;
 use crate::api::wikis::{READ_DENIED as PAGE_READ_DENIED, page_tree_read, page_with_permission};
 use crate::api::workspace::InWorkspace;
-use crate::app::{App, BodyInMarkdown, Caller, Device};
+use crate::app::{App, BodyInMarkdown, Caller, Device, FILE};
 use crate::error::AppError;
 use crate::permissions::ContainerPermission;
 
 /// How many of the cards below a card `get_item` gives.
 const CHILDREN_GIVEN: usize = 50;
+
+/// Maximum UTF-8 byte length of extracted file text returned by `get_file_text` (32 KiB).
+const MAX_FILE_TEXT_BYTES: usize = 32 * 1024;
 
 /// A workspace as `list_workspaces` answers with it.
 #[derive(Debug, Serialize)]
@@ -108,12 +112,12 @@ pub(super) fn to_json(value: &impl Serialize) -> Result<Value, AppError> {
 }
 
 /// Text of an optional argument as a query takes it: empty for none.
-fn text(value: Option<impl ToString>) -> String {
+pub(super) fn text(value: Option<impl ToString>) -> String {
     value.map_or_default(|value| value.to_string())
 }
 
 /// The page a route counts from 0 of one a tool counts from 1, as people do.
-fn from_one(page: Option<u32>) -> Result<Option<u32>, ToolError> {
+pub(super) fn from_one(page: Option<u32>) -> Result<Option<u32>, ToolError> {
     page.map(|page| {
         page.checked_sub(1)
             .ok_or_else(|| ToolError::arguments("page counts from 1"))
@@ -635,6 +639,56 @@ pub(super) async fn list_files(
     Ok(json!({ "files": files }))
 }
 
+/// Extracted text of a file as `get_file_text` answers with it.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FileTextAnswer<'a> {
+    file_id: &'a str,
+    name: &'a str,
+    extension: &'a str,
+    size: i64,
+    search_text: &'a str,
+    truncated: bool,
+}
+
+/// Truncates `text` to at most `max_bytes` UTF-8 bytes without splitting a character.
+fn truncate_utf8_bytes(text: &str, max_bytes: usize) -> (&str, bool) {
+    if text.len() <= max_bytes {
+        return (text, false);
+    }
+    let cut = text.floor_char_boundary(max_bytes);
+    (&text[..cut], true)
+}
+
+pub(super) async fn get_file_text(
+    app: &App,
+    caller: &Caller,
+    arguments: GetFileTextArguments,
+) -> Result<Value, ToolError> {
+    let ws = enter(
+        app,
+        caller,
+        &arguments.workspace_id,
+        ApiTokenScope::Read,
+        ContainerKinds::SHARED,
+    )
+    .await?;
+    require_file_reader(&ws.app, &ws.caller.user_id, &arguments.container_id).await?;
+    if arguments.file.is_empty() || arguments.file.contains('\0') {
+        return Err(AppError::not_found(FILE).into());
+    }
+    let record = container_file_record(&ws.app, &arguments.container_id, &arguments.file).await?;
+    let (excerpt, truncated) = truncate_utf8_bytes(&record.search_text, MAX_FILE_TEXT_BYTES);
+    Ok(to_json(&FileTextAnswer {
+        file_id: &record.stored_name,
+        name: &record.name,
+        extension: &record.extension,
+        size: record.size,
+        search_text: excerpt,
+        truncated,
+    })?)
+}
+
 pub(super) async fn today(
     app: &App,
     caller: &Caller,
@@ -655,4 +709,38 @@ pub(super) async fn today(
         .workspace_today(&ws.workspace_id, &ws.caller.user_id, &Device::default())
         .await?;
     Ok(to_json(&today)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn truncate_utf8_bytes_keeps_char_boundaries_and_flags_truncation() {
+        assert_eq!(truncate_utf8_bytes("", MAX_FILE_TEXT_BYTES), ("", false));
+
+        let exact = "a".repeat(MAX_FILE_TEXT_BYTES);
+        let (out, truncated) = truncate_utf8_bytes(&exact, MAX_FILE_TEXT_BYTES);
+        assert!(!truncated, "exact 32 KiB text must not report truncation");
+        assert_eq!(out.len(), MAX_FILE_TEXT_BYTES);
+
+        let over = "a".repeat(MAX_FILE_TEXT_BYTES + 1);
+        let (out, truncated) = truncate_utf8_bytes(&over, MAX_FILE_TEXT_BYTES);
+        assert!(truncated, "32 KiB + 1 byte must report truncation");
+        assert_eq!(out.len(), MAX_FILE_TEXT_BYTES);
+
+        // 3-byte Korean Hangul: 32768 % 3 == 2, so boundary truncates cleanly at 32766 bytes.
+        let hangul = "가".repeat(12_000);
+        let (out, truncated) = truncate_utf8_bytes(&hangul, MAX_FILE_TEXT_BYTES);
+        assert!(truncated, "36000-byte Hangul text must truncate");
+        assert_eq!(out.len(), 32_766, "must align to 3-byte char boundary");
+        assert!(out.ends_with('가'), "must keep intact trailing char");
+
+        // 1-byte prefix + 4-byte emoji: 32768 leaves 3 bytes of the final emoji -> cut to 32765.
+        let emoji = format!("a{}", "🔥".repeat(9_000));
+        let (out, truncated) = truncate_utf8_bytes(&emoji, MAX_FILE_TEXT_BYTES);
+        assert!(truncated, "emoji text must truncate");
+        assert_eq!(out.len(), 32_765, "must align to 4-byte char boundary");
+        assert!(out.ends_with('🔥'), "must keep intact trailing emoji");
+    }
 }

@@ -2,7 +2,7 @@
 //! written, doomed with the record that goes, and kept apart by organization.
 
 use fvoci_model::{FileRecord, Upload, new_id};
-use fvoci_store::{DbType, LooseObject, LooseState, SYSTEM_ORG_ID, Store, StoreError, Tenant};
+use fvoci_store::{LooseObject, LooseState, SYSTEM_ORG_ID, Store, StoreError, Tenant};
 
 use crate::common;
 
@@ -232,9 +232,6 @@ async fn stale_marks_are_doomed_and_failed_removals_wait() {
 /// organization lists none: the system's handle reaches them all.
 #[tokio::test]
 async fn the_list_of_one_organization_is_not_anothers() {
-    if common::db_type() != DbType::Postgres {
-        return;
-    }
     let test = common::setup().await;
     let unset = test.scoped(Tenant::Unset);
     let (other_org, _) = common::organization(&unset, "the other").await;
@@ -283,9 +280,6 @@ async fn the_list_of_one_organization_is_not_anothers() {
 /// object as the organization's of its record.
 #[tokio::test]
 async fn the_system_dooms_each_object_as_its_organizations() {
-    if common::db_type() != DbType::Postgres {
-        return;
-    }
     let test = common::setup().await;
     let unset = test.scoped(Tenant::Unset);
     let (other_org, _) = common::organization(&unset, "the other").await;
@@ -319,9 +313,6 @@ async fn the_system_dooms_each_object_as_its_organizations() {
 /// file there: a place is listed once by an organization.
 #[tokio::test]
 async fn a_mark_of_one_organization_does_not_block_anothers_write() {
-    if common::db_type() != DbType::Postgres {
-        return;
-    }
     let test = common::setup().await;
     let unset = test.scoped(Tenant::Unset);
     let (other_org, _) = common::organization(&unset, "the other").await;
@@ -425,9 +416,6 @@ async fn what_holds_an_object() {
 /// a write.
 #[tokio::test]
 async fn another_organizations_write_holds_a_doomed_place() {
-    if common::db_type() != DbType::Postgres {
-        return;
-    }
     let test = common::setup().await;
     let unset = test.scoped(Tenant::Unset);
     let (other_org, _) = common::organization(&unset, "the other").await;
@@ -468,22 +456,19 @@ async fn an_unrecorded_object_is_doomed_as_its_keys_organizations() {
         "once"
     );
     let listed = test.loose_objects().await.expect("listed");
-    if common::db_type() == DbType::Postgres {
-        let mut expected = [ours.as_str(), trashed.as_str()];
-        expected.sort_unstable();
-        assert_eq!(paths_in(&listed, LooseState::Doomed), expected, "ours");
-        let system_org = test.for_org(SYSTEM_ORG_ID).expect("an identifier");
-        let listed = system_org.loose_objects().await.expect("listed");
-        let mut expected = [nobodys.as_str(), no_key];
-        expected.sort_unstable();
-        assert_eq!(
-            paths_in(&listed, LooseState::Doomed),
-            expected,
-            "the system organization's"
-        );
-    } else {
-        assert_eq!(listed.len(), 4, "{listed:?}");
-    }
+    let mut expected = [ours.as_str(), trashed.as_str()];
+    expected.sort_unstable();
+    assert_eq!(paths_in(&listed, LooseState::Doomed), expected, "ours");
+    let system_org = test.for_org(SYSTEM_ORG_ID).expect("an identifier");
+    let listed = system_org.loose_objects().await.expect("listed");
+    let mut expected = [nobodys.as_str(), no_key];
+    expected.sort_unstable();
+    assert_eq!(
+        paths_in(&listed, LooseState::Doomed),
+        expected,
+        "the system organization's"
+    );
+
     test.teardown().await;
 }
 

@@ -62,7 +62,14 @@ describe('the sign-in address of an organization with single sign-on', () => {
     await vi.waitFor(() => {
       expect(writeText).toHaveBeenCalledExactlyOnceWith(ADDRESS);
     });
-    expect(await screen.findByText('Sign-in address copied.')).toBeInTheDocument();
+    // Said by the button, as every copy is: its words and its live region.
+    await vi.waitFor(() => {
+      expect(screen.getByTestId('sso-login-copy')).toHaveTextContent('Copied');
+    });
+    expect(within(screen.getByTestId('sso-login-address')).getByRole('status')).toHaveTextContent(
+      'Copied',
+    );
+    expect(within(screen.getByTestId('sso-login-address')).getByRole('alert').textContent).toBe('');
   });
 
   it('says so beside the address when it cannot be copied', async () => {
@@ -71,7 +78,7 @@ describe('the sign-in address of an organization with single sign-on', () => {
     mount(provider, ADDRESS);
     await fireEvent.click(await screen.findByTestId('sso-login-copy'));
     await vi.waitFor(() => {
-      expect(within(screen.getByTestId('sso-login-address')).getByRole('status')).toHaveTextContent(
+      expect(within(screen.getByTestId('sso-login-address')).getByRole('alert')).toHaveTextContent(
         'Could not copy. Select the sign-in address and copy it.',
       );
     });

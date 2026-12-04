@@ -5,6 +5,7 @@
 -->
 <script lang="ts">
   import PlusIcon from '@lucide/svelte/icons/plus';
+  import type { Editor as TiptapEditor } from '@tiptap/core';
   import type { Attachment } from 'svelte/attachments';
 
   import { bodyReferences } from '$lib/features/card/body-references.ts';
@@ -14,6 +15,7 @@
   import CardComments from '$lib/features/card/CardComments.svelte';
   import CommentReactions from '$lib/features/card/CommentReactions.svelte';
   import CommentComposer from '$lib/features/card/CommentComposer.svelte';
+  import UnitLessonFooter from '$lib/features/course/UnitLessonFooter.svelte';
   import UnitNotesPanel from '$lib/features/course/UnitNotesPanel.svelte';
   import UnitReviewsPanel from '$lib/features/course/UnitReviewsPanel.svelte';
   import type { UnitOpenings } from '$lib/features/course/unit-openings.svelte.ts';
@@ -34,9 +36,16 @@
     /** What the unit's menu opens below its head: a review planned here. */
     openings: UnitOpenings;
     outlined: Attachment<HTMLElement>;
+    /** The room's body editor once created (used to append AI suggestions). */
+    onEditor?: ((editor: TiptapEditor) => void) | undefined;
+    /** Builds href for stepping to previous/next unit in outline order. */
+    unitHref?: ((unitId: string) => string) | undefined;
+    /** Navigates to previous/next unit in outline order. */
+    onOpenUnit?: ((unitId: string) => void) | undefined;
   }
 
-  let { workspace, store, unit, openings, outlined }: Props = $props();
+  let { workspace, store, unit, openings, outlined, onEditor, unitHref, onOpenUnit }: Props =
+    $props();
 
   let startedNoteFor = $state<string | undefined>(undefined);
   const reviewStore = $derived(courseReviews(store));
@@ -55,10 +64,15 @@
     references={bodyReferences(store, unit.unitId)}
     boardViews={embeddedBoards(workspace).host}
     keep={() => keepVersion(unitVersions(unit))}
+    {onEditor}
   />
 </div>
 {#if unit.status === 'ready'}
-  <div class="flex flex-wrap items-center gap-2 empty:hidden" data-testid="unit-footer-actions">
+  <div
+    class="flex flex-wrap items-center gap-2 empty:hidden"
+    data-testid="unit-footer-actions"
+    data-print-hide
+  >
     <CommentReactions
       reactions={unit.comments}
       blockId={unit.unitId}
@@ -100,10 +114,13 @@
     />
   {/if}
 {:else if unit.comments.status === 'failed'}
-  <div class="flex flex-wrap items-center gap-2 border-t pt-5" role="alert">
+  <div class="flex flex-wrap items-center gap-2 border-t pt-5" role="alert" data-print-hide>
     <p class="text-muted-foreground">{m.app_problem_load()}</p>
     <Button variant="outline" onclick={() => void unit.comments.reread()}>
       {m.app_retry()}
     </Button>
   </div>
+{/if}
+{#if unit.status === 'ready'}
+  <UnitLessonFooter course={store} unitId={unit.unitId} {unitHref} {onOpenUnit} />
 {/if}

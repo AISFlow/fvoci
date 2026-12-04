@@ -165,6 +165,51 @@ describe('the limit of a selection', () => {
   });
 });
 
+describe('a selection in a long view', () => {
+  const many = Array.from({ length: 3000 }, (_, at) => `card-${at}`);
+
+  it('looks a card up as its ids list it, also once cards leave the view', () => {
+    const shown = new SvelteSet(many);
+    const selection = new Selection(() => [...shown]);
+    selection.toggle('card-10');
+    selection.extendTo('card-150');
+    expect(selection.ids).toHaveLength(141);
+    for (const id of ['card-9', 'card-10', 'card-80', 'card-150', 'card-151']) {
+      expect(selection.has(id)).toBe(selection.ids.includes(id));
+    }
+    shown.delete('card-80');
+    expect(selection.ids).toHaveLength(140);
+    expect(selection.has('card-80')).toBe(false);
+    expect(selection.has('card-81')).toBe(true);
+  });
+
+  it('cuts a range past the limit to the cards nearest the anchor, as a search of each card would', () => {
+    const selection = new Selection(() => many);
+    // Two cards selected far from the range, then the anchor.
+    for (const id of ['card-2000', 'card-5', 'card-1000']) selection.toggle(id);
+    const selected = [...selection.ids];
+    selection.extendTo('card-1500');
+    const grown = withRange(many, selected, 'card-1000', 'card-1500');
+    const at = many.indexOf('card-1000');
+    const away = (id: string): number => Math.abs(many.indexOf(id) - at);
+    const added = grown.filter((id) => !selected.includes(id)).sort((a, b) => away(a) - away(b));
+    const kept = new Set([...selected, ...added].slice(0, CARD_BATCH_LIMIT));
+    expect(selection.ids).toEqual(grown.filter((id) => kept.has(id)));
+    expect(selection.ids.at(-1)).toBe(`card-${1000 + CARD_BATCH_LIMIT - 3}`);
+    expect(selection.full).toBe(true);
+  });
+
+  it('adds a range to a large selection without taking a card in twice', () => {
+    const selected = many.filter((_, at) => at % 2 === 0).slice(0, 150);
+    const grown = withRange(many, selected, 'card-0', 'card-120');
+    expect(new Set(grown).size).toBe(grown.length);
+    expect(grown.slice(0, selected.length)).toEqual(selected);
+    expect(grown.slice(selected.length)).toEqual(
+      many.slice(0, 121).filter((id) => !selected.includes(id)),
+    );
+  });
+});
+
 describe('Escape in a view', () => {
   it('lets the selection go, unless something else took the key', () => {
     const selection = new Selection(() => ['a', 'b']);

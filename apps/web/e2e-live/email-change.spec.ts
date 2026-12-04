@@ -207,6 +207,7 @@ async function recovered(browser: Browser, base: string, email: string): Promise
   await expect.poll(resetLink).toBeTruthy();
   await rescuer.goto((await resetLink()) ?? '');
   await rescuer.getByLabel('New password').fill('A recovered password 1');
+  await rescuer.getByLabel('Confirm password').fill('A recovered password 1');
   await rescuer.getByRole('button', { name: 'Reset password', exact: true }).click();
   await expect(rescuer.getByRole('status')).toContainText('Your password has been reset');
   expect(errors).toEqual([]);

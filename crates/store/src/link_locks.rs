@@ -28,8 +28,6 @@
 //! link, and after it nothing a deletion holds or deletes but what it reaches through
 //! that link (a registration made by it), may hold it alone: a deletion waits for
 //! it.
-//!
-//! SQLite's writers wait for each other already: nothing here holds anything there.
 
 use fvoci_model::Invitation;
 

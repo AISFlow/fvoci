@@ -31,7 +31,7 @@ import {
   isHangulName,
   setHangulSource,
 } from '$lib/file-viewer/hangul.ts';
-import type { ViewedFile } from '$lib/file-viewer/session.svelte.ts';
+import type { FilePlace, ViewedFile } from '$lib/file-viewer/session.svelte.ts';
 import type { VersionsSource } from '$lib/file-viewer/versions.svelte.ts';
 
 import { editorChunk, viewerChunk } from './chunk.svelte.ts';
@@ -43,6 +43,12 @@ class Viewing {
   versions = $state.raw<VersionsSource | undefined>(undefined);
   /** The version of the file open that is in the editor, if one is. */
   edited = $state.raw<EditedFile | undefined>(undefined);
+  /**
+   * Opens a file in the document studio, for a file the viewer does not
+   * show (a text file's row); set by the viewer's host where the screen has
+   * the studio (a workspace), none elsewhere.
+   */
+  studio = $state.raw<((place: FilePlace) => void) | undefined>(undefined);
   /** The file's lease, which the editor holds while it is open. */
   lease = $state.raw<EditLease | undefined>(undefined);
   /** The last lease let go of, settled when the server answered or did not. */
@@ -189,22 +195,28 @@ class Viewing {
 export const viewing = new Viewing();
 
 /** How the file blocks of `source`'s bodies open the viewer; none for a source that cannot read bytes. */
-export function viewerLinkOf(source: Pick<FileSource, 'bytes'>): FileViewerLink | undefined {
-  const bytes = source.bytes;
+export function viewerLinkOf(
+  source: Pick<FileSource, 'bytes' | 'scope'>,
+): FileViewerLink | undefined {
+  const { bytes, scope } = source;
   if (!bytes) return undefined;
   return {
     opens: (details) =>
       opensInViewer(details.name, details.size) && !(isHangulName(details.name) && hangulRefused()),
-    open: (fileId, details, back) =>
-      viewing.open(
+    open: (fileId, details, back) => {
+      // The container shown, whose file it is: where the document studio opens it.
+      const containerId = scope?.();
+      return viewing.open(
         {
           name: details.name,
           size: details.size,
           // Bytes that cannot be read are the viewer's to tell; the source has reported why.
           read: (signal) => bytes(fileId, signal).catch(() => undefined),
+          place: containerId === undefined ? undefined : { containerId, fileId },
         },
         back,
-      ),
+      );
+    },
   };
 }
 

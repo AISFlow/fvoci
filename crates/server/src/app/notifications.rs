@@ -480,6 +480,7 @@ impl App {
     /// ninety days ago. It takes the housekeeping's reach itself; what fails is
     /// logged, and left for the next run.
     pub async fn forget_old_notifications(&self) {
+        #[expect(clippy::disallowed_methods, reason = "scheduled notification purge")]
         let app = self.housekeeping();
         if let Err(error) = app.require_server_lock() {
             tracing::warn!(%error, "the notifications read long ago are not forgotten");
@@ -561,6 +562,7 @@ const fn search_kind_of_container(kind: ContainerKind) -> SearchKind {
         ContainerKind::Wiki => SearchKind::Page,
         ContainerKind::Course => SearchKind::Unit,
         ContainerKind::Diary => SearchKind::Entry,
+        ContainerKind::Trip => SearchKind::Trip,
     }
 }
 
@@ -591,10 +593,17 @@ async fn reads_it(app: &App, event: &NotificationEvent) -> Result<bool, AppError
 
 /// Whether the person of `event`, who reads what it happened in, is told of it:
 /// somebody else did it, or an agent of theirs through a token that tells them (only
-/// such a token's rows name them as its doer), and the person did not switch its kind
-/// off.
+/// such a token's rows name them as its doer), processing is not suspended for the
+/// recipient (PIPA Art. 37), and the person did not switch its kind off.
 async fn tells(app: &App, event: &NotificationEvent) -> Result<bool, AppError> {
     if event.actor_id == event.recipient_id && event.actor_token_name.is_none() {
+        return Ok(false);
+    }
+    if app
+        .store()
+        .is_processing_suspended(&event.recipient_id)
+        .await?
+    {
         return Ok(false);
     }
     let settings = app.store().get_user_settings(&event.recipient_id).await?;
@@ -604,9 +613,21 @@ async fn tells(app: &App, event: &NotificationEvent) -> Result<bool, AppError> {
 /// Works off one row of the list: the person is told if they read what it is about
 /// ([`reads_it`]) and are to be told ([`tells`]), and the row is dropped otherwise.
 /// Who reads a card they were given watches it from then on, told of it or not: nobody
-/// comes to watch, or to know the identifier of, what they do not read. Each
-/// connection of theirs is told of what it sees change.
+/// comes to watch, or to know the identifier of, what they do not read. Recipients whose
+/// processing is suspended (PIPA Art. 37) neither receive notifications nor gain new
+/// auto-watch subscriptions. Each connection of theirs is told of what it sees change.
 async fn settle(app: &App, event: &NotificationEvent) -> Result<(), AppError> {
+    if app
+        .store()
+        .is_processing_suspended(&event.recipient_id)
+        .await?
+    {
+        if app.store().drop_notification_event(event).await? {
+            app.metrics()
+                .notification_settled(NotificationSettled::NotTold);
+        }
+        return Ok(());
+    }
     let reads = reads_it(app, event).await?;
     if reads && event.kind == NotificationKind::Assignment {
         app.in_organization(&event.org_id)?
@@ -680,6 +701,7 @@ async fn work_off(app: &App) -> Result<JobOutcome, AppError> {
 /// row that was due could not be settled (it is tried again later).
 pub async fn tend(app: &App) {
     let _turn = app.inner.telling.lock().await;
+    #[expect(clippy::disallowed_methods, reason = "notification dispatch job")]
     let app = app.housekeeping();
     let outcome = if app.holds_server_lock() {
         work_off(&app).await.unwrap_or_else(|error| {

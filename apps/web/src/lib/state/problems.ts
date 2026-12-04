@@ -4,7 +4,9 @@
  * rejects with. `backend.ts` re-exports them.
  */
 /** The statuses the server answers an error with, as the contract lists them. */
-export const ERROR_STATUSES = [400, 401, 403, 404, 405, 409, 412, 413, 416, 429, 500, 503] as const;
+export const ERROR_STATUSES = [
+  400, 401, 403, 404, 405, 409, 412, 413, 416, 422, 429, 500, 503,
+] as const;
 
 export type ErrorStatus = (typeof ERROR_STATUSES)[number];
 
@@ -57,6 +59,7 @@ const STATUS_PROBLEMS: Record<ErrorStatus, readonly [name: string, title: string
   412: ['precondition-failed', 'Precondition failed'],
   413: ['payload-too-large', 'Payload too large'],
   416: ['range-not-satisfiable', 'Range not satisfiable'],
+  422: ['unprocessable-entity', 'Unprocessable entity'],
   429: ['rate-limited', 'Too many requests'],
   500: ['internal', 'Internal server error'],
   503: ['service-unavailable', 'Service unavailable'],
@@ -168,4 +171,23 @@ export function sessionOver(error: unknown): 'signedOut' | 'leaving' | undefined
 /** The stored version differs from the one the write was based on. */
 export function isConflict(error: unknown): error is BackendError {
   return isBackendError(error) && error.status === 409;
+}
+
+/** `/api/v1/operator/*` requires recent password confirmation (`POST /users/me/password/confirm`). */
+export function isPasswordConfirmationRequired(error: unknown): error is BackendError {
+  return (
+    isBackendError(error) &&
+    error.status === 403 &&
+    error.reason === 'password_confirmation_required'
+  );
+}
+
+/** Personal data processing is suspended under PIPA Article 37 (403 `processing_suspended`). */
+export function isProcessingSuspended(error: unknown): error is BackendError {
+  return isBackendError(error) && error.status === 403 && error.reason === 'processing_suspended';
+}
+
+/** Instance administrator privilege is required (403 `admin_required`). */
+export function isAdminRequired(error: unknown): error is BackendError {
+  return isBackendError(error) && error.status === 403 && error.reason === 'admin_required';
 }

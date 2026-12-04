@@ -45,14 +45,14 @@ describe('the settings', () => {
     expect(screen.queryByTestId('account-deletion-organizations')).toBeNull();
 
     // Another name is told at its field, and nothing is asked.
-    const name = screen.getByLabelText('Type your user name, hana, to confirm');
+    const name = screen.getByLabelText('Type your handle, hana, to confirm');
     await fireEvent.input(name, { target: { value: 'hans' } });
     await fireEvent.input(screen.getByLabelText('Current password'), {
       target: { value: 'the password' },
     });
     const submit = screen.getByRole('button', { name: 'Delete my account' });
     await fireEvent.click(submit);
-    expect(screen.getByRole('alert')).toHaveTextContent("That is not this account's user name.");
+    expect(screen.getByRole('alert')).toHaveTextContent("That is not this account's handle.");
     expect(name).toHaveAttribute('aria-invalid', 'true');
     expect(onDelete).not.toHaveBeenCalled();
 
@@ -67,18 +67,18 @@ describe('the settings', () => {
     await opened({
       ...open,
       organizations: [
-        { id: 'a', kind: 'shared', name: 'Alone', boards: 3, wikis: 1, files: 12 },
-        { id: 'd', kind: 'shared', name: 'Small', boards: 1, wikis: 0, files: 1 },
+        { id: 'a', kind: 'shared', name: 'Alone', boards: 3, wikis: 1, courses: 2, files: 12 },
+        { id: 'd', kind: 'shared', name: 'Small', boards: 1, wikis: 0, courses: 1, files: 1 },
         { id: 'b', kind: 'shared', name: 'Walled' },
         { id: 'c', kind: 'shared', name: '', boards: 0, wikis: 0, files: 0 },
       ],
     });
     const list = await screen.findByTestId('account-deletion-organizations');
     expect(list).toHaveTextContent('They are deleted when your account is');
-    expect(list).toHaveTextContent('Alone: 3 boards, 1 wiki, 12 files');
-    expect(list).toHaveTextContent('Small: 1 board, 0 wikis, 1 file');
+    expect(list).toHaveTextContent('Alone: 3 boards, 1 wiki, 2 courses, 12 files');
+    expect(list).toHaveTextContent('Small: 1 board, 0 wikis, 1 course, 1 file');
     expect(list).toHaveTextContent('Walled: sign in through its single sign-on');
-    expect(list).toHaveTextContent('Unnamed organization: 0 boards, 0 wikis, 0 files');
+    expect(list).toHaveTextContent('Unnamed organization: 0 boards, 0 wikis, 0 courses, 0 files');
   });
 
   it('say that the own space goes with the account, apart from the organizations with nobody else', async () => {
@@ -90,11 +90,11 @@ describe('the settings', () => {
       ],
     });
     expect(await screen.findByTestId('account-deletion-own-space')).toHaveTextContent(
-      'My space is deleted with your account, with everything in it: 4 boards, 1 wiki, 1 diary, 2 files',
+      'My space is deleted with your account, with everything in it: 4 boards, 1 wiki, 0 courses, 1 diary, 2 files',
     );
     const list = screen.getByTestId('account-deletion-organizations');
     expect(within(list).getAllByRole('listitem')).toHaveLength(1);
-    expect(list).toHaveTextContent('Alone: 1 board, 0 wikis, 0 files');
+    expect(list).toHaveTextContent('Alone: 1 board, 0 wikis, 0 courses, 0 files');
     expect(list).not.toHaveTextContent('Unnamed');
   });
 
@@ -123,7 +123,7 @@ describe('the settings', () => {
 
   it('ask an account without a password for no password', async () => {
     const onDelete = await opened({ ...open, proof: 'sign_in' });
-    await fireEvent.input(await screen.findByLabelText('Type your user name, hana, to confirm'), {
+    await fireEvent.input(await screen.findByLabelText('Type your handle, hana, to confirm'), {
       target: { value: 'hana' },
     });
     expect(screen.queryByLabelText('Current password')).toBeNull();
@@ -142,7 +142,7 @@ describe('the settings', () => {
       open,
       vi.fn(() => Promise.reject(wrong)),
     );
-    await fireEvent.input(await screen.findByLabelText('Type your user name, hana, to confirm'), {
+    await fireEvent.input(await screen.findByLabelText('Type your handle, hana, to confirm'), {
       target: { value: 'hana' },
     });
     const password = screen.getByLabelText('Current password');
@@ -160,7 +160,7 @@ describe('the settings', () => {
       open,
       vi.fn(() => Promise.reject(new BackendError(429, { detail: 'no' }))),
     );
-    await fireEvent.input(await screen.findByLabelText('Type your user name, hana, to confirm'), {
+    await fireEvent.input(await screen.findByLabelText('Type your handle, hana, to confirm'), {
       target: { value: 'hana' },
     });
     await fireEvent.input(screen.getByLabelText('Current password'), { target: { value: 'it' } });
@@ -184,7 +184,7 @@ describe('the settings', () => {
     );
     render(AccountDeletion, { props: { username: 'hana', read, onDelete } });
     await fireEvent.click(screen.getByRole('button', { name: 'Delete account' }));
-    await fireEvent.input(await screen.findByLabelText('Type your user name, hana, to confirm'), {
+    await fireEvent.input(await screen.findByLabelText('Type your handle, hana, to confirm'), {
       target: { value: 'hana' },
     });
     await fireEvent.input(screen.getByLabelText('Current password'), { target: { value: 'it' } });
@@ -208,7 +208,7 @@ describe('the settings', () => {
 
     await fireEvent.click(screen.getByRole('button', { name: 'Delete account' }));
     answer(open);
-    await fireEvent.input(await screen.findByLabelText('Type your user name, hana, to confirm'), {
+    await fireEvent.input(await screen.findByLabelText('Type your handle, hana, to confirm'), {
       target: { value: 'hana' },
     });
     await fireEvent.input(screen.getByLabelText('Current password'), { target: { value: 'it' } });
@@ -226,7 +226,7 @@ describe('a refused request', () => {
       deletionProblemOf(
         refusal(400, { errors: [refusedMember('username', 'another', 'invalid')] }),
       ),
-    ).toEqual({ text: "That is not this account's user name.", field: 'username' });
+    ).toEqual({ text: "That is not this account's handle.", field: 'username' });
     expect(deletionProblemOf(refusal(403, { reason: 'sign_in_again' })).text).toBe(
       'Sign in through single sign-on again, then ask within five minutes.',
     );

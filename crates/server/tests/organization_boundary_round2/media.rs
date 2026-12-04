@@ -7,14 +7,14 @@ use fvoci_model::{
 };
 use fvoci_server::app::{App, FileToUpload};
 use fvoci_server::config::{Configuration, S3Config};
-use fvoci_store::{DbType, Tenant};
+use fvoci_store::Tenant;
 use reqwest::{Method, StatusCode};
 use serde_json::json;
 use sha2::{Digest as _, Sha256};
 
 use super::common::ROOT_WS;
 use super::common::{Client, ROOT_WORKSPACE_ID, Setup};
-use super::{answer, db_type_of_the_tests, open};
+use super::{answer, open};
 use fvoci_store::testing::time_sql;
 
 async fn upload(app: &App, user: &str, board: &str, bytes: &[u8]) -> Upload {
@@ -438,9 +438,6 @@ async fn card(app: &App, user: &str, board: &str) -> Block {
 }
 
 async fn files_and_cleanup(configure: Option<fn(&mut Configuration)>) {
-    if db_type_of_the_tests() != DbType::Postgres {
-        return;
-    }
     let scene = Scene::new(configure).await;
     let (name_a, name_b) = scene.receive_files().await;
     scene.check_keys(&name_a, &name_b).await;
@@ -483,9 +480,6 @@ async fn s3_files_tokens_uploads_and_housekeeping_stay_in_their_organizations() 
 /// own board and only its path is B's: what the cancellation removes is the path.
 #[tokio::test]
 async fn cancelling_a_misbound_upload_does_not_delete_another_orgs_recorded_file() {
-    if db_type_of_the_tests() != DbType::Postgres {
-        return;
-    }
     let scene = Scene::new(None).await;
     let (_, name_b) = scene.receive_files().await;
     let victim = scene
@@ -544,9 +538,6 @@ async fn cancelling_a_misbound_upload_does_not_delete_another_orgs_recorded_file
 /// object. The row is stored through A's handle, below the server's checks.
 #[tokio::test]
 async fn purging_a_trash_row_does_not_delete_another_orgs_file() {
-    if db_type_of_the_tests() != DbType::Postgres {
-        return;
-    }
     let scene = Scene::new(None).await;
     let (_, name_b) = scene.receive_files().await;
     let victim = scene

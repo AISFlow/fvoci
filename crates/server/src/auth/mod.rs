@@ -1,6 +1,7 @@
 //! Authentication: session tokens, passwords, and read tokens of shared boards.
 
 pub mod api_token;
+mod cache;
 pub mod hash_queue;
 pub mod limiter;
 pub mod oidc;
@@ -12,11 +13,13 @@ pub mod token;
 use std::sync::Arc;
 
 use fvoci_model::{ContainerKind, Leaving, Session};
-use fvoci_store::{SharedContainer, Store};
+use fvoci_store::{LiveApiToken, SharedContainer, Store};
 
+use crate::app::Reuse;
 use crate::config::Settings;
 use crate::error::AppError;
 use api_token::TokenLimits;
+use cache::AuthCache;
 use token::{Origins, SessionCookie};
 
 /// How long after the last recorded use of a session its next use is recorded: ten
@@ -36,6 +39,8 @@ pub struct Authenticator {
     origins: Origins,
     /// How many requests personal API tokens sent this minute.
     token_limits: Arc<TokenLimits>,
+    /// The sessions, tokens and links found of late ([`cache`]).
+    cache: Arc<AuthCache>,
 }
 
 /// A session a token was found to stand for.
@@ -64,7 +69,14 @@ impl Authenticator {
             token_limits: Arc::new(TokenLimits::new(
                 limiter::Limits::from_config(config).address_attempts_per_minute,
             )),
+            cache: Arc::default(),
         }
+    }
+
+    /// The greatest age of this server's cached reads ([`crate::app::stamped`]), which
+    /// the caches of what a request is let into share.
+    pub(crate) fn cached_reads_max_age(&self) -> &crate::app::stamped::MaxAge {
+        self.cache.max_age()
     }
 
     /// The session cookie of this server.
@@ -95,9 +107,9 @@ impl Authenticator {
     /// has ended, 403 with the reason `token_forbidden_endpoint` for a personal API
     /// token, which is no session's and is not looked up as one, and a server error if
     /// the session cannot be looked up.
-    pub async fn get_session(&self, token: &str) -> Result<Authenticated, AppError> {
+    pub async fn get_session(&self, token: &str, reuse: Reuse) -> Result<Authenticated, AppError> {
         let now = now_millis();
-        let mut session = self.session_at(token, now).await?;
+        let mut session = self.session_at(token, now, reuse).await?;
 
         let mut use_recorded = false;
         if now.saturating_sub(session.last_used_at) >= SESSION_USE_RECORDING_INTERVAL_MILLIS {
@@ -106,6 +118,7 @@ impl Authenticator {
                 Ok(()) => {
                     session.last_used_at = now;
                     use_recorded = true;
+                    self.cache.session_used(&secret::token_digest(token), now);
                 }
                 Err(error) => tracing::warn!(%error, "unable to record the use of the session"),
             }
@@ -126,38 +139,85 @@ impl Authenticator {
     ///
     /// Returns the errors of [`Authenticator::get_session`].
     pub async fn find_session(&self, token: &str) -> Result<Session, AppError> {
-        self.session_at(token, now_millis()).await
+        self.session_at(token, now_millis(), Reuse::Never).await
     }
 
-    /// The session of a token, if it has not ended by `now`.
-    async fn session_at(&self, token: &str, now: i64) -> Result<Session, AppError> {
+    /// The session of a token, if it has not ended by `now`: as it was last read, where
+    /// `reuse` allows and that read is current.
+    async fn session_at(&self, token: &str, now: i64, reuse: Reuse) -> Result<Session, AppError> {
         if token.is_empty() {
             return Err(AppError::unauthorized("no session token"));
         }
         if api_token::is_api_token(token) {
             return Err(api_token::refused_as_session());
         }
-        match self
-            .store
-            .get_session(
-                &secret::token_digest(token),
-                now,
-                now.saturating_sub(self.session_idle_millis),
-            )
-            .await
+        let digest = secret::token_digest(token);
+        let idle_since = now.saturating_sub(self.session_idle_millis);
+        if let Some(session) = self.cache.session(&self.store, reuse, &digest)
+            && session.expires_at > now
+            && session.last_used_at > idle_since
         {
-            Ok(session) => Ok(session),
+            return Ok(session);
+        }
+        let fence = self.store.fence();
+        match self.store.get_session(&digest, now, idle_since).await {
+            Ok(session) => {
+                self.cache
+                    .keep_session(&self.store, reuse, fence, digest, &session);
+                Ok(session)
+            }
             // An unknown or expired token is an everyday refusal; a store that fails is
             // the server's fault and is reported as such. The session of an account that
             // waits to be deleted is told so: it is good for the way back.
             Err(error) if error.is_not_found() => {
-                Err(match self.leaving_session_at(token, now).await? {
+                Err(match self.leaving_session_by_digest(&digest, now).await? {
                     Some(_) => AppError::account_deletion_pending(),
                     None => AppError::unauthorized("invalid session token"),
                 })
             }
             Err(error) => Err(AppError::from(error).context("looking up the session")),
         }
+    }
+
+    /// The personal API token active at `now` stored under the digest of `token`: as
+    /// it was last read, where `reuse` allows and that read is current. A token of no
+    /// token's form is not looked up, and one that opens nothing is not kept.
+    ///
+    /// # Errors
+    ///
+    /// Returns a server error if the store lookup fails.
+    pub async fn authenticate_api_token(
+        &self,
+        token: &str,
+        now: i64,
+        reuse: Reuse,
+    ) -> Result<Option<LiveApiToken>, AppError> {
+        if !api_token::is_well_formed(token) {
+            return Ok(None);
+        }
+        let digest = secret::token_digest(token);
+        if let Some(live) = self.cache.api_token(&self.store, reuse, &digest)
+            && live.expires_at > now
+        {
+            return Ok(Some(live));
+        }
+        let fence = self.store.fence();
+        let found = self
+            .store
+            .live_api_token(&digest, now)
+            .await
+            .map_err(|error| AppError::from(error).context("looking up the token"))?;
+        if let Some(live) = &found {
+            self.cache
+                .keep_api_token(&self.store, reuse, fence, digest, live);
+        }
+        Ok(found)
+    }
+
+    /// Notes that the use of `token` at `at` was written down
+    /// (`Store::record_api_token_use`), in what is kept of it.
+    pub fn api_token_used(&self, token: &str, at: i64) {
+        self.cache.api_token_used(&secret::token_digest(token), at);
     }
 
     /// The session a token belongs to, if it is one of an account that waits to be
@@ -182,12 +242,17 @@ impl Authenticator {
         if api_token::is_api_token(token) {
             return Ok(None);
         }
+        self.leaving_session_by_digest(&secret::token_digest(token), now)
+            .await
+    }
+
+    async fn leaving_session_by_digest(
+        &self,
+        digest: &str,
+        now: i64,
+    ) -> Result<Option<(Session, Leaving)>, AppError> {
         self.store
-            .leaving_session(
-                &secret::token_digest(token),
-                now,
-                now.saturating_sub(self.session_idle_millis),
-            )
+            .leaving_session(digest, now, now.saturating_sub(self.session_idle_millis))
             .await
             .map_err(|error| AppError::from(error).context("looking up the session"))
     }
@@ -204,14 +269,15 @@ impl Authenticator {
         read_token: &str,
     ) -> Result<bool, AppError> {
         Ok(self
-            .shared_by_read_token(container_id, read_token)
+            .shared_by_read_token(container_id, read_token, Reuse::Never)
             .await?
             .is_some_and(|shared| shared.kind == ContainerKind::Board))
     }
 
     /// The shared board or wiki that `read_token` grants read access to, with its
     /// organization: it is read there, whichever organization the request came in for.
-    /// `None` if the token opens nothing.
+    /// `None` if the token opens nothing. As it was last read, where `reuse` allows and
+    /// that read is current.
     ///
     /// # Errors
     ///
@@ -220,19 +286,37 @@ impl Authenticator {
         &self,
         container_id: &str,
         read_token: &str,
+        reuse: Reuse,
     ) -> Result<Option<SharedContainer>, AppError> {
         // With sharing turned off in the configuration no read token opens anything,
         // whatever is stored: an everyday "no", and nothing for the log.
         if !self.public_shared_containers {
             return Ok(None);
         }
+        if let Some(shared) = self
+            .cache
+            .shared(&self.store, reuse, container_id, read_token)
+        {
+            return Ok(Some(shared));
+        }
         // Whose board it is, is not known here, and need not be: the store hands the
         // organization of a shared board to whoever holds its token, and to nobody
         // else.
-        Ok(self
+        let fence = self.store.fence();
+        let found = self
             .store
             .shared_container(container_id, read_token)
-            .await?)
+            .await?;
+        if let Some(shared) = &found {
+            self.cache.keep_shared(
+                &self.store,
+                reuse,
+                fence,
+                (container_id, read_token),
+                shared,
+            );
+        }
+        Ok(found)
     }
 }
 

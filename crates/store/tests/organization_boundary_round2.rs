@@ -4,6 +4,11 @@
 //! another organization's, as a mistaken write below the server's checks would: what
 //! the row may then take, block, read, restore or keep alive of the other's.
 
+#![expect(
+    clippy::disallowed_methods,
+    reason = "integration tests use cross-organization helpers to set up and inspect fixtures"
+)]
+
 #[expect(
     dead_code,
     reason = "the existing store harness is shared by many suites"
@@ -16,7 +21,7 @@ use fvoci_model::{
     ContainerVisibility, FileRecord, Upload, UploadPurpose, new_id,
 };
 use fvoci_store::testing::time_sql;
-use fvoci_store::{DbType, SYSTEM_ORG_ID, SYSTEM_WORKSPACE_ID, Store};
+use fvoci_store::{SYSTEM_ORG_ID, SYSTEM_WORKSPACE_ID, Store};
 
 fn body(text: &str) -> Body {
     Body::from_stored(serde_json::json!({
@@ -73,9 +78,6 @@ async fn other(test: &common::TestStore) -> Other {
 /// preceding review's composite-key tests did; it is not an HTTP injection test.
 #[tokio::test]
 async fn one_orgs_history_row_cannot_prevent_another_orgs_comment_edit() {
-    if common::db_type() != DbType::Postgres {
-        return;
-    }
     let test = common::setup().await;
     let b = other(&test).await;
     // A comment is on a card of its board.
@@ -134,9 +136,6 @@ async fn one_orgs_history_row_cannot_prevent_another_orgs_comment_edit() {
 /// The same collision is possible for the references that outlive a deleted block.
 #[tokio::test]
 async fn one_orgs_file_reference_cannot_prevent_another_orgs_attachment_edit() {
-    if common::db_type() != DbType::Postgres {
-        return;
-    }
     let test = common::setup().await;
     let b = other(&test).await;
     let b_card = block(&b.store, &b.board_id, "", BlockType::Card, &b.user_id).await;
@@ -185,9 +184,6 @@ async fn one_orgs_file_reference_cannot_prevent_another_orgs_attachment_edit() {
 /// from restoring it.
 #[tokio::test]
 async fn one_orgs_trash_row_cannot_prevent_another_orgs_deletion() {
-    if common::db_type() != DbType::Postgres {
-        return;
-    }
     let test = common::setup().await;
     let b = other(&test).await;
     let card = block(&b.store, &b.board_id, "", BlockType::Card, &b.user_id).await;
@@ -237,9 +233,6 @@ async fn one_orgs_trash_row_cannot_prevent_another_orgs_deletion() {
 /// or workspace: the keys of the live tables refuse it.
 #[tokio::test]
 async fn a_trash_row_under_another_orgs_parent_is_neither_listed_nor_restored() {
-    if common::db_type() != DbType::Postgres {
-        return;
-    }
     let test = common::setup().await;
     let user_id = common::user(&test, "A-owner").await;
     let ours = common::create_test_boards(&test, &test.workspace_id, &user_id, 2).await;
@@ -314,9 +307,6 @@ async fn a_trash_row_under_another_orgs_parent_is_neither_listed_nor_restored() 
 /// that no block shows: the file is collected as one that nothing of B shows.
 #[tokio::test]
 async fn one_orgs_file_reference_keeps_no_file_of_another_alive() {
-    if common::db_type() != DbType::Postgres {
-        return;
-    }
     let test = common::setup().await;
     let user_id = common::user(&test, "A-owner").await;
     let ours = common::create_test_boards(&test, &test.workspace_id, &user_id, 1).await;
@@ -361,9 +351,6 @@ async fn one_orgs_file_reference_keeps_no_file_of_another_alive() {
 /// kept.
 #[tokio::test]
 async fn the_purge_forgets_a_row_whose_block_is_only_another_orgs() {
-    if common::db_type() != DbType::Postgres {
-        return;
-    }
     let test = common::setup().await;
     let user_id = common::user(&test, "A-owner").await;
     let ours = common::create_test_boards(&test, &test.workspace_id, &user_id, 1).await;
@@ -429,9 +416,6 @@ async fn the_purge_forgets_a_row_whose_block_is_only_another_orgs() {
 /// the row is stored.
 #[tokio::test]
 async fn an_upload_names_a_board_or_a_workspace_of_its_own_organization() {
-    if common::db_type() != DbType::Postgres {
-        return;
-    }
     let test = common::setup().await;
     let user_id = common::user(&test, "A-owner").await;
     let ours = common::create_test_boards(&test, &test.workspace_id, &user_id, 1).await;
@@ -485,9 +469,6 @@ async fn an_upload_names_a_board_or_a_workspace_of_its_own_organization() {
 /// organizations, once in each.
 #[tokio::test]
 async fn a_category_takes_a_board_of_its_organization_or_a_template() {
-    if common::db_type() != DbType::Postgres {
-        return;
-    }
     let test = common::setup().await;
     let user_id = common::user(&test, "A-owner").await;
     let b = other(&test).await;
@@ -568,9 +549,13 @@ async fn a_category_takes_a_board_of_its_organization_or_a_template() {
 
 /// The keys of the organizations' tables, from the catalog: each that does not name the
 const NO_KEY_TRIGGERS: &[(&str, &str)] = &[
+    // No key: statutory 3-year immutability of admin privilege changes.
+    ("admin_privilege_log", "admin_privilege_log_is_kept"),
     // No key: what keeps a record of the audit log from being changed, or
     // removed but with its workspace.
     ("audit_log", "audit_log_kept"),
+    // No key says an intake form is of a board of a shared organization.
+    ("board_forms", "board_forms_of_shared_boards"),
     (
         "category_containers",
         "category_containers_container_of_its_organization",
@@ -587,16 +572,22 @@ const NO_KEY_TRIGGERS: &[(&str, &str)] = &[
     // No key says who may be in a space: its owner alone, and no link leads
     // into one.
     ("invitations", "invitations_of_a_space"),
+    // No key: statutory 2-year immutability + one-time inspection of operator audit rows.
+    ("operator_audit_log", "operator_audit_log_is_kept"),
     ("organization_members", "organization_members_of_a_space"),
     // No key says a row stays what it was: an organization keeps its kind and
     // the account whose space it is.
     ("organizations", "organizations_keep_their_kind"),
+    // No key: statutory 3-year immutability of PII-free privacy destruction rows.
+    ("privacy_destruction_log", "privacy_destruction_log_is_kept"),
     // Nor that no link leads into a diary.
     ("public_links", "public_links_of_no_diary"),
     ("unit_notes", "unit_notes_course_of_its_organization"),
     ("unit_progress", "unit_progress_course_of_its_organization"),
     ("unit_reviews", "unit_reviews_course_of_its_organization"),
     ("uploads", "uploads_target_of_its_organization"),
+    // No key: statutory immutability of consent records until account erasure.
+    ("user_consent_log", "user_consent_log_is_kept"),
     ("workspace_members", "workspace_members_of_a_space"),
 ];
 
@@ -605,9 +596,6 @@ const NO_KEY_TRIGGERS: &[(&str, &str)] = &[
 /// whose board cannot have a key are checked by a trigger when they are stored.
 #[tokio::test]
 async fn every_key_without_the_organization_is_one_of_the_few_that_need_none() {
-    if common::db_type() != DbType::Postgres {
-        return;
-    }
     let test = common::setup().await;
     let mut conn = common::connect_past_the_store(&test.database_connection()).await;
     let keys: Vec<(String, String)> = sqlx::query_as(
@@ -651,6 +639,10 @@ async fn every_key_without_the_organization_is_one_of_the_few_that_need_none() {
             ("blocks", "(container_id, number)"),
             // An identifier the server makes for the row.
             ("blocks", "(id)"),
+            // An identifier the server makes, and its secret, by which the form is
+            // found before its organization is known.
+            ("board_forms", "(id)"),
+            ("board_forms", "(token)"),
             ("categories", "(id)"),
             ("category_containers", "(id)"),
             ("container_members", "(container_id, user_id)"),

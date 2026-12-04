@@ -18,7 +18,7 @@ async fn reset_links_end_sessions_and_collaborative_rooms_and_cannot_be_replayed
     let th = Setup::native().start().await.init_basic().await;
     let mut other_session = th.anonymous();
     other_session
-        .login("user1", PASSWORD)
+        .login("user1@sample.com", PASSWORD)
         .await
         .check_no_content();
     let (_, mut one, mut two) = two_in_a_room(&th, &paragraphs(&["before reset"])).await;
@@ -74,11 +74,11 @@ async fn reset_links_end_sessions_and_collaborative_rooms_and_cannot_be_replayed
     );
     assert_eq!(missing.value()["errors"][0]["pointer"], json!("/token"));
     th.anonymous()
-        .login("user1", PASSWORD)
+        .login("user1@sample.com", PASSWORD)
         .await
         .check_status(StatusCode::UNAUTHORIZED);
     th.anonymous()
-        .login("user1", "New-password-1")
+        .login("user1@sample.com", "New-password-1")
         .await
         .check_no_content();
     th.teardown().await;
@@ -201,7 +201,6 @@ async fn a_reset_password_does_not_open_an_organization_that_takes_none() {
 #[tokio::test]
 async fn the_operators_reset_link_is_recorded_in_each_organization_of_the_person() {
     use crate::fake_smtp::FakeSmtp;
-    use fvoci_store::DbType;
 
     let socket = crate::socket_path::socket_path("reset");
     let smtp = FakeSmtp::start_on(0).await;
@@ -215,11 +214,7 @@ async fn the_operators_reset_link_is_recorded_in_each_organization_of_the_person
     let user1 = th.client.me().await.id;
     let first_id = crate::oidc::org_of(&th).await;
     let first = th.app.store().for_org(&first_id).expect("organization");
-    let others = if fvoci_store::testing::db_type_of_the_tests() == DbType::Postgres {
-        Some(second_and_third(&th, &user1).await)
-    } else {
-        None
-    };
+    let others = Some(second_and_third(&th, &user1).await);
     let http = reqwest::Client::builder()
         .unix_socket(socket.as_path())
         .build()
@@ -365,12 +360,12 @@ async fn an_account_that_waits_resets_its_password_and_signs_in_to_the_way_back(
         .ok_json();
     for _ in 0..2 {
         th.anonymous()
-            .login(USER2_USERNAME, "a forgotten password")
+            .login("user2@sample.com", "a forgotten password")
             .await
             .check_unauthorized();
     }
     th.anonymous()
-        .login(USER2_USERNAME, PASSWORD)
+        .login("user2@sample.com", PASSWORD)
         .await
         .check_status(StatusCode::TOO_MANY_REQUESTS);
     th.anonymous()
@@ -393,7 +388,7 @@ async fn an_account_that_waits_resets_its_password_and_signs_in_to_the_way_back(
     // Unlocked, the new password signs in, and the old one no more.
     let back = th.login(USER2_USERNAME, "New-password-1").await;
     th.anonymous()
-        .login(USER2_USERNAME, PASSWORD)
+        .login("user2@sample.com", PASSWORD)
         .await
         .check_unauthorized();
     let me = back.get("/users/me").await;

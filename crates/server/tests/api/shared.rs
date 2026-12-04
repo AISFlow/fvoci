@@ -2,7 +2,6 @@
 //! session.
 
 use fvoci_model::{Container, PublicLink, Workspace, WorkspaceRole, new_id};
-use fvoci_store::DbType;
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 
@@ -354,10 +353,6 @@ async fn guessing_tokens_is_limited_by_address() {
 #[tokio::test]
 async fn a_board_of_a_second_organization_is_read_by_its_link() {
     let ts = Setup::local_mode().start().await.init_basic().await;
-    if fvoci_store::testing::db_type_of_the_tests() != DbType::Postgres {
-        ts.teardown().await;
-        return;
-    }
     let workspace = Workspace {
         id: new_id(),
         ..Workspace::default()

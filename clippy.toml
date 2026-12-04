@@ -9,12 +9,17 @@ allow-expect-in-tests = true
 allow-print-in-tests = true
 
 # Names that are written as they are, not as code. `..` keeps clippy's own list.
-doc-valid-idents = ["OpenAPI", ".."]
+doc-valid-idents = ["OpenAPI", "OpenID", "SaaS", ".."]
 
 # What makes a string built at run time `&'static str`, which `Sql::push` takes as SQL
 # text it trusts (`crates/store/src/db.rs`): a leaked string would pass it unchecked.
+# Also gate cross-organization reach (`Store::system`, `App::housekeeping`) at compile
+# time so every call site requires an explicit `#[expect(clippy::disallowed_methods, reason = ...)]`
+# justification in addition to the allowlist in `tenancy_sources.rs`.
 disallowed-methods = [
   { path = "alloc::boxed::Box::leak", reason = "a leaked string is `&'static str` and passes `Sql::push` as trusted SQL" },
   { path = "alloc::string::String::leak", reason = "a leaked string is `&'static str` and passes `Sql::push` as trusted SQL" },
   { path = "alloc::vec::Vec::leak", reason = "a leaked buffer is `&'static` and passes `Sql::push` as trusted SQL" },
+  { path = "fvoci_store::Store::system", reason = "cross-organization system reach must be explicitly justified and listed in tenancy_sources.rs" },
+  { path = "fvoci_server::app::App::housekeeping", reason = "cross-organization housekeeping reach must be explicitly justified and listed in tenancy_sources.rs" },
 ]

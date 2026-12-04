@@ -14,12 +14,14 @@
   import { onMount } from 'svelte';
 
   import AccountDeletion from '$lib/features/account/AccountDeletion.svelte';
+  import CalendarFeedSection from '$lib/features/account/CalendarFeedSection.svelte';
   import LegalLinks from '$lib/features/account/LegalLinks.svelte';
   import ApiTokensSection from '$lib/features/account/ApiTokensSection.svelte';
   import { tokenWorkspaces } from '$lib/features/account/api-tokens.ts';
   import LinkedSignIns from '$lib/features/account/LinkedSignIns.svelte';
   import OrganizationLeaving from '$lib/features/account/OrganizationLeaving.svelte';
   import { leavableOrganizations } from '$lib/features/account/organization-leaving.ts';
+  import PersonalPrivacySection from '$lib/features/account/PersonalPrivacySection.svelte';
   import {
     isBackendError,
     isOwnSpace,
@@ -27,6 +29,7 @@
     type Account,
     type LinkedIdentity,
     type NewApiToken,
+    type PersonalPrivacy,
     type UserOrganization,
     type Workspace,
   } from '$lib/state/index.ts';
@@ -37,7 +40,8 @@
 
   interface Props {
     workspace: Workspace;
-    account: Account;
+    account: Account | undefined;
+    privacy: PersonalPrivacy | undefined;
     router: Router;
     /** Does it; a session that is over is told, and passed on. */
     signedIn: <T>(doing: () => Promise<T>) => Promise<T>;
@@ -57,6 +61,7 @@
   let {
     workspace,
     account,
+    privacy,
     router,
     signedIn,
     onLink,
@@ -72,6 +77,7 @@
   let loadToken = 0;
 
   async function loadOrganizations(): Promise<void> {
+    if (!account) return;
     const token = ++loadToken;
     unread = false;
     try {
@@ -86,7 +92,7 @@
   }
 
   onMount(() => {
-    void loadOrganizations();
+    if (account && workspace.me?.processingSuspendedAt === undefined) void loadOrganizations();
     return () => {
       loadToken += 1;
     };
@@ -103,11 +109,17 @@
   }
 
   async function leave(orgId: string): Promise<void> {
+    if (!account) return;
+    const activeAccount = account;
     // Asked before: the workspace shown may hear of the leaving first.
     const shown = workspace.info?.orgId === orgId;
     try {
       await signedIn(() =>
-        leaveOrganization(workspace, (left: string) => account.leaveOrganization(left), orgId),
+        leaveOrganization(
+          workspace,
+          (left: string) => activeAccount.leaveOrganization(left),
+          orgId,
+        ),
       );
     } catch (error) {
       // Out of it already, left in another tab: as if left now.
@@ -118,41 +130,66 @@
   }
 </script>
 
-<EmailChangeHost {workspace} {account} />
-<LinkedSignIns
-  read={() => signedIn(() => account.identities())}
-  organizations={() =>
-    signInOrganizations(workspace.workspaces, (orgId: string) => account.loginOptions(orgId))}
-  {onLink}
-  {onUnlink}
-  {justLinked}
-  reveal={linkedAsked}
-/>
-<ApiTokensSection
-  read={() => signedIn(() => account.apiTokens.list())}
-  issue={(token: NewApiToken) => signedIn(() => account.apiTokens.issue(token))}
-  revoke={(tokenId: string) => signedIn(() => account.apiTokens.revoke(tokenId))}
-  workspaces={tokenWorkspaces(workspace.workspaces)}
-  currentWorkspaceId={isOwnSpace(workspace.info) ? undefined : workspace.info?.id}
-  hasOwnSpace={workspace.workspaces.some(isOwnSpace)}
-  hasPassword={workspace.me?.hasPassword !== false}
-  origin={location.origin}
-/>
-<OrganizationLeaving
-  organizations={leavable}
-  hasPassword={workspace.me?.hasPassword !== false}
-  {unread}
-  onRetry={() => void loadOrganizations()}
-  onLeave={leave}
-/>
-{#if workspace.me}
+{#if account && workspace.me?.processingSuspendedAt === undefined}
+  {@const currentAccount = account}
+  <EmailChangeHost {workspace} account={currentAccount} />
+  <LinkedSignIns
+    read={() => signedIn(() => currentAccount.identities())}
+    organizations={() =>
+      signInOrganizations(workspace.workspaces, (orgId: string) =>
+        currentAccount.loginOptions(orgId),
+      )}
+    {onLink}
+    {onUnlink}
+    {justLinked}
+    reveal={linkedAsked}
+  />
+  <ApiTokensSection
+    read={() => signedIn(() => currentAccount.apiTokens.list())}
+    issue={(token: NewApiToken) => signedIn(() => currentAccount.apiTokens.issue(token))}
+    revoke={(tokenId: string) => signedIn(() => currentAccount.apiTokens.revoke(tokenId))}
+    workspaces={tokenWorkspaces(workspace.workspaces)}
+    currentWorkspaceId={isOwnSpace(workspace.info) ? undefined : workspace.info?.id}
+    hasOwnSpace={workspace.workspaces.some(isOwnSpace)}
+    hasPassword={workspace.me?.hasPassword !== false}
+    origin={location.origin}
+  />
+  <CalendarFeedSection
+    read={() => signedIn(() => currentAccount.calendarFeed.status())}
+    issue={() => signedIn(() => currentAccount.calendarFeed.issue())}
+    revoke={() => signedIn(() => currentAccount.calendarFeed.revoke())}
+  />
+  <OrganizationLeaving
+    organizations={leavable}
+    hasPassword={workspace.me?.hasPassword !== false}
+    {unread}
+    onRetry={() => void loadOrganizations()}
+    onLeave={leave}
+  />
+{/if}
+{#if workspace.me && privacy}
+  <PersonalPrivacySection
+    me={workspace.me}
+    locale={workspace.locale}
+    timeZone={workspace.regional.timeZone}
+    exportPersonalData={() => signedIn(() => privacy.personalData())}
+  />
+{/if}
+{#if workspace.me && account}
+  {@const currentAccount = account}
   <AccountDeletion
     username={workspace.me.username}
-    read={() => signedIn(() => account.deletion())}
+    read={() => signedIn(() => currentAccount.deletion())}
     {onDelete}
   />
 {/if}
 <!-- Pages that cannot be read are not linked: nothing here depends on them. -->
-{#await account.legalLinks().catch(() => ({})) then links}
-  <LegalLinks {links} align="start" class="border-t pt-4" />
-{/await}
+{#if account}
+  {#await account.legalLinks().catch(() => ({})) then links}
+    <LegalLinks {links} align="start" class="border-t pt-4" />
+  {/await}
+{:else if privacy}
+  {#await privacy.legalPolicy().catch(() => ({})) then links}
+    <LegalLinks {links} align="start" class="border-t pt-4" />
+  {/await}
+{/if}

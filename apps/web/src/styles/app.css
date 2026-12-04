@@ -10,6 +10,7 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
 @import 'shadcn-svelte/tailwind.css';
+@import './print.css';
 
 @source not '../../docs';
 /* Tools, tests and message files are not screens: a word in them is not a class in use. */
@@ -24,6 +25,14 @@
 
 /* The device can point without pressing: what appears on hover may wait for it. */
 @custom-variant can-hover (@media (hover: hover));
+
+/*
+ * The main pointer is precise (a mouse, a trackpad). A field's text is 16px
+ * unless it is (`text-base fine:md:text-sm`): iOS Safari zooms the page into
+ * a field of smaller text when it takes the focus, and a phone held sideways
+ * is as wide as `md`.
+ */
+@custom-variant fine (@media (pointer: fine));
 
 /*
  * WebKit alone (no other engine knows `hanging-punctuation`). Its scroll
@@ -81,6 +90,21 @@
   --container-view-row: 44rem;
   /* card: 576px. From here the names of the properties get a wider column. */
   --container-card-roomy: 36rem;
+}
+
+/*
+ * The box a document is read in is no wider than its reading column (48rem,
+ * `max-w-3xl`): "wide width" has nothing to widen there. `doc` is the
+ * scroller of a wiki page, a unit and the diary; `card` is the open card,
+ * whose dialog is exactly 48rem wide until the reader widens it.
+ */
+@custom-variant reading-column {
+  @container doc (width <= 48rem) {
+    @slot;
+  }
+  @container card (width <= 48rem) {
+    @slot;
+  }
 }
 
 /* ---------------------------------------------------------------- colour */
@@ -466,6 +490,110 @@
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
+
+  /*
+   * A field of a date or a time is a box like any other field, not the
+   * system's control. iOS Safari draws that control as wide as its value
+   * (`2026. 12. 18.`, `오후 11:14`) and no column narrows it, so two side by
+   * side ran into each other and past the screen, and an empty one lost its
+   * height. A tap still opens the system's picker. `<Input>` is as wide as its
+   * column (`w-full`); a field without a width keeps the width of its value.
+   * Its value stays centred in its height, as the engines' own style has it
+   * (a field 44 px tall to the finger would otherwise show it at the top).
+   */
+  input:where(
+    [type='date'],
+    [type='time'],
+    [type='datetime-local'],
+    [type='month'],
+    [type='week']
+  ) {
+    -webkit-appearance: none;
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+
+  input:where(
+      [type='date'],
+      [type='time'],
+      [type='datetime-local'],
+      [type='month'],
+      [type='week']
+    )::-webkit-date-and-time-value {
+    min-block-size: 1.25em;
+    text-align: start;
+  }
+
+  input:where(
+      [type='date'],
+      [type='time'],
+      [type='datetime-local'],
+      [type='month'],
+      [type='week']
+    )::-webkit-datetime-edit {
+    min-inline-size: 0;
+    padding: 0;
+  }
+
+  /*
+   * A list to pick from is a field with an arrow, not the system's control,
+   * which iOS Safari keeps about 30 px tall whatever height it is given, its
+   * double arrow against the border. The arrow is two strokes drawn in the
+   * colour of quiet text: no image, since the page's policy loads no `data:`
+   * one (`img-src 'self' blob:`), and a gradient follows the theme. Its room
+   * is kept whatever padding a list's classes give it (`px-2` is a utility,
+   * a layer after this one), hence `!important` on that one property. A list
+   * of several rows, or one laid invisible over a button that draws it (the
+   * calendars' month and year), stays as it is.
+   */
+  select:not([multiple]):not([size]):not(.opacity-0) {
+    -webkit-appearance: none;
+    appearance: none;
+    background-image:
+      linear-gradient(
+        45deg,
+        transparent calc(50% - 1.25px),
+        var(--muted-foreground) calc(50% - 0.5px) calc(50% + 0.5px),
+        transparent calc(50% + 1.25px)
+      ),
+      linear-gradient(
+        135deg,
+        transparent calc(50% - 1.25px),
+        var(--muted-foreground) calc(50% - 0.5px) calc(50% + 0.5px),
+        transparent calc(50% + 1.25px)
+      );
+    background-position:
+      right calc(0.75rem + 0.3125rem) center,
+      right 0.75rem center;
+    background-repeat: no-repeat;
+    background-size: 0.3125rem 0.3125rem;
+    padding-inline-end: 2rem !important;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+
+  /* A list that cannot be changed now looks it, whatever its classes say. */
+  select:not([multiple]):not([size]):not(.opacity-0):disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+
+  /*
+   * Forced colours (Windows' high contrast) take every background image away,
+   * the drawn arrow with it: there the list is the system's control again,
+   * with the system's arrow, and needs no room for another.
+   */
+  @media (forced-colors: active) {
+    select:not([multiple]):not([size]):not(.opacity-0) {
+      -webkit-appearance: auto;
+      appearance: auto;
+      background-image: none;
+      padding-inline-end: 0.5rem !important;
+    }
+  }
 }
 
 /*
@@ -476,6 +604,19 @@
  */
 #app {
   padding: var(--safe-top) var(--safe-right) 0 var(--safe-left);
+}
+
+/*
+ * A pane's splitter is being dragged (lib/layout/PaneResizer.svelte): no text
+ * is selected along the way, and the resize cursor stays wherever the pointer
+ * goes. One attribute for every drag at once, so that none of them puts back
+ * a value another one set.
+ */
+html[data-pane-resizing],
+html[data-pane-resizing] * {
+  -webkit-user-select: none !important;
+  user-select: none !important;
+  cursor: col-resize !important;
 }
 
 /* The layer behind a sheet, a drawer or a dialog. */

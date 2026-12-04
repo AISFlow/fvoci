@@ -752,7 +752,7 @@ async fn subscribing_again_after_unsubscribing_starts_a_new_subscription() {
 }
 
 /// A subscription requires an existing block and an existing user. If either is missing,
-/// creating it returns not-found on both SQLite and PostgreSQL and stores nothing.
+/// creating it returns not-found and stores nothing.
 #[tokio::test]
 async fn a_subscription_to_no_block_or_by_no_user_is_refused() {
     let test = common::setup().await;

@@ -289,6 +289,8 @@ fn document(id: &str, title: &str) -> SearchDocument {
         kind: SearchKind::Card,
         title: title.to_owned(),
         text: "본문".to_owned(),
+        body_end: "본문".len(),
+        attachments: Vec::new(),
         number: Some(1),
     }
 }

@@ -236,7 +236,7 @@ pub async fn keys(fetcher: &Fetcher, discovery: &Discovery) -> Result<Keys, Prov
 }
 
 /// What the server takes from an ID token that holds. No text of it holds U+0000, which
-/// PostgreSQL keeps in no text and SQLite would: both stores take the same sign-ins.
+/// PostgreSQL keeps in no text.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IdClaims {
     /// The issuer the token names (`iss`), which is the provider's.
@@ -544,5 +544,120 @@ mod tests {
                 "{header}: {refused}"
             );
         }
+    }
+
+    fn ed25519_test_keypair() -> (jsonwebtoken::EncodingKey, Keys) {
+        use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair as _};
+        use base64::Engine as _;
+
+        let pkcs8 = Ed25519KeyPair::generate_pkcs8(&aws_lc_rs::rand::SystemRandom::new())
+            .expect("ed25519 keypair");
+        let pair = Ed25519KeyPair::from_pkcs8(pkcs8.as_ref()).expect("parse ed25519 pkcs8");
+        let public_x =
+            base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(pair.public_key().as_ref());
+        let jwk: Jwk = serde_json::from_value(serde_json::json!({
+            "kty": "OKP",
+            "crv": "Ed25519",
+            "use": "sig",
+            "alg": "EdDSA",
+            "kid": "k1",
+            "x": public_x,
+        }))
+        .expect("valid Ed25519 JWK");
+        let encoding = jsonwebtoken::EncodingKey::from_ed_der(pkcs8.as_ref());
+        (encoding, Keys(vec![jwk]))
+    }
+
+    fn sign_ed25519(encoding: &jsonwebtoken::EncodingKey, claims: &serde_json::Value) -> String {
+        let mut header = jsonwebtoken::Header::new(Algorithm::EdDSA);
+        header.kid = Some("k1".to_owned());
+        jsonwebtoken::encode(&header, claims, encoding).expect("signed JWT")
+    }
+
+    fn future_exp() -> u64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("after epoch")
+            .as_secs()
+            + 3600
+    }
+
+    #[test]
+    fn verify_id_token_rejects_u0000_in_subject() {
+        let (encoding, keys) = ed25519_test_keypair();
+        let expected = Expected {
+            issuer: "https://idp.example.com",
+            client_id: "fvoci-client",
+            nonce: "nonce-1",
+        };
+        let token = sign_ed25519(
+            &encoding,
+            &serde_json::json!({
+                "iss": expected.issuer,
+                "aud": expected.client_id,
+                "nonce": expected.nonce,
+                "exp": future_exp(),
+                "sub": "user\u{0000}id",
+                "email": "clean@example.com",
+            }),
+        );
+        let err = verify_id_token(&token, &keys, expected).expect_err("U+0000 in sub rejected");
+        assert_eq!(err, ProviderError::InvalidIdToken("subject holds U+0000"));
+    }
+
+    #[test]
+    fn verify_id_token_strips_u0000_from_optional_claims_and_keeps_clean_ones() {
+        let (encoding, keys) = ed25519_test_keypair();
+        let expected = Expected {
+            issuer: "https://idp.example.com",
+            client_id: "fvoci-client",
+            nonce: "nonce-2",
+        };
+        let token = sign_ed25519(
+            &encoding,
+            &serde_json::json!({
+                "iss": expected.issuer,
+                "aud": expected.client_id,
+                "nonce": expected.nonce,
+                "exp": future_exp(),
+                "sub": "clean-subject",
+                "email": "bad\u{0000}@example.com",
+                "email_verified": true,
+                "name": "Bad\u{0000}Name",
+                "given_name": "Bad\u{0000}Given",
+                "family_name": "Bad\u{0000}Family",
+                "preferred_username": "bad\u{0000}user",
+            }),
+        );
+        let claims = verify_id_token(&token, &keys, expected).expect("valid token");
+        assert_eq!(claims.subject, "clean-subject");
+        assert_eq!(claims.email, None);
+        assert_eq!(claims.name, None);
+        assert_eq!(claims.given_name, None);
+        assert_eq!(claims.family_name, None);
+        assert_eq!(claims.preferred_username, None);
+
+        let clean_token = sign_ed25519(
+            &encoding,
+            &serde_json::json!({
+                "iss": expected.issuer,
+                "aud": expected.client_id,
+                "nonce": expected.nonce,
+                "exp": future_exp(),
+                "sub": "clean-subject",
+                "email": "alice@example.com",
+                "email_verified": true,
+                "name": "Alice Kim",
+                "given_name": "Alice",
+                "family_name": "Kim",
+                "preferred_username": "alice",
+            }),
+        );
+        let clean = verify_id_token(&clean_token, &keys, expected).expect("clean claims kept");
+        assert_eq!(clean.email.as_deref(), Some("alice@example.com"));
+        assert_eq!(clean.name.as_deref(), Some("Alice Kim"));
+        assert_eq!(clean.given_name.as_deref(), Some("Alice"));
+        assert_eq!(clean.family_name.as_deref(), Some("Kim"));
+        assert_eq!(clean.preferred_username.as_deref(), Some("alice"));
     }
 }

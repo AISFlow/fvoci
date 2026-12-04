@@ -171,10 +171,6 @@ async fn a_wiki_and_its_pages_are_under_their_own_workspace_only() {
 /// (`the_pages_of_two_organizations_are_out_of_each_others_reach`).
 #[tokio::test]
 async fn a_wiki_of_another_organization_is_reached_through_its_workspace_only() {
-    // SQLite holds one organization.
-    if fvoci_store::testing::db_type_of_the_tests() != fvoci_store::DbType::Postgres {
-        return;
-    }
     let th = Setup::native().start().await.init_basic().await;
     let (theirs, their_workspace, their_board) = crate::workspaces::another_organization(&th).await;
     let members = theirs.get_members_for_container(&their_board).await;

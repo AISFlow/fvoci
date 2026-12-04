@@ -4,8 +4,9 @@
   component keeps the store and the address in step.
 
   The parts are features of their own and meet here (src/lib/README.md):
-  `view-header`, the views (`kanban`, `table`, `gallery`, `calendar`, `gantt`), and `card`.
-  All five board views and the card dialog are loaded on demand via `LazyChunk`.
+  `view-header`, the views (`kanban`, `table`, `gallery`, `calendar`, `gantt`, `canvas`),
+  `card`, `board-import` and `board-insights`. All six board views, the card dialog, the
+  spreadsheet import and the insights are loaded on demand via `LazyChunk`.
 -->
 <script lang="ts" module>
   import { LazyChunk } from '$lib/chunk-reload.svelte.ts';
@@ -14,15 +15,23 @@
   const tableChunk = new LazyChunk(() => import('$lib/features/views/table/Table.svelte'));
   const galleryChunk = new LazyChunk(() => import('$lib/features/views/gallery/Gallery.svelte'));
   const ganttChunk = new LazyChunk(() => import('$lib/features/views/gantt/Gantt.svelte'));
+  const canvasChunk = new LazyChunk(() => import('$lib/features/canvas/CanvasView.svelte'));
   const calendarChunk = new LazyChunk(() => import('$lib/features/views/calendar/Calendar.svelte'));
   const managedContainerChunk = new LazyChunk(() => import('./ManagedContainer.svelte'));
   const boardCardDialogChunk = new LazyChunk(() => import('./BoardCardDialog.svelte'));
+  const importChunk = new LazyChunk(
+    () => import('$lib/features/board-import/ImportSpreadsheetDialog.svelte'),
+  );
+  const insightsChunk = new LazyChunk(
+    () => import('$lib/features/board-insights/BoardInsightsDialog.svelte'),
+  );
 </script>
 
 <script lang="ts">
   import { tick, untrack } from 'svelte';
 
   import LazyDialog from '$lib/components/lazy-dialog/LazyDialog.svelte';
+  import AcademicRnrStudioHost from '$lib/features/academic-rnr/AcademicRnrStudioHost.svelte';
   import ViewHeader from '$lib/features/view-header/ViewHeader.svelte';
   import WikiJoin from '$lib/features/wiki/WikiJoin.svelte';
   import { focusAdrift } from '$lib/focus.ts';
@@ -120,6 +129,16 @@
   });
 
   let page = $state<HTMLElement>();
+  /** The spreadsheet import, from "…" of the view. */
+  let importOpen = $state(false);
+  /** The journal R&R studio, from "…" of the view. */
+  let rnrOpen = $state(false);
+  /**
+   * The board's insights, from the header of the view: for every reader, a public link's too.
+   * Going to another board closes them, and an opening still waiting for its chunk is let go:
+   * asked for on one board, they never open on the next.
+   */
+  let insightsOpen = $derived(routeBoardId ? false : false);
 
   /** Joins the open board shown, then puts the focus on the board, where the button was. */
   async function join(): Promise<void> {
@@ -244,6 +263,9 @@
     data-testid="board-page"
     style:--fab-room={board.canEdit && !pane.row ? '5rem' : undefined}
   >
+    <div data-print-document-title data-testid="print-document-title" class="hidden">
+      {shownBoard.board?.title || m['Sidebar.untitled-board']()} · {shownView.title}
+    </div>
     {#if board.joinable && !board.joinsOnWrite}
       <WikiJoin
         kind="board"
@@ -268,6 +290,21 @@
       onAddCard={() => void addCard()}
       exportCards={isSharedRoute(router.route) ? undefined : () => cards}
       {cardHref}
+      onImportSpreadsheet={isSharedRoute(router.route)
+        ? undefined
+        : () => {
+            importChunk.ensure();
+            importOpen = true;
+          }}
+      onOpenRnrStudio={isSharedRoute(router.route)
+        ? undefined
+        : () => {
+            rnrOpen = true;
+          }}
+      onOpenInsights={() => {
+        insightsChunk.ensure();
+        insightsOpen = true;
+      }}
     />
     <div class="min-h-0 flex-1">
       {#if view.fields.viewType === 'board'}
@@ -294,6 +331,15 @@
           {#snippet children(Gantt)}
             {#key shownView.id}
               <Gantt board={shownBoard} view={shownView} {cards} {cardHref} onOpenCard={openCard} />
+            {/key}
+          {/snippet}
+        </LazyView>
+      {:else if view.fields.viewType === 'canvas'}
+        <!-- Another canvas starts where it was last looked at; what this one moved is flushed first. -->
+        <LazyView chunk={canvasChunk}>
+          {#snippet children(Canvas)}
+            {#key shownView.id}
+              <Canvas board={shownBoard} view={shownView} {cards} onOpenCard={openCard} />
             {/key}
           {/snippet}
         </LazyView>
@@ -334,6 +380,30 @@
         cardId={routeCardId}
         {cardHref}
         onOpenCard={openCard}
+      />
+    {/snippet}
+  </LazyDialog>
+  <AcademicRnrStudioHost bind:open={rnrOpen} {board} />
+  <LazyDialog chunk={insightsChunk} bind:open={insightsOpen}>
+    {#snippet children(BoardInsightsDialog)}
+      <BoardInsightsDialog
+        bind:open={insightsOpen}
+        board={shownBoard}
+        view={shownView}
+        viewCards={cards}
+        onOpenCard={openCard}
+      />
+    {/snippet}
+  </LazyDialog>
+  <LazyDialog chunk={importChunk} bind:open={importOpen}>
+    {#snippet children(ImportSpreadsheetDialog)}
+      <ImportSpreadsheetDialog
+        bind:open={importOpen}
+        {board}
+        onOpenBoard={(boardId: string, viewId: string) => {
+          if (routeWorkspaceId)
+            router.go({ kind: 'board', workspaceId: routeWorkspaceId, boardId, viewId });
+        }}
       />
     {/snippet}
   </LazyDialog>

@@ -53,8 +53,8 @@ skip_by_files() {
     "$web_only; all Rust: $rust_only"
   rm -f "$list"
   if ! $any; then return 0; fi
-  if $web_only; then skip+=(rust-sqlite rust-postgres rust-postgres-versions); fi
-  if $rust_only; then skip+=(web-checks web-e2e web-e2e-apple); fi
+  if $web_only; then skip+=(rust-postgres rust-postgres-versions); fi
+  if $rust_only; then skip+=(web-check web-unit web-storybook web-e2e web-e2e-apple); fi
 }
 
 # Whether a pull request's run of .github/workflows/ci.yml on a branch of this repository

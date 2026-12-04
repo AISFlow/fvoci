@@ -39,6 +39,7 @@ export const AUDIT_ACTIONS = [
   'api_tokens_disabled',
   'api_token_revoked',
   'org_ai_updated',
+  'org_geo_updated',
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

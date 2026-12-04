@@ -1,7 +1,8 @@
 <!--
   The window of new things, one layer: a title (may stay empty) and, in a
   shared space, who finds it (open by default), asked once at the top; then a
-  card per kind (board, wiki, course, and in the reader's own space a diary,
+  card per kind (board, wiki, course, trip (or one read from an .xlsx sheet),
+  and in the reader's own space a diary,
   another volume each time) that makes it at once, and the templates by kind
   below. The templates are read each time the window opens: the workspace's
   (which can be opened to be changed) and then the built-in ones.
@@ -16,13 +17,13 @@
   import { closeOnBack } from '$lib/layout/back.svelte.ts';
   import { page } from '$lib/layout/room.svelte.ts';
   import type { Container, ContainerVisibility } from '$lib/logic/wire.ts';
-  import type { ContainerDraft, NewKind, Workspace } from '$lib/state/index.ts';
+  import { newKinds, type ContainerDraft, type NewKind, type Workspace } from '$lib/state/index.ts';
   import * as Dialog from '$lib/ui/dialog/index.js';
   import { Input } from '$lib/ui/input/index.js';
 
   import NewKindCards from './NewKindCards.svelte';
   import NewVisibility from './NewVisibility.svelte';
-  import TemplateRows from './TemplateRows.svelte';
+  import TemplateRows, { type LocalTemplate } from './TemplateRows.svelte';
 
   interface Props {
     open: boolean;
@@ -55,10 +56,8 @@
   let readings = 0;
 
   const kinds = $derived<NewKind[]>([
-    'board',
-    ...(workspace.backend.wiki ? (['wiki'] as const) : []),
-    ...(workspace.backend.course ? (['course'] as const) : []),
-    ...(alone && workspace.backend.diary ? (['diary'] as const) : []),
+    ...newKinds(workspace, alone),
+    ...(workspace.backend.trips ? (['trip'] as const) : []),
   ]);
 
   closeOnBack(
@@ -84,6 +83,8 @@
 
   /** Where the cards of the kinds are: Enter in the title goes on to the first. */
   let kindsArea = $state<HTMLElement>();
+  /** Picks a workbook to read a trip from. */
+  let xlsxInput = $state<HTMLInputElement>();
 
   /**
    * Enter in the title is done with it: on to the cards of the kinds, one of which makes the
@@ -98,6 +99,17 @@
   function draft(): ContainerDraft {
     return { title: title.trim(), visibility: alone ? 'private' : visibility };
   }
+
+  /** The templates made in the browser: a journal's R&R board (`state/rnr-board.ts`). */
+  const local = $derived<LocalTemplate[]>([
+    {
+      key: 'academic-rnr',
+      kind: 'board',
+      icon: '🎓',
+      title: m.new_template_rnr(),
+      description: m.new_template_rnr_description(),
+    },
+  ]);
 </script>
 
 <Dialog.Root bind:open>
@@ -166,17 +178,47 @@
             onCreate(kind, asked);
           }}
         />
+        {#if workspace.backend.trips}
+          <input
+            bind:this={xlsxInput}
+            type="file"
+            accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            hidden
+            data-testid="new-trip-xlsx-input"
+            onchange={(event) => {
+              const file = event.currentTarget.files?.[0];
+              if (!file) return;
+              const asked = { ...draft(), file };
+              open = false;
+              onCreate('trip', asked);
+            }}
+          />
+          <button
+            type="button"
+            data-testid="new-trip-xlsx"
+            class="flex min-h-touch flex-col items-start gap-1 rounded-lg border bg-card p-3 text-left hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+            onclick={() => xlsxInput?.click()}
+          >
+            <span class="text-xs text-muted-foreground">{m.new_kind_trip_xlsx()}</span>
+          </button>
+        {/if}
       </div>
       {#if templates === undefined}
         <p class="text-muted-foreground" role="status">{m.app_loading()}</p>
       {:else}
         <TemplateRows
           {templates}
+          {local}
           locale={workspace.locale}
           onUse={(template: Container) => {
             const asked = draft();
             open = false;
             onFromTemplate(template, asked);
+          }}
+          onUseLocal={() => {
+            const asked: ContainerDraft = { ...draft(), template: 'academic-rnr' };
+            open = false;
+            onCreate('board', asked);
           }}
           onEdit={(template: Container) => {
             open = false;

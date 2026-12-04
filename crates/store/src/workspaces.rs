@@ -1,8 +1,8 @@
 //! Workspaces: the workspaces of an organization.
 //!
 //! A statement here names the organization itself: the handle's
-//! ([`Tenant::Org`](crate::Tenant::Org)). SQLite has no policy that would keep the
-//! workspaces of the system organization out of an answer.
+//! ([`Tenant::Org`](crate::Tenant::Org)), and does not count on the wall alone to keep
+//! the workspaces of the system organization out of an answer.
 
 use fvoci_model::{
     Block, Container, ContainerKinds, ContainerVisibility, GuestInvitationsChange, OrgKind,
@@ -290,10 +290,8 @@ impl Store {
         workspace_id: &str,
         kinds: ContainerKinds,
     ) -> Result<Vec<Container>, StoreError> {
-        self.with_conn(async |scope| {
-            every_container(scope, workspace_id, Listed::Containers(kinds)).await
-        })
-        .await
+        self.with_conn(async |scope| containers_of_workspace(scope, workspace_id, kinds).await)
+            .await
     }
 
     /// Returns every template of a workspace, whoever is a member of it, oldest first:
@@ -319,6 +317,16 @@ enum Listed {
     Containers(ContainerKinds),
     /// The templates: boards all of them, since a wiki is none.
     Templates,
+}
+
+/// Every board of `kinds` of a workspace that is no template, oldest first
+/// ([`Store::get_containers_of_workspace`]).
+pub(crate) async fn containers_of_workspace(
+    scope: &mut Scope<'_>,
+    workspace_id: &str,
+    kinds: ContainerKinds,
+) -> Result<Vec<Container>, StoreError> {
+    every_container(scope, workspace_id, Listed::Containers(kinds)).await
 }
 
 /// Every board of the workspace that is listed, oldest first.

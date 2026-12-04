@@ -3,8 +3,7 @@
 use std::time::Duration;
 
 use fvoci_model::OidcProviderSettings;
-use fvoci_store::testing::db_type_of_the_tests;
-use fvoci_store::{DbType, Store};
+use fvoci_store::Store;
 
 use crate::common::TEST_WORKSPACE_ID;
 use crate::fake_oidc::{CLIENT_ID, FakeProvider};
@@ -14,9 +13,6 @@ use crate::sso::admin_through_provider;
 
 #[tokio::test]
 async fn a_slow_membership_recheck_cannot_leave_a_password_room_writable_after_enforcement() {
-    if db_type_of_the_tests() != DbType::Postgres {
-        return;
-    }
     let fake = FakeProvider::start().await;
     let ts = server_for(&fake).await;
     let org_id = org_of(&ts).await;
@@ -105,8 +101,11 @@ async fn hold_memberships(store: &Store) -> tokio::task::JoinHandle<()> {
         loop {
             let locks = store
                 .count_rows(
-                    "pg_locks WHERE relation = 'workspace_members'::regclass \
-                 AND mode = 'AccessExclusiveLock' AND granted",
+                    // In this test's database: the other tests' databases, copies of one
+                    // template, have a table of the same identifier.
+                    "pg_locks WHERE database = (SELECT oid FROM pg_database WHERE datname = current_database()) \
+                     AND relation = 'workspace_members'::regclass \
+                     AND mode = 'AccessExclusiveLock' AND granted",
                 )
                 .await
                 .expect("the membership lock is observed");

@@ -4,7 +4,13 @@
  */
 import type { CardPreview } from '../editor/card-preview.ts';
 import type { DocNode } from '../editor/schema.ts';
-import { legalLinksOf, type LegalLinks } from '../logic/legal-links.ts';
+import {
+  legalLinksOf,
+  legalPolicyOf,
+  type LegalLinks,
+  type LegalPolicy,
+} from '../logic/legal-links.ts';
+import { readRecurrence } from '../logic/recurrence.ts';
 import type {
   BlockPatch,
   BoardView,
@@ -20,6 +26,7 @@ import type {
   Attachment,
   Backend,
   BoardDraft,
+  BoardSnapshot,
   BoardViewWriteResult,
   BodyDoc,
   BodyDocHears,
@@ -29,7 +36,7 @@ import type {
   CardMovesInput,
   CardMovesOutput,
   CardPatch,
-  CardPropertiesPatch,
+  CardBatchWrite,
   CardRevertInput,
   CardSummary,
   CardTelling,
@@ -46,8 +53,10 @@ import type {
   DownloadedFile,
   DownloadOptions,
   ImportOptions,
+  PersonalPrivacy,
   PublicLink,
   PublicLinkChange,
+  TodayCardItem,
   UploadedFile,
   UploadOptions,
   User,
@@ -57,6 +66,7 @@ import type {
 import { openRoomLater } from '../state/doc-opener.ts';
 import { BlockTurns } from '../state/write.ts';
 
+import { readBoardSnapshot } from './board-snapshot.ts';
 import { ServerBlocks } from './block-requests.ts';
 import { ServerBulk } from './bulk-requests.ts';
 import { ServerContainers } from './container-requests.ts';
@@ -74,6 +84,7 @@ export class ServerBackend extends ServerRequests implements Backend, Account {
   readonly #live: LiveChanges;
   readonly presence: Backend['presence'];
   readonly search: Backend['search'];
+  readonly privacy: PersonalPrivacy;
   readonly #config: ClientConfig;
   readonly #sidebar: ServerSidebar;
   readonly #containers: ServerContainers;
@@ -119,11 +130,16 @@ export class ServerBackend extends ServerRequests implements Backend, Account {
       },
     });
     this.presence = this.#live.presence;
+    this.privacy = {
+      personalData: () => this.personalData(),
+      reconsent: (request) => this.reconsent(request),
+      legalPolicy: () => this.legalPolicy(),
+    };
   }
 
-  async signIn(login: string, password: string): Promise<void> {
+  async signIn(email: string, password: string): Promise<void> {
     this.forgetCachedUser();
-    const request: Schemas['LoginRequest'] = { username: login, email: login, password };
+    const request: Schemas['LoginRequest'] = { email, password };
     await this.#http.request('/api/v1/login', {}, { method: 'POST', json: request });
     this.#live.restart();
   }
@@ -234,6 +250,12 @@ export class ServerBackend extends ServerRequests implements Backend, Account {
   async legalLinks(): Promise<LegalLinks> {
     return legalLinksOf(await this.#config.read());
   }
+  async legalPolicy(): Promise<LegalPolicy> {
+    return legalPolicyOf(await this.#config.read());
+  }
+  invalidateConfig(): void {
+    this.#config.invalidate();
+  }
   /** Whether Hangul documents are opened (`allowHwpViewer`). */
   async allowsHwpViewer(): Promise<boolean> {
     return (await this.#config.read()).allowHwpViewer;
@@ -256,13 +278,18 @@ export class ServerBackend extends ServerRequests implements Backend, Account {
         id: unit.courseId,
         workspaceId: unit.workspace.workspaceId,
       })),
+      ...today.trips.map((trip) => ({
+        id: trip.containerId,
+        workspaceId: trip.workspace.workspaceId,
+      })),
     ]);
-    return today;
+    return { ...today, cards: today.cards.map(todayCardOf) };
   }
-  workspaceToday(workspaceId: string): Promise<WorkspaceToday> {
-    return this.#http.request<Schemas['WorkspaceToday']>(underWorkspace('/today'), {
+  async workspaceToday(workspaceId: string): Promise<WorkspaceToday> {
+    const today = await this.#http.request<Schemas['WorkspaceToday']>(underWorkspace('/today'), {
       workspaceId,
     });
+    return { ...today, cards: today.cards.map(todayCardOf) };
   }
 
   categories(workspaceId: string): Promise<Category[]> {
@@ -285,6 +312,22 @@ export class ServerBackend extends ServerRequests implements Backend, Account {
   }
   setContainerHidden(w: string, c: string, id: string, hidden: boolean): Promise<void> {
     return this.#sidebar.setContainerHidden(w, c, id, hidden);
+  }
+
+  boardSnapshot(boardId: string): Promise<BoardSnapshot> {
+    return readBoardSnapshot(
+      {
+        inWorkspace: <T>(...request: Parameters<ServerRequests['inWorkspace']>): Promise<T> =>
+          this.inWorkspace<T>(...request),
+        learnPlaces: (boards) => {
+          this.learnPlaces(boards);
+        },
+        learnView: (view) => {
+          this.#blocks.learnView(view);
+        },
+      },
+      boardId,
+    );
   }
 
   views(boardId: string): Promise<BoardView[]> {
@@ -342,7 +385,7 @@ export class ServerBackend extends ServerRequests implements Backend, Account {
   revertCards(b: string, cards: readonly CardRevertInput[], t?: CardTelling) {
     return this.#bulk.revertCards(b, cards, t);
   }
-  batchPatchCards(b: string, ids: readonly string[], p: CardPropertiesPatch, t?: CardTelling) {
+  batchPatchCards(b: string, ids: readonly string[], p: CardBatchWrite, t?: CardTelling) {
     return this.#bulk.batchPatchCards(b, ids, p, t);
   }
   batchDeleteCards(boardId: string, cardIds: readonly string[]): Promise<void> {
@@ -417,4 +460,10 @@ export class ServerBackend extends ServerRequests implements Backend, Account {
     super.enter(workspaceId);
     this.#live.enter(workspaceId);
   }
+}
+
+function todayCardOf(card: Schemas['TodayCardItem']): TodayCardItem {
+  const { recurrence: raw, ...rest } = card;
+  const recurrence = readRecurrence(raw);
+  return recurrence ? { ...rest, recurrence } : rest;
 }

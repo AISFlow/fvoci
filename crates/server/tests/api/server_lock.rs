@@ -5,9 +5,8 @@
 use std::time::{Duration, Instant};
 
 use fvoci_server::Server;
-use fvoci_server::app::ReadinessCheck;
+use fvoci_server::app::{ReadinessCheck, Reuse};
 use fvoci_server::auth::now_millis;
-use fvoci_store::DbType;
 
 use crate::common::Setup;
 
@@ -42,15 +41,14 @@ async fn a_second_server_waits_for_the_lock_and_is_refused() {
 #[tokio::test]
 async fn a_server_that_loses_its_lock_stops() {
     let ts = Setup::native().start().await;
-    if ts.app.store().db_type() != DbType::Postgres {
-        ts.teardown().await;
-        return;
-    }
     let cut = ts
         .app
         .store()
         .execute_unchecked(
+            // Of this test's database alone: the servers of the other tests hold the same
+            // key in theirs, on the same database server.
             "SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' \
+             AND database = (SELECT oid FROM pg_database WHERE datname = current_database()) \
              AND classid = 1719037795::oid AND objid = hashtext(current_schema())::oid",
         )
         .await
@@ -63,6 +61,11 @@ async fn a_server_that_loses_its_lock_stops() {
     })
     .await
     .expect("the loss is seen");
+    assert_eq!(
+        ts.app.reuse_where(Reuse::WhileCurrent),
+        Reuse::Never,
+        "a server that lost its lock answers nothing from what it read before"
+    );
     let refused = ts
         .app
         .housekeeping()

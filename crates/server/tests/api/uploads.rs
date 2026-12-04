@@ -1426,3 +1426,264 @@ async fn with_s3_parts_sent_at_once_are_all_taken() {
     assert!(download.body == data, "the file is the parts in order");
     assert!(!parts_dir(&ts, &upload_id).exists(), "the parts are gone");
 }
+
+/// Multipart uploads normalize macOS NFD Korean filenames (including 100-syllable Korean
+/// names that exceed 255 code points in NFD) to NFC before length checks and persist NFC
+/// in both `uploads.name` and `files.original_name`.
+#[tokio::test]
+async fn multipart_upload_normalizes_nfd_and_100_char_korean_names() {
+    let ts = server().await;
+    let board = ts
+        .create_board(TEST_WORKSPACE_ID, ContainerVisibility::Open)
+        .await;
+    let user_id = ts.client.me().await.id;
+    let decomposed = "\u{1112}\u{116C}\u{110B}\u{1174}\u{1105}\u{1169}\u{11A8}.hwp";
+    let composed = "회의록.hwp";
+    let long_decomposed = format!("{}.hwp", "\u{1100}\u{1161}\u{11A8}".repeat(100));
+    let long_composed = format!("{}.hwp", "각".repeat(100));
+    assert!(
+        long_decomposed.chars().count() > 255,
+        "100-syllable Korean NFD exceeds 255 code points"
+    );
+
+    for (raw_name, expected_nfc) in [
+        (decomposed, composed),
+        (long_decomposed.as_str(), long_composed.as_str()),
+    ] {
+        let upload_id = opened(&ts.client, &board.id, raw_name, 5).await;
+        let stored_upload = ts
+            .app
+            .store()
+            .get_upload(&upload_id, &user_id, 0)
+            .await
+            .expect("upload row exists");
+        assert_eq!(
+            stored_upload.name, expected_nfc,
+            "uploads.name persisted in NFC"
+        );
+        put_part(&ts.client, &upload_id, 1, b"hello")
+            .await
+            .check_no_content();
+        let completed = ts
+            .client
+            .post_empty(&format!("{TEST_WS}/uploads/{upload_id}/complete"))
+            .await;
+        completed.check_created();
+        let file_id = completed.value()["fileId"]
+            .as_str()
+            .expect("fileId returned")
+            .to_owned();
+        let record = ts
+            .app
+            .store()
+            .get_file_record(&board.id, &file_id)
+            .await
+            .expect("file record exists");
+        assert_eq!(
+            record.name, expected_nfc,
+            "files.original_name persisted in NFC"
+        );
+    }
+    ts.teardown().await;
+}
+
+/// Uploads `bytes` as `name` in parts of [`PART`] bytes, completes the upload, and
+/// returns the file's record.
+async fn completed_in_parts(
+    ts: &TestServer,
+    board_id: &str,
+    name: &str,
+    bytes: &[u8],
+) -> fvoci_model::FileRecord {
+    let upload_id = opened(&ts.client, board_id, name, bytes.len()).await;
+    for (index, part) in bytes.chunks(PART).enumerate() {
+        put_part(&ts.client, &upload_id, index + 1, part)
+            .await
+            .check_no_content();
+    }
+    let done = ts
+        .client
+        .post_empty(&format!("{TEST_WS}/uploads/{upload_id}/complete"))
+        .await;
+    done.check_created();
+    let file_id = done.value()["fileId"].as_str().expect("fileId").to_owned();
+    ts.app
+        .store()
+        .get_file_record(board_id, &file_id)
+        .await
+        .expect("the file's record")
+}
+
+/// `size` bytes beginning with `head`, the rest of them zero.
+fn headed(head: &[u8], size: usize) -> Vec<u8> {
+    let mut bytes = vec![0_u8; size];
+    bytes[..head.len()].copy_from_slice(head);
+    bytes
+}
+
+/// On S3 multipart completion, how much of the object is read for its text goes by the
+/// extension: none of a file without text (`.mp4`, `.zip` even with ZIP magic), one whole
+/// `GET` of a document (`.hwpx`, `.docm`), and of anything else (`.pdf`, `.bak`) an
+/// eight-byte `GET`, then a whole one only for a ZIP or OLE2 header. A `.pdf` past 32 MiB
+/// is not truncated; a file past it whose header is ZIP is. Downloads (`200`, `206`,
+/// `304`, `416`) issue `0 HEAD` calls (`304` and `416` issue `0 HEAD / 0 GET`).
+#[tokio::test]
+async fn s3_multipart_skips_get_for_non_docs_and_single_gets_docs() {
+    let s3 = crate::fake_s3::FakeS3::start().await;
+    let ts = Setup::native()
+        .metrics_at("127.0.0.1:0")
+        .s3(s3.config())
+        .configure(|config| {
+            config.upload_part_bytes = 5 * 1024 * 1024;
+        })
+        .start()
+        .await
+        .init_basic()
+        .await;
+    let board = ts
+        .create_board(TEST_WORKSPACE_ID, ContainerVisibility::Open)
+        .await;
+    // What completing `name` read of the bucket: `GET`s and bytes.
+    let read_for = async |name: &str, bytes: &[u8]| {
+        let before = s3.counts();
+        let record = completed_in_parts(&ts, &board.id, name, bytes).await;
+        let after = s3.counts();
+        (
+            record,
+            after.gets - before.gets,
+            after.get_bytes - before.get_bytes,
+        )
+    };
+
+    // 1. Non-document `.mp4` and `.zip` (even with ZIP magic header) -> 0 S3 GETs.
+    for (name, bytes) in [
+        ("movie.mp4", b"0123456789abcdef".as_slice()),
+        ("bundle.zip", b"PK\x03\x04not-a-document-payload".as_slice()),
+    ] {
+        let (record, gets, _) = read_for(name, bytes).await;
+        assert_eq!(gets, 0, "{name}: no GET");
+        assert!(record.search_text_extracted, "{name}: done with");
+        assert!(!record.search_text_truncated, "{name}: nothing left out");
+    }
+
+    // 2. Documents `.hwpx` and `.docm` -> exactly 1 whole S3 GET (no 0..8 range peek)
+    // and text extracted.
+    let hwpx = fvoci_server::file_text::fixtures::build_simple_hwpx(&["멀티파트단일겟키워드"]);
+    let (doc, gets, read) = read_for("보고서.hwpx", &hwpx).await;
+    assert_eq!((gets, read), (1, hwpx.len()), "one whole GET of the .hwpx");
+    assert!(
+        doc.search_text.contains("멀티파트단일겟키워드"),
+        "single-GET extraction captured document text: {:?}",
+        doc.search_text
+    );
+    let docm = fvoci_server::file_text::fixtures::build_simple_docx(&["매크로문서검색어"]);
+    let (record, gets, read) = read_for("매크로.docm", &docm).await;
+    assert_eq!((gets, read), (1, docm.len()), "one whole GET of the .docm");
+    assert!(
+        record.search_text.contains("매크로문서검색어"),
+        ".docm text: {:?}",
+        record.search_text
+    );
+
+    // 3. Anything else: an 8-byte peek, and the rest only behind ZIP or OLE2 magic.
+    let pdf = headed(b"%PDF-1.7\n", 1024 * 1024);
+    let (record, gets, read) = read_for("안내문.pdf", &pdf).await;
+    assert_eq!(
+        (gets, read),
+        (1, 8),
+        "the .pdf's first eight bytes, not 1 MiB"
+    );
+    assert!(record.search_text_extracted && !record.search_text_truncated);
+    let renamed = fvoci_server::file_text::fixtures::build_simple_docx(&["백업문서검색어"]);
+    let (record, gets, read) = read_for("사본.bak", &renamed).await;
+    assert_eq!(
+        (gets, read),
+        (2, 8 + renamed.len()),
+        "a peek, then the whole"
+    );
+    assert!(
+        record.search_text.contains("백업문서검색어"),
+        "a document under another extension: {:?}",
+        record.search_text
+    );
+
+    // 4. Past 32 MiB: a `.pdf` has nothing left out; a ZIP is truncated. One peek each.
+    let past = fvoci_server::file_text::MAX_EXTRACT_INPUT_BYTES + 1;
+    let (record, gets, read) = read_for("대용량.pdf", &headed(b"%PDF-1.7\n", past)).await;
+    assert_eq!((gets, read), (1, 8), "a peek of the large .pdf");
+    assert!(record.search_text_extracted, "done with");
+    assert!(
+        !record.search_text_truncated,
+        "a 32 MiB + 1 .pdf is not search_text_truncated"
+    );
+    let (record, gets, read) = read_for("대용량.bin", &headed(b"PK\x03\x04", past)).await;
+    assert_eq!((gets, read), (1, 8), "a peek of the large ZIP");
+    assert!(record.search_text_truncated, "a document too large to read");
+
+    // 5. Downloads on S3: 200, 206, 304 (0 HEAD / 0 GET), 416 (0 HEAD / 0 GET).
+    assert_s3_download_call_counts(&ts, &s3, &board.id, &doc.stored_name).await;
+    ts.teardown().await;
+}
+
+async fn assert_s3_download_call_counts(
+    ts: &crate::common::TestServer,
+    s3: &crate::fake_s3::FakeS3,
+    board_id: &str,
+    doc_id: &str,
+) {
+    let dl_url = format!("{TEST_WS}/containers/{board_id}/files/{doc_id}");
+    let before_dl = s3.counts();
+    let full = ts.client.get(&dl_url).await;
+    full.check_ok();
+    let etag = full.header("etag");
+    let partial = Client::send(
+        ts.client
+            .request(Method::GET, &dl_url)
+            .header("Range", "bytes=0-3"),
+    )
+    .await;
+    partial.check_status(StatusCode::PARTIAL_CONTENT);
+    let after_206 = s3.counts();
+    assert_eq!(after_206.heads, 0, "S3 downloads must issue 0 HEAD");
+    assert_eq!(after_206.gets, before_dl.gets + 2, "200 + 206 = 2 GETs");
+
+    Client::send(
+        ts.client
+            .request(Method::GET, &dl_url)
+            .header("If-None-Match", &etag),
+    )
+    .await
+    .check_status(StatusCode::NOT_MODIFIED);
+    Client::send(
+        ts.client
+            .request(Method::GET, &dl_url)
+            .header("Range", "bytes=999999-1000000"),
+    )
+    .await
+    .check_status(StatusCode::RANGE_NOT_SATISFIABLE);
+
+    let head = Client::send(ts.client.request(Method::HEAD, &dl_url)).await;
+    head.check_ok();
+    assert_eq!(
+        head.header("content-length"),
+        full.body.len().to_string(),
+        "a HEAD answers the whole length from the record"
+    );
+    assert!(head.body.is_empty(), "a HEAD has no body");
+
+    let after_zero = s3.counts();
+    assert_eq!(after_zero.heads, 0, "S3 304/416/HEAD must issue 0 HEAD");
+    assert_eq!(
+        after_zero.gets, after_206.gets,
+        "S3 304/416/HEAD must issue 0 GET"
+    );
+
+    let scraped = crate::metrics::scrape(ts).await;
+    let s3_heads = crate::metrics::sample(
+        &scraped,
+        "fvoci_files_operation_duration_seconds_count",
+        &[("backend", "s3"), ("operation", "head")],
+    )
+    .unwrap_or_default();
+    assert_eq!(s3_heads, 0.0, "Prometheus s3 head count == 0: {scraped}");
+}

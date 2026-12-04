@@ -44,9 +44,9 @@ pub struct OverviewWorkspace {
 pub struct OverviewPerson {
     /// Their identifier.
     pub id: String,
-    /// Their login name.
+    /// Their handle.
     pub username: String,
-    /// The name they are shown by: their display name, or the login name if they have
+    /// The name they are shown by: their display name, or the handle if they have
     /// none.
     pub name: String,
 }

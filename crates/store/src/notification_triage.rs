@@ -34,6 +34,10 @@ impl Store {
     /// # Errors
     ///
     /// Returns [`StoreError::Database`] if the query fails.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "user inbox triage spans open orgs"
+    )]
     pub async fn notifications_found(
         &self,
         reader: NotificationReader<'_>,
@@ -123,6 +127,10 @@ impl Store {
     /// # Errors
     ///
     /// Returns [`StoreError::Database`] if the statement fails.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "user bulk archive spans open orgs"
+    )]
     pub async fn archive_read_notifications(
         &self,
         reader: NotificationReader<'_>,
@@ -148,6 +156,10 @@ impl Store {
     /// Sets `set` on a notification of a reader, `now` bound for each `{now}` of it, and
     /// returns the organization it is of; `None` where the reader has no such
     /// notification that their session opens.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "user triage update spans open orgs"
+    )]
     async fn change_notification(
         &self,
         reader: NotificationReader<'_>,

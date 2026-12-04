@@ -14,8 +14,8 @@
 
 use fvoci_model::{
     BlockType, Body, CardOpen, CardPropertyDefinition, CategoryType, ContainerRole,
-    ContainerVisibility, Credential, Density, DoneWhen, HourCycle, JsonMap, MinimumRole, NameShown,
-    NewBoardView, Theme, Title, WeekStart,
+    ContainerVisibility, Credential, Density, DoneWhen, FormField, HourCycle, JsonMap, MinimumRole,
+    NameShown, NewBoardView, RandomAssignment, Theme, Title, WeekStart,
 };
 use utoipa::ToSchema;
 
@@ -210,6 +210,35 @@ pub(crate) struct PublicLinkRequest {
     regenerate: Option<bool>,
 }
 
+/// An intake form to make: its title, and what else it is to be other than empty.
+#[derive(Debug, ToSchema)]
+#[schema(rename_all = "camelCase")]
+pub(crate) struct NewBoardForm {
+    /// The form's title, at most 200 characters.
+    title: String,
+    /// What the form says below its title, at most 4000 characters.
+    description: Option<String>,
+    /// Whether the form takes cards; `true` if left out.
+    enabled: Option<bool>,
+    /// The words of its button; the client's own if empty.
+    submit_label: Option<String>,
+    /// What it says once a card is taken; the client's own if empty.
+    thank_you_message: Option<String>,
+    /// The label of the card's title; the client's own if empty.
+    title_field_label: Option<String>,
+    /// Its questions, in order: at most 50.
+    fields: Option<Vec<FormField>>,
+    /// The values it sets on every card unasked, by property, as a card's `properties`.
+    #[schema(value_type = Option<Object>)]
+    default_properties: Option<JsonMap>,
+    /// Whether a card is taken only with consent.
+    consent_required: Option<bool>,
+    /// The words consent is asked in: required with `consentRequired`.
+    consent_text: Option<String>,
+    /// The option of a `select` property drawn for each card.
+    random_assignment: Option<RandomAssignment>,
+}
+
 /// A subscription to make.
 #[derive(Debug, ToSchema)]
 #[schema(rename_all = "camelCase")]
@@ -230,10 +259,16 @@ pub(crate) struct AdminChange {
     is_admin: bool,
 }
 
-/// What a user changes of their name. A member that is left out stays as it is.
+/// What a user changes of their handle and name. A member that is left out stays as it
+/// is.
 #[derive(Debug, ToSchema)]
 #[schema(rename_all = "camelCase")]
 pub(crate) struct AccountChange {
+    /// The handle others @mention the user by: not blank, at most 64 characters, without
+    /// `@`, control characters and characters that show nothing, break a line or turn the
+    /// text around; white space around it is dropped. Not `null`.
+    #[schema(min_length = 1, max_length = 64, nullable = false)]
+    username: Option<String>,
     /// The given name, in the letters the person writes it in: at most 64 UTF-16 code
     /// units without control characters. Empty or `null` for none.
     first_name: Option<String>,
@@ -302,4 +337,53 @@ pub(crate) struct FileForm {
     /// does not.
     #[schema(value_type = String, format = Binary)]
     file: Vec<u8>,
+}
+
+/// A multipart form uploading a spreadsheet to preview before importing it as the cards
+/// of a board.
+#[derive(Debug, ToSchema)]
+#[schema(rename_all = "camelCase")]
+pub(crate) struct SpreadsheetPreviewForm {
+    /// The `.csv`, `.tsv` or `.xlsx` file (with a file name), of at most 16 MiB.
+    #[schema(value_type = String, format = Binary)]
+    file: Vec<u8>,
+    /// The name of the sheet of a workbook to preview; left out, its first visible sheet
+    /// with cells.
+    #[schema(nullable = false)]
+    sheet: Option<String>,
+    /// The board the cards would be added to; left out for a new board. Checked as the
+    /// import into it is: 403 or 404 unless the caller may add cards to it.
+    #[schema(nullable = false)]
+    board_id: Option<String>,
+}
+
+/// A multipart form uploading a spreadsheet to import as the cards of a board.
+#[derive(Debug, ToSchema)]
+#[schema(rename_all = "camelCase")]
+pub(crate) struct SpreadsheetImportForm {
+    /// The `.csv`, `.tsv` or `.xlsx` file (with a file name), of at most 16 MiB.
+    #[schema(value_type = String, format = Binary)]
+    file: Vec<u8>,
+    /// How the import reads the file, as JSON text; left out, every column as its
+    /// preview infers it.
+    #[schema(nullable = false)]
+    options: Option<fvoci_model::SpreadsheetImportOptions>,
+}
+
+/// A multipart form uploading a `.hwp`, `.hwpx`, or `.docx` document to import as a wiki
+/// page.
+#[derive(Debug, ToSchema)]
+#[schema(rename_all = "camelCase")]
+pub(crate) struct ImportPageForm {
+    /// The `.hwp`, `.hwpx`, or `.docx` document file (with a file name).
+    #[schema(value_type = String, format = Binary)]
+    file: Vec<u8>,
+    /// Optional identifier of the parent page in the same wiki; left out or empty for the
+    /// top of the wiki.
+    #[schema(nullable = false)]
+    parent_id: Option<String>,
+    /// Optional explicit page title; left out or blank to derive from the uploaded file
+    /// name without its extension.
+    #[schema(nullable = false)]
+    title: Option<String>,
 }

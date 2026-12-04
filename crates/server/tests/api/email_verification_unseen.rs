@@ -219,8 +219,7 @@ async fn its_address_is_no_accounts(
 
 /// A server that confirms addresses, its first user `ada`, who confirmed hers, a board
 /// of hers, and the registrations that wait: by a link for members (the first), by a
-/// link for a guest of the board, and for an organization of its own where the server
-/// takes another (SQLite holds one organization).
+/// link for a guest of the board, and for an organization of its own.
 struct Scene {
     th: TestServer,
     smtp: FakeSmtp,
@@ -233,17 +232,15 @@ struct Scene {
 
 impl Scene {
     async fn start() -> Self {
-        let several = fvoci_store::testing::db_type_of_the_tests() == fvoci_store::DbType::Postgres;
         let smtp = FakeSmtp::start_on(0).await;
-        let mut setup = Setup::native()
+        let th = Setup::native()
             .smtp(smtp.settings())
-            .configure(|config| config.mail.email_verification = true);
-        if several {
-            setup = setup.configure(|config| {
+            .configure(|config| config.mail.email_verification = true)
+            .configure(|config| {
                 fvoci_server::config::ORG_CREATION_OPEN.clone_into(&mut config.org_creation);
-            });
-        }
-        let th = setup.start().await;
+            })
+            .start()
+            .await;
         th.anonymous()
             .post("/register", &registration("ada", "en"))
             .await
@@ -266,15 +263,14 @@ impl Scene {
             .created_json();
 
         let mut usernames = vec!["unseen-member", "unseen-guest"];
-        if several {
-            let mut own = registration("unseen-own", "en");
-            own["email"] = json!("unseen-own@unseen.test");
-            th.anonymous()
-                .post("/register", &own)
-                .await
-                .check_status(StatusCode::ACCEPTED);
-            usernames.push("unseen-own");
-        }
+        let mut own = registration("unseen-own", "en");
+        own["email"] = json!("unseen-own@unseen.test");
+        th.anonymous()
+            .post("/register", &own)
+            .await
+            .check_status(StatusCode::ACCEPTED);
+        usernames.push("unseen-own");
+
         let links = format!("/w/{workspace_id}/invitations");
         let for_members: Invitation = ada
             .post(&links, &json!({"role": "member"}))

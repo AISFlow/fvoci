@@ -10,7 +10,15 @@ import {
   type TestInfo,
 } from '@playwright/test';
 
-import { boardLink, boardMenu, category, chooseFromMenu, sidebar } from '../e2e/shell.support.ts';
+import {
+  boardLink,
+  boardMenu,
+  category,
+  chooseFromMenu,
+  searchFromSidebar,
+  searchPlace,
+  sidebar,
+} from '../e2e/shell.support.ts';
 
 import { apiClient, person, placeOf, watchErrors, type Person, type Schemas } from './support.ts';
 
@@ -62,9 +70,9 @@ export async function startOrganization(page: Page, owner: Person): Promise<void
   await expect(form.getByTestId('register-solo')).toBeChecked();
   await form.getByTestId('register-together').check();
   await form.getByTestId('register-organization-name').fill('Second organization');
-  await form.getByLabel(/^user name$/i).fill(owner.username);
   await form.getByLabel(/email/i).fill(owner.email);
   await form.getByLabel(/^password$/i).fill(owner.password);
+  await form.getByLabel(/^confirm password$/i).fill(owner.password);
   await form.getByRole('button', { name: 'Create account' }).click();
   await expect(page.getByTestId('app-shell')).toBeVisible();
   await expect(boardLink(page, 'Getting started with fvoci')).toHaveAttribute(
@@ -134,12 +142,14 @@ export async function fileUnderCategory(
   const searching = page.waitForResponse((response) =>
     response.url().includes(`/w/${workspace}/boards/search?`),
   );
-  await sidebar(page).getByTestId('sidebar-search').fill('Second planning');
+  await searchFromSidebar(page, 'Second planning');
   const found = await searching;
   expect(found.ok()).toBe(true);
   expect(await found.text()).toContain(title);
+  await expect(searchPlace(page, 'jumps', title)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('search-dialog')).toHaveCount(0);
   await expect(boardLink(page, title)).toBeVisible();
-  await sidebar(page).getByTestId('sidebar-search').fill('');
 }
 
 export async function archiveRoundTrip(
@@ -202,9 +212,9 @@ export async function invitedColleague(
   await page.goto(invitation);
   const newcomer = person('second-colleague');
   const form = page.getByTestId('invite-register-form');
-  await form.getByLabel(/user name/i).fill(newcomer.username);
   await form.getByLabel(/email/i).fill(newcomer.email);
-  await form.getByLabel(/password/i).fill(newcomer.password);
+  await form.getByLabel(/^password$/i).fill(newcomer.password);
+  await form.getByLabel(/^confirm password$/i).fill(newcomer.password);
   await form.getByRole('button', { name: 'Create account and join' }).click();
   await expect(page.getByTestId('app-shell')).toBeVisible();
   // Somebody else's, open to them: among the open ones to join, at the sidebar's foot.

@@ -1,12 +1,9 @@
 //! Connecting, schema migration and the databases that are refused: what
-//! `Store::connect` promises. And what the schema it creates promises: the same tables
-//! on both databases, with foreign keys that are enforced.
+//! `Store::connect` promises. And what the schema it creates promises: foreign keys
+//! and checks that are enforced.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
-
-use fvoci_model::{Block, Category, CategoryType, ContainerVisibility, FileRecord, new_id};
-use fvoci_store::{DbType, Store, StoreError};
+use fvoci_model::{Category, CategoryType, ContainerVisibility, FileRecord, new_id};
+use fvoci_store::{Store, StoreError};
 use tokio::task::JoinSet;
 
 use crate::common;
@@ -15,7 +12,6 @@ use fvoci_store::testing::time_sql;
 #[tokio::test]
 async fn connect_creates_the_schema_once_and_reopens_it() {
     let test = common::setup().await;
-    assert_eq!(test.db_type(), common::db_type());
     let version = test
         .db_version()
         .await
@@ -23,7 +19,7 @@ async fn connect_creates_the_schema_once_and_reopens_it() {
     assert!(!version.is_empty(), "the version string is not empty");
 
     // A second store on the same database finds the schema and leaves it alone.
-    let again = Store::connect(common::db_type(), &test.database_connection())
+    let again = Store::connect(&test.database_connection())
         .await
         .expect("an existing schema at the current version is accepted");
     again.close().await;
@@ -31,12 +27,13 @@ async fn connect_creates_the_schema_once_and_reopens_it() {
     test.teardown().await;
 }
 
-/// Connects to a database that holds what `prepare` put there and returns the refusal.
+/// Connects, as the owner of its tables who would migrate it, to a database that holds
+/// what `prepare` put there and returns the refusal.
 async fn refusal_of_a_database_with(prepare: &str) -> String {
     let database = common::empty_database().await;
-    common::execute_raw(&common::raw_connection(&database), prepare).await;
+    common::execute_raw(database.owner_database_connection(), prepare).await;
 
-    let error = Store::connect(database.db_type(), database.database_connection())
+    let error = Store::connect(database.owner_database_connection())
         .await
         .expect_err("the database is not this server's to open");
     assert!(matches!(error, StoreError::Schema(_)), "got {error:?}");
@@ -58,9 +55,10 @@ async fn tables_without_a_migration_record_are_refused() {
 async fn a_database_migrated_by_a_newer_server_is_refused() {
     let test = common::setup().await;
     test.store.close().await;
-    // What a later version of this server leaves behind: a migration this one lacks.
+    // What a later version of this server leaves behind: a migration this one lacks,
+    // recorded by the owner of the tables, who alone writes the record and migrates.
     common::execute_raw(
-        &test.database_connection(),
+        &test.owner_database_connection(),
         "INSERT INTO _sqlx_migrations \
          (version, description, success, checksum, execution_time) \
          SELECT 9999, 'from the future', success, checksum, execution_time \
@@ -68,7 +66,7 @@ async fn a_database_migrated_by_a_newer_server_is_refused() {
     )
     .await;
 
-    let error = Store::connect(common::db_type(), &test.database_connection())
+    let error = Store::connect(&test.owner_database_connection())
         .await
         .expect_err("a database with a migration this server does not know is refused");
     assert!(
@@ -84,12 +82,12 @@ async fn a_changed_migration_history_is_refused() {
     let test = common::setup().await;
     test.store.close().await;
     common::execute_raw(
-        &test.database_connection(),
+        &test.owner_database_connection(),
         "UPDATE _sqlx_migrations SET checksum = checksum || checksum WHERE version = 1",
     )
     .await;
 
-    let error = Store::connect(common::db_type(), &test.database_connection())
+    let error = Store::connect(&test.owner_database_connection())
         .await
         .expect_err("a database whose applied migration differs is refused");
     assert!(
@@ -103,7 +101,7 @@ async fn a_changed_migration_history_is_refused() {
 #[tokio::test]
 async fn the_tables_carry_no_prefix() {
     let test = common::setup().await;
-    // A statement that names the tables plainly runs, on either database.
+    // A statement that names the tables plainly runs.
     common::execute_raw(
         &test.database_connection(),
         "SELECT (SELECT COUNT(*) FROM blocks) + (SELECT COUNT(*) FROM containers) \
@@ -111,51 +109,6 @@ async fn the_tables_carry_no_prefix() {
     )
     .await;
     test.teardown().await;
-}
-
-#[tokio::test]
-async fn in_memory_sqlite_databases_are_private_to_their_store() {
-    let first = Store::connect(DbType::Sqlite, ":memory:?busy_timeout_ms=5000")
-        .await
-        .expect("an in-memory database");
-    let second = Store::connect(DbType::Sqlite, ":memory:")
-        .await
-        .expect("another in-memory database");
-
-    // A block of a board of a workspace, by a user, all in the first store only.
-    let (org_id, _) = common::organization(&first, "").await;
-    let first = first.for_org(&org_id).expect("an identifier");
-    let user_id = common::user(&first, "only-in-first").await;
-    let workspace_id = common::workspace(&first).await;
-    let boards = common::create_test_boards(&first, &workspace_id, &user_id, 1).await;
-    let mut block = Block {
-        id: new_id(),
-        container_id: boards[0].id.clone(),
-        created_by: user_id.clone(),
-        ..Block::default()
-    };
-    first
-        .insert_block(&mut block, &user_id)
-        .await
-        .expect("inserted");
-
-    assert!(
-        first.get_block(&block.id).await.is_ok(),
-        "the first store has the block"
-    );
-    let missing = second
-        .get_block(&block.id)
-        .await
-        .expect_err("not in the second store");
-    assert!(missing.is_not_found(), "got {missing:?}");
-    let missing = second
-        .get_user_by_id(&user_id)
-        .await
-        .expect_err("not in the second store");
-    assert!(missing.is_not_found(), "got {missing:?}");
-
-    first.close().await;
-    second.close().await;
 }
 
 /// How many writes [`foreign_keys_are_enforced_on_the_connections_of_the_store`] sends
@@ -184,8 +137,7 @@ enum Orphan {
 }
 
 /// The schema's foreign keys are enforced on the connections the store uses, each of
-/// them. SQLite enforces them only on a connection that asks for it, so one that did
-/// not would store what the others refuse.
+/// them.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn foreign_keys_are_enforced_on_the_connections_of_the_store() {
     let test = common::setup().await;
@@ -265,25 +217,6 @@ async fn foreign_keys_are_enforced_on_the_connections_of_the_store() {
     );
 
     test.teardown().await;
-}
-
-/// An in-memory SQLite database enforces the foreign keys as a database file does.
-#[tokio::test]
-async fn foreign_keys_are_enforced_in_an_in_memory_sqlite_database() {
-    let store = Store::connect(DbType::Sqlite, ":memory:")
-        .await
-        .expect("an in-memory database");
-
-    let error = store
-        .save_file_record(&record_for_no_board("7file.png".to_owned()))
-        .await
-        .expect_err("a file record for a board that does not exist is refused");
-    assert!(
-        matches!(&error, StoreError::NotFound(what) if what == "board"),
-        "refused over the foreign key, which reads as no such board: got {error:?}"
-    );
-
-    store.close().await;
 }
 
 /// Whether the database refused a statement because a row would break a `CHECK` of its
@@ -449,274 +382,4 @@ async fn the_schema_refuses_a_category_type_that_is_none() {
     assert_eq!(stored, 1, "the one row");
 
     test.teardown().await;
-}
-
-/// The column types that only PostgreSQL has. Where its baseline names one of them,
-/// SQLite's says `TEXT`.
-const POSTGRES_ONLY_TYPES: [&str; 2] = ["uuid", "jsonb"];
-
-/// Reads the baseline schema of a database kind.
-fn baseline_schema(directory: &str) -> String {
-    schema_file(directory, "0001_baseline.sql")
-}
-
-/// Reads a migration of a database kind.
-fn schema_file(directory: &str, name: &str) -> String {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("schema")
-        .join(directory)
-        .join(name);
-    std::fs::read_to_string(&path)
-        .unwrap_or_else(|error| panic!("reading {}: {error}", path.display()))
-}
-
-/// The statements of a schema file: its lines without their comments, the blank ones
-/// left out, each with the number it has in the file. (No string in the schema holds
-/// `--`.)
-fn statement_lines(schema: &str) -> Vec<(usize, &str)> {
-    schema
-        .lines()
-        .enumerate()
-        .filter_map(|(index, line)| {
-            let statement = line
-                .split_once("--")
-                .map_or(line, |(statement, _comment)| statement)
-                .trim_end();
-            (!statement.is_empty()).then_some((index + 1, statement))
-        })
-        .collect()
-}
-
-/// A line of a `CREATE TABLE` that begins one of its entries, a column, a key or a
-/// check, without its indentation: one indented by four spaces. A line indented more
-/// goes on with the entry above it, as the values of a long check do.
-fn entry_of_a_table(line: &str) -> Option<&str> {
-    line.strip_prefix("    ")
-        .filter(|entry| !entry.starts_with(char::is_whitespace))
-}
-
-/// The words of a line: its runs of letters, digits and underscores.
-fn words(line: &str) -> impl Iterator<Item = &str> {
-    line.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
-        .filter(|word| !word.is_empty())
-}
-
-/// The indexes that PostgreSQL's baseline has and SQLite's does not: a key of the
-/// members of a workspace with their organization, and the places of the loose objects
-/// by themselves, which SQLite's key of that table is and PostgreSQL's, with the
-/// organization first, is not.
-const POSTGRES_ONLY_INDEXES: [&str; 2] = ["loose_objects_path_idx", "workspace_members_scope_key"];
-
-/// What a baseline makes: each table with the names of its columns, and the names of
-/// the indexes.
-#[derive(Debug, Default, PartialEq, Eq)]
-struct Shape {
-    tables: BTreeMap<String, BTreeSet<String>>,
-    indexes: BTreeSet<String>,
-}
-
-/// The tables, columns and indexes a schema file makes. A column is a line of a
-/// `CREATE TABLE` that begins with a name; a line of a key or a check is none.
-fn shape_of(schema: &str) -> Shape {
-    let mut shape = Shape::default();
-    let mut table: Option<String> = None;
-    for (_, line) in statement_lines(schema) {
-        if let Some(name) = line.strip_prefix("CREATE TABLE ") {
-            let name = name.trim_end_matches(" (").to_owned();
-            shape.tables.insert(name.clone(), BTreeSet::new());
-            table = Some(name);
-            continue;
-        }
-        if line.starts_with(')') {
-            table = None;
-            continue;
-        }
-        if let Some(index) = line
-            .strip_prefix("CREATE INDEX ")
-            .or_else(|| line.strip_prefix("CREATE UNIQUE INDEX "))
-            .and_then(|rest| words(rest).next())
-        {
-            shape.indexes.insert(index.to_owned());
-            continue;
-        }
-        if let Some(columns) = table.as_ref().and_then(|name| shape.tables.get_mut(name))
-            && let Some(column) = entry_of_a_table(line).and_then(|entry| words(entry).next())
-            && !NOT_COLUMNS.contains(&column)
-        {
-            columns.insert(column.to_owned());
-        }
-    }
-    shape
-}
-
-/// The two baseline files make the same tables and indexes. Each table of PostgreSQL's
-/// has the columns of SQLite's, and the organization of its rows (`org_id`) where
-/// SQLite, of one organization, has none; PostgreSQL has the two indexes more of
-/// [`POSTGRES_ONLY_INDEXES`]. The column types that only PostgreSQL has are `TEXT`
-/// on SQLite. A table, column or index that one file has and the other lacks fails here.
-#[test]
-fn the_two_baselines_make_the_same_tables_columns_and_indexes() {
-    let postgres = baseline_schema("postgres");
-    let sqlite = baseline_schema("sqlite");
-    let mut postgres_shape = shape_of(&postgres);
-    let sqlite_shape = shape_of(&sqlite);
-    assert!(
-        postgres_shape.tables.len() > 50 && postgres_shape.indexes.len() > 100,
-        "the PostgreSQL baseline is read whole: {postgres_shape:?}"
-    );
-
-    for index in POSTGRES_ONLY_INDEXES {
-        assert!(
-            postgres_shape.indexes.remove(index) && !sqlite_shape.indexes.contains(index),
-            "{index} is PostgreSQL's alone"
-        );
-    }
-    for (table, columns) in &mut postgres_shape.tables {
-        if sqlite_shape
-            .tables
-            .get(table)
-            .is_some_and(|sqlite_columns| !sqlite_columns.contains("org_id"))
-        {
-            columns.remove("org_id");
-        }
-    }
-    assert_eq!(
-        postgres_shape, sqlite_shape,
-        "the baselines of the two databases make different tables, columns or indexes"
-    );
-
-    // Each of the types is in the PostgreSQL baseline, and none of them is in SQLite's.
-    // JSON is `jsonb` there, which compares, indexes and takes its operators unparsed.
-    let postgres_types = column_types(&postgres);
-    let sqlite_types = column_types(&sqlite);
-    assert!(
-        !postgres_types.contains("json"),
-        "a PostgreSQL column of JSON is jsonb: {postgres_types:?}"
-    );
-    for postgres_type in POSTGRES_ONLY_TYPES {
-        assert!(
-            postgres_types.contains(postgres_type),
-            "the PostgreSQL baseline has no {postgres_type} column: {postgres_types:?}"
-        );
-        assert!(
-            !sqlite_types.contains(postgres_type),
-            "the SQLite baseline has a column of the PostgreSQL type {postgres_type}"
-        );
-    }
-}
-
-/// The types of the columns of a schema file, in lowercase: the word after the name of
-/// each column of a `CREATE TABLE`.
-fn column_types(schema: &str) -> BTreeSet<String> {
-    columns_of(schema)
-        .values()
-        .filter_map(|entry| words(entry).nth(1))
-        .map(str::to_ascii_lowercase)
-        .collect()
-}
-
-/// The first words of the entries of a `CREATE TABLE` that are no column.
-const NOT_COLUMNS: [&str; 5] = ["PRIMARY", "UNIQUE", "CHECK", "FOREIGN", "CONSTRAINT"];
-
-/// The columns of the tables of a schema file, by table and name, each with its text:
-/// its line, and the lines it goes on over joined to it.
-fn columns_of(schema: &str) -> BTreeMap<(String, String), String> {
-    let mut columns = BTreeMap::new();
-    let mut table = None;
-    let mut last: Option<(String, String)> = None;
-    for (_, line) in statement_lines(schema) {
-        if let Some(name) = line.strip_prefix("CREATE TABLE ") {
-            table = Some(name.trim_end_matches(" (").to_owned());
-            last = None;
-        } else if line.starts_with(')') {
-            table = None;
-        } else if let Some(table) = &table {
-            if let Some(entry) = entry_of_a_table(line) {
-                last = words(entry)
-                    .next()
-                    .filter(|column| !NOT_COLUMNS.contains(column))
-                    .map(|column| (table.clone(), column.to_owned()));
-                if let Some(key) = &last {
-                    columns.insert(key.clone(), entry.to_owned());
-                }
-            } else if let Some(text) = last.as_ref().and_then(|key| columns.get_mut(key)) {
-                text.push(' ');
-                text.push_str(line.trim());
-            }
-        }
-    }
-    columns
-}
-
-/// SQLite keeps what a column is given as it is given, unless its table is STRICT:
-/// every table of SQLite's baseline is, of the four kinds such a table takes. A truth,
-/// a `boolean` of PostgreSQL's, is an INTEGER there that a check holds to 0 or 1.
-#[test]
-fn the_sqlite_tables_are_strict_and_hold_a_truth_to_0_or_1() {
-    let sqlite = baseline_schema("sqlite");
-    let lines = statement_lines(&sqlite);
-    let tables = lines
-        .iter()
-        .filter(|(_, line)| line.starts_with("CREATE TABLE "))
-        .count();
-    let strict = lines
-        .iter()
-        .filter(|(_, line)| *line == ") STRICT;")
-        .count();
-    assert!(
-        tables > 50 && strict == tables,
-        "{strict} of the {tables} tables are STRICT"
-    );
-
-    let sqlite_columns = columns_of(&sqlite);
-    for ((table, column), entry) in &sqlite_columns {
-        let kind = words(entry).nth(1).unwrap_or_default();
-        assert!(
-            ["INTEGER", "REAL", "TEXT", "BLOB"].contains(&kind),
-            "{table}.{column} is of a kind a STRICT table takes: {entry}"
-        );
-    }
-    let mut truths = 0;
-    for ((table, column), entry) in columns_of(&baseline_schema("postgres")) {
-        if words(&entry).nth(1) != Some("boolean") {
-            continue;
-        }
-        let on_sqlite = &sqlite_columns[&(table.clone(), column.clone())];
-        assert!(
-            on_sqlite.starts_with(&format!("{column} INTEGER "))
-                && on_sqlite.contains(&format!("CHECK ({column} IN (0, 1))")),
-            "{table}.{column} is an INTEGER held to 0 or 1 on SQLite: {on_sqlite}"
-        );
-        truths += 1;
-    }
-    assert!(truths > 25, "the truths are found: {truths}");
-}
-
-/// The shape of a schema is read as the test above needs it: the columns of a table
-/// but not its keys or checks, nor the lines a long check goes on over, and every
-/// index, also one written over two lines.
-#[test]
-fn the_shape_of_a_schema_is_its_tables_columns_and_indexes() {
-    let schema = "-- A table.\n\
-                  CREATE TABLE t (\n    \
-                      id UUID NOT NULL, -- an identifier\n    \
-                      parent_id UUID,\n    \
-                      kind TEXT NOT NULL CHECK (kind IN (\n        \
-                          'one', 'other')),\n    \
-                      PRIMARY KEY (id),\n    \
-                      CHECK (parent_id <> id\n        \
-                          OR kind = 'one')\n\
-                  );\n\
-                  CREATE INDEX t_parent_id_idx ON t (parent_id);\n\
-                  CREATE UNIQUE INDEX t_id_key\n    ON t (id);\n";
-    let names = |names: &[&str]| -> BTreeSet<String> {
-        names.iter().map(|name| (*name).to_owned()).collect()
-    };
-    assert_eq!(
-        shape_of(schema),
-        Shape {
-            tables: BTreeMap::from([("t".to_owned(), names(&["id", "kind", "parent_id"]))]),
-            indexes: names(&["t_id_key", "t_parent_id_idx"]),
-        }
-    );
 }

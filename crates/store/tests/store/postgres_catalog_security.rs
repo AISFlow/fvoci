@@ -5,12 +5,8 @@
 //! its owner alone, whoever else the tables are given to; every organization's table
 //! is behind the wall, for what it reads and what it writes alike; the tables written
 //! and emptied the most are vacuumed sooner; and a transaction of the store gives up
-//! waiting for a lock, and is ended when it stands open with nothing under way. SQLite
-//! has none of these: each test returns on it.
+//! waiting for a lock, and is ended when it stands open with nothing under way.
 
-use std::path::PathBuf;
-
-use fvoci_store::DbType;
 use fvoci_store::Store;
 use fvoci_store::testing::{ORG_TABLES, TableOwner, TestDatabase};
 use sqlx::postgres::PgConnection;
@@ -28,13 +24,9 @@ type Powers = (String, bool, bool, bool, bool, bool, bool);
 /// ownership of the schema's tables.
 #[tokio::test]
 async fn the_role_of_the_server_has_no_power_past_its_grants() {
-    if common::db_type() != DbType::Postgres {
-        return;
-    }
-    let directory = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("store-tests");
     for owner in [TableOwner::Superuser, TableOwner::Role] {
-        let database = TestDatabase::create_owned_apart(&directory, owner).await;
-        let owners = Store::connect(database.db_type(), database.owner_database_connection())
+        let database = TestDatabase::create_owned_apart(owner).await;
+        let owners = Store::connect(database.owner_database_connection())
             .await
             .expect("the owner brings the schema up to date");
         owners.close().await;
@@ -86,9 +78,6 @@ type Function = (String, Option<Vec<String>>, bool, Vec<String>);
 /// other role has `EXECUTE`.
 #[tokio::test]
 async fn every_function_of_the_schema_keeps_its_path_and_is_its_owners_alone() {
-    if common::db_type() != DbType::Postgres {
-        return;
-    }
     let test = common::setup().await;
     let mut conn = common::connect_past_the_store(&test.database_connection()).await;
     let pinned: String =
@@ -136,13 +125,9 @@ async fn every_function_of_the_schema_keeps_its_path_and_is_its_owners_alone() {
 /// role reads it, and neither it nor PUBLIC nor any role but the owner writes it.
 #[tokio::test]
 async fn the_record_of_the_migrations_is_written_by_its_owner_alone() {
-    if common::db_type() != DbType::Postgres {
-        return;
-    }
-    let directory = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("store-tests");
     for owner in [TableOwner::Superuser, TableOwner::Role] {
-        let database = TestDatabase::create_owned_apart(&directory, owner).await;
-        let owners = Store::connect(database.db_type(), database.owner_database_connection())
+        let database = TestDatabase::create_owned_apart(owner).await;
+        let owners = Store::connect(database.owner_database_connection())
             .await
             .expect("the owner brings the schema up to date");
         owners.close().await;
@@ -200,9 +185,6 @@ async fn record_privileges(conn: &mut PgConnection) -> (bool, bool, bool, bool, 
 /// the condition. `tenancy_tables.rs` holds what that condition is.
 #[tokio::test]
 async fn every_organizations_table_holds_what_it_writes_to_what_it_reads() {
-    if common::db_type() != DbType::Postgres {
-        return;
-    }
     let test = common::setup().await;
     let mut conn = common::connect_past_the_store(&test.database_connection()).await;
     for table in ORG_TABLES {
@@ -239,9 +221,6 @@ const CHURNED: [(&str, bool); 5] = [
 /// changed, and `sessions` also keeps a tenth of each page for HOT updates.
 #[tokio::test]
 async fn the_most_churned_tables_are_vacuumed_sooner() {
-    if common::db_type() != DbType::Postgres {
-        return;
-    }
     let test = common::setup().await;
     let mut conn = common::connect_past_the_store(&test.database_connection()).await;
     for (table, hot_updates) in CHURNED {
@@ -275,9 +254,6 @@ async fn the_most_churned_tables_are_vacuumed_sooner() {
 /// alone.
 #[tokio::test]
 async fn a_transaction_of_the_store_gives_up_on_a_lock_and_on_an_idle_wait() {
-    if common::db_type() != DbType::Postgres {
-        return;
-    }
     let test = common::setup().await;
     let limits = test
         .system()
@@ -296,9 +272,6 @@ async fn a_transaction_of_the_store_gives_up_on_a_lock_and_on_an_idle_wait() {
 /// wait.
 #[tokio::test]
 async fn waiting_for_a_turn_restores_the_transactions_lock_timeout() {
-    if common::db_type() != DbType::Postgres {
-        return;
-    }
     let test = common::setup().await;
     let default = test
         .system()

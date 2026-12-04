@@ -11,10 +11,13 @@
   All editable arrow triggers share one roving Tab stop (walking with Arrow
   keys, Home, and End), matching `BarFocus`. Invisible default `FS 0` triggers
   remain `pointer-events-none` until hovered/focused/selected so they never
-  block bars beneath them. In read-only mode, static badges are
-  `pointer-events-none` and no edit controls are rendered.
+  block bars beneath them. In read-only mode, static badges accept pointer hover
+  for tooltips while no edit controls are rendered.
 -->
 <script lang="ts">
+  import RepeatIcon from '@lucide/svelte/icons/repeat';
+  import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
+
   import type { ArrowLine } from './chart.svelte.ts';
 
   interface Props {
@@ -152,7 +155,8 @@
     {#each arrows as arrow, index (arrow.key)}
       {@const active =
         hoveredKey === arrow.key || focusedKey === arrow.key || selectedKey === arrow.key}
-      {@const shown = arrow.badge !== '' || active}
+      {@const warning = arrow.late || arrow.loop}
+      {@const shown = arrow.badge !== '' || warning || active}
       {#if editable}
         <button
           type="button"
@@ -162,6 +166,7 @@
           data-kind={arrow.kind}
           data-lag={arrow.lagDays}
           data-late={arrow.late ? '' : undefined}
+          data-violated={arrow.late ? '' : undefined}
           data-loop={arrow.loop ? '' : undefined}
           tabindex={tabStopKey === arrow.key ? 0 : -1}
           aria-label={arrow.label}
@@ -169,11 +174,13 @@
           aria-haspopup="dialog"
           aria-expanded={selectedKey === arrow.key}
           class={[
-            'absolute -translate-x-1/2 -translate-y-1/2 cursor-pointer rounded-full border px-1.5 py-0.5 text-[0.6875rem] leading-none font-medium whitespace-nowrap tabular-nums shadow-xs transition-opacity outline-none focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring',
-            arrow.late || arrow.loop
-              ? 'border-destructive/60 bg-background/95 text-destructive'
+            'absolute inline-flex -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center gap-0.5 rounded-full border px-1.5 py-0.5 text-[0.6875rem] leading-none font-medium whitespace-nowrap tabular-nums shadow-xs transition-opacity outline-none focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring',
+            warning
+              ? 'border-destructive/80 bg-background/95 text-destructive'
               : 'border-border bg-background/95 text-foreground',
-            active && 'border-primary ring-1 ring-primary/40',
+            arrow.late && 'border-dashed',
+            active &&
+              (warning ? 'ring-1 ring-destructive/50' : 'border-primary ring-1 ring-primary/40'),
             shown ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0',
           ]}
           style:left="{arrow.labelX}rem"
@@ -199,9 +206,19 @@
             onselect?.(arrow, event.currentTarget);
           }}
         >
+          {#if arrow.late}
+            <TriangleAlertIcon
+              data-arrow-icon="late"
+              class="size-2.5 shrink-0"
+              aria-hidden="true"
+            />
+          {/if}
+          {#if arrow.loop}
+            <RepeatIcon data-arrow-icon="loop" class="size-2.5 shrink-0" aria-hidden="true" />
+          {/if}
           <span aria-hidden="true">{arrow.badge || 'FS'}</span>
         </button>
-      {:else if arrow.badge !== ''}
+      {:else if arrow.badge !== '' || warning}
         <span
           role="img"
           data-arrow-badge
@@ -209,18 +226,32 @@
           data-to={arrow.to}
           data-kind={arrow.kind}
           data-lag={arrow.lagDays}
+          data-late={arrow.late ? '' : undefined}
+          data-violated={arrow.late ? '' : undefined}
+          data-loop={arrow.loop ? '' : undefined}
           aria-label={arrow.label}
           title={arrow.label}
           class={[
-            'pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full border px-1.5 py-0.5 text-[0.6875rem] leading-none font-medium whitespace-nowrap tabular-nums shadow-xs',
-            arrow.late || arrow.loop
-              ? 'border-destructive/60 bg-background/95 text-destructive'
+            'pointer-events-auto absolute inline-flex -translate-x-1/2 -translate-y-1/2 items-center gap-0.5 rounded-full border px-1.5 py-0.5 text-[0.6875rem] leading-none font-medium whitespace-nowrap tabular-nums shadow-xs',
+            warning
+              ? 'border-destructive/80 bg-background/95 text-destructive'
               : 'border-border bg-background/95 text-foreground',
+            arrow.late && 'border-dashed',
           ]}
           style:left="{arrow.labelX}rem"
           style:top="calc(var(--gantt-row) * {arrow.labelY})"
         >
-          <span aria-hidden="true">{arrow.badge}</span>
+          {#if arrow.late}
+            <TriangleAlertIcon
+              data-arrow-icon="late"
+              class="size-2.5 shrink-0"
+              aria-hidden="true"
+            />
+          {/if}
+          {#if arrow.loop}
+            <RepeatIcon data-arrow-icon="loop" class="size-2.5 shrink-0" aria-hidden="true" />
+          {/if}
+          <span aria-hidden="true">{arrow.badge || 'FS'}</span>
         </span>
       {:else}
         <span

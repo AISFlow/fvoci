@@ -1,16 +1,13 @@
 //! The wall between organizations as the store's operations meet it: what one
 //! organization does not read or change of another's, what is asked of every
-//! organization, and the organizations a database holds. What PostgreSQL's row-level
-//! security keeps apart whatever a query asks for; SQLite has one organization and no
-//! such wall.
+//! organization, and the organizations a database holds: what PostgreSQL's row-level
+//! security keeps apart whatever a query asks for.
 
 use fvoci_model::{
     Container, ContainerKind, ContainerMember, ContainerVisibility, PublicLinkChange, Upload,
-    Workspace, WorkspaceRole, is_id, new_id,
+    WorkspaceRole, is_id, new_id,
 };
-use fvoci_store::{
-    DbType, SYSTEM_ORG_ID, SYSTEM_WORKSPACE_ID, SharedContainer, Store, StoreError, Tenant,
-};
+use fvoci_store::{SYSTEM_ORG_ID, SYSTEM_WORKSPACE_ID, SharedContainer, Store, StoreError, Tenant};
 
 use crate::common;
 use fvoci_store::testing::time_sql;
@@ -37,9 +34,6 @@ pub(crate) async fn board(store: &Store, workspace_id: &str, user_id: &str, titl
 /// stores none, the system's handle reads all, and nobody stores a row as another's.
 #[tokio::test]
 async fn the_boards_of_two_organizations_are_out_of_each_others_reach() {
-    if common::db_type() != DbType::Postgres {
-        return;
-    }
     let test = common::setup().await;
     let unset = test.scoped(Tenant::Unset);
     let (other_org, their_workspace) = common::organization(&unset, "the other").await;
@@ -138,9 +132,6 @@ async fn the_boards_of_two_organizations_are_out_of_each_others_reach() {
 /// whichever handle that is of.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn nothing_of_an_organization_stays_on_a_pooled_connection() {
-    if common::db_type() != DbType::Postgres {
-        return;
-    }
     let test = common::setup().await;
     let unset = test.scoped(Tenant::Unset);
     let (other_org, their_workspace) = common::organization(&unset, "the other").await;
@@ -312,44 +303,6 @@ async fn the_schema_makes_the_system_organization_and_its_workspace() {
     test.teardown().await;
 }
 
-/// An SQLite database holds one organization besides the system's: a second is refused
-/// by the database itself.
-#[tokio::test]
-async fn an_sqlite_database_holds_one_organization() {
-    if common::db_type() != DbType::Sqlite {
-        return;
-    }
-    let test = common::setup().await;
-    let second = Workspace {
-        id: new_id(),
-        ..Workspace::default()
-    };
-    let refused = test
-        .scoped(Tenant::Unset)
-        .create_organization("a second", &second)
-        .await
-        .expect_err("a second organization is refused");
-    assert!(
-        matches!(&refused, StoreError::Database(error)
-            if error.to_string().contains("holds one organization")),
-        "got {refused:?}"
-    );
-    let missing = test
-        .get_workspace(&second.id)
-        .await
-        .expect_err("nothing of it is stored");
-    assert!(missing.is_not_found(), "got {missing:?}");
-    let refused = common::try_execute_raw(
-        &test.database_connection(),
-        "UPDATE organizations SET is_system = NOT is_system",
-    )
-    .await
-    .expect_err("an organization stays what it is");
-    assert!(refused.to_string().contains("the system"), "{refused}");
-
-    test.teardown().await;
-}
-
 /// An upload session of `size` bytes that the user opens through `store`: an archive to
 /// import into a workspace of the store's organization, which is what an upload names.
 async fn open_upload(store: &Store, workspace_id: &str, user_id: &str, size: i64) {
@@ -382,15 +335,13 @@ async fn the_open_uploads_are_counted_over_every_organization() {
     open_upload(&test, &test.workspace_id, &user_id, 10).await;
     open_upload(&test, &test.workspace_id, &other_user, 100).await;
     let mut handles = vec![test.store.clone(), test.scoped(Tenant::Unset)];
-    let mut expected = (1, 10, 110);
-    if common::db_type() == DbType::Postgres {
-        let (other_org, their_workspace) =
-            common::organization(&test.scoped(Tenant::Unset), "the other").await;
-        let theirs = test.for_org(&other_org).expect("an identifier");
-        open_upload(&theirs, &their_workspace, &user_id, 1000).await;
-        handles.push(theirs);
-        expected = (2, 1010, 1110);
-    }
+    let (other_org, their_workspace) =
+        common::organization(&test.scoped(Tenant::Unset), "the other").await;
+    let theirs = test.for_org(&other_org).expect("an identifier");
+    open_upload(&theirs, &their_workspace, &user_id, 1000).await;
+    handles.push(theirs);
+    let expected = (2, 1010, 1110);
+
     for store in &handles {
         let usage = store
             .upload_usage(&user_id, 5)
@@ -466,6 +417,7 @@ async fn the_organization_of_a_shared_board_is_for_the_holder_of_its_token() {
         Some(SharedContainer {
             org_id: test.org_id.clone(),
             kind: ContainerKind::Wiki,
+            owner_id: String::new(),
         })
     );
     assert_eq!(
@@ -578,7 +530,7 @@ async fn an_open_board_is_found_by_who_works_in_its_workspace() {
 }
 
 /// Whether an organization is the instance's own is asked in the transaction of what
-/// depends on it, past the wall on PostgreSQL for that one statement: the oldest
+/// depends on it, past the wall for that one statement: the oldest
 /// organization is, a later one is not, and afterwards the transaction reaches its own
 /// organization alone again.
 #[tokio::test]
@@ -588,14 +540,14 @@ async fn the_instances_organization_is_asked_behind_a_wall_closed_again() {
         .instances_organization_and_reach()
         .await
         .expect("asked");
-    // The system's organization, also on SQLite, which holds one organization besides.
+    // The system's organization.
     let systems = test
         .for_org(SYSTEM_ORG_ID)
         .expect("organization")
         .instances_organization_and_reach()
         .await
         .expect("asked");
-    let later = if common::db_type() == DbType::Postgres {
+    let later = {
         let (org, _) = common::organization(&test.system(), "Later").await;
         let later = test.for_org(&org).expect("organization");
         Some(
@@ -604,8 +556,6 @@ async fn the_instances_organization_is_asked_behind_a_wall_closed_again() {
                 .await
                 .expect("asked"),
         )
-    } else {
-        None
     };
     test.teardown().await;
 
@@ -626,9 +576,6 @@ async fn the_instances_organization_is_asked_behind_a_wall_closed_again() {
 /// open after, and one whose wall was closed has it closed (the test above).
 #[tokio::test]
 async fn a_read_past_the_wall_leaves_an_open_wall_open() {
-    if common::db_type() != DbType::Postgres {
-        return;
-    }
     let test = common::setup().await;
     let reach = test
         .reach_after_asking_with_the_wall_open()
@@ -640,7 +587,7 @@ async fn a_read_past_the_wall_leaves_an_open_wall_open() {
 
 /// How many organizations an account made is asked by a transaction of an
 /// organization, which the read opens the wall of. A handle that names none is
-/// refused, on either database: it is not answered that the account made none.
+/// refused: it is not answered that the account made none.
 #[tokio::test]
 async fn the_organizations_an_account_made_are_not_counted_without_an_organization() {
     let test = common::setup().await;

@@ -1,17 +1,13 @@
 //! The workspace app is usable by a person who starts the second organization.
 
 use fvoci_model::{Category, Container, OrgKind, UserWorkspace};
-use fvoci_store::DbType;
 use serde_json::json;
 
 use super::common::{Client, PASSWORD, Setup};
-use super::{db_type_of_the_tests, open};
+use super::open;
 
 #[tokio::test]
 async fn a_second_founder_can_use_the_workspace_app() {
-    if db_type_of_the_tests() != DbType::Postgres {
-        return;
-    }
     let server = Setup::native()
         .configure(open)
         .on_an_empty_database()

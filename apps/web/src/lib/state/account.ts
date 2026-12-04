@@ -1,15 +1,25 @@
 /** The reader's own account: what the workspace changes of it beside the settings. */
-import type { NameChange } from '../logic/person-names.ts';
+import type { AccountPatch } from '../logic/person-names.ts';
 
-import { BackendError, isBackendError, isOwnSpace, sessionOver, type User } from './backend.ts';
+import {
+  BackendError,
+  isBackendError,
+  isOwnSpace,
+  isProcessingSuspended,
+  sessionOver,
+  type ReconsentRequest,
+  type User,
+} from './backend.ts';
 import type { Workspace } from './workspace.svelte.ts';
 
 /**
- * Changes what the patch names of the reader's name. Every list of people
- * the workspace holds then has the new name. A refusal is thrown, for the
- * field to say what is wrong (`errors` at the member, `/firstName`).
+ * Changes what the patch names of the reader's name and handle, all of it or
+ * none. Every list of people the workspace holds then has the new name. A
+ * refusal is thrown, for the field to say what is wrong (`errors` at the
+ * member, `/firstName`; `/username` with `username_taken` for a handle
+ * somebody else has).
  */
-export async function changeName(workspace: Workspace, patch: NameChange): Promise<void> {
+export async function changeName(workspace: Workspace, patch: AccountPatch): Promise<void> {
   takeUser(workspace, await workspace.backend.patchMe(patch));
 }
 
@@ -123,8 +133,13 @@ export async function passwordChanged(workspace: Workspace, password: string): P
  */
 export async function confirmPassword(workspace: Workspace, password: string): Promise<void> {
   await workspace.backend.confirmPassword(password);
-  workspace.workspaces = await workspace.backend.workspaces();
-  workspace.pruneWorkspaces();
+  try {
+    workspace.workspaces = await workspace.backend.workspaces();
+    workspace.pruneWorkspaces();
+  } catch (error) {
+    if (!isProcessingSuspended(error)) throw error;
+    workspace.workspaces = [];
+  }
   // Not a workspace the reader went to while this was under way.
   if (workspace.entered === 'password' && workspace.asked !== undefined) {
     await workspace.enter(workspace.asked, true);
@@ -145,6 +160,17 @@ export async function rereadEmail(workspace: Workspace): Promise<void> {
   }
 }
 
+/** Records explicit re-consent and updates `workspace.me` with the server's returned `Me`. */
+export async function recordReconsent(
+  workspace: Workspace,
+  submit: (request: ReconsentRequest) => Promise<User>,
+  request: ReconsentRequest,
+): Promise<User> {
+  const updated = await submit(request);
+  takeUser(workspace, updated);
+  return updated;
+}
+
 /** Puts the user as they are now wherever the workspace holds them. */
 export function takeUser(workspace: Workspace, changed: User): void {
   const replace = (users: User[]): User[] =>
@@ -158,6 +184,12 @@ export function takeUser(workspace: Workspace, changed: User): void {
       hasPassword: changed.hasPassword ?? me.hasPassword,
       email: changed.email || me.email,
       pendingEmail: changed.pendingEmail ?? me.pendingEmail,
+      termsVersion: changed.termsVersion ?? me.termsVersion,
+      termsAcceptedAt: changed.termsAcceptedAt ?? me.termsAcceptedAt,
+      privacyVersion: changed.privacyVersion ?? me.privacyVersion,
+      privacyAcceptedAt: changed.privacyAcceptedAt ?? me.privacyAcceptedAt,
+      ageConfirmedAt: changed.ageConfirmedAt ?? me.ageConfirmedAt,
+      processingSuspendedAt: changed.processingSuspendedAt ?? me.processingSuspendedAt,
     };
   }
   workspace.users = workspace.user(changed.id)

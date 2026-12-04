@@ -7,7 +7,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 import { addressOf, ON_A_VIEW } from '../e2e/address.ts';
-import { boardLink, sidebar } from '../e2e/shell.support.ts';
+import { boardLink, searchFromSidebar, searchPlace, sidebar } from '../e2e/shell.support.ts';
 
 import {
   addWorkspace,
@@ -195,14 +195,13 @@ test('a board found in another workspace opens there, and nothing of the workspa
   await expect(page.getByTestId('card-dialog')).toBeHidden();
 
   // The search looks in every workspace; the board found is linked at its own.
-  await sidebar(page).getByTestId('sidebar-search').fill(word);
-  const found = sidebar(page)
-    .getByTestId('search-more')
-    .getByRole('link', { name: `Away ${word}` });
+  await searchFromSidebar(page, word);
+  const found = searchPlace(page, 'more', `Away ${word}`);
   await expect(found).toHaveAttribute('href', boardPath(there));
+  await expect(found.locator('[data-place-note]')).toHaveText(/^Second/);
   await found.click();
   await expect(page).toHaveURL(new RegExp(`${boardPath(there, there.viewId)}$`));
-  await sidebar(page).getByTestId('sidebar-search').fill('');
+  await expect(page.getByTestId('search-dialog')).toHaveCount(0);
   await expect(boardLink(page, `Away ${word}`)).toBeVisible();
   await expect(boardLink(page, 'Home board')).toHaveCount(0);
   await expect(page.getByText('Paint the fence')).toHaveCount(0);
@@ -293,8 +292,8 @@ test('a board made in a workspace that was left meanwhile does not take the read
     await page.getByTestId('template-picker').getByTestId('empty-board').click();
     await started;
 
-    await sidebar(page).getByTestId('sidebar-search').fill(word);
-    await boardLink(page, word).click();
+    await searchFromSidebar(page, word);
+    await searchPlace(page, 'more', word).click();
     await expect(page).toHaveURL(new RegExp(`${boardPath(away, away.viewId)}$`));
     await expect(page.getByTestId('board-page')).toBeVisible();
 

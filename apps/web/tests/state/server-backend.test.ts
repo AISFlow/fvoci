@@ -57,16 +57,12 @@ const BLOCK = {
 };
 
 describe('the server backend', () => {
-  it('signs in with the text as the name and as the email address, and says it is a script', async () => {
+  it('signs in at the email address alone, and says it is a script', async () => {
     const sent = serve(undefined, 204);
     await serverBackend('/base').signIn('ann@home', 'secret pass');
     expect(sent).toHaveLength(1);
     expect(sent[0]?.url).toBe('/base/api/v1/login');
-    expect(sent[0]?.body).toEqual({
-      username: 'ann@home',
-      email: 'ann@home',
-      password: 'secret pass',
-    });
+    expect(sent[0]?.body).toEqual({ email: 'ann@home', password: 'secret pass' });
     expect(sent[0]?.headers['X-Requested-With']).toBe('XMLHttpRequest');
   });
 

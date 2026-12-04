@@ -345,13 +345,7 @@ async fn a_connection_hears_only_of_what_its_session_opens() {
     use crate::sso::{
         ADMIN_SUBJECT, Passwords, Two, require_sso, through_provider, tie, two_organizations,
     };
-    use fvoci_store::DbType;
-    use fvoci_store::testing::db_type_of_the_tests;
 
-    if db_type_of_the_tests() != DbType::Postgres {
-        // An SQLite database holds one organization.
-        return;
-    }
     let fake = FakeProvider::start().await;
     let Two {
         ts: th,

@@ -121,3 +121,20 @@ export const OrganizationLimit: Story = {
     ).not.toBeNull();
   },
 };
+
+/** Docked at the foot below the persistent FVOCI brand: opens upward (`data-side="top"`) on desktop and as a bottom sheet on compact mobile. */
+export const FooterDockUpward: Story = {
+  args: { count: 3, own: true, dockBottom: true },
+  play: async ({ canvasElement }) => {
+    const brand = await storyElement(canvasElement, '[data-testid="sidebar-brand"]');
+    await expect(brand).toHaveTextContent('FVOCI');
+    await clickStory(canvasElement, '[data-testid="workspace-switcher"]');
+    const surface = await visibleStoryElement(
+      canvasElement,
+      '[data-testid="dropdown"], [data-testid="bottom-sheet"]',
+    );
+    if (surface.getAttribute('data-testid') === 'dropdown') {
+      await expect(surface).toHaveAttribute('data-side', 'top');
+    }
+  },
+};

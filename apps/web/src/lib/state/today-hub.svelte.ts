@@ -6,6 +6,8 @@
  * card from here by its board's rule (`doneWhen`), one chosen here where the
  * board has none, and a unit due is put off by days.
  */
+import { SvelteSet } from 'svelte/reactivity';
+
 import { addDays, dateOfInstant, type CalendarDate } from '../logic/dates.ts';
 import { streakOf } from '../logic/diary-streak.ts';
 import { doneValue } from '../logic/done-rule.ts';
@@ -69,10 +71,18 @@ export class TodayHubStore {
   );
 
   #readings = 0;
+  /**
+   * The units being completed or put off from here, whose save is on its way: left off
+   * every read meanwhile, as a read that answers before the save may still list them.
+   */
+  readonly #unitsActedOn = new SvelteSet<string>();
   #diaryReadings = 0;
   #diariesRead = false;
   #diaryPending: Promise<void> | undefined;
   #closed = false;
+  /** The cards whose completion is on its way: one completion each at a time. */
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- nothing that is drawn reads it
+  #marking = new Set<string>();
   readonly #stop: () => void;
 
   constructor(workspace: Workspace) {
@@ -87,6 +97,11 @@ export class TodayHubStore {
 
   /** Read after an answer comes: the store may have closed meanwhile. */
   #isClosed(): boolean {
+    return this.#closed;
+  }
+
+  /** The page it was made for has gone (or read another account's today). */
+  get closed(): boolean {
     return this.#closed;
   }
 
@@ -135,7 +150,7 @@ export class TodayHubStore {
         this.#ensureDiaries(withDiaries),
       ]);
       if (this.#isClosed() || reading !== this.#readings) return;
-      this.data = today;
+      this.data = this.#withoutActedOn(today);
       this.status = 'ready';
       void this.#readBoards(today.cards, reading);
     } catch (error) {
@@ -159,11 +174,17 @@ export class TodayHubStore {
   /**
    * Gives `card` the value its board's rule calls done, and leaves it off the list. A read
    * on its way, which may have it still, is dropped, and what is due is read again after.
+   * A card that advances its own due date is completed as it was read (`readAt`), so that a
+   * second completion of the same occurrence, from here again or from elsewhere, is refused
+   * rather than advancing it a second step; while one completion of a card is on its way,
+   * another of it from here does nothing.
    */
   async markDone(card: TodayCardItem): Promise<void> {
     const board = this.board(card.boardId)?.board;
     const rule = board?.doneWhen;
     if (!board || !rule || !this.canMarkDone(card.boardId)) return;
+    if (this.#marking.has(card.cardId)) return;
+    this.#marking.add(card.cardId);
     const backend = this.workspace.backend;
     const property = board.cardProperties.find((prop) => prop.id === rule.propertyId);
     this.#leave((data) => ({
@@ -179,10 +200,13 @@ export class TodayHubStore {
       if (value !== undefined) {
         await backend.patchCard(card.boardId, card.cardId, {
           updatedProperties: { [rule.propertyId]: value },
+          ...(card.recurrence?.mode === 'advance_due' ? { readAt: card.updatedAt } : {}),
         });
       }
     } catch (error) {
       this.workspace.report('save', error);
+    } finally {
+      this.#marking.delete(card.cardId);
     }
     void this.load({ diaries: false });
   }
@@ -207,19 +231,61 @@ export class TodayHubStore {
     const today = this.data?.today;
     if (!course || !today) return;
     const plannedDate = addDays(today as CalendarDate, days);
-    this.#leave((data) => ({
-      ...data,
-      units: data.units.filter((one) => one.unitId !== unit.unitId),
-    }));
-    try {
-      await course.putUnitSchedule(
+    await this.#actOnUnit(unit, () =>
+      course.putUnitSchedule(
         unit.courseId,
         unit.unitId,
         { plannedDate },
         unit.workspace.workspaceId,
-      );
+      ),
+    );
+  }
+
+  /**
+   * Marks `unit` complete right from the hub of today. No first review is offered here, as
+   * the unit's page offers one: the hub has neither the course's intervals nor room for it.
+   */
+  async completeUnit(unit: TodayUnitEntry): Promise<void> {
+    const course = this.workspace.backend.course;
+    if (!course) return;
+    await this.#actOnUnit(unit, () =>
+      course.putUnitProgress(
+        unit.courseId,
+        unit.unitId,
+        { completed: true },
+        unit.workspace.workspaceId,
+      ),
+    );
+  }
+
+  /**
+   * Leaves `unit` off the list while `save` is on its way, then reads what is due again. A
+   * save refused puts the unit back where it was, so it can be acted on again even when the
+   * read after fails; the other units' changes stay.
+   */
+  async #actOnUnit(unit: TodayUnitEntry, save: () => Promise<unknown>): Promise<void> {
+    const unitId = unit.unitId;
+    if (this.#unitsActedOn.has(unitId)) return;
+    const at = this.data?.units.findIndex((one) => one.unitId === unitId) ?? -1;
+    this.#unitsActedOn.add(unitId);
+    this.#leave((data) => ({ ...data, units: data.units.filter((one) => one.unitId !== unitId) }));
+    let saved = true;
+    try {
+      await save();
     } catch (error) {
+      saved = false;
       this.workspace.report('save', error);
+    }
+    // Let go and read again in one turn: a read begun before the save is dropped by the next.
+    this.#unitsActedOn.delete(unitId);
+    if (this.#isClosed()) return;
+    if (!saved && at !== -1) {
+      this.#leave((data) => {
+        if (data.units.some((one) => one.unitId === unitId)) return data;
+        const units = [...data.units];
+        units.splice(Math.min(at, units.length), 0, unit);
+        return { ...data, units };
+      });
     }
     void this.load({ diaries: false });
   }
@@ -229,6 +295,12 @@ export class TodayHubStore {
     this.#readings += 1;
     this.#diaryReadings += 1;
     this.#stop();
+  }
+
+  /** What `today` lists, less the units whose change from here is still on its way. */
+  #withoutActedOn(today: AccountToday): AccountToday {
+    if (this.#unitsActedOn.size === 0) return today;
+    return { ...today, units: today.units.filter((one) => !this.#unitsActedOn.has(one.unitId)) };
   }
 
   /** Leaves what was acted on off the list: a read on its way, which may have it still, is dropped. */

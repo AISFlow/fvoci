@@ -1,4 +1,5 @@
 <script lang="ts">
+  import BrandMark from '$lib/components/brand/BrandMark.svelte';
   import WorkspaceSwitcher from '$lib/features/shell/WorkspaceSwitcher.svelte';
   import { BackendError, type WorkspaceInfo } from '$lib/state/index.ts';
 
@@ -9,6 +10,7 @@
     inOwn = false,
     locked = false,
     starts,
+    dockBottom = false,
   }: {
     count?: number;
     long?: boolean;
@@ -20,6 +22,8 @@
     locked?: boolean;
     /** Organizations can be started: made, or refused as the server refuses one past its limit. */
     starts?: 'made' | 'limit';
+    /** Simulates the sidebar footer dock with BrandMark at the top so `side="top"` opens upward. */
+    dockBottom?: boolean;
   } = $props();
 
   const listed = $derived<WorkspaceInfo[]>([
@@ -59,17 +63,37 @@
 </script>
 
 <div class="grid max-w-sm gap-4">
-  <div class="flex min-w-0 bg-sidebar p-2">
-    <WorkspaceSwitcher
-      {workspaces}
-      {current}
-      {orgName}
-      onSwitch={(id: string) => {
-        current = id;
-      }}
-      onCreateOrganization={starts ? createOrganization : undefined}
-    />
-  </div>
+  {#if dockBottom}
+    <div class="flex h-80 flex-col justify-between rounded-md border bg-sidebar p-2">
+      <div data-testid="sidebar-brand" translate="no" class="flex items-center gap-2 px-2 py-1">
+        <BrandMark class="size-6" />
+        <span class="text-lg font-semibold tracking-tight">FVOCI</span>
+      </div>
+      <div class="border-t pt-1">
+        <WorkspaceSwitcher
+          {workspaces}
+          {current}
+          {orgName}
+          onSwitch={(id: string) => {
+            current = id;
+          }}
+          onCreateOrganization={starts ? createOrganization : undefined}
+        />
+      </div>
+    </div>
+  {:else}
+    <div class="flex min-w-0 bg-sidebar p-2">
+      <WorkspaceSwitcher
+        {workspaces}
+        {current}
+        {orgName}
+        onSwitch={(id: string) => {
+          current = id;
+        }}
+        onCreateOrganization={starts ? createOrganization : undefined}
+      />
+    </div>
+  {/if}
   <output data-testid="workspace-choice" class="text-xs text-muted-foreground">
     {current ?? ''}
   </output>

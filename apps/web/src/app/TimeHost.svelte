@@ -3,13 +3,13 @@
   - Starts/stops `TimeTracker` lifecycle sync (boot, focus/visibility, BroadcastChannel).
   - Renders `ActiveTimerPill` in the top bar whenever a timer is running.
   - Shows a polite toast when starting a timer automatically stopped a previous one.
-  - Reuses `OwnSpaceLocked` / `SsoRequired` dialogs when a mutation hits a 401 session wall.
+  - Reuses `OwnSpacePasswordForm` / `SsoRequired` dialogs when a mutation hits a 401 session wall.
 -->
 <script lang="ts">
   import { untrack } from 'svelte';
   import XIcon from '@lucide/svelte/icons/x';
 
-  import OwnSpaceLocked from '$lib/features/account/OwnSpaceLocked.svelte';
+  import OwnSpacePasswordForm from '$lib/features/account/OwnSpacePasswordForm.svelte';
   import SsoRequired from '$lib/features/account/SsoRequired.svelte';
   import ActiveTimerPill from '$lib/features/time/ActiveTimerPill.svelte';
   import { m } from '$lib/i18n/paraglide/messages.js';
@@ -123,12 +123,16 @@
     }
   >
     <Dialog.Content class="max-w-md" data-testid="time-session-wall">
-      <Dialog.Title class="sr-only">
-        {wall.kind === 'password' ? m.time_wall_password_title() : m.time_wall_sso_title()}
-      </Dialog.Title>
       {#if wall.kind === 'password'}
-        <OwnSpaceLocked username={workspace.me?.username ?? ''} onConfirm={confirmForTime} />
+        <OwnSpacePasswordForm username={workspace.me?.username ?? ''} onConfirm={confirmForTime}>
+          {#snippet title(id: string)}
+            <Dialog.Title {id} class="text-lg font-medium">
+              {m.time_wall_password_title()}
+            </Dialog.Title>
+          {/snippet}
+        </OwnSpacePasswordForm>
       {:else}
+        <Dialog.Title class="sr-only">{m.time_wall_sso_title()}</Dialog.Title>
         <SsoRequired
           name={wallOrgName}
           others={openWorkspaces}

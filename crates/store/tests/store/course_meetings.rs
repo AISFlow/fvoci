@@ -6,7 +6,7 @@ use fvoci_model::{
     CourseMeetingChange, NewCourseMeeting, NewUnit, NotificationKind, OptionalIdChange,
     WorkspaceRole, new_id,
 };
-use fvoci_store::{DbType, Paging, Store};
+use fvoci_store::{Paging, Store};
 
 use crate::account_erasure::{T0, erase, founder};
 use crate::common::{self, TestStore};
@@ -376,18 +376,17 @@ async fn account_erasure_preserves_meeting_attendance_as_tombstone() {
     assert_eq!(meetings[0].attendance[0].user_id, leaver);
     assert_eq!(meetings[0].attendance[0].status, AttendanceStatus::Present);
 
-    if common::db_type() == DbType::Postgres {
-        assert_eq!(
-            test.count_rows("meeting_attendance").await.expect("count"),
-            1
-        );
-    }
+    assert_eq!(
+        test.count_rows("meeting_attendance").await.expect("count"),
+        1
+    );
+
     test.teardown().await;
 }
 
 /// Patching `starts_at` resets `notified_at` so a rescheduled meeting reminds again,
 /// whereas editing only title/notes preserves `notified_at`. Malformed IDs return
-/// `NotFound`, and `meeting_notification_places` enforces org scope on both backends.
+/// `NotFound`, and `meeting_notification_places` enforces org scope.
 #[tokio::test]
 async fn reschedule_resets_notified_at_and_places_respect_org_scope() {
     let test = common::setup().await;
@@ -458,7 +457,7 @@ async fn reschedule_resets_notified_at_and_places_respect_org_scope() {
         Err(fvoci_store::StoreError::NotFound(_))
     ));
 
-    // `meeting_notification_places` filters by org_id even on SQLite.
+    // `meeting_notification_places` filters by org_id.
     let own_ws = common::own_workspace(&test, &admin).await;
     let own_org = test
         .system()

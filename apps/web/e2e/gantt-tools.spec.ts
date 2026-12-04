@@ -347,11 +347,15 @@ test('a reader who may not change the view zooms for the visit, and the view sta
   await expect(dialog(page)).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(bar(page, 'Second')).toBeFocused();
-  // Nothing that changes the view for everyone is offered: "…" only saves it as files.
-  await page.getByTestId('view-header').locator('[data-tool="more"]').click();
+  // Nothing that changes the view for everyone is offered: "…" only saves it as files,
+  // and opens the board's insights where the row has no button for them.
+  const viewHeader = page.getByTestId('view-header');
+  const inRow = (await viewHeader.locator('[data-tool="insights"]').count()) > 0;
+  await viewHeader.locator('[data-tool="more"]').click();
   await expect(page.getByRole('menuitem')).toHaveText([
     'Export to CSV',
     'Export to a calendar (.ics)',
+    ...(inRow ? [] : ['Insights']),
   ]);
   await page.keyboard.press('Escape');
   await page.getByTestId('gantt-zoom-in').click();

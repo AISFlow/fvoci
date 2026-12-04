@@ -25,6 +25,9 @@ import { attach, frameOf, openCard, picture, viewer } from './file-viewer.suppor
 import { openApp } from './shell.support.ts';
 import { nameThePage, newWiki, pageBody } from './wiki.support.ts';
 
+// WASM/worker XLSX parsing and large-sheet virtual scrolling can exceed 30s on 2-vCPU WebKit CI.
+test.describe.configure({ timeout: 90_000 });
+
 /** Where the pictures go with `FVOCI_SCREENS=1`: `target/viewer-p2/`. */
 const SCREENS = 'viewer-p2';
 

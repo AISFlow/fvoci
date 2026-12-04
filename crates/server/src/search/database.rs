@@ -19,7 +19,7 @@ use fvoci_store::{NumberSearch, Store, TextFound, TextSearch};
 use super::Search;
 use super::find::{Asked, Check, DEEPEST, Pages, found_hit, unavailable};
 use super::query::Containers;
-use super::snippet::snippet;
+use super::snippet::snippet_for_document;
 use crate::app::App;
 use crate::error::AppError;
 
@@ -213,7 +213,7 @@ impl App {
             let kept = self.check_hits(check, ids, |id| id).await?;
             found.extend(kept.into_iter().map(|(_, document)| {
                 let snippet = match &target {
-                    AskingFor::Words { words, .. } => snippet(&document.text, words),
+                    AskingFor::Words { words, .. } => snippet_for_document(&document, words),
                     AskingFor::CardNumber(_) => Vec::new(),
                 };
                 found_hit(document, snippet)

@@ -20,6 +20,8 @@ export function acceptedRoute(accepted: AcceptedInvitation): Route {
       return { kind: 'course', workspaceId, courseId: containerId };
     case 'diary':
       return { kind: 'diary', workspaceId, diaryId: containerId };
+    case 'trip':
+      return { kind: 'trip', workspaceId, tripId: containerId };
     default:
       return assertNeverContainerKind(kind);
   }

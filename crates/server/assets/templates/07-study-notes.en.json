@@ -6,7 +6,7 @@
   "board": {
     "id": "a539d7df-4aaf-58af-ac3b-e4d7b7fcfc8c",
     "title": "Study notes",
-    "description": "One card for each thing you learn. Formulas, code and diagrams go straight into the body, and the calendar shows what to go over again, and when.",
+    "description": "Capture one concept per card with formulas, code blocks, and diagrams right in the body, and track upcoming reviews on the calendar.",
     "icon": "📚",
     "showDescription": true,
     "dueDatePropertyId": "d8764a1f-e16d-59ad-b5b2-439794c042c7",

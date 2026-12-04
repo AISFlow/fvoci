@@ -18,22 +18,37 @@ use fvoci_model::{UserWorkspace, new_id};
 use fvoci_server::Server;
 use fvoci_server::auth::sealed::SecretKey;
 use fvoci_server::config::Configuration;
+use fvoci_server::file_text::fixtures::build_simple_hwpx;
 use fvoci_store::testing::TestDatabase;
 use reqwest::StatusCode;
+use reqwest::multipart::{Form, Part};
 use serde_json::{Value, json};
 
 use fake_anthropic::{FakeAnthropic, OPERATOR_KEY};
 
 /// The organization's own key.
 const ORG_KEY: &str = "sk-ant-org-key-fedcba9876543210wxyz";
+/// Confidential attachment filename canary that must never appear in server logs.
+const ATTACHMENT_NAME_CANARY: &str = "confidential_attachment_canary_8822.hwpx";
+/// Confidential extracted attachment text canary that must never appear in server logs.
+const ATTACHMENT_TEXT_CANARY: &str = "ATTACHMENT_SEARCH_CANARY_9911";
 
 /// What a subscriber of the log writes.
 #[derive(Clone, Default)]
 struct Captured(Arc<Mutex<Vec<u8>>>);
 
 impl Captured {
+    fn len(&self) -> usize {
+        self.0.lock().expect("lock poisoned").len()
+    }
+
     fn text(&self) -> String {
         String::from_utf8_lossy(&self.0.lock().expect("lock poisoned")).into_owned()
+    }
+
+    fn text_from(&self, offset: usize) -> String {
+        let guard = self.0.lock().expect("lock poisoned");
+        String::from_utf8_lossy(&guard[offset.min(guard.len())..]).into_owned()
     }
 }
 
@@ -115,7 +130,7 @@ async fn signed_in(base: &str) -> (Session, String, String) {
     let login = http
         .post(api("/login"))
         .header("X-Requested-With", "XMLHttpRequest")
-        .json(&json!({ "username": "admin", "password": "Pa$$word1" }))
+        .json(&json!({ "email": "admin@example.com", "password": "Pa$$word1" }))
         .send()
         .await
         .expect("signed in");
@@ -142,10 +157,56 @@ fn id_in(made: &str) -> String {
         .to_owned()
 }
 
+/// Uploads a `.hwpx` file carrying the secret-log canaries and creates a card referencing it.
+async fn create_card_with_attachment(session: &mut Session, ws: &str, board_id: &str) -> String {
+    let hwpx = build_simple_hwpx(&[ATTACHMENT_TEXT_CANARY]);
+    let part = Part::bytes(hwpx)
+        .file_name(ATTACHMENT_NAME_CANARY)
+        .mime_str("application/octet-stream")
+        .expect("valid mime");
+    let upload = session
+        .http
+        .post(format!(
+            "{}/api/v1{ws}/containers/{board_id}/files",
+            session.base
+        ))
+        .bearer_auth(&session.token)
+        .header("X-Requested-With", "XMLHttpRequest")
+        .multipart(Form::new().part("file", part))
+        .send()
+        .await
+        .expect("uploaded");
+    assert_eq!(
+        upload.status(),
+        StatusCode::CREATED,
+        "attachment upload created"
+    );
+    let uploaded: Value = upload.json().await.expect("upload json");
+    let file_id = uploaded["fileId"].as_str().expect("fileId").to_owned();
+    let card = json!({
+        "title": "배포",
+        "body": {
+            "type": "doc",
+            "content": [
+                {"type": "paragraph", "content": [{"type": "text", "text": "문서를 정리한다"}]},
+                {"type": "file", "attrs": {"fileId": file_id}},
+            ],
+        },
+    });
+    let cards = format!("{ws}/boards/{board_id}/cards");
+    id_in(&session.ask(reqwest::Method::POST, &cards, &card).await.1)
+}
+
 /// Stores the organization's key, reads and tries it, refuses one that is no key, and
 /// asks about a card with it, with it refused, and with the operator's key, refused
-/// too.
-async fn use_both_keys(session: &mut Session, fake: &FakeAnthropic, org_id: &str, ws: &str) {
+/// too. Returns the byte offset in `captured` right before the first `ai_assist` call.
+async fn use_both_keys(
+    session: &mut Session,
+    fake: &FakeAnthropic,
+    org_id: &str,
+    ws: &str,
+    captured: &Captured,
+) -> usize {
     let settings = format!("/org/{org_id}/ai");
     let (get, put, post) = (
         reqwest::Method::GET,
@@ -190,14 +251,25 @@ async fn use_both_keys(session: &mut Session, fake: &FakeAnthropic, org_id: &str
             .await
             .1,
     );
-    let card = json!({"title": "배포", "bodyMarkdown": "문서를 정리한다"});
-    let cards = format!("{ws}/boards/{board_id}/cards");
-    let card_id = id_in(&session.ask(post.clone(), &cards, &card).await.1);
+    let card_id = create_card_with_attachment(session, ws, &board_id).await;
+    let ai_log_start = captured.len();
     let assist = format!("{ws}/ai/assist");
-    let asking = json!({"containerId": board_id, "blockId": card_id, "action": "summarize"});
+    let asking = json!({
+        "containerId": board_id,
+        "blockId": card_id,
+        "action": "summarize",
+        "includeAttachments": true,
+    });
     let streamed = session.ask(post.clone(), &assist, &asking).await;
     assert_eq!(streamed.0, StatusCode::OK, "{}", streamed.1);
     assert!(streamed.1.contains("event: done"), "{}", streamed.1);
+    assert!(
+        fake.requests().iter().any(|req| {
+            let raw = req.body.to_string();
+            raw.contains(ATTACHMENT_NAME_CANARY) && raw.contains(ATTACHMENT_TEXT_CANARY)
+        }),
+        "attachment canary reached AI provider"
+    );
     fake.reject_key(ORG_KEY);
     let rejected = session.ask(post.clone(), &assist, &asking).await;
     assert_eq!(
@@ -221,6 +293,7 @@ async fn use_both_keys(session: &mut Session, fake: &FakeAnthropic, org_id: &str
         sent_with(OPERATOR_KEY) && sent_with(ORG_KEY),
         "both keys were sent"
     );
+    ai_log_start
 }
 
 #[tokio::test]
@@ -239,10 +312,9 @@ async fn the_keys_of_the_assistant_are_not_logged() {
         .join("ai-secret-log")
         .join(new_id());
     std::fs::create_dir_all(&directory).expect("the directory is made");
-    let database = TestDatabase::create(&directory).await;
+    let database = TestDatabase::create().await;
     let key_text = base64::engine::general_purpose::STANDARD.encode([9_u8; 32]);
     let config = Configuration {
-        database_kind: database.db_type().as_str().to_owned(),
         database_connection: database.database_connection().to_owned(),
         file_storage: "local".to_owned(),
         file_storage_path: directory.join("uploads").display().to_string(),
@@ -264,7 +336,7 @@ async fn the_keys_of_the_assistant_are_not_logged() {
     }));
 
     let (mut session, org_id, ws) = signed_in(&base).await;
-    use_both_keys(&mut session, &fake, &org_id, &ws).await;
+    let ai_log_start = use_both_keys(&mut session, &fake, &org_id, &ws, &captured).await;
 
     let _ = stop.send(());
     serving
@@ -276,6 +348,7 @@ async fn the_keys_of_the_assistant_are_not_logged() {
     fake.stop();
 
     let log = captured.text();
+    let ai_log = captured.text_from(ai_log_start);
     assert!(
         log.contains("has_anthropic_api_key: true")
             && log.contains("the AI assistant was set")
@@ -283,10 +356,22 @@ async fn the_keys_of_the_assistant_are_not_logged() {
             && log.contains("key_rejected"),
         "the log was caught: {log}"
     );
-    for secret in [OPERATOR_KEY, ORG_KEY, &key_text, "fedcba9876543210"] {
+    for secret in [
+        OPERATOR_KEY,
+        ORG_KEY,
+        &key_text,
+        "fedcba9876543210",
+        ATTACHMENT_TEXT_CANARY,
+    ] {
         assert!(!log.contains(secret), "{secret} is not logged: {log}");
         for (status, body) in &session.answers {
             assert!(!body.contains(secret), "{status}: {body}");
         }
+    }
+    for canary in [ATTACHMENT_NAME_CANARY, ATTACHMENT_TEXT_CANARY] {
+        assert!(
+            !ai_log.contains(canary),
+            "{canary} must not be logged during ai_assist: {ai_log}"
+        );
     }
 }

@@ -14,6 +14,8 @@
   import { offersAssistant } from '$lib/state/assistant.ts';
   import type { BoardStore, CardStore, Workspace } from '$lib/state/index.ts';
 
+  import { BodyStudios } from './body-studios.ts';
+  import BodyStudiosHost from './BodyStudiosHost.svelte';
   import { isSharedRoute, type Router } from './router.svelte.ts';
   import TimeTargetControl from './TimeTargetControl.svelte';
 
@@ -31,6 +33,9 @@
 
   /** The editor of the open card's body, once its room's editor is made: not reactive on purpose. */
   let bodyEditor: { cardId: string; editor: TiptapEditor } | undefined;
+
+  /** The studios the card body's `/` opens. */
+  const studios = new BodyStudios();
 
   async function insertInto(cardId: string, markdown: string): Promise<boolean> {
     const held = bodyEditor;
@@ -52,7 +57,9 @@
   }}
   onBodyEditor={(id: string, editor: TiptapEditor) => {
     bodyEditor = { cardId: id, editor };
+    studios.adopt(id, editor);
   }}
+  {...studios.slash}
 >
   {#snippet headerActions(card: CardStore)}
     {#if !isSharedRoute(router.route) && workspace.backend.time && workspace.me?.id && !board.board?.isTemplate && card.summary && !card.summary.fields.isTemplate && !card.missing}
@@ -79,3 +86,5 @@
     {/if}
   {/snippet}
 </CardDialog>
+
+<BodyStudiosHost {studios} />

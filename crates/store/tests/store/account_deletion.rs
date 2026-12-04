@@ -2,7 +2,7 @@
 //! and taking the asking back.
 
 use fvoci_model::{Leaving, OrgRole, Session, new_id};
-use fvoci_store::{DbType, DeletionAsking, Store, StoreError};
+use fvoci_store::{DeletionAsking, Store, StoreError};
 
 use crate::common::{self, TestStore};
 use fvoci_store::testing::time_sql;
@@ -231,13 +231,9 @@ async fn the_instances_last_administrator_stays_also_alone_in_an_organization() 
 }
 
 /// An organization that has nobody but its administrator does not hold them back, and
-/// one of several organizations that has other people does, named alone. SQLite holds
-/// one organization.
+/// one of several organizations that has other people does, named alone.
 #[tokio::test]
 async fn each_organization_of_an_account_is_asked_for_itself() {
-    if common::db_type() != DbType::Postgres {
-        return;
-    }
     let test = common::setup().await;
     let (_, person) = two_administrators(&test).await;
     let system = test.system();

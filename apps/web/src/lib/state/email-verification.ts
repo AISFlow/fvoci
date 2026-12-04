@@ -1,9 +1,8 @@
 import type { AcceptedInvitation } from './account-types.ts';
 
-/** Who a request for a new confirmation link names: the user name or the address. */
+/** Who a request for a new confirmation link names: the registration's email address. */
 export interface WaitingAccount {
-  username?: string;
-  email?: string;
+  email: string;
 }
 
 /** Where a confirmed registration's account was let in. */
@@ -20,7 +19,7 @@ export interface Confirmed extends AcceptedInvitation {
 export interface EmailVerification {
   /**
    * Mails the registration a new link, which ends the one before. Answered
-   * the same whether or not a registration waits under that name.
+   * the same whether or not a registration waits at that address.
    */
   resend(waiting: WaitingAccount, language: string): Promise<void>;
   /**
@@ -30,11 +29,8 @@ export interface EmailVerification {
    * made from (its cookie shows it); anywhere else it is refused with 403
    * `password_required` until `password`, the one the registration was made
    * with, comes with it (a wrong one is 401 `invalid_credentials`, as a login's).
+   * The server makes the welcome boards of what the account started as it
+   * confirms; nothing is to be asked for them after.
    */
   complete(token: string, password?: string): Promise<Confirmed>;
-  /**
-   * Makes the welcome board of the first workspace of an organization the
-   * confirmation started, as a new account's first sign-in does.
-   */
-  welcome(workspaceId: string): Promise<string>;
 }

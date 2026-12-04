@@ -1,0 +1,515 @@
+/*
+ * Print and PDF stylesheet (`@media print`).
+ *
+ * Normalises dark and light themes onto white paper (#ffffff) with high-contrast
+ * dark ink (#111111) and crisp borders (#d4d4d8), hides application and editor
+ * chrome, unlocks viewport-locked scroll containers (including all five board
+ * views and embedded views) so multi-page documents print in full, isolates an
+ * open card dialog from the board behind it, and keeps blocks and headings from
+ * splitting awkwardly across page boundaries.
+ */
+@page {
+  margin: 15mm;
+}
+
+@media print {
+  /* ------------------------------------------------ colour & paper tokens */
+
+  /* Double class/attribute specificity outranks `.dark` declared later in `app.css`, including scoped subtrees. */
+  :root:root,
+  :root.dark,
+  :root[data-theme='dark'],
+  .dark.dark,
+  [data-theme='dark'][data-theme='dark'] {
+    color-scheme: light;
+
+    --background: #ffffff;
+    --foreground: #111111;
+    --card: #ffffff;
+    --card-foreground: #111111;
+    --popover: #ffffff;
+    --popover-foreground: #111111;
+    --primary: #111111;
+    --primary-foreground: #ffffff;
+    --secondary: #f4f4f5;
+    --secondary-foreground: #111111;
+    --muted: #f4f4f5;
+    --muted-foreground: #52525b;
+    --accent: #f4f4f5;
+    --accent-foreground: #111111;
+    --destructive: #b91c1c;
+    --border: #d4d4d8;
+    --input: #e4e4e7;
+    --input-border: #71717a;
+    --ring: #1d4ed8;
+    --sidebar: #ffffff;
+    --sidebar-foreground: #111111;
+    --sidebar-primary: #111111;
+    --sidebar-primary-foreground: #ffffff;
+    --sidebar-accent: #f4f4f5;
+    --sidebar-accent-foreground: #111111;
+    --sidebar-border: #d4d4d8;
+    --sidebar-ring: #1d4ed8;
+
+    --option-default: oklch(0.94 0 0);
+    --option-gray: oklch(0.87 0.01 260);
+    --option-brown: oklch(0.86 0.045 55);
+    --option-orange: oklch(0.9 0.08 65);
+    --option-yellow: oklch(0.93 0.09 100);
+    --option-green: oklch(0.9 0.07 150);
+    --option-blue: oklch(0.89 0.06 245);
+    --option-purple: oklch(0.89 0.06 300);
+    --option-pink: oklch(0.9 0.06 350);
+    --option-red: oklch(0.88 0.07 25);
+
+    --code-comment: oklch(0.5 0.02 250);
+    --code-keyword: oklch(0.52 0.2 25);
+    --code-string: oklch(0.42 0.13 255);
+    --code-number: oklch(0.48 0.16 255);
+    --code-title: oklch(0.5 0.2 300);
+    --code-type: oklch(0.5 0.12 55);
+    --code-builtin: oklch(0.5 0.12 55);
+    --code-property: oklch(0.48 0.16 255);
+    --code-variable: oklch(0.5 0.12 55);
+    --code-meta: oklch(0.45 0.08 250);
+    --code-regexp: oklch(0.46 0.1 200);
+    --code-tag: oklch(0.47 0.13 150);
+    --code-added: oklch(0.47 0.13 150);
+    --code-removed: oklch(0.5 0.19 25);
+
+    --diff-added: oklch(0.95 0.045 150);
+    --diff-removed: oklch(0.95 0.035 25);
+    --diff-added-line: oklch(0.55 0.15 150);
+    --diff-removed-line: oklch(0.55 0.18 25);
+    --diff-link: oklch(0.5 0.2 260);
+
+    --scrim: transparent;
+    --scrim-blur: 0px;
+    --safe-top: 0px;
+    --safe-right: 0px;
+    --safe-bottom: 0px;
+    --safe-left: 0px;
+    --keyboard: 0px;
+  }
+
+  html,
+  body {
+    background-color: #ffffff !important;
+    color: #111111 !important;
+  }
+
+  /* Prevent dark-to-light colour or layout transitions from interpolating mid-frame on print. */
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+
+  /* Keep semantic tints only on option chips, badges and callouts. */
+  [data-slot='option-chip'],
+  [data-slot='badge'],
+  .doc-body .doc-callout {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  /* -------------------------------------------------------- chrome hiding */
+
+  [data-print-hide],
+  [data-testid='skip-to-main'],
+  [data-testid='sidebar'],
+  [data-testid='sidebar-strip'],
+  [data-testid='sidebar-scrim'],
+  [data-testid='top-bar'],
+  [data-transfers],
+  [data-testid='transfers'],
+  [data-testid='transfers-said'],
+  [data-testid='problems'],
+  [data-testid='new-version-banner'],
+  [data-next-card-toast],
+  [data-testid='next-card-toast'],
+  .toaster,
+  [data-sonner-toaster],
+  [data-testid='wiki-join'],
+  [data-testid='board-join'],
+  [data-testid='course-join'],
+  [data-testid='wiki-notice'],
+  [data-testid='course-notice'],
+  [data-testid='page-tree-panel'],
+  [data-testid='page-tree-scrim'],
+  [data-testid='open-page-tree'],
+  [data-testid='unit-tree-panel'],
+  [data-testid='unit-tree-scrim'],
+  [data-testid='open-unit-tree'],
+  [data-testid='shared-page-tree'],
+  [data-testid='shared-unit-tree'],
+  div:has(> [data-testid='shared-page-tree']),
+  div:has(> [data-testid='shared-unit-tree']),
+  [data-testid='page-outline-beside'],
+  [data-testid='open-page-outline'],
+  [data-testid='fold-page-outline'],
+  [data-testid='page-viewers'],
+  [data-testid='watch-toggle'],
+  [data-testid='unit-watch-toggle'],
+  [data-testid='favorite-toggle'],
+  [data-testid='page-add-icon'],
+  [data-testid='card-add-icon'],
+  [data-testid='add-property'],
+  [data-testid='unit-complete-toggle'],
+  [data-testid='unit-last-position-add'],
+  [data-testid='unit-last-position-clear'],
+  [data-testid='unit-schedule-add'],
+  [data-testid='unit-notes-add'],
+  [data-testid='unit-lesson-footer'],
+  [data-testid='unit-review-schedule-toggle'],
+  [data-testid='review-interval-picker'],
+  [data-testid='review-suggest-bar'],
+  [data-testid='unit-note-form'],
+  [data-testid='unit-note-actions'],
+  [data-testid='reaction-add'],
+  [data-testid='ai-assist-trigger'],
+  [data-testid='active-timer-pill'],
+  [data-testid='time-switch-toast'],
+  [data-testid='target-timer-start'],
+  [data-testid='target-timer-stop'],
+  [data-testid='today-hub-tabs'],
+  [data-testid='today-hub-refresh'],
+  [data-testid='today-hub-put-off'],
+  [data-testid='today-hub-unit-complete'],
+  [data-testid='today-hub-card-done'],
+  [data-testid='today-hub-unlock'],
+  [data-testid='time-entry-edit'],
+  [data-testid='time-entry-delete'],
+  [data-testid='time-entry-stop'],
+  [data-testid='time-load-more'],
+  [data-testid='comment-composer'],
+  [data-testid='view-header'],
+  [data-testid='view-shown'],
+  [data-testid='quick-filters'],
+  [data-testid='column-tabs'],
+  [data-column-add],
+  [data-column-menu],
+  [data-column-new],
+  [data-testid='table'] [data-row^='add:'],
+  [data-testid='gantt-toolbar'],
+  [data-testid='gantt-tools'],
+  [data-testid='calendar-previous'],
+  [data-testid='calendar-next'],
+  [data-testid='calendar-today'],
+  [data-testid='calendar-scale'],
+  [data-testid='calendar-scale-toggle'],
+  [data-testid='calendar-undated'],
+  [data-testid='day-new-card'],
+  [data-testid='calendar'] [data-new-card],
+  [data-testid='new-card'][data-round],
+  [data-testid='diary-previous'],
+  [data-testid='diary-today'],
+  [data-testid='diary-next'],
+  [data-testid='diary-pick'],
+  [data-testid='diary-earlier'],
+  [data-testid='entry-versions'],
+  [data-testid='entry-open'],
+  [data-testid='entry-blank'],
+  [data-slot='dialog-overlay'],
+  [data-slot='sheet-overlay'],
+  [data-slot='alert-dialog-overlay'],
+  [data-slot='dialog-close'],
+  [data-slot='sheet-close'],
+  [data-slot='dialog-content']:not([data-card-dialog]),
+  [data-card-dialog][data-state='closed'],
+  [data-slot='alert-dialog-content'],
+  [data-slot='sheet-content'],
+  [data-slot='popover-content'],
+  [data-slot='dropdown-menu-content'],
+  [data-slot='dropdown-menu-sub-content'],
+  [data-slot='select-content'],
+  [data-bits-floating-content-wrapper],
+  [data-testid='card-close'],
+  [data-testid='card-back'],
+  [data-testid='card-menu'],
+  [data-testid='card-save-state'],
+  [data-testid='card-header'] button,
+  [data-testid='page-heading'] > div > button:not([data-testid='page-icon']),
+  [data-testid='unit-heading'] > div:first-child > div:last-child button,
+  .doc-keyboard-bar,
+  [data-testid='mobile-editor-toolbar'],
+  .doc-bubble,
+  [data-editor-tool],
+  .doc-suggestions,
+  .doc-math-editing,
+  .doc-callout-tones,
+  .doc-code-popup,
+  .doc-code-copy,
+  .doc-code-status,
+  .doc-place-edit,
+  .doc-place-footer,
+  .doc-file-download,
+  .doc-caret,
+  .ProseMirror-gapcursor {
+    display: none !important;
+  }
+
+  /* Print-only container / document breadcrumb heading replacing the hidden TopBar. */
+  [data-print-document-title] {
+    display: block !important;
+    margin-bottom: 0.75rem;
+    padding-bottom: 0.5rem;
+    border-bottom: 1px solid var(--border);
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--muted-foreground);
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  /* Strip remote collaborator selection shading without hiding the selected text. */
+  .doc-caret-selection {
+    background: transparent !important;
+  }
+
+  /* With the side outline hidden, let the article column take the normal document width. */
+  [data-outline-columns] {
+    display: block !important;
+  }
+
+  /* On a diary's open day, hide unchosen mood buttons and empty weather/place fields. */
+  button[data-testid^='mood-'][aria-pressed='false'],
+  [data-testid='entry-notes'] label:has(input:placeholder-shown) {
+    display: none !important;
+  }
+
+  /* ------------------------------------------- multi-page scroll unlocking */
+
+  html,
+  body,
+  #app,
+  main,
+  #main-content,
+  #main-content > div,
+  #main-content > div > div,
+  [data-testid='app-shell'],
+  [data-testid='shared-board'],
+  [data-testid='wiki-screen'],
+  [data-testid='wiki-screen'] > div,
+  [data-testid='course-screen'],
+  [data-testid='course-screen'] > div,
+  [data-testid='course-screen'] [role='tabpanel'],
+  [data-testid='course-screen'] [id$='-panel-units'],
+  [data-testid='shared-wiki'],
+  [data-testid='shared-course'],
+  [data-testid='shared-page'],
+  [data-testid='shared-unit'],
+  [data-testid='board-page'],
+  [data-testid='board-page'] > div,
+  [data-testid='board-page'] > div > div,
+  [data-testid='kanban'],
+  [data-testid='kanban-board'],
+  [data-column],
+  [data-column-cards],
+  [data-testid='table-view'],
+  [data-testid='table'],
+  [data-testid='gallery'],
+  [data-testid='calendar'],
+  [data-testid='calendar'] > div,
+  [data-testid='calendar'] > div > div,
+  [data-testid='month-grid'],
+  [data-testid='month-grid'] > div,
+  [data-testid='week-agenda'],
+  [data-testid='week-agenda'] > div,
+  [data-testid='day-list'],
+  [data-testid='day-list'] > ul,
+  [data-testid='gantt'],
+  [data-testid='gantt'] > div,
+  [data-testid='gantt-scroller'],
+  .doc-body .embedded-view-scroll,
+  [data-testid='card-scroll'],
+  [data-testid='diary-page'],
+  [data-testid='today-hub-page'],
+  [data-testid='my-time-screen'] {
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+  }
+
+  #app,
+  [data-testid='app-shell'],
+  [data-testid='shared-board'],
+  [data-testid='wiki-screen'],
+  [data-testid='course-screen'],
+  [data-testid='shared-wiki'],
+  [data-testid='shared-course'] {
+    display: block !important;
+    padding: 0 !important;
+  }
+
+  /* Flow Kanban columns onto paper instead of clipping horizontally. */
+  [data-testid='kanban-board'] {
+    flex-wrap: wrap !important;
+    padding-inline: 0 !important;
+  }
+
+  [data-column] {
+    flex: 1 1 15rem !important;
+    width: auto !important;
+    max-width: 100% !important;
+  }
+
+  /* Keep board tables, Gantt blocks, and embedded views readable without sticky overlap or clipping. */
+  [data-testid='table'] {
+    --table-title: 11rem !important;
+  }
+
+  [data-testid='table'] > div {
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  [data-testid='table'] [role='row'],
+  [data-testid='gantt-scroller'] [role='presentation'] {
+    content-visibility: visible !important;
+  }
+
+  [data-testid='table'] [data-sticky],
+  [data-testid='table'] [role='columnheader'],
+  [data-testid='table'] [role='gridcell'],
+  .doc-body .embedded-table thead th,
+  .doc-body .embedded-table .embedded-first {
+    position: static !important;
+  }
+
+  [data-testid='table'] [role='columnheader'],
+  [data-testid='table'] [role='gridcell'] {
+    min-width: 0 !important;
+    white-space: normal !important;
+    overflow-wrap: anywhere !important;
+  }
+
+  .doc-body .embedded-columns {
+    flex-wrap: wrap !important;
+    width: auto !important;
+  }
+
+  .doc-body .embedded-table {
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  .doc-body .embedded-table :is(td, th) {
+    max-width: none !important;
+    overflow: visible !important;
+    white-space: normal !important;
+    text-overflow: clip !important;
+  }
+
+  /* Expand folded past-year diary entries in full without preview height caps or fade masks. */
+  [data-testid='entry-preview'] {
+    max-height: none !important;
+    overflow: visible !important;
+    -webkit-mask-image: none !important;
+    mask-image: none !important;
+  }
+
+  /* Keep editable document titles unclipped without overriding `autosize.ts` inline heights on browsers without `field-sizing`. */
+  textarea[data-testid='page-title'],
+  textarea[data-testid='unit-title'],
+  textarea[data-testid='card-title'] {
+    overflow: visible !important;
+  }
+
+  @supports (field-sizing: content) {
+    textarea[data-testid='page-title'],
+    textarea[data-testid='unit-title'],
+    textarea[data-testid='card-title'] {
+      height: auto !important;
+    }
+  }
+
+  .doc-body pre,
+  .doc-body .tableWrapper,
+  .doc-body div.doc-math,
+  .doc-body .doc-diagram {
+    overflow: visible !important;
+  }
+
+  .doc-body pre {
+    white-space: pre-wrap !important;
+    border: 1px solid var(--border);
+  }
+
+  .doc-body .doc-diagram {
+    contain: none !important;
+  }
+
+  /* Contrast rescue if synchronous printing snapshots a dark-mode Mermaid SVG before light re-render finishes. */
+  .doc-body .doc-diagram[data-diagram-dark] svg {
+    filter: invert(0.92) hue-rotate(180deg);
+  }
+
+  /* -------------------------------------------------- open card isolation */
+
+  body:has([data-card-dialog]:not([data-state='closed'])) > #app {
+    display: none !important;
+  }
+
+  [data-card-dialog]:not([data-state='closed']) {
+    position: static !important;
+    inset: auto !important;
+    display: block !important;
+    width: 100% !important;
+    max-width: none !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background-color: #ffffff !important;
+    color: #111111 !important;
+    box-shadow: none !important;
+    outline: none !important;
+    --tw-ring-shadow: 0 0 transparent !important;
+    transform: none !important;
+    translate: none !important;
+    scale: none !important;
+    animation: none !important;
+    overflow: visible !important;
+  }
+
+  /* ------------------------------------------------- page-break protection */
+
+  thead {
+    display: table-header-group;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  [data-testid='page-heading'],
+  [data-testid='unit-heading'],
+  [data-testid='card-heading'],
+  [data-testid='diary-head'],
+  [data-column] > header {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  blockquote,
+  tr,
+  .katex-display,
+  .doc-body div.doc-math,
+  .doc-body .doc-callout,
+  .doc-body img,
+  .doc-body figure,
+  .doc-body .doc-diagram,
+  .doc-body .doc-diagram-block,
+  .doc-body [data-file-block],
+  [data-property],
+  [data-column] [data-card] {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}

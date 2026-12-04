@@ -22,7 +22,9 @@
   import { isComposing } from '$lib/keys.ts';
   import ActionMenu from '$lib/components/menu/ActionMenu.svelte';
   import type { MenuAction } from '$lib/components/menu/actions.ts';
+  import WideContentToggle from '$lib/components/wide-content-toggle/WideContentToggle.svelte';
   import { m } from '$lib/i18n/paraglide/messages.js';
+  import { paneWidths } from '$lib/layout/pane-widths.svelte.ts';
   import { randomEmoji } from '$lib/logic/random-emoji.ts';
   import type { PageStore, WikiPage, WikiStore } from '$lib/state/index.ts';
   import { Button } from '$lib/ui/button/index.js';
@@ -138,10 +140,14 @@
 </script>
 
 <article
-  class="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-6 @columns/pane:px-8"
+  class={[
+    'mx-auto flex w-full flex-col gap-4 px-4 py-6 @columns/pane:px-8',
+    paneWidths.wideContent ? 'max-w-none' : 'max-w-3xl',
+  ]}
   aria-label={page.title || m.wiki_page_untitled()}
   data-testid="page-view"
   data-page={page.id}
+  data-wide={paneWidths.wideContent ? '' : undefined}
 >
   <header class="flex flex-col items-start gap-1" data-testid="page-heading">
     <div class="flex w-full items-center gap-2">
@@ -183,6 +189,7 @@
       {/if}
       <div class="min-w-0 flex-1"></div>
       <PageViewers {wiki} pageId={page.id} large />
+      <WideContentToggle />
       {@render actions?.(store)}
     </div>
     {#if editable}

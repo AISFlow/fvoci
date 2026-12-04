@@ -13,6 +13,23 @@ import { forgetCopyOut } from '$lib/state/copy-out.svelte.ts';
 import { forgetRecentPlaces } from './recent-places.ts';
 import { forgetWriteToday } from './write-today.ts';
 
+/**
+ * The document studio's keys (lib/file-viewer/studio.ts `STUDIO_KEYS`): its
+ * drafts in `localStorage`, its open tabs in `sessionStorage`. Written out
+ * rather than imported, so that this module, loaded before signing in, does
+ * not fetch the studio's; tests/ui/document-studio/studio-drafts.test.ts
+ * checks what of it goes when.
+ */
+const STUDIO_KEYS = 'fvoci:studio-';
+/**
+ * A draft of the studio, `fvoci:studio-draft:<user>:<container>:<file>:<version>`
+ * (studio-drafts.ts): the reader's own work, and the only copy of it. It
+ * stays when a session ends by itself (401), to be offered back once they
+ * sign in again; it goes when they sign out, and when someone else signs in
+ * on this browser (`forgetStudioDrafts`).
+ */
+const STUDIO_DRAFTS = `${STUDIO_KEYS}draft:`;
+
 const KEY = 'fvoci:last-workspace:';
 
 export function lastWorkspace(userId: string): string | undefined {
@@ -63,7 +80,8 @@ export function rememberPlace(userId: string, workspaceId: string, boardId: stri
 /**
  * Clears unscoped UI state in `localStorage` on sign-out while preserving per-user workspace memory.
  * The quick filters go too, from storage and from the page: they narrow what the next reader sees;
- * and what each reader opened last, which the search starts with (`recent-places.ts`).
+ * and what each reader opened last, which the search starts with (`recent-places.ts`). The studio's
+ * open tabs go; its drafts stay (`STUDIO_DRAFTS`).
  */
 export function forgetUnscoped(): void {
   quickFilters.forget();
@@ -73,7 +91,32 @@ export function forgetUnscoped(): void {
   forgetWriteToday();
   try {
     for (const key of Object.keys(localStorage)) {
-      if (key.startsWith('fvoci.calendar.scale.') || key.startsWith(QUICK_FILTERS_KEY)) {
+      if (
+        key.startsWith('fvoci.calendar.scale.') ||
+        key.startsWith(QUICK_FILTERS_KEY) ||
+        (key.startsWith(STUDIO_KEYS) && !key.startsWith(STUDIO_DRAFTS))
+      ) {
+        localStorage.removeItem(key);
+      }
+    }
+    // The document studio's open tabs.
+    for (const key of Object.keys(sessionStorage)) {
+      if (key.startsWith(STUDIO_KEYS)) sessionStorage.removeItem(key);
+    }
+  } catch {
+    // Without storage nothing was kept.
+  }
+}
+
+/**
+ * Forgets the studio's drafts kept on this browser: every one (signing out), or all but those of
+ * `keep`, the reader signed in now (someone else's left by a session that ended).
+ */
+export function forgetStudioDrafts(keep?: string): void {
+  const own = keep ? `${STUDIO_DRAFTS}${keep}:` : undefined;
+  try {
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith(STUDIO_DRAFTS) && !(own && key.startsWith(own))) {
         localStorage.removeItem(key);
       }
     }
@@ -94,6 +137,7 @@ export function forgetUser(userId: string): void {
         key.startsWith(`fvoci:wiki-open:${userId}:`) ||
         key.startsWith(`fvoci:course-open:${userId}:`) ||
         key.startsWith(`${QUICK_FILTERS_KEY}${userId}:`) ||
+        key.startsWith(`${STUDIO_DRAFTS}${userId}:`) ||
         key.startsWith('fvoci.calendar.scale.')
       ) {
         localStorage.removeItem(key);

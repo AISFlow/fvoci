@@ -74,6 +74,7 @@
     {#if signInFirst && throughProvider}
       <Button
         size="sm"
+        class="roomy:min-h-touch"
         disabled={busy}
         data-testid="sso-pending-sign-in-again"
         onclick={onSignInAgain}
@@ -83,6 +84,7 @@
     {/if}
     <Button
       size="sm"
+      class="roomy:min-h-touch"
       variant={signInFirst && throughProvider ? 'outline' : 'default'}
       disabled={busy}
       data-testid="sso-pending-try"
@@ -92,6 +94,7 @@
     </Button>
     <Button
       size="sm"
+      class="roomy:min-h-touch"
       variant="outline"
       disabled={busy}
       data-testid="sso-pending-discard"

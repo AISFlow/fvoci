@@ -5,13 +5,20 @@
  * of another board or a block that is no card is not there (404), a
  * template is refused (400), and so is a value a relation cannot hold. A
  * card that repeats and is made done makes its next card, told after it, and
- * every change is kept in the cards' activity, as a single patch does.
+ * every change is kept in the cards' activity, as a single patch does. A card
+ * named in `readAt` that changed since is refused (409), and a `readAt` of a
+ * card the batch does not name (400).
  */
-import { CARD_BATCH_LIMIT, type CardPropertiesPatch } from '../authority-types.ts';
+import {
+  CARD_BATCH_LIMIT,
+  type CardBatchWrite,
+  type CardPropertiesPatch,
+} from '../authority-types.ts';
 import type { CardSummary } from '../backend.ts';
 import { applyCardPatch } from '../patches.ts';
 
 import { blockInBoard, withLastComment } from './block-ops.ts';
+import { keptAround } from './body-versions.ts';
 import { noteCardChanged } from './card-activity.ts';
 import { makeNextCard, settleCardChange } from './card-recurrence.ts';
 import { containerInWorld, tellBlocks, type MemoryContainerContext } from './container-ops.ts';
@@ -25,7 +32,7 @@ export function batchPatchMemoryCards(
   ctx: MemoryContainerContext,
   boardId: string,
   cardIds: readonly string[],
-  patch: CardPropertiesPatch,
+  patch: CardBatchWrite,
 ): CardSummary[] {
   const board = containerInWorld(ctx.world, boardId, 'board');
   mayManageCards(ctx.world, ctx.userId, boardId, 'access denied to patch card');
@@ -38,6 +45,10 @@ export function batchPatchMemoryCards(
   if (new Set(cardIds).size !== cardIds.length) {
     fail(400, 'duplicate cardIds', { field: 'cardIds' });
   }
+  const readAt = patch.readAt ?? {};
+  if (Object.keys(readAt).some((cardId) => !cardIds.includes(cardId))) {
+    fail(400, 'readAt names a card the batch does not patch', { field: 'readAt' });
+  }
   const values: CardPropertiesPatch = {
     updatedProperties: patch.updatedProperties ?? {},
     deletedProperties: patch.deletedProperties ?? [],
@@ -46,6 +57,10 @@ export function batchPatchMemoryCards(
     const before = blockInBoard(ctx.world, boardId, cardId, 'card') as StoredCard;
     if (before.fields.isTemplate) {
       fail(400, 'a template is not changed with the cards', { field: 'cardIds' });
+    }
+    const read = readAt[cardId];
+    if (read !== undefined && before.updatedAt !== read) {
+      fail(409, 'the card changed since it was read');
     }
     const card = applyCardPatch(before, values);
     checkRelations(ctx.world, board, card, before, 'updatedProperties');
@@ -57,6 +72,7 @@ export function batchPatchMemoryCards(
     card.updatedAt = now;
     card.modifiedBy = ctx.userId;
     ctx.world.blocks.set(card.id, card);
+    keptAround(ctx.world, before, card, ctx.userId);
     noteCardChanged(ctx.world, before, card, ctx.userId);
     if (next) made.push(makeNextCard(ctx, board, card, next));
   }

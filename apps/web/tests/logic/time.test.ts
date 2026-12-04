@@ -3,14 +3,17 @@ import { describe, expect, it } from 'vitest';
 import type { CalendarDate } from '$lib/logic/dates.ts';
 import {
   durationParts,
+  formatDurationInput,
   formatTimerClock,
   fromDateTimeInput,
   groupEntriesByDay,
   liveSummary,
   msInRange,
+  parseDurationInput,
   periodBounds,
   shiftPeriod,
   toDateTimeInput,
+  wallClockTime,
 } from '$lib/logic/time.ts';
 
 describe('time logic: duration formatting', () => {
@@ -24,6 +27,94 @@ describe('time logic: duration formatting', () => {
 
   it('splits hours, minutes, and seconds cleanly', () => {
     expect(durationParts(7_385_000)).toEqual({ hours: 2, minutes: 3, seconds: 5 });
+  });
+
+  it('parses natural-language English, Korean, colon, and bare-hour durations', () => {
+    const MIN = 60_000;
+    expect(parseDurationInput('1h 30m')).toBe(90 * MIN);
+    expect(parseDurationInput('1h30m')).toBe(90 * MIN);
+    expect(parseDurationInput('2 hrs 15 mins')).toBe(135 * MIN);
+    expect(parseDurationInput('1시간 30분')).toBe(90 * MIN);
+    expect(parseDurationInput('1시간30분')).toBe(90 * MIN);
+    expect(parseDurationInput('1시간 반')).toBe(90 * MIN);
+    expect(parseDurationInput('반시간')).toBe(30 * MIN);
+    expect(parseDurationInput('90분')).toBe(90 * MIN);
+    expect(parseDurationInput('45m')).toBe(45 * MIN);
+    expect(parseDurationInput('1.5')).toBe(90 * MIN);
+    expect(parseDurationInput('0.5')).toBe(30 * MIN);
+    expect(parseDurationInput('2')).toBe(120 * MIN);
+    expect(parseDurationInput('1:30')).toBe(90 * MIN);
+    expect(parseDurationInput('1h 30')).toBe(90 * MIN);
+    expect(parseDurationInput('1시간 15')).toBe(75 * MIN);
+    expect(parseDurationInput('1분 30초')).toBe(90_000);
+    expect(formatDurationInput(90 * MIN)).toBe('1h 30m');
+    expect(formatDurationInput(45 * MIN)).toBe('45m');
+
+    expect(parseDurationInput('')).toBeUndefined();
+    expect(parseDurationInput('   ')).toBeUndefined();
+    expect(parseDurationInput('0')).toBeUndefined();
+    expect(parseDurationInput('0m')).toBeUndefined();
+    expect(parseDurationInput('-30m')).toBeUndefined();
+    expect(parseDurationInput('1h 2h')).toBeUndefined();
+    expect(parseDurationInput('1:75')).toBeUndefined();
+    expect(parseDurationInput('not a duration')).toBeUndefined();
+  });
+
+  it('keeps seconds: what it formats it reads back to the millisecond', () => {
+    expect(parseDurationInput('30s')).toBe(30_000);
+    expect(parseDurationInput('30초')).toBe(30_000);
+    expect(parseDurationInput('1분 30초')).toBe(90_000);
+    expect(formatDurationInput(30_000)).toBe('30s');
+    expect(formatDurationInput(90_000)).toBe('1m 30s');
+    // An hour and more keeps its seconds too, so a chip on a timer's entry shows what it saves.
+    const timed = 3_600_000 + 4 * 60_000 + 25_000;
+    expect(formatDurationInput(timed)).toBe('1h 4m 25s');
+    expect(parseDurationInput(formatDurationInput(timed))).toBe(timed);
+  });
+
+  it('takes a day at most, so a bare number meant as minutes is refused, not days long', () => {
+    expect(parseDurationInput('24')).toBe(24 * 3_600_000);
+    expect(parseDurationInput('24h')).toBe(24 * 3_600_000);
+    expect(parseDurationInput('24:00')).toBe(24 * 3_600_000);
+    expect(parseDurationInput('45')).toBeUndefined();
+    expect(parseDurationInput('90')).toBeUndefined();
+    expect(parseDurationInput('24.5')).toBeUndefined();
+    expect(parseDurationInput('25h')).toBeUndefined();
+    expect(parseDurationInput('10000h')).toBeUndefined();
+    expect(parseDurationInput('1441m')).toBeUndefined();
+    expect(parseDurationInput('90m')).toBe(90 * 60_000);
+    expect(parseDurationInput('90분')).toBe(90 * 60_000);
+  });
+});
+
+describe('time logic: a time on the wall clock', () => {
+  it('is 09:00 on the clocks of a day of 23 or 25 hours', () => {
+    const zone = 'America/New_York';
+    // 2026-03-08 springs forward at 02:00, 2026-11-01 falls back at 02:00.
+    for (const day of ['2026-03-08', '2026-11-01', '2026-06-15'] as const) {
+      const at = wallClockTime(day as CalendarDate, 9, 0, zone);
+      expect(toDateTimeInput(at, zone)).toBe(`${day}T09:00`);
+      expect(at).toBe(fromDateTimeInput(`${day}T09:00`, zone));
+    }
+    expect(wallClockTime('2026-03-08' as CalendarDate, 9, 0, zone)).toBe(
+      Date.UTC(2026, 2, 8, 13, 0),
+    );
+    expect(wallClockTime('2026-11-01' as CalendarDate, 9, 0, zone)).toBe(
+      Date.UTC(2026, 10, 1, 14, 0),
+    );
+  });
+
+  it('is the same instant whatever zone the machine runs in', () => {
+    for (const zone of ['UTC', 'Asia/Seoul', 'Pacific/Kiritimati']) {
+      const at = wallClockTime('2026-11-23' as CalendarDate, 9, 0, zone);
+      expect(toDateTimeInput(at, zone)).toBe('2026-11-23T09:00');
+    }
+    expect(wallClockTime('2026-11-23' as CalendarDate, 9, 0, 'Asia/Seoul')).toBe(
+      Date.UTC(2026, 10, 23, 0, 0),
+    );
+    expect(wallClockTime('2026-11-23' as CalendarDate, 9, 0, 'Pacific/Kiritimati')).toBe(
+      Date.UTC(2026, 10, 22, 19, 0),
+    );
   });
 });
 

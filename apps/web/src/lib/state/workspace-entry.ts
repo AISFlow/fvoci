@@ -15,6 +15,7 @@ import {
   type CopiedContainerOutput,
   type CopyToWorkspaceInput,
   type User,
+  type WorkspaceEntry,
   type WorkspaceInfo,
 } from './backend.ts';
 
@@ -127,19 +128,35 @@ async function rereadWithout(
 }
 
 /**
- * The boards, the wikis and the diaries of a workspace the reader can see,
- * the lists of the sidebar together (each is a board of its `kind`). Only the
- * reader's own space has diaries: they are not asked for of another, which
- * the server answers as one that is not there.
+ * The boards, the wikis, the diaries, the courses and the trips of a
+ * workspace the reader can see, the lists of the sidebar together (each is a
+ * board of its `kind`). Only the reader's own space has diaries: they are not
+ * asked for of another, which the server answers as one that is not there.
  */
 export async function modulesOf(backend: Backend, workspace: WorkspaceInfo): Promise<Container[]> {
-  const [boards, wikis, diaries, courses] = await Promise.all([
+  const [boards, wikis, diaries, courses, trips] = await Promise.all([
     backend.boards(workspace.id),
     backend.wiki?.wikis(workspace.id) ?? [],
     (isOwnSpace(workspace) && backend.diary?.diaries(workspace.id)) || [],
     backend.course?.courses(workspace.id) ?? [],
+    backend.tripList?.(workspace.id) ?? [],
   ]);
-  return [...boards, ...wikis, ...diaries, ...courses];
+  return [...boards, ...wikis, ...diaries, ...courses, ...trips];
+}
+
+/**
+ * What the reader enters a workspace with: in one request where the backend
+ * reads it at once (`workspaceEntry`, the server), else its people, its lists
+ * (`modulesOf`) and the reader's sidebar one by one.
+ */
+export async function entryOf(backend: Backend, workspace: WorkspaceInfo): Promise<WorkspaceEntry> {
+  if (backend.workspaceEntry) return backend.workspaceEntry(workspace.id);
+  const [users, containers, categories] = await Promise.all([
+    backend.users(workspace.id),
+    modulesOf(backend, workspace),
+    backend.categories(workspace.id),
+  ]);
+  return { users, containers, categories };
 }
 
 /** The templates a board can be made from; none (told) when they cannot be read. */
@@ -209,14 +226,9 @@ export async function onboardOf(workspace: {
 export async function readWorkspace(
   backend: Backend,
   workspace: WorkspaceInfo,
-): Promise<{ users: User[]; containers: Container[]; categories: Category[] } | undefined> {
+): Promise<WorkspaceEntry | undefined> {
   try {
-    const [users, containers, categories] = await Promise.all([
-      backend.users(workspace.id),
-      modulesOf(backend, workspace),
-      backend.categories(workspace.id),
-    ]);
-    return { users, containers, categories };
+    return await entryOf(backend, workspace);
   } catch (error) {
     if (isBackendError(error) && (error.status === 403 || error.status === 404)) return undefined;
     throw error;

@@ -78,6 +78,11 @@ describe('the guest links of a shared board', () => {
     const mailed = rows[1];
     if (!mailed) throw new Error('two rows');
     await fireEvent.click(within(mailed).getByRole('button', { name: 'Revoke link' }));
+    // Asked first: the people it was sent to can no longer join by it.
+    const asked = await screen.findByRole('alertdialog');
+    expect(asked).toHaveTextContent('Revoke this link?');
+    expect(revokeInvitation).not.toHaveBeenCalled();
+    await fireEvent.click(within(asked).getByRole('button', { name: 'Revoke link' }));
     await waitFor(() => {
       expect(revokeInvitation).toHaveBeenCalledWith('w1', 'child');
     });

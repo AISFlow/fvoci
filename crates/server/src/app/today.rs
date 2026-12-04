@@ -43,7 +43,7 @@ impl App {
         let window = TodayWindow {
             today,
             soon_date: &soon_date,
-            sql_max_due_at: &sql_max_due_date,
+            sql_max_due_date: &sql_max_due_date,
             now_millis: now,
             meetings_until_millis: now.saturating_add(MEETINGS_LOOKAHEAD_MILLIS),
             day_of_millis: |ms| day_at(ms, &tz).or_else(|| day_at(ms, &TimeZone::default())),
@@ -73,7 +73,7 @@ impl App {
         };
         Ok(self
             .store()
-            .workspace_today(workspace_id, meta, user_id, &window)
+            .workspace_today(workspace_id, meta, user_id, &window, self.allowed_kinds())
             .await?)
     }
 
@@ -102,7 +102,7 @@ impl App {
         let window = TodayWindow {
             today,
             soon_date: &soon_date,
-            sql_max_due_at: &sql_max_due_date,
+            sql_max_due_date: &sql_max_due_date,
             now_millis: now,
             meetings_until_millis: now.saturating_add(MEETINGS_LOOKAHEAD_MILLIS),
             day_of_millis: |ms| day_at(ms, &tz).or_else(|| day_at(ms, &TimeZone::default())),
@@ -134,10 +134,11 @@ impl App {
                 org_name,
                 is_personal,
             };
+            let kinds = entered.app.allowed_kinds();
             let part = entered
                 .app
                 .store()
-                .workspace_today(&ws.id, meta, user_id, &window)
+                .workspace_today(&ws.id, meta, user_id, &window, kinds)
                 .await?;
             extend_account_today(&mut acc, part);
         }
@@ -155,6 +156,10 @@ fn extend_account_today(acc: &mut AccountToday, part: WorkspaceToday) {
     acc.reviews.extend(part.reviews);
     acc.has_more_meetings |= part.has_more_meetings;
     acc.meetings.extend(part.meetings);
+    acc.has_more_trips |= part.has_more_trips;
+    acc.trips.extend(part.trips);
+    acc.has_more_trip_cancel_warnings |= part.has_more_trip_cancel_warnings;
+    acc.trip_cancel_warnings.extend(part.trip_cancel_warnings);
 }
 
 fn finish_account_today(mut acc: AccountToday, today: String) -> AccountToday {
@@ -181,6 +186,20 @@ fn finish_account_today(mut acc: AccountToday, today: String) -> AccountToday {
             .cmp(&b.starts_at)
             .then_with(|| a.meeting_id.cmp(&b.meeting_id))
     });
+    sort_and_cap(&mut acc.trips, &mut acc.has_more_trips, |a, b| {
+        a.start_date
+            .cmp(&b.start_date)
+            .then_with(|| a.container_id.cmp(&b.container_id))
+    });
+    sort_and_cap(
+        &mut acc.trip_cancel_warnings,
+        &mut acc.has_more_trip_cancel_warnings,
+        |a, b| {
+            a.free_cancel_until
+                .cmp(&b.free_cancel_until)
+                .then_with(|| a.booking_id.cmp(&b.booking_id))
+        },
+    );
     acc
 }
 

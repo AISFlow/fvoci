@@ -10,8 +10,8 @@ use fvoci_model::{
     ValidatedMyExamScore, WorkspaceRole, new_id,
 };
 use fvoci_store::{
-    AuditPlace, DbType, DeletionAsking, Erasing, ErasureEnd, ErasureStart, Identity, LeftFrom,
-    Looking, NewLink, Paging, Reach, Sight, Store, StoreError, Tenant,
+    AuditPlace, DeletionAsking, Erasing, ErasureEnd, ErasureStart, Identity, LeftFrom, Looking,
+    NewLink, Paging, Reach, Sight, Store, StoreError, Tenant,
 };
 
 use crate::common::{self, TestStore};
@@ -303,26 +303,13 @@ struct Column {
 /// Every column of every table of the schema, read from the database's own catalog:
 /// a table or a column that is added later is swept with the others.
 async fn columns(system: &Store) -> Vec<Column> {
-    let listed = match common::db_type() {
-        DbType::Sqlite => {
-            system
-                .texts_unchecked(
-                    "SELECT m.name || '.' || c.name || '.' || lower(c.type) \
-                     FROM sqlite_master AS m JOIN pragma_table_info(m.name) AS c \
-                     WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite_%'",
-                )
-                .await
-        }
-        DbType::Postgres => {
-            system
-                .texts_unchecked(
-                    "SELECT table_name || '.' || column_name || '.' || data_type \
+    let listed = system
+        .texts_unchecked(
+            "SELECT table_name || '.' || column_name || '.' || data_type \
                      FROM information_schema.columns WHERE table_schema = current_schema()",
-                )
-                .await
-        }
-    }
-    .expect("the catalog is read");
+        )
+        .await
+        .expect("the catalog is read");
     assert!(
         listed.len() > 200,
         "the columns are found: {}",
@@ -351,26 +338,16 @@ async fn columns(system: &Store) -> Vec<Column> {
 /// The columns that hold `needle` in some row, of any organization, in any letter
 /// case: as text, a value of any type, JSON included; in a column of bytes, the bytes
 /// of the needle as it is written and in small letters, whatever bytes are around
-/// them (SQLite reads bytes as text up to the first zero byte only).
+/// them.
 pub(crate) async fn holding(system: &Store, needle: &str) -> Vec<String> {
     let small = needle.to_lowercase();
     let mut found = Vec::new();
     for column in columns(system).await {
         let (table, name) = (&column.table, &column.name);
-        let holds = match (common::db_type(), column.bytes) {
-            (DbType::Postgres, true) => {
-                format!("lower(encode(\"{name}\", 'escape')) LIKE '%{small}%'")
-            }
-            (DbType::Postgres, false) => {
-                format!("lower(CAST(\"{name}\" AS TEXT)) LIKE '%{small}%'")
-            }
-            (DbType::Sqlite, true) => format!(
-                "instr(hex(\"{name}\"), hex('{needle}')) > 0 \
-                 OR instr(hex(\"{name}\"), hex('{small}')) > 0"
-            ),
-            (DbType::Sqlite, false) => {
-                format!("instr(lower(CAST(\"{name}\" AS TEXT)), '{small}') > 0")
-            }
+        let holds = if column.bytes {
+            format!("lower(encode(\"{name}\", 'escape')) LIKE '%{small}%'")
+        } else {
+            format!("lower(CAST(\"{name}\" AS TEXT)) LIKE '%{small}%'")
         };
         let count = system
             .texts_unchecked(&format!(
@@ -415,10 +392,7 @@ pub(crate) async fn work_on(store: &Store, board: &str, card: &str, user_id: &st
         .insert_block(&mut comment, user_id)
         .await
         .expect("the comment is stored");
-    let digest = match common::db_type() {
-        DbType::Postgres => "'\\x00'::bytea",
-        DbType::Sqlite => "x'00'",
-    };
+    let digest = "'\\x00'::bytea";
     for statement in [
         format!(
             "INSERT INTO comment_versions (block_id, version, files, written_by, written_at) \
@@ -932,8 +906,8 @@ async fn an_organization_forgets_a_maker_who_left_it_and_is_erased() {
         test.count_rows("organization_members")
             .await
             .expect("counted"),
-        people_before - i64::from(common::db_type() == DbType::Sqlite),
-        "with its people: only the maker's own space went, where that is counted"
+        people_before,
+        "with its people"
     );
     assert!(
         test.account_deletion_standing(&founder).await.is_ok(),
@@ -1452,34 +1426,33 @@ async fn an_erased_account_is_answered_by_its_identifier_to_whoever_asks() {
         0,
         "among the people it is not"
     );
-    if common::db_type() == DbType::Postgres {
-        // Across the wall too, and there alone: somebody of another organization is
-        // answered what is left of the erased account, and nobody of this one.
-        let system = test.system();
-        let (other_org, other_workspace) = common::organization(&system, "Other").await;
-        let other_store = test.for_org(&other_org).expect("an organization");
-        let outsider = common::user(&other_store, "outsider").await;
-        let from_outside = Sight::InWorkspace {
-            seer_id: &outsider,
-            workspace_id: &other_workspace,
-            reach: Reach::Workspace,
-            looking: Looking::ByName,
-        };
-        let asked = [leaver.clone(), unseen, seer.clone()];
-        let found = other_store
-            .get_users_in_sight(from_outside, &asked)
-            .await
-            .expect("asked");
-        assert_eq!(
-            found
-                .iter()
-                .map(|user| user.id.as_str())
-                .collect::<Vec<_>>(),
-            [leaver.as_str()],
-            "what is left of the erased account, and nobody in use"
-        );
-        assert_eq!(found[0].username, "", "no name");
-    }
+    // Across the wall too, and there alone: somebody of another organization is
+    // answered what is left of the erased account, and nobody of this one.
+    let system = test.system();
+    let (other_org, other_workspace) = common::organization(&system, "Other").await;
+    let other_store = test.for_org(&other_org).expect("an organization");
+    let outsider = common::user(&other_store, "outsider").await;
+    let from_outside = Sight::InWorkspace {
+        seer_id: &outsider,
+        workspace_id: &other_workspace,
+        reach: Reach::Workspace,
+        looking: Looking::ByName,
+    };
+    let asked = [leaver.clone(), unseen, seer.clone()];
+    let found = other_store
+        .get_users_in_sight(from_outside, &asked)
+        .await
+        .expect("asked");
+    assert_eq!(
+        found
+            .iter()
+            .map(|user| user.id.as_str())
+            .collect::<Vec<_>>(),
+        [leaver.as_str()],
+        "what is left of the erased account, and nobody in use"
+    );
+    assert_eq!(found[0].username, "", "no name");
+
     test.teardown().await;
 }
 
@@ -1513,21 +1486,19 @@ async fn the_audit_logs_guard_names_every_column_of_the_table() {
         ],
         "a new column of the audit log is added to its guard as well"
     );
-    for dialect in ["sqlite", "postgres"] {
-        let guard = std::fs::read_to_string(format!(
-            "{}/schema/{dialect}/0001_baseline.sql",
-            env!("CARGO_MANIFEST_DIR")
-        ))
-        .expect("the baseline");
-        for name in names.iter().filter(|name| *name != "identity") {
-            // As a whole word: `OLD.id` is not found in `OLD.identity`.
-            let old_value = format!("OLD.{name}");
-            let compared = guard.match_indices(&old_value).any(|(at, _)| {
-                !guard[at + old_value.len()..]
-                    .starts_with(|next: char| next.is_ascii_alphanumeric() || next == '_')
-            });
-            assert!(compared, "{dialect}: the guard compares {name}");
-        }
+    let guard = std::fs::read_to_string(format!(
+        "{}/schema/postgres/0001_baseline.sql",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .expect("the baseline");
+    for name in names.iter().filter(|name| *name != "identity") {
+        // As a whole word: `OLD.id` is not found in `OLD.identity`.
+        let old_value = format!("OLD.{name}");
+        let compared = guard.match_indices(&old_value).any(|(at, _)| {
+            !guard[at + old_value.len()..]
+                .starts_with(|next: char| next.is_ascii_alphanumeric() || next == '_')
+        });
+        assert!(compared, "the guard compares {name}");
     }
     test.teardown().await;
 }

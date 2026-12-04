@@ -1,23 +1,25 @@
-//! `cargo xtask test`: every test, on SQLite and on PostgreSQL, and the S3 storage test
-//! with the uploads in parts that go to S3 and the files of two organizations there.
+//! `cargo xtask test`: every test of the workspace on PostgreSQL, and the S3 storage
+//! test with the uploads in parts that go to S3 and the files of two organizations
+//! there.
 //!
-//! The tests of a database are built once and run in units ([`units`]): one
-//! `cargo test` for the unit tests of the libraries and binaries, one for the
-//! documentation tests, one for each integration test target. A unit that fails stops
-//! nothing. The summary at the end gives each unit's time, names the tests that failed
-//! and prints the command that runs them again (`--unit`, and the names after `--`); the
-//! time file keeps the same ([`crate::times`]). `--database` takes one database, and
-//! `--part 2/4` the second of four parts of its units (with `api` split in two), weighed
-//! by the times of a time file given with `--times` or built-in weights, for machines
-//! that share a run.
+//! The tests of a suite are built once and run in units ([`units`]): one `cargo test`
+//! for the unit tests of the libraries and binaries (with those that need PostgreSQL,
+//! which `cargo xtask check` leaves out), one for the documentation tests, one for each
+//! integration test target. A unit that fails stops nothing. The summary at the end
+//! gives each unit's time, names the tests that failed and prints the command that runs
+//! them again (`--unit`, and the names after `--`); the time file keeps the same
+//! ([`crate::times`]). `--part 2/4` takes the second of four parts of PostgreSQL's
+//! units (with `api` split in two), weighed by the times of a time file given with
+//! `--times` or built-in weights, for machines that share a run; `--s3` takes the S3
+//! storage test alone, and `--part` and `--unit` choose among its units then.
 //!
 //! The containers are prepared first unless the environment already names the services:
 //! `FVOCI_STORE_TEST_CONN_STRING` for PostgreSQL, `FVOCI_S3_TEST_ENDPOINT` together with
 //! `FVOCI_S3_TEST_BUCKET` for the object store (for CI, where the services are given).
-//! A PostgreSQL URL given so must name a role that is no superuser, has `NOBYPASSRLS`
-//! and has `CREATE` on the database: the tests refuse any other. With it goes
-//! `FVOCI_STORE_TEST_SUPERUSER_CONN_STRING`, the URL of a superuser of the same
-//! database, for the tests of what the server makes of such a role.
+//! A PostgreSQL URL given so must name a role that is no superuser and has
+//! `NOBYPASSRLS`, as the server's runs: the tests refuse any other. With it goes
+//! `FVOCI_STORE_TEST_SUPERUSER_CONN_STRING`, the URL of a superuser of the same server,
+//! who makes the template of the tests' databases and owns their tables.
 //! `FVOCI_TEST_CPUS` sets the number of test threads ([`crate::cpus`]).
 
 mod harness;
@@ -42,7 +44,6 @@ use crate::steps::{self, Step};
 use crate::times::{self, BuildTime, Scope, Verdict};
 
 /// The variables the store's test support reads.
-const DB_TYPE_ENV: &str = "FVOCI_STORE_TEST_DB_TYPE";
 const CONN_STRING_ENV: &str = "FVOCI_STORE_TEST_CONN_STRING";
 const SUPERUSER_CONN_STRING_ENV: &str = "FVOCI_STORE_TEST_SUPERUSER_CONN_STRING";
 
@@ -53,31 +54,27 @@ const REGRESSION_UPDATE_ENV: &str = "FVOCI_REGRESSION_UPDATE";
 const S3_ENDPOINT_ENV: &str = "FVOCI_S3_TEST_ENDPOINT";
 const S3_BUCKET_ENV: &str = "FVOCI_S3_TEST_BUCKET";
 
-/// The packages whose tests run on PostgreSQL too.
-const POSTGRES_PACKAGES: [&str; 2] = ["fvoci-store", "fvoci-server"];
-
 fn env(variable: &str) -> Option<String> {
     std::env::var(variable)
         .ok()
         .filter(|value| !value.trim().is_empty())
 }
 
-/// What one database's tests run against, in the order a full run takes them.
+/// The tests of a run, in the order a full run takes them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Database {
-    Sqlite,
+pub(crate) enum Suite {
+    /// Every test of the workspace, on PostgreSQL.
     Postgres,
-    /// The S3 storage tests; one of them needs PostgreSQL too.
+    /// The S3 storage tests, on PostgreSQL too.
     S3,
 }
 
-impl Database {
-    const ALL: [Self; 3] = [Self::Sqlite, Self::Postgres, Self::S3];
+impl Suite {
+    const ALL: [Self; 2] = [Self::Postgres, Self::S3];
 
-    /// Its name as `--database` takes it.
+    /// Its name in the summary and the time file.
     pub(crate) fn name(self) -> &'static str {
         match self {
-            Self::Sqlite => "sqlite",
             Self::Postgres => "postgres",
             Self::S3 => "s3",
         }
@@ -85,7 +82,6 @@ impl Database {
 
     fn step(self) -> &'static str {
         match self {
-            Self::Sqlite => "tests on SQLite",
             Self::Postgres => "tests on PostgreSQL",
             Self::S3 => "S3 storage test",
         }
@@ -94,8 +90,7 @@ impl Database {
     /// The packages `cargo test` chooses for it; every unit keeps them.
     fn packages(self) -> &'static [&'static str] {
         match self {
-            Self::Sqlite => &["--workspace"],
-            Self::Postgres => &["--package", "fvoci-store", "--package", "fvoci-server"],
+            Self::Postgres => &["--workspace"],
             Self::S3 => &["--package", "fvoci-server"],
         }
     }
@@ -103,14 +98,19 @@ impl Database {
     /// Its units, of the workspace `metadata` describes.
     fn units(self, metadata: &str) -> Result<Vec<Unit>> {
         match self {
-            Self::Sqlite => units::of_packages(metadata, None, Services::Sqlite),
-            Self::Postgres => {
-                units::of_packages(metadata, Some(&POSTGRES_PACKAGES), Services::Postgres)
-            }
+            Self::Postgres => Ok(units::of_packages(metadata, None, Services::Postgres)?
+                .into_iter()
+                .map(Unit::with_database_unit_tests)
+                .collect()),
             Self::S3 => Ok(vec![
-                Unit::of_ignored("storage", &["--test", "storage"], &[], Services::SqliteS3),
+                Unit::of_ignored("storage", &["--test", "storage"], &[], Services::PostgresS3),
                 // The uploads in parts that go to S3 as multipart uploads.
-                Unit::of_ignored("api", &["--test", "api"], &["with_s3"], Services::SqliteS3),
+                Unit::of_ignored(
+                    "api",
+                    &["--test", "api"],
+                    &["with_s3"],
+                    Services::PostgresS3,
+                ),
                 // The files of two organizations of one server in one bucket.
                 Unit::of_ignored(
                     "organization_boundary_round2",
@@ -126,7 +126,7 @@ impl Database {
     }
 }
 
-/// Which units of the chosen databases run.
+/// Which units of the chosen suites run.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Choice {
     Every,
@@ -143,14 +143,24 @@ pub(crate) enum Choice {
     },
 }
 
-/// Runs the tests of `databases` (all three if `None`), the units `choice` takes.
+/// The suites a run may take: every one, or the S3 storage test alone (`--s3`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Suites {
+    /// The tests on PostgreSQL, and the S3 storage test too when every unit runs.
+    All,
+    /// The S3 storage test alone.
+    S3,
+}
+
+/// Runs the units `choice` takes of the suites `suites` names: of the S3 storage test
+/// alone, or of the tests on PostgreSQL, and of both suites when every unit runs.
 ///
 /// # Errors
 ///
 /// Fails if a container cannot be prepared or a test run failed.
-pub(crate) fn run(root: &Path, databases: Option<Database>, choice: &Choice) -> Result<()> {
-    // With it set the regression tests rewrite their snapshots instead of comparing,
-    // and would do so once per database. This task verifies; it never records.
+pub(crate) fn run(root: &Path, suites: Suites, choice: &Choice) -> Result<()> {
+    // With it set the regression tests rewrite their snapshots instead of comparing.
+    // This task verifies; it never records.
     if env(REGRESSION_UPDATE_ENV).is_some() {
         bail!(
             "{REGRESSION_UPDATE_ENV} is set: the regression tests would rewrite their \
@@ -158,11 +168,14 @@ pub(crate) fn run(root: &Path, databases: Option<Database>, choice: &Choice) -> 
              `{REGRESSION_UPDATE_ENV}=1 cargo test -p fvoci-server --test regression`"
         );
     }
-    if databases.is_none() && *choice != Choice::Every {
-        bail!(
-            "--part and --unit choose units of one database: add --database sqlite, postgres or s3"
-        );
-    }
+    let (only, reason) = match (suites, choice) {
+        (Suites::S3, _) => (Some(Suite::S3), "--s3"),
+        (Suites::All, Choice::Every) => (None, ""),
+        (Suites::All, _) => (
+            Some(Suite::Postgres),
+            "--part and --unit choose PostgreSQL's units",
+        ),
+    };
     let cargo = steps::cargo();
     let weights = match choice {
         Choice::Part {
@@ -199,13 +212,11 @@ pub(crate) fn run(root: &Path, databases: Option<Database>, choice: &Choice) -> 
     };
 
     let shared = &run;
-    let parts = Database::ALL
+    let parts = Suite::ALL
         .into_iter()
-        .map(|database| match databases {
-            Some(chosen) if chosen != database => {
-                Step::skipped(database.step(), &format!("--database {}", chosen.name()))
-            }
-            _ => Step::new(database.step(), move || shared.database(database)),
+        .map(|suite| match only {
+            Some(chosen) if chosen != suite => Step::skipped(suite.step(), reason),
+            _ => Step::new(suite.step(), move || shared.suite(suite)),
         })
         .collect();
     let ran = steps::run_all("test", parts);
@@ -250,18 +261,18 @@ struct Run<'a> {
 }
 
 impl Run<'_> {
-    /// Runs the chosen units of `database`, all of them, after one build.
-    fn database(&self, database: Database) -> Result<()> {
-        let all = database.units(&self.metadata)?;
-        let mut chosen = self.choose(database, all.clone())?;
+    /// Runs the chosen units of `suite`, all of them, after one build.
+    fn suite(&self, suite: Suite) -> Result<()> {
+        let all = suite.units(&self.metadata)?;
+        let mut chosen = self.choose(suite, all.clone())?;
         let names: Vec<&str> = chosen.iter().map(|unit| unit.name.as_str()).collect();
         steps::say(&format!("    units: {}", names.join(", ")));
-        if let Some(arguments) = build_arguments(database, &all, &chosen) {
+        if let Some(arguments) = build_arguments(suite, &all, &chosen) {
             let started = Instant::now();
             let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
             let built = steps::run(self.root, &self.cargo, &arguments, &[]);
             self.builds.borrow_mut().push(BuildTime {
-                database: database.name().to_owned(),
+                database: suite.name().to_owned(),
                 verdict: if built.is_ok() {
                     Verdict::Passed
                 } else {
@@ -271,7 +282,7 @@ impl Run<'_> {
             });
             built?;
         }
-        self.populate_subunit_filters(database, &mut chosen)?;
+        self.populate_subunit_filters(suite, &mut chosen)?;
         let instead = match self.choice {
             Choice::Units { arguments, .. } => arguments.as_slice(),
             _ => &[],
@@ -283,7 +294,7 @@ impl Run<'_> {
             environment.extend(self.test_threads.iter().cloned());
             let mut arguments: Vec<String> = ["test", "--locked", "--no-fail-fast"]
                 .iter()
-                .chain(database.packages())
+                .chain(suite.packages())
                 .map(|&argument| argument.to_owned())
                 .collect();
             arguments.extend(unit.targets.iter().cloned());
@@ -291,7 +302,7 @@ impl Run<'_> {
             arguments.extend(unit.harness_arguments(instead));
             let ran = harness::run(self.root, &self.cargo, &arguments, &environment)?;
             let result = UnitResult {
-                database: database.name(),
+                database: suite.name(),
                 unit: unit.name.clone(),
                 scope: if instead.is_empty() {
                     Scope::Whole
@@ -307,11 +318,11 @@ impl Run<'_> {
             self.results.borrow_mut().push(result);
         }
         let results = self.results.borrow();
-        let of_database: Vec<&UnitResult> = results
+        let of_suite: Vec<&UnitResult> = results
             .iter()
-            .filter(|result| result.database == database.name())
+            .filter(|result| result.database == suite.name())
             .collect();
-        let chose_wrongly = chose_wrongly(database, instead, &of_database);
+        let chose_wrongly = chose_wrongly(suite, instead, &of_suite);
         match (failed.is_empty(), chose_wrongly) {
             (true, None) => Ok(()),
             (true, Some(wrongly)) => bail!("{wrongly}"),
@@ -326,12 +337,12 @@ impl Run<'_> {
     }
 
     /// The units of `all` the choice of the run takes.
-    fn choose(&self, database: Database, all: Vec<Unit>) -> Result<Vec<Unit>> {
+    fn choose(&self, suite: Suite, all: Vec<Unit>) -> Result<Vec<Unit>> {
         match self.choice {
             Choice::Every => Ok(all),
             Choice::Part { part, .. } => {
                 let expanded = shards::expand_units(all, *part);
-                let recorded = times::unit_seconds(&self.weights, database.name());
+                let recorded = times::unit_seconds(&self.weights, suite.name());
                 let seconds = shards::weigh_units(&expanded, &recorded);
                 Ok(units::partition(expanded, &seconds, *part))
             }
@@ -343,7 +354,7 @@ impl Run<'_> {
                     let known: Vec<&str> = all.iter().map(|unit| unit.name.as_str()).collect();
                     bail!(
                         "{} has no unit `{unknown}`; its units are {}",
-                        database.name(),
+                        suite.name(),
                         known.join(", ")
                     );
                 }
@@ -358,7 +369,7 @@ impl Run<'_> {
     /// Queries `-- --list --format terse` for any split subunit in `chosen` (already
     /// compiled by the build step), logs the slice count and list digest, and fills its
     /// exact `libtest` filter and expected test count.
-    fn populate_subunit_filters(&self, database: Database, chosen: &mut [Unit]) -> Result<()> {
+    fn populate_subunit_filters(&self, suite: Suite, chosen: &mut [Unit]) -> Result<()> {
         let mut listed: HashMap<Vec<String>, Vec<String>> = HashMap::new();
         for unit in chosen {
             let Some(slice) = unit.slice else {
@@ -366,7 +377,7 @@ impl Run<'_> {
             };
             if !listed.contains_key(&unit.targets) {
                 let fetched =
-                    shards::list_tests(self.root, &self.cargo, database.packages(), &unit.targets)?;
+                    shards::list_tests(self.root, &self.cargo, suite.packages(), &unit.targets)?;
                 listed.insert(unit.targets.clone(), fetched);
             }
             if let Some(tests) = listed.get(&unit.targets) {
@@ -399,15 +410,15 @@ fn ensure_subunit_filter(unit: &Unit) -> Result<()> {
 }
 
 /// The `cargo test --no-run` that builds what the chosen units run, if anything: all of
-/// the database's packages' tests when every unit runs, as `cargo test` builds them,
-/// else the targets of the chosen units. Documentation tests are built as they run.
-fn build_arguments(database: Database, all: &[Unit], chosen: &[Unit]) -> Option<Vec<String>> {
+/// the suite's packages' tests when every unit runs, as `cargo test` builds them, else
+/// the targets of the chosen units. Documentation tests are built as they run.
+fn build_arguments(suite: Suite, all: &[Unit], chosen: &[Unit]) -> Option<Vec<String>> {
     let mut arguments: Vec<String> = ["test", "--locked", "--no-run"]
         .iter()
-        .chain(database.packages())
+        .chain(suite.packages())
         .map(|&argument| argument.to_owned())
         .collect();
-    if database != Database::S3 && chosen == all {
+    if suite != Suite::S3 && chosen == all {
         return Some(arguments);
     }
     let mut seen: Vec<&[String]> = Vec::new();
@@ -447,20 +458,10 @@ impl Backends {
         let mut environment = Vec::new();
         let mut set =
             |name: &str, value: &str| environment.push((name.to_owned(), value.to_owned()));
-        match services {
-            // Whatever the caller's environment says, these tests run on SQLite.
-            units::Services::Sqlite | units::Services::SqliteS3 => set(DB_TYPE_ENV, "sqlite"),
-            units::Services::Postgres | units::Services::PostgresS3 => {
-                let urls = self.postgres()?;
-                set(DB_TYPE_ENV, "postgres");
-                set(CONN_STRING_ENV, &urls.tests);
-                set(SUPERUSER_CONN_STRING_ENV, &urls.superuser);
-            }
-        }
-        if matches!(
-            services,
-            units::Services::SqliteS3 | units::Services::PostgresS3
-        ) {
+        let urls = self.postgres()?;
+        set(CONN_STRING_ENV, &urls.tests);
+        set(SUPERUSER_CONN_STRING_ENV, &urls.superuser);
+        if services == units::Services::PostgresS3 {
             let (endpoint, bucket) = self.object_store()?;
             set(S3_ENDPOINT_ENV, &endpoint);
             set(S3_BUCKET_ENV, &bucket);
@@ -475,14 +476,14 @@ impl Backends {
         }
         let urls = if let Some(url) = env(CONN_STRING_ENV) {
             steps::say(&format!(
-                "    using the PostgreSQL of {CONN_STRING_ENV}; its role must be no superuser, \
-                 have NOBYPASSRLS and have CREATE on the database"
+                "    using the PostgreSQL of {CONN_STRING_ENV}; its role must be no superuser \
+                 and have NOBYPASSRLS"
             ));
             let Some(superuser_url) = env(SUPERUSER_CONN_STRING_ENV) else {
                 bail!(
-                    "{CONN_STRING_ENV} is set without {SUPERUSER_CONN_STRING_ENV}: the tests of \
-                     a role the policies do not hold need the URL of a superuser of the same \
-                     database"
+                    "{CONN_STRING_ENV} is set without {SUPERUSER_CONN_STRING_ENV}: the template \
+                     of the tests' databases, and the tests of a role the policies do not \
+                     hold, need the URL of a superuser of the same server"
                 );
             };
             containers::PostgresUrls {
@@ -515,16 +516,12 @@ impl Backends {
 }
 
 /// What is wrong with the tests that `arguments` for the harness chose, which ran in
-/// `results`, the units of `database`: they were none, or some of the names of a rerun
+/// `results`, the units of `suite`: they were none, or some of the names of a rerun
 /// line (`-- --exact` and names) are of no test the harness named (run or ignored).
 /// Either proves nothing. When a binary of a unit is not accounted for (it died, a
 /// signal stopped it, cargo's count was not read), its tests are not all known, and
 /// nothing is said of them: the unit failed.
-fn chose_wrongly(
-    database: Database,
-    arguments: &[String],
-    results: &[&UnitResult],
-) -> Option<String> {
+fn chose_wrongly(suite: Suite, arguments: &[String], results: &[&UnitResult]) -> Option<String> {
     if arguments.is_empty()
         || !results
             .iter()
@@ -544,7 +541,7 @@ fn chose_wrongly(
         return Some(format!(
             "`{}` chose no test of {}",
             arguments.join(" "),
-            database.name()
+            suite.name()
         ));
     }
     let unseen: Vec<&str> = exact_names(arguments)
@@ -556,7 +553,7 @@ fn chose_wrongly(
     (!unseen.is_empty()).then(|| {
         format!(
             "no test of {} is named {}: a name that moved, or a rerun of another source",
-            database.name(),
+            suite.name(),
             unseen.join(", ")
         )
     })
@@ -595,14 +592,14 @@ mod tests {
                 targets
             })
         );
-        units::of_packages(&metadata, None, Services::Sqlite).expect("units")
+        units::of_packages(&metadata, None, Services::Postgres).expect("units")
     }
 
     #[test]
-    fn a_whole_database_builds_as_cargo_test_does_and_a_part_builds_its_targets() {
+    fn a_whole_suite_builds_as_cargo_test_does_and_a_part_builds_its_targets() {
         let all = named(&["api", "web"]);
         assert_eq!(
-            build_arguments(Database::Sqlite, &all, &all),
+            build_arguments(Suite::Postgres, &all, &all),
             Some(
                 ["test", "--locked", "--no-run", "--workspace"]
                     .map(str::to_owned)
@@ -616,16 +613,13 @@ mod tests {
             .cloned()
             .collect();
         assert_eq!(
-            build_arguments(Database::Postgres, &all, &some),
+            build_arguments(Suite::Postgres, &all, &some),
             Some(
                 [
                     "test",
                     "--locked",
                     "--no-run",
-                    "--package",
-                    "fvoci-store",
-                    "--package",
-                    "fvoci-server",
+                    "--workspace",
                     "--lib",
                     "--test",
                     "web"
@@ -633,11 +627,11 @@ mod tests {
                 .map(str::to_owned)
                 .to_vec()
             ),
-            "the targets of the part, with the database's packages"
+            "the targets of the part, with the suite's packages"
         );
         let doc: Vec<Unit> = all.into_iter().filter(Unit::is_doc).collect();
         assert_eq!(
-            build_arguments(Database::Sqlite, &named(&["api"]), &doc),
+            build_arguments(Suite::Postgres, &named(&["api"]), &doc),
             None,
             "documentation tests are built as they run"
         );
@@ -651,16 +645,13 @@ mod tests {
             "1/2".parse().expect("part"),
         );
         assert_eq!(
-            build_arguments(Database::Postgres, &two_units, &halves),
+            build_arguments(Suite::Postgres, &two_units, &halves),
             Some(
                 [
                     "test",
                     "--locked",
                     "--no-run",
-                    "--package",
-                    "fvoci-store",
-                    "--package",
-                    "fvoci-server",
+                    "--workspace",
                     "--test",
                     "api",
                 ]
@@ -676,7 +667,7 @@ mod tests {
         use crate::test::harness::{Report, UnitRun};
         let words = |text: &str| -> Vec<String> { text.split(' ').map(str::to_owned).collect() };
         let ran = |unit: &str, seen: &[&str]| UnitResult {
-            database: "sqlite",
+            database: "postgres",
             unit: unit.to_owned(),
             scope: Scope::Chosen,
             expected_tests: None,
@@ -696,7 +687,7 @@ mod tests {
         let web = ran("web", &[]);
         let both = [&api, &web];
         let wrongly = |arguments: &str, results: &[&UnitResult]| {
-            chose_wrongly(Database::Sqlite, &words(arguments), results)
+            chose_wrongly(Suite::Postgres, &words(arguments), results)
         };
         assert_eq!(
             wrongly("--exact api::a", &both),
@@ -711,11 +702,11 @@ mod tests {
         );
         assert!(
             wrongly("--exact api::moved --nocapture", &[&web])
-                .is_some_and(|wrongly| wrongly.contains("chose no test of sqlite")),
+                .is_some_and(|wrongly| wrongly.contains("chose no test of postgres")),
             "a rerun line with more after it that runs nothing"
         );
         assert_eq!(
-            chose_wrongly(Database::Sqlite, &[], &[&web]),
+            chose_wrongly(Suite::Postgres, &[], &[&web]),
             None,
             "a whole unit"
         );
@@ -747,14 +738,38 @@ mod tests {
 
     #[test]
     fn the_s3_units_are_the_three_tests_that_need_s3() {
-        let units = Database::S3.units("{}").expect("units");
+        let units = Suite::S3.units("{}").expect("units");
         let names: Vec<&str> = units.iter().map(|unit| unit.name.as_str()).collect();
         assert_eq!(names, ["storage", "api", "organization_boundary_round2"]);
         assert!(
             units.iter().all(|unit| unit.flags == ["--ignored"]),
             "they are ignored unless asked for"
         );
-        assert_eq!(units[2].services, Services::PostgresS3);
+        assert!(
+            units
+                .iter()
+                .all(|unit| unit.services == Services::PostgresS3)
+        );
+    }
+
+    #[test]
+    fn the_unit_tests_of_the_libraries_run_with_those_that_need_postgresql() {
+        let metadata = r#"{"packages": [{"name": "p", "targets": [
+            {"name": "p", "kind": ["lib"], "test": true, "doctest": true},
+            {"name": "api", "kind": ["test"], "test": true, "doctest": false}]}]}"#;
+        let units = Suite::Postgres.units(metadata).expect("units");
+        let flags: Vec<(&str, &[String])> = units
+            .iter()
+            .map(|unit| (unit.name.as_str(), unit.flags.as_slice()))
+            .collect();
+        assert_eq!(
+            flags,
+            [
+                ("libs", &["--include-ignored".to_owned()][..]),
+                ("doc", &[][..]),
+                ("api", &[][..]),
+            ]
+        );
     }
 
     #[test]

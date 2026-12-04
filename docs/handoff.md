@@ -14,7 +14,7 @@
 
 - **무시 규칙.** 저장소 루트의 `.gitignore`가 `target/`, `node_modules/`를 무시한다. 웹앱의 빌드 산출물과 글꼴은 `apps/web/.gitignore`가 맡는다.
 - **컨테이너.** `cargo xtask test`가 PostgreSQL과 S3 컨테이너를 스스로 준비하고, 끝날 때 멈춘다(2절). 웹앱의 실서버 검증에도 PostgreSQL이 필요하다.
-- **설정.** 키 전부는 `docs/configuration.md`에 있고, `config.rs`의 테스트가 문서와 코드(키, 기본값, 환경 변수)를 견준다. 키를 더하면 같은 커밋에서 문서에 넣는다. 예시 파일 `docker/fvoci/config.json`은 테스트가 읽고 검사한다(읽지 않는 키가 없어야 한다). 키는 적힌 그대로만 맞고, 읽지 않는 키는 시작할 때 이름만 경고한다. 값은 서버가 나열한 것뿐이다(`database_kind`는 `sqlite`·`postgres`, `file_storage`는 `local`·`s3`). `metrics_address`는 지표를 따로 연 리스너에서 낸다(`fvoci/metrics`). S3의 키 가운데 자격이 아닌 것은 `FVOCI_FILE_STORAGE_S3_*` 환경 변수로도 받고, 자격은 `AWS_*`로만 받는다.
+- **설정.** 키 전부는 `docs/configuration.md`에 있고, `config.rs`의 테스트가 문서와 코드(키, 기본값, 환경 변수)를 견준다. 키를 더하면 같은 커밋에서 문서에 넣는다. 예시 파일 `docker/fvoci/config.json`은 테스트가 읽고 검사한다(읽지 않는 키가 없어야 한다). 키는 적힌 그대로만 맞고, 읽지 않는 키는 시작할 때 이름만 경고한다. 값은 서버가 나열한 것뿐이다(`database_kind`는 `postgres`, `file_storage`는 `local`·`s3`). 데이터베이스는 PostgreSQL 17–19 하나다: `sqlite`는 까닭을 한 줄로 말하며 시작을 거절하고, SQLite의 데이터를 옮기는 도구는 두지 않는다(`docs/configuration.md`의 "키: 데이터베이스"). `metrics_address`는 지표를 따로 연 리스너에서 낸다(`fvoci/metrics`). S3의 키 가운데 자격이 아닌 것은 `FVOCI_FILE_STORAGE_S3_*` 환경 변수로도 받고, 자격은 `AWS_*`로만 받는다.
 - **내장 템플릿은 `crates/server/assets/templates/` 한 곳에 있다.** 일곱 개가 한국어와 영어로 한 파일씩이고, 본문이 보이는 그림과 문서는 그 아래 `files/`에 있다. 서버가 바이너리에 넣는다. 글은 그 파일에서 고친다(그 폴더의 `README.md`). 웹앱의 메모리 구현은 제 폴더(`apps/web/src/lib/state/memory/seed/`)의 보드로 시작한다.
 
 | 알고 싶은 것 | 있는 곳 |
@@ -28,7 +28,7 @@
 
 ```bash
 cargo xtask check    # 포맷, clippy, 단위 테스트, 문서, 이름, 층, 길이, 계약, 라이선스·권고. 외부 서비스 없음
-cargo xtask test     # 컨테이너 준비 → SQLite 전체 → PostgreSQL(store, server) → S3 저장소 테스트
+cargo xtask test     # 컨테이너 준비 → 워크스페이스 전체(PostgreSQL 18) → S3 저장소 테스트. --s3 은 S3 것만
 cargo xtask openapi  # contracts/openapi.json 이 서버가 내는 것과 다르면 실패. --write 가 고쳐 쓴다
 ```
 
@@ -39,9 +39,9 @@ cargo xtask openapi  # contracts/openapi.json 이 서버가 내는 것과 다르
 | `cargo xtask check` | 아홉 단계 PASS. 층의 규칙은 `xtask/src/layers.rs`, 길이의 한도는 `xtask/src/lengths.rs`, 이름은 `xtask/src/names.rs`·`banned.rs`에 있다. 예외 목록은 없다: 규칙에 걸리는 코드는 나누거나 옮겨서 고친다 |
 | `cargo xtask test` | 실패 0. 수는 커밋마다 달라지니 실행 결과를 본다 |
 
-- 건너뛴 단계는 요약에 `SKIP`으로 나온다(`--skip-licenses`, `--database`). `SKIP`이 있는 실행, `--part`·`--unit`으로 나눠 돈 실행을 전체 통과로 보지 않는다.
+- 건너뛴 단계는 요약에 `SKIP`으로 나온다(`--skip-licenses`, `--s3`). `SKIP`이 있는 실행, `--part`·`--unit`으로 나눠 돈 실행을 전체 통과로 보지 않는다.
 - `cargo xtask test`는 `FVOCI_REGRESSION_UPDATE`가 설정돼 있으면 시작하지 않는다(아래의 갱신 절차).
-- 환경 변수로 다른 PostgreSQL·S3·컨테이너 이름·포트를 주는 법은 `xtask/src/test.rs`와 `xtask/src/containers.rs`의 머리 주석에 있다. PostgreSQL을 직접 줄 때는 슈퍼유저가 아닌 역할의 주소와 함께 슈퍼유저의 주소(`FVOCI_STORE_TEST_SUPERUSER_CONN_STRING`)를 준다(조직 사이의 벽은 슈퍼유저에게 걸리지 않는다. 서버와 저장소가 그런 역할을 어떻게 다루는지 보는 테스트만 그 주소를 쓴다).
+- 환경 변수로 다른 PostgreSQL·S3·컨테이너 이름·포트를 주는 법은 `xtask/src/test.rs`와 `xtask/src/containers.rs`의 머리 주석에 있다. PostgreSQL을 직접 줄 때는 슈퍼유저가 아니고 `BYPASSRLS`도 없는 역할의 주소와 함께 슈퍼유저의 주소(`FVOCI_STORE_TEST_SUPERUSER_CONN_STRING`)를 준다. 슈퍼유저가 이 빌드의 스키마를 올린 틀 데이터베이스를 한 번 만들고, 테스트마다 그것을 복제한 데이터베이스(`fvoci_test_*`)를 만든다. 표의 주인은 슈퍼유저이고, 테스트는 서버처럼 아무것도 갖지 않은 역할로 붙어 벽에 걸린다(`crates/store/tests/store/tenancy_tables.rs`가 카탈로그로 본다). 슈퍼유저나 `BYPASSRLS`로 붙는 것은 그런 역할을 거절하는 테스트와, 표를 바꾸거나 지워 실패를 만드는 테스트의 그 문장뿐이다.
 
 **걸리는 시간.** `cargo xtask check`와 `test`가 실행마다 단계·빌드·단위의 시간을 `target/xtask-times.jsonl`에 한 줄씩 더한다(`jq -s . target/xtask-times.jsonl`).
 
@@ -49,19 +49,19 @@ cargo xtask openapi  # contracts/openapi.json 이 서버가 내는 것과 다르
 
 ### 회귀 스냅샷을 갱신하는 절차
 
-스냅샷은 `crates/server/tests/regression/golden/`에 있고 SQLite와 PostgreSQL이 같은 파일을 쓴다. 응답을 의도해서 바꿨을 때만 갱신한다.
+스냅샷은 `crates/server/tests/regression/golden/`에 있다. 응답을 의도해서 바꿨을 때만 갱신한다. 아래의 `cargo test`에는 PostgreSQL이 있어야 한다: `cargo xtask test`가 만든 컨테이너(2절)를 `docker start fvoci-test-postgres`로 띄우고 `FVOCI_STORE_TEST_CONN_STRING=postgres://fvoci:fvoci-test@localhost:15434/fvoci?sslmode=disable`, `FVOCI_STORE_TEST_SUPERUSER_CONN_STRING=postgres://postgres:fvoci-test@localhost:15434/fvoci?sslmode=disable`을 그 명령 앞에 준다.
 
 1. 갱신하기 **전에** 비교로 한 번 돌려 무엇이 어긋나는지 읽는다: `cargo test -p fvoci-server --test regression`. 실패 메시지가 단계 이름, 요청, 다른 자리를 보여 준다. 바꾸려던 것만 어긋났는지 여기서 본다.
 2. 기록한다: `FVOCI_REGRESSION_UPDATE=1 cargo test -p fvoci-server --test regression`. 다시 쓴 파일마다 `recorded <파일>: CHANGED|unchanged|NEW (not compared)` 한 줄이 나온다. 이 실행은 무엇을 받든 통과하므로 검증이 아니다.
 3. `git diff -- crates/server/tests/regression/golden`을 **읽는다.**
-4. 변수 없이 다시 돌려 통과를 확인하고, PostgreSQL에서도 돌린다(`cargo xtask test`). 한 DB에서 기록한 것이 다른 DB에서 어긋나면 그 응답의 순서나 값이 DB에 달린 것이다.
+4. 변수 없이 다시 돌려 통과를 확인한다(`cargo xtask test --unit regression`). 다시 돌려 어긋나면 그 응답의 순서나 값이 실행에 달린 것이다.
 5. 코드와 **같은 커밋**에 넣고, 무엇이 왜 바뀌었는지 커밋 메시지에 적는다.
 
 주의:
 
 - 변수는 정확히 `1`이어야 한다. 다른 값(`0`, `true`)은 오류이고 `CI`에서는 기록을 거부한다. 셸에 `export`해 두지 않는다.
 - 하네스는 목록을 **온 순서대로** 기록한다. 목록을 돌려주는 라우트마다 순서가 정해져 있고(계약의 라우트 설명) 스냅샷이 그 순서를 고정한다.
-- 새 목록 라우트를 만들면 스토어의 쿼리에 순서를 넣고 `crates/store/tests/store/order.rs`에 테스트를 더한다. 순서 없는 목록은 두 DB에서 스냅샷이 어긋나는 것으로 드러난다.
+- 새 목록 라우트를 만들면 스토어의 쿼리에 순서를 넣고 `crates/store/tests/store/order.rs`에 테스트를 더한다. 순서 없는 목록은 행이 놓인 순서를 따르므로 언젠가 스냅샷이 어긋난다.
 - 타임스탬프는 모두 `<ts>`, ID는 `<id:N>`, `requestId`는 `<request-id>`로 바뀐다. 응답 본문을 **문자열로** 기록하는 관찰 단계는 이 정규화를 지나지 않으니, 관찰 단계는 JSON으로 기록한다.
 - 권한 표의 준비 요청은 성공해야 한다. 실패하면 단언으로 멈춘다. 칸이 엉뚱한 이유의 상태 코드를 기록하지 않게 한 것이다.
 - 없는 라우트(채널, 통계, 컴플라이언스, 메타데이터)의 단계와 권한 표의 행은 404를 고정한다.
@@ -78,11 +78,12 @@ cargo xtask openapi  # contracts/openapi.json 이 서버가 내는 것과 다르
 
 ### 스키마를 고치는 절차
 
-이주는 `crates/store/src/schema/steps.rs`의 `STEPS`이고, 첫째가 기준선(`schema/<종류>/0001_baseline.sql`)이다.
+이주는 `crates/store/src/schema/steps.rs`의 `STEPS`이고, 첫째가 기준선(`schema/postgres/0001_baseline.sql`)이다.
 
-1. 새 이주는 다음 번호로 두 종류의 SQL을 함께 덧붙인다. 올라간 이주는 고치지 않는다: 체크섬이 달라진 데이터베이스는 열리지 않는다.
+1. 새 이주는 다음 번호의 SQL을 덧붙인다. 올라간 이주는 고치지 않는다: 체크섬이 달라진 데이터베이스는 열리지 않는다.
 2. 조직의 행을 건드리는 이주는 `fvoci.system`을 켜는 줄로 시작한다(`schema.rs`의 시험이 본다).
-3. 두 기준선의 표·열·색인이 같은지는 `crates/store/tests/store/setup.rs`가, 외래 키마다 그 열로 시작하는 색인이 있는지는 `crates/store/tests/store/foreign_key_indexes.rs`(두 DB)가 본다. 기준선이 다른 데이터베이스(기준선을 다시 쓰기 전의 것)는 열지 않는다: 새로 만든다.
+3. 외래 키마다 그 열로 시작하는 색인이 있는지는 `crates/store/tests/store/foreign_key_indexes.rs`가 본다. 테스트의 틀 데이터베이스는 이주의 내용으로 이름이 정해지므로, 이주를 고치면 다음 실행이 새 틀을 만든다. 기준선이 다른 데이터베이스(기준선을 다시 쓰기 전의 것)는 열지 않는다: 새로 만든다.
+4. 스키마나 검사하는 읽기(`checked_select!`, `crates/store/src/db/checked.rs`)를 고치면 `.sqlx/`를 다시 만들어 함께 올린다: `.github/scripts/sqlx-prepare.sh`(sqlx-cli 0.9.1, `FVOCI_STORE_TEST_SUPERUSER_CONN_STRING`의 PostgreSQL 18). 빌드는 데이터베이스 없이 `.sqlx/`로 하고(`SQLX_OFFLINE`), CI의 `rust-postgres-versions`가 17·19에서 `--check`로 본다.
 
 ### xtask에 넣지 않은 것
 
@@ -108,14 +109,15 @@ cargo xtask docker   # 이미지 둘(서버+웹앱, 검색 서버)을 빌드해 
 
 | 컨테이너 | 주소 | 접속 |
 |---|---|---|
-| `fvoci-test-postgres` (PostgreSQL) | `127.0.0.1:15434` | 테스트는 슈퍼유저가 아닌 역할 `fvoci`로 붙는다(xtask가 만든다). 이미지의 슈퍼유저 `postgres`로는 그 역할과 표의 주인을 다루는 테스트만 붙는다. 비밀번호 `fvoci-test`, DB `fvoci` |
+| `fvoci-test-postgres` (PostgreSQL) | `127.0.0.1:15434` | 테스트는 아무것도 갖지 않은 역할 `fvoci`(`NOSUPERUSER NOBYPASSRLS`, xtask가 만든다)로 붙는다. 이미지의 슈퍼유저 `postgres`가 틀과 테스트의 데이터베이스를 만들고 표를 갖는다. 비밀번호 `fvoci-test`, DB `fvoci` |
 | `fvoci-test-s3` (S3 호환) | `127.0.0.1:18333` | 인증 없음, 버킷 `fvoci-test` |
 
 - `cargo xtask test`가 멈춘 컨테이너는 시작하고 없는 것은 만든다. 재시작 정책은 없다.
+- PostgreSQL 컨테이너는 내구성을 끈다(`fsync`·`synchronous_commit`·`full_page_writes` off, 테스트의 데이터베이스 복사가 세 배 빠르다). 기기가 정상 종료 없이 멈춘 뒤 그 컨테이너가 뜨지 않으면 지운다: 다음 실행이 다시 만든다.
 - 같은 이름의 컨테이너가 다른 포트에 게시돼 있으면 xtask가 거절한다. 여러 묶음을 나란히 돌릴 때는 `FVOCI_TEST_PG_CONTAINER`·`FVOCI_TEST_PG_PORT`·`FVOCI_TEST_S3_CONTAINER`·`FVOCI_TEST_S3_PORT`를 묶음마다 다르게 준다.
-- 패닉으로 끝난 테스트는 PostgreSQL에 `t_*` 스키마를 남긴다. 해는 없다. 컨테이너를 지우면 함께 없어진다.
+- 패닉으로 끝났거나 치우지 않고 끝난 테스트는 PostgreSQL에 `fvoci_test_*` 데이터베이스(하나에 8 MB쯤)를 남긴다. 다음 테스트 프로세스가 틀을 찾을 때, 이름의 UUIDv7로 한 시간이 지났고 붙은 세션이 없는 것을 지운다(`crates/store/src/testing/databases.rs`의 `remove_left_behind`). 컨테이너를 지워도 함께 없어진다. 틀(`fvoci_template_*`)은 이주가 같은 동안 실행끼리 함께 쓴다.
 - `/tmp`가 RAM인 기기에서는 빌드 산출물과 큰 파일을 워크트리의 `target/` 아래에 둔다.
-- **빌드 크기.** `[profile.dev]`의 `debug = "line-tables-only"`: 디버그 정보 전부보다 빌드가 빠르고 `target`과 서버 바이너리가 절반 아래다. 줄 번호는 남는다.
+- **빌드 크기.** `[profile.dev]`의 `debug = "line-tables-only"`: 디버그 정보 전부보다 빌드가 빠르고 `target`과 서버 바이너리가 절반 아래다. 줄 번호는 남는다. `[profile.release]`(이미지의 빌드도 이것)는 `lto = "thin"`·`codegen-units = 1`·`strip = "symbols"`: 서버 바이너리가 기본값의 99 MB에서 57 MB로 줄고, 릴리스 빌드는 처음부터 5분에서 13분으로, 링크의 메모리는 1.1 GB에서 2.8 GB로 는다(32코어). 심볼이 없으니 패닉의 백트레이스는 함수 이름 없이 주소만 남는다: 메시지와 파일·줄은 남는다.
 
 ## 3. 걸렸던 함정
 

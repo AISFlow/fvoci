@@ -85,6 +85,12 @@ describe('an export', () => {
     expect(dispositionName('attachment; filename=a.fvoci')).toBe('a.fvoci');
     expect(dispositionName('attachment; filename="a b.zip"')).toBe('a b.zip');
     expect(dispositionName("attachment; filename*=UTF-8''%EB%B3%B4%EB%93%9C.zip")).toBe('보드.zip');
+    // Legacy macOS NFD percent-encoded and plain headers normalize to NFC.
+    const nfdEncoded = encodeURIComponent('\u1112\u116C\u110B\u1174\u1105\u1169\u11A8.hwp');
+    expect(dispositionName(`attachment; filename*=UTF-8''${nfdEncoded}`)).toBe('회의록.hwp');
+    expect(
+      dispositionName('attachment; filename="\u1112\u116C\u110B\u1174\u1105\u1169\u11A8.hwp"'),
+    ).toBe('회의록.hwp');
     expect(dispositionName(null)).toBeUndefined();
   });
 });

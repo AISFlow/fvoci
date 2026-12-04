@@ -224,6 +224,47 @@ describe('a search session', () => {
 
 const press = (init: KeyboardEventInit): KeyboardEvent => new KeyboardEvent('keydown', init);
 
+describe('a search where bodies are not searched', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('asks nothing, finds nothing for what is typed at once, and asks once they are searched', async () => {
+    let searches = false;
+    const find = vi.fn(() => Promise.resolve([hit('a')]));
+    const made = new SearchSession({ find, searches: () => searches });
+    expect(made.searches).toBe(false);
+    made.type('plan');
+    expect(made.status).toBe('none');
+    await vi.advanceTimersByTimeAsync(TYPING_PAUSE * 2);
+    expect(find).not.toHaveBeenCalled();
+    expect(await made.answered()).toEqual([]);
+    made.type('');
+    expect(made.status).toBe('empty');
+    made.searchable();
+    expect(made.status).toBe('empty');
+    made.type('plan');
+    searches = true;
+    // Told that bodies are searched now, it asks for what is typed at once.
+    made.searchable();
+    expect(made.status).toBe('searching');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(find).toHaveBeenCalledOnce();
+    expect(made.hits).toEqual([hit('a')]);
+  });
+
+  it('tells who asks for it what is typed, as it is typed', () => {
+    const onType = vi.fn();
+    const made = new SearchSession({ find: () => Promise.resolve([]), onType });
+    made.type('pl');
+    made.type('plan');
+    expect(onType.mock.calls).toEqual([['pl'], ['plan']]);
+  });
+});
+
 describe('the keys of the search', () => {
   it('the platform’s ⌘K or Ctrl+K opens it, and the other modifier does not', () => {
     // The tests run with no Apple platform: Ctrl is the modifier, Meta no alias of it.

@@ -10,6 +10,8 @@
  * come back.
  */
 
+import { sameValue } from './inverse-values.ts';
+
 interface Versioned {
   id: string;
   updatedAt: number;
@@ -119,14 +121,48 @@ export function reread<T extends Versioned>(
 }
 
 /**
+ * A view write that succeeded, from the version of the view it was written
+ * over: the version it made (`to`), and the fields someone else changed
+ * between the two (`drifted`).
+ */
+interface ViewStep {
+  to: number;
+  drifted: ReadonlySet<string>;
+}
+
+/** The fields a view patch writes. */
+function fieldsOf(patch: {
+  updatedFields?: Record<string, unknown>;
+  deletedFields?: string[];
+}): string[] {
+  return [...Object.keys(patch.updatedFields ?? {}), ...(patch.deletedFields ?? [])];
+}
+
+/**
+ * The fields of `after` that are not what `before` with `sent` makes: those
+ * another write changed between the two. Compared whatever the order of keys.
+ */
+function driftedFields(
+  sent: { updatedFields?: Record<string, unknown>; deletedFields?: string[] },
+  before: Record<string, unknown>,
+  after: Record<string, unknown>,
+): Set<string> {
+  const expected: Record<string, unknown> = { ...before, ...sent.updatedFields };
+  for (const key of sent.deletedFields ?? []) Reflect.deleteProperty(expected, key);
+  const keys = new Set([...Object.keys(expected), ...Object.keys(after)]);
+  return new Set([...keys].filter((key) => !sameValue(expected[key], after[key])));
+}
+
+/**
  * Runs writes of one block in turn so two quick ones do not pass each other,
  * and advances `readAt` along queued view writes from each succeeded write's
  * returned `updatedAt` so a write does not get 409 from the client's own
- * earlier write in the queue.
+ * earlier write in the queue: only where no other write changed meanwhile
+ * the fields the queued write sends.
  */
 export class BlockTurns {
   readonly #writes = new Map<string, Promise<void>>();
-  readonly #advanced = new Map<string, Map<number, number>>();
+  readonly #advanced = new Map<string, Map<number, ViewStep>>();
   readonly #conditional = new Map<string, number>();
 
   /** True when at least one queued write on `blockId` carries `readAt`. */
@@ -155,12 +191,16 @@ export class BlockTurns {
   /**
    * Runs a view patch in turn for `viewId`, forwarding `patch.readAt` along
    * this queue's succeeded writes when it matches an earlier write's base
-   * `updatedAt`. A failed write, or one whose returned `order` differs from
-   * what this write expects (an external order change intervened), does not
-   * advance the chain.
+   * `updatedAt`. A failed write does not advance the chain. Nor does a step
+   * past which a field this patch sends was changed by another write: a write
+   * sent with `readAt` was written over that very version, so nobody else
+   * changed anything; for one sent without, its base (`before`) is only what
+   * this client believed, and what the answer holds besides the write itself
+   * is another editor's (their move of a canvas card, a new card order). The
+   * patch then keeps its `readAt` and is refused (409), to be read again.
    */
   patchView<
-    T extends { updatedAt: number; fields: { order?: string } },
+    T extends { updatedAt: number; fields: object },
     P extends {
       readAt?: number;
       updatedFields?: Record<string, unknown>;
@@ -180,33 +220,41 @@ export class BlockTurns {
         if (left > 0) this.#conditional.set(viewId, left);
         else this.#conditional.delete(viewId);
       }
-      const readAt = patch.readAt === undefined ? undefined : this.#resolve(viewId, patch.readAt);
+      const readAt =
+        patch.readAt === undefined
+          ? undefined
+          : this.#resolve(viewId, patch.readAt, fieldsOf(patch));
       const sent = readAt === patch.readAt ? patch : { ...patch, readAt };
       const { before, after } = await send(sent, this.hasConditionalWaiter(viewId));
       const from = sent.readAt ?? before.updatedAt;
-      const expectedOrder =
-        sent.updatedFields && 'order' in sent.updatedFields
-          ? sent.updatedFields.order
-          : sent.deletedFields?.includes('order')
-            ? undefined
-            : before.fields.order;
-      if (after.fields.order === expectedOrder && after.updatedAt > from) {
+      if (after.updatedAt > from) {
+        const drifted =
+          sent.readAt === undefined
+            ? driftedFields(
+                sent,
+                before.fields as Record<string, unknown>,
+                after.fields as Record<string, unknown>,
+              )
+            : new Set<string>();
         let map = this.#advanced.get(viewId);
         if (!map) {
           map = new Map();
           this.#advanced.set(viewId, map);
         }
-        map.set(from, after.updatedAt);
+        map.set(from, { to: after.updatedAt, drifted });
       }
       return after;
     });
   }
 
-  #resolve(viewId: string, readAt: number): number {
+  /** `readAt` moved along the steps of the queue over which none of `fields` drifted. */
+  #resolve(viewId: string, readAt: number, fields: readonly string[]): number {
     const map = this.#advanced.get(viewId);
-    if (!map) return readAt;
     let current = readAt;
-    while (map.has(current)) current = map.get(current) ?? current;
-    return current;
+    for (;;) {
+      const step = map?.get(current);
+      if (!step || fields.some((field) => step.drifted.has(field))) return current;
+      current = step.to;
+    }
   }
 }

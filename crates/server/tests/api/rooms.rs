@@ -999,10 +999,6 @@ async fn a_connection_that_ends_leaves_its_rooms() {
 #[tokio::test]
 async fn a_card_of_another_organization_is_reached_through_its_workspace_only() {
     use fvoci_model::{Block, BlockType, WorkspaceRole};
-    // SQLite holds one organization.
-    if fvoci_store::testing::db_type_of_the_tests() != fvoci_store::DbType::Postgres {
-        return;
-    }
     let th = Setup::native().start().await.init_basic().await;
     let (theirs, workspace_id, board_id) = crate::workspaces::another_organization(&th).await;
     let members = theirs.get_members_for_container(&board_id).await;

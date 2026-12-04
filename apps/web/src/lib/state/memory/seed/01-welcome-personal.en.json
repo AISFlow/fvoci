@@ -213,7 +213,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "Your personal space lets you create a Diary from the sidebar. Each day gets its own entry, and consecutive days build a writing streak on your calendar."
+                "text": "Choose “Add board, wiki, or course” in the sidebar and pick “Diary” to start a private journal. Each day gets its own entry, and consecutive days build a writing streak on your calendar."
               }
             ]
           }
@@ -244,7 +244,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "Create a Course to organize chapters and units, set a study schedule, keep private notes on each unit, and schedule spaced-repetition reviews."
+                "text": "Choose “Course” to organize chapters and units, set a study schedule, keep private notes on each unit, and schedule spaced-repetition reviews."
               }
             ]
           }
@@ -275,7 +275,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "Start the timer on any card, wiki page or course unit—or open “My Time” in the sidebar—to log focused sessions that belong solely to your account."
+                "text": "Start the timer on any card or course unit—or open “My time” in the sidebar—to log focused sessions that belong solely to your account."
               }
             ]
           }
@@ -306,7 +306,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "Even in your private personal space, you can publish a read-only link to a board or wiki from “Share” whenever you want someone else to read it, and turn the link off at any moment."
+                "text": "Even in My space, you can publish a read-only link to a board or wiki from “Share” whenever you want someone else to read it, and turn the link off at any moment. Diaries can never be shared outside."
               }
             ]
           }
@@ -337,7 +337,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "Your personal space never admits other members. When you want to collaborate in real time, open the workspace switcher at the top left to start a shared organization—and copy any board, wiki or course across spaces."
+                "text": "My space never admits other members. When you want to collaborate in real time, open “Switch workspace” at the top left and choose “Create a team” to start a shared organization—and use “Copy to another workspace” on any board, wiki, or course."
               }
             ]
           }

@@ -309,7 +309,7 @@ impl fvoci_store::Observer for ReadCount {
             self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
     }
-    fn waited_for_connection(&self, _: fvoci_store::DbType, _: std::time::Duration) {}
+    fn waited_for_connection(&self, _: std::time::Duration) {}
 }
 
 async fn insert_views_counting_reads(

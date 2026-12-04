@@ -1,0 +1,167 @@
+{
+  "description": "Shared test vectors of a spreadsheet's cells read as property values, and of what a column is inferred as, which the server's import (fvoci_model::spreadsheet_import) and the web app's in-memory backend (state/memory/spreadsheet-cells.ts) must both give. checkbox: the text and whether it says a checked box (null: neither). number: the text and the value a number property takes (null: no number). day: the text and the day it names (null: none). url and email: whether the text is one. choices: the choices of a cell of a multiSelect column. columns: a header and the values of the rows read, the type inferred and the labels of a select. titles: headers, the values of each column, and the column of the titles.",
+  "checkbox": [
+    ["true", true],
+    ["TRUE", true],
+    [" Yes ", true],
+    ["y", true],
+    ["1", true],
+    ["O", true],
+    ["예", true],
+    ["완료", true],
+    ["✓", true],
+    ["✔", true],
+    ["false", false],
+    ["No", false],
+    ["n", false],
+    ["0", false],
+    ["X", false],
+    ["아니오", false],
+    ["미완료", false],
+    ["maybe", null],
+    ["2", null],
+    ["", null]
+  ],
+  "number": [
+    ["1200", "1200"],
+    ["1,200", "1200"],
+    ["-1,234,567.89", "-1234567.89"],
+    ["+7", "7"],
+    ["3.5", "3.5"],
+    [".5", "0.5"],
+    ["-.25", "-0.25"],
+    ["1e3", "1e3"],
+    ["2.5E-3", "2.5e-3"],
+    [" 42 ", "42"],
+    ["1,20", null],
+    ["12,34,567", null],
+    ["1.", null],
+    ["abc", null],
+    ["₩1,000", null],
+    ["10%", null],
+    ["1e", null],
+    ["", null]
+  ],
+  "day": [
+    ["2026-03-05", "2026-03-05"],
+    ["2026.03.05", "2026-03-05"],
+    ["2026/3/5", "2026-03-05"],
+    ["2026. 3. 5.", "2026-03-05"],
+    ["2026-03-05 14:30", "2026-03-05"],
+    ["2026-03-05T14:30:00Z", "2026-03-05"],
+    ["2026년 3월 5일", "2026-03-05"],
+    ["2024-02-29", "2024-02-29"],
+    ["2026-02-30", null],
+    ["2026-13-01", null],
+    ["03/05/2026", null],
+    ["2026-03", null],
+    ["20260305", null],
+    ["yesterday", null],
+    ["", null],
+    ["2026-03-05TBD", null],
+    ["2026-/03--05", null],
+    ["2026-03/05", null],
+    ["2026..03..05", null],
+    ["2026-03-05 99:99", null],
+    ["2026-03-05 14:30 later", null],
+    ["2026-03-05T25:00", null],
+    ["2026-03-05 2:30 PM", "2026-03-05"],
+    ["2026. 3. 5. 오후 2:30", "2026-03-05"],
+    ["2026-03-05T14:30:00.250+09:00", "2026-03-05"],
+    ["2026-03-05 09:05:30", "2026-03-05"],
+    ["2026년3월5일", "2026-03-05"],
+    ["2026 년 3 월 5", "2026-03-05"],
+    ["2026-03-05 오후 3:04", "2026-03-05"],
+    ["2026-03-05 오전 9:00:00", "2026-03-05"],
+    ["2026. 3. 5. 오후 3:04:05", "2026-03-05"],
+    ["2026. 3. 5 오후 3:04:05", "2026-03-05"],
+    ["2026-03-05 오후 13:04", null]
+  ],
+  "url": [
+    ["https://example.com", true],
+    ["HTTP://example.com/a?b=c", true],
+    ["http://", false],
+    ["example.com", false],
+    ["https://a b", false],
+    ["ftp://example.com", false],
+    ["https://a\u0085b", false],
+    ["https://a\ufeffb", true]
+  ],
+  "email": [
+    ["someone@example.com", true],
+    [" a.b@sub.example.co ", true],
+    ["someone@example", false],
+    ["@example.com", false],
+    ["not an email", false]
+  ],
+  "choices": [
+    ["a, b; c", ["a", "b", "c"]],
+    ["a,a , b", ["a", "b"]],
+    [" ; , ", []],
+    ["디자인;개발", ["디자인", "개발"]],
+    ["x;y;x;z,y;x", ["x", "y", "z"]]
+  ],
+  "columns": [
+    { "header": "Done", "values": ["yes", "no", "y"], "type": "checkbox", "options": [] },
+    { "header": "완료", "values": ["O", "X", "O"], "type": "checkbox", "options": [] },
+    {
+      "header": "Due",
+      "values": ["2026-03-05", "2026.3.6"],
+      "type": "date",
+      "options": []
+    },
+    { "header": "Points", "values": ["1,200", "3", "4.5"], "type": "number", "options": [] },
+    { "header": "Count", "values": ["1", "0", "1"], "type": "checkbox", "options": [] },
+    {
+      "header": "Link",
+      "values": ["https://example.com", "http://example.org/a"],
+      "type": "url",
+      "options": []
+    },
+    {
+      "header": "Mail",
+      "values": ["a@example.com", "b@example.org"],
+      "type": "email",
+      "options": []
+    },
+    {
+      "header": "Stage",
+      "values": ["Todo", "Doing", "Todo", "Done"],
+      "type": "select",
+      "options": ["Todo", "Doing", "Done"]
+    },
+    { "header": "상태", "values": ["진행 중"], "type": "select", "options": ["진행 중"] },
+    { "header": "Note", "values": ["first note", "second note"], "type": "text", "options": [] },
+    { "header": "Empty", "values": [], "type": "text", "options": [] },
+    {
+      "header": "Mixed",
+      "values": ["https://example.com", "plain"],
+      "type": "text",
+      "options": []
+    }
+  ],
+  "titles": [
+    {
+      "headers": ["No", "이름", "상태"],
+      "columns": [["1", "2"], ["가", "나"], ["완료", "진행"]],
+      "title": 1
+    },
+    {
+      "headers": ["Id", "Task Title", "Owner"],
+      "columns": [["1", "2"], ["Write", "Read"], ["Ann", "Bo"]],
+      "title": 1
+    },
+    {
+      "headers": ["Points", "Summary"],
+      "columns": [["1", "2"], ["one", "two"]],
+      "title": 1
+    },
+    { "headers": ["A", "B"], "columns": [["1", "2"], ["3", "4"]], "title": 0 },
+    { "headers": ["A", "B"], "columns": [[], []], "title": 0 },
+    {
+      "headers": ["Status", "Description"],
+      "columns": [["Open", "Closed"], ["Fix login", "Review copy"]],
+      "title": 1
+    }
+  ]
+}

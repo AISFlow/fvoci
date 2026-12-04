@@ -1,11 +1,11 @@
 <!--
   A person in a list of members: their name with title and credentials
-  (`titledName`) and their login name, a button that opens a small card of
+  (`titledName`) and their handle, a button that opens a small card of
   their profile. The card tells the name shown, the parts of the name, the
-  title, the credentials in the screen's words and the login name; Escape
+  title, the credentials in the screen's words and the handle; Escape
   closes it and gives the focus back to the button.
 
-  An account that was deleted (no login name) is its name alone, without a
+  An account that was deleted (no handle) is its name alone, without a
   card: nothing of it is left to tell.
 -->
 <script lang="ts">
@@ -21,7 +21,7 @@
     /** Whom the colour of the picture is picked by. */
     userId: string;
     username: string;
-    /** The name the person is shown by; empty when that is the login name. */
+    /** The name the person is shown by; empty when that is the handle. */
     displayName: string;
     /** The parts of the name, the title and the credentials, where they were told. */
     name?: PersonName;

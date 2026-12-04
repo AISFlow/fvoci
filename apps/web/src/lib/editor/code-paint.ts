@@ -181,3 +181,47 @@ export function codeBar(page: Document, ...parts: Node[]): HTMLElement {
   bar.append(...parts);
   return bar;
 }
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+/** The Format button placed beside Copy on editable code blocks with a supported language. */
+export function codeTidyButton(page: Document, text: string, label: string): HTMLButtonElement {
+  const button = page.createElement('button');
+  button.setAttribute('type', 'button');
+  button.setAttribute('class', 'doc-code-tidy');
+  button.setAttribute('aria-label', label);
+  button.setAttribute('title', label);
+
+  const svg = page.createElementNS(SVG_NS, 'svg');
+  for (const [attr, value] of Object.entries({
+    class: 'doc-code-icon',
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    'stroke-width': '2',
+    'stroke-linecap': 'round',
+    'stroke-linejoin': 'round',
+    'aria-hidden': 'true',
+  })) {
+    svg.setAttribute(attr, value);
+  }
+  for (const [tag, attrs] of [
+    [
+      'path',
+      {
+        d: 'M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z',
+      },
+    ],
+    ['path', { d: 'M20 3v4' }],
+    ['path', { d: 'M22 5h-4' }],
+  ] as const) {
+    const shape = page.createElementNS(SVG_NS, tag);
+    for (const [attr, value] of Object.entries(attrs)) shape.setAttribute(attr, value);
+    svg.append(shape);
+  }
+
+  const caption = page.createElement('span');
+  caption.textContent = text;
+  button.append(svg, caption);
+  return button;
+}

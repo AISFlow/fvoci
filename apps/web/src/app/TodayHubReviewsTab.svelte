@@ -1,7 +1,8 @@
 <!--
   Embedded "Today's reviews" tab panel inside `TodayHubPage.svelte`: connects
   `TodayReviewsView` to `TodayReviewsStore` for the active workspace without
-  registering a competing `nameWindow`.
+  registering a competing `nameWindow`. A review completed here is told to the
+  hub (`onChanged`), whose tab badges count it.
 -->
 <script lang="ts">
   import { untrack } from 'svelte';
@@ -15,9 +16,11 @@
     workspace: Workspace;
     workspaceId: string;
     router: Router;
+    /** Something due was completed here. */
+    onChanged?: (() => void) | undefined;
   }
 
-  let { workspace, workspaceId, router }: Props = $props();
+  let { workspace, workspaceId, router, onChanged }: Props = $props();
 
   const store = $derived(todayReviews(workspace));
 
@@ -44,5 +47,6 @@
   onOpenUnit={(item: TodayReviewItem) => {
     router.go(unitRoute(item));
   }}
+  {onChanged}
   embedded
 />

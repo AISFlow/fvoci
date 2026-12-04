@@ -102,10 +102,19 @@ function suggestionOf(value: unknown): AiSuggestion {
 
 /** What a request about `ask` sends. */
 function requestOf(ask: AiAsk): Schemas['AiAssistRequest'] {
-  const [containerId, blockId] =
-    ask.target.kind === 'card'
-      ? [ask.target.boardId, ask.target.cardId]
-      : [ask.target.wikiId, ask.target.pageId];
+  let containerId: string;
+  let blockId: string;
+  switch (ask.target.kind) {
+    case 'card':
+      [containerId, blockId] = [ask.target.boardId, ask.target.cardId];
+      break;
+    case 'page':
+      [containerId, blockId] = [ask.target.wikiId, ask.target.pageId];
+      break;
+    case 'unit':
+      [containerId, blockId] = [ask.target.courseId, ask.target.unitId];
+      break;
+  }
   const prompt = ask.prompt?.trim();
   return {
     containerId,
@@ -113,6 +122,7 @@ function requestOf(ask: AiAsk): Schemas['AiAssistRequest'] {
     action: ask.action,
     ...(prompt ? { prompt } : {}),
     ...(ask.language ? { language: ask.language } : {}),
+    ...(ask.includeAttachments !== undefined ? { includeAttachments: ask.includeAttachments } : {}),
   };
 }
 

@@ -4,8 +4,6 @@
 use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt as _, StreamExt as _};
-use fvoci_store::DbType;
-use fvoci_store::testing::db_type_of_the_tests;
 use serde_json::json;
 use tokio_tungstenite::tungstenite::Message;
 
@@ -54,9 +52,6 @@ async fn category_during_a_system_write(ts: &TestServer, user: &str, name: &str)
 /// same request is not held, which shows the database is not what holds it.
 #[tokio::test]
 async fn a_pending_system_write_does_not_hold_an_organizations_request() {
-    if db_type_of_the_tests() != DbType::Postgres {
-        return;
-    }
     let ts = Setup::native().start().await.init_basic().await;
     let user = ts.client.me().await.id;
 

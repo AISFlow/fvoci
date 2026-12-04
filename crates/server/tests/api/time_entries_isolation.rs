@@ -21,8 +21,6 @@ use fvoci_model::{
     ActiveTimeEntry, Container, ContainerMember, ContainerVisibility, OrgRole, StartedTimeEntry,
     TimeEntry, TimeEntryList, Unit,
 };
-use fvoci_store::DbType;
-use fvoci_store::testing::db_type_of_the_tests;
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
@@ -305,29 +303,27 @@ async fn nobody_else_can_read_modify_delete_or_target_private_time_entries() {
     assert_private_targets_refused(&th.client, "workspace admin", &private_blocks).await;
     assert_private_targets_refused(&s.org_admin, "org admin", &private_blocks).await;
 
-    if db_type_of_the_tests() == DbType::Postgres {
-        let (other_store, _, _) = another_organization(&th).await;
-        let mut other_admin = fvoci_model::User {
-            id: fvoci_model::new_id(),
-            username: "other_org_admin".to_owned(),
-            email: "other_org_admin@sample.com".to_owned(),
-            password_hash: fvoci_server::auth::password::hash_password(PASSWORD).expect("hash"),
-            ..fvoci_model::User::default()
-        };
-        other_store
-            .create_user(&mut other_admin)
-            .await
-            .expect("other user");
-        let other_client = th.login("other_org_admin", PASSWORD).await;
-        assert_sees_nothing_of_victim(&other_client, "other org admin", &victim_ids).await;
-        other_client
-            .post(
-                "/users/me/time/start",
-                &json!({"blockId": s.card_id, "kind": "work"}),
-            )
-            .await
-            .check_not_found();
-    }
+    let (other_store, _, _) = another_organization(&th).await;
+    let mut other_admin = fvoci_model::User {
+        id: fvoci_model::new_id(),
+        username: "other_org_admin".to_owned(),
+        email: "other_org_admin@sample.com".to_owned(),
+        password_hash: fvoci_server::auth::password::hash_password(PASSWORD).expect("hash"),
+        ..fvoci_model::User::default()
+    };
+    other_store
+        .create_user(&mut other_admin)
+        .await
+        .expect("other user");
+    let other_client = th.login("other_org_admin", PASSWORD).await;
+    assert_sees_nothing_of_victim(&other_client, "other org admin", &victim_ids).await;
+    other_client
+        .post(
+            "/users/me/time/start",
+            &json!({"blockId": s.card_id, "kind": "work"}),
+        )
+        .await
+        .check_not_found();
 
     let victim_active: ActiveTimeEntry = th.client2.get("/users/me/time/active").await.ok_json();
     assert_eq!(

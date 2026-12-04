@@ -8,21 +8,18 @@ use fvoci_model::{
     Container, ContainerKind, ContainerVisibility, DiaryDate, DiaryMaking, ENTRIES_PER_DIARY,
     MonthDay, NewDiaryEntry, new_id,
 };
-use fvoci_store::{DbType, Store};
+use fvoci_store::Store;
 
 use crate::boards::new_board;
-use crate::common::{self, db_type};
+use crate::common;
 
 /// The columns of a table, in their order.
 async fn columns_of(system: &Store, table: &str) -> Vec<String> {
-    let query = match db_type() {
-        DbType::Sqlite => format!("SELECT name FROM pragma_table_info('{table}') ORDER BY cid"),
-        DbType::Postgres => format!(
-            "SELECT column_name::text FROM information_schema.columns \
+    let query = format!(
+        "SELECT column_name::text FROM information_schema.columns \
              WHERE table_schema = current_schema() AND table_name = '{table}' \
              ORDER BY ordinal_position"
-        ),
-    };
+    );
     system.texts_unchecked(&query).await.expect("read")
 }
 
@@ -61,22 +58,12 @@ async fn fill(test: &common::TestStore, own: &Store, diary_id: &str, user_id: &s
         .entry;
     let system = test.system();
     let more = ENTRIES_PER_DIARY - 1;
-    let (numbers, day, id, fields) = match db_type() {
-        DbType::Sqlite => (
-            format!(
-                "(WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {more}) SELECT i FROM n) AS n"
-            ),
-            format!("date('1900-01-01', '+' || (n.i * {every}) || ' days')"),
-            "printf('e0000000-0000-4000-8000-%012x', n.i)".to_owned(),
-            format!("json_object('date', date('1900-01-01', '+' || (n.i * {every}) || ' days'))"),
-        ),
-        DbType::Postgres => (
-            format!("generate_series(1, {more}) AS n(i)"),
-            format!("(DATE '1900-01-01' + n.i * {every})::text"),
-            "('e0000000-0000-4000-8000-' || lpad(to_hex(n.i), 12, '0'))::uuid".to_owned(),
-            format!("jsonb_build_object('date', (DATE '1900-01-01' + n.i * {every})::text)"),
-        ),
-    };
+    let (numbers, day, id, fields) = (
+        format!("generate_series(1, {more}) AS n(i)"),
+        format!("(DATE '1900-01-01' + n.i * {every})::text"),
+        "('e0000000-0000-4000-8000-' || lpad(to_hex(n.i), 12, '0'))::uuid".to_owned(),
+        format!("jsonb_build_object('date', (DATE '1900-01-01' + n.i * {every})::text)"),
+    );
     let block_columns = columns_of(&system, "blocks").await;
     let block_values: Vec<String> = block_columns
         .iter()
@@ -112,61 +99,34 @@ async fn fill(test: &common::TestStore, own: &Store, diary_id: &str, user_id: &s
             .await
             .expect("the entries are copied");
     }
-    if db_type() == DbType::Postgres {
-        system
-            .execute_unchecked("ANALYZE blocks")
-            .await
-            .expect("analyzed");
-        system
-            .execute_unchecked("ANALYZE diary_days")
-            .await
-            .expect("analyzed");
-    }
+    // The owner of the tables analyzes them: the server's role may not.
+    common::execute_raw(
+        &test.owner_database_connection(),
+        "ANALYZE blocks; ANALYZE diary_days",
+    )
+    .await;
 }
 
-/// Index of the runs query in [`Store::plans_of_diary_reads`]: only it scans a subquery
-/// of its own (`written`), so changing the order in `plans_of_diary_reads` requires
-/// updating this constant.
+/// Index of the runs query in [`Store::plans_of_diary_reads`]: changing the order in
+/// `plans_of_diary_reads` requires updating this constant.
 const RUNS_READ: usize = 2;
 
 /// What the plan of a read of a diary must say, the entries of a month and day first,
 /// the days of a month second and the days alone (for the runs) third: the days are
 /// found by the index the read is for, an entry by its own key and not by going through
 /// those of its diary, the days alone from the key without the rows, and no table is
-/// read through (what the runs are put together from, SQLite goes through as a
-/// subquery of its own, `written`: that is no table).
+/// read through.
 fn check_plan(read: usize, plan: &str) {
-    // Only the runs (the third read) go through a subquery of their own.
-    let own = |line: &str| {
-        read == RUNS_READ && (line.contains("SCAN written") || line.contains("SCAN (subquery-"))
-    };
-    let through = |line: &str| match db_type() {
-        DbType::Sqlite => line.contains("SCAN ") && !own(line),
-        DbType::Postgres => line.contains("Seq Scan"),
-    };
+    let through = |line: &str| line.contains("Seq Scan");
     assert!(
         !plan.lines().any(through),
         "a table is read through: {plan}"
     );
-    let said: [&[&str]; 3] = match db_type() {
-        DbType::Sqlite => [
-            &[
-                "diary_days_month_day_idx (container_id=? AND month_day=?)",
-                "SEARCH blocks USING INDEX",
-                "AND id=?)",
-            ],
-            &[
-                "SEARCH diary_days USING INDEX",
-                "(container_id=? AND day>? AND day<?)",
-            ],
-            &["SEARCH diary_days USING COVERING INDEX", "(container_id=?)"],
-        ],
-        DbType::Postgres => [
-            &["diary_days_month_day_idx", "blocks_pkey"],
-            &["diary_days_pkey", "(day >= "],
-            &["Index Only Scan using diary_days_pkey"],
-        ],
-    };
+    let said: [&[&str]; 3] = [
+        &["diary_days_month_day_idx", "blocks_pkey"],
+        &["diary_days_pkey", "(day >= "],
+        &["Index Only Scan using diary_days_pkey"],
+    ];
     for part in said[read] {
         assert!(
             plan.contains(part),
@@ -256,8 +216,7 @@ async fn a_full_diary_answers_for_a_day_without_being_read() {
     .enumerate()
     {
         println!(
-            "{name}, of {ENTRIES_PER_DIARY} entries on {:?}: {:?} a read; the plan:\n  {}",
-            db_type(),
+            "{name}, of {ENTRIES_PER_DIARY} entries: {:?} a read; the plan:\n  {}",
             took / RUNS,
             plan.join("\n  ")
         );
@@ -298,9 +257,8 @@ async fn a_full_diary_of_every_other_day_answers_its_runs_from_the_key() {
     check_plan(RUNS_READ, &plan.join("\n"));
     let answer = serde_json::to_vec(&runs).expect("serialized").len();
     println!(
-        "the runs of {ENTRIES_PER_DIARY} entries a day apart on {:?}: {:?} a read, \
+        "the runs of {ENTRIES_PER_DIARY} entries a day apart: {:?} a read, \
          {answer} bytes of JSON; the plan:\n  {}",
-        db_type(),
         took / RUNS,
         plan.join("\n  ")
     );

@@ -11,8 +11,7 @@ use fvoci_server::app::secret_context;
 use fvoci_server::auth::sealed::SecretKey;
 use fvoci_server::auth::secret::token_digest;
 use fvoci_server::config::Configuration;
-use fvoci_store::testing::db_type_of_the_tests;
-use fvoci_store::{DbType, StoredProvider};
+use fvoci_store::StoredProvider;
 use reqwest::StatusCode;
 use serde_json::json;
 
@@ -384,10 +383,7 @@ async fn an_account_without_a_password_takes_no_password() {
         for name in ["nopw", "nopw@example.com"] {
             let refused = ts
                 .anonymous()
-                .post(
-                    "/login",
-                    &json!({ "username": name, "email": name, "password": password }),
-                )
+                .post("/login", &json!({ "email": name, "password": password }))
                 .await;
             assert_eq!(
                 refused.status,
@@ -882,10 +878,6 @@ async fn the_login_page_learns_of_the_organization_it_names_only() {
 /// session names that organization's provider.
 #[tokio::test]
 async fn a_sign_in_lets_into_the_organization_it_was_started_for() {
-    if db_type_of_the_tests() != DbType::Postgres {
-        // An SQLite database holds one organization.
-        return;
-    }
     let fake = FakeProvider::start().await;
     let ts = server_for(&fake).await;
     let ours = org_of(&ts).await;
@@ -979,10 +971,6 @@ async fn a_sign_in_lets_into_the_organization_it_was_started_for() {
 /// accounts of them: an address a provider gives is its word, and joins nothing.
 #[tokio::test]
 async fn the_same_address_from_two_providers_is_two_accounts() {
-    if db_type_of_the_tests() != DbType::Postgres {
-        // An SQLite database holds one organization.
-        return;
-    }
     let ours_fake = FakeProvider::start().await;
     let theirs_fake = FakeProvider::start().await;
     let ts = Setup::native()
@@ -1501,8 +1489,8 @@ async fn the_first_sign_in_takes_the_parts_of_the_name_and_later_ones_leave_them
     ts.teardown().await;
 }
 
-/// A token's texts with U+0000, which PostgreSQL keeps in no text and SQLite would, are
-/// taken alike by both stores: a subject with one is no token of a provider's (refused,
+/// A token's texts with U+0000, which PostgreSQL keeps in no text, are taken as the
+/// store can keep them: a subject with one is no token of a provider's (refused,
 /// and no account made), and an address or a name with one is none, as if the token gave
 /// none.
 #[tokio::test]

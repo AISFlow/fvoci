@@ -189,10 +189,6 @@ async fn invitation_mail_requires_smtp_but_plain_links_still_work() {
 
 #[tokio::test]
 async fn invitation_mail_cannot_use_another_organizations_token() {
-    // Several organizations are a PostgreSQL deployment; SQLite refuses that mode.
-    if fvoci_store::testing::db_type_of_the_tests() != fvoci_store::DbType::Postgres {
-        return;
-    }
     let smtp = FakeSmtp::start_on(0).await;
     let th = Setup::native()
         .smtp(smtp.settings())
@@ -206,7 +202,7 @@ async fn invitation_mail_cannot_use_another_organizations_token() {
     let mut other = th.anonymous();
     other.post("/register", &json!({"organizationName":"Another organization","username":"mail-other-org","email":"other-org@example.test","password":"Other-password"})).await.check_status(StatusCode::CREATED);
     other
-        .login("mail-other-org", "Other-password")
+        .login("other-org@example.test", "Other-password")
         .await
         .check_no_content();
     let workspaces: Vec<fvoci_model::UserWorkspace> =

@@ -20,17 +20,15 @@ fn only_a_statement_that_begins_with_select_is_taken_for_a_read() {
 }
 
 #[tokio::test]
+#[ignore = "needs PostgreSQL: cargo xtask test runs it"]
 async fn a_statement_that_runs_past_its_time_is_stopped_and_the_connection_serves_on() {
     use std::time::{Duration, Instant};
 
-    use super::Dialect;
     use crate::Store;
     use crate::testing::TestDatabase;
 
-    let directory =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/deadline-tests");
-    let database = TestDatabase::create(&directory).await;
-    let store = Store::connect(database.db_type(), database.database_connection())
+    let database = TestDatabase::create().await;
+    let store = Store::connect(database.database_connection())
         .await
         .expect("test store");
     let counting = |to: u64| {
@@ -39,10 +37,7 @@ async fn a_statement_that_runs_past_its_time_is_stopped_and_the_connection_serve
              SELECT x + 1 FROM n WHERE x < {to}) SELECT x FROM n) AS counted"
         )
     };
-    let endless = match store.dialect() {
-        Dialect::Sqlite => counting(u64::MAX / 2),
-        Dialect::Postgres => "SELECT pg_sleep(60)".to_owned(),
-    };
+    let endless = "SELECT pg_sleep(60)";
     let run = async |text: &str, by: Instant| {
         store
             .with_conn(async |scope| {
@@ -53,10 +48,11 @@ async fn a_statement_that_runs_past_its_time_is_stopped_and_the_connection_serve
     };
 
     let started = Instant::now();
-    let stopped = run(&endless, started + Duration::from_millis(300)).await;
+    let stopped = run(endless, started + Duration::from_millis(300)).await;
     let took = started.elapsed();
     let late = run(&counting(10), started).await;
-    // Long past the time of the statement that was stopped: its handler is gone.
+    // Long past the time of the statement that was stopped: its limit is gone with
+    // its transaction.
     let mut after = Vec::new();
     for _ in 0..4 {
         after.push(run(&counting(300_000), Instant::now() + Duration::from_secs(30)).await);
@@ -87,16 +83,15 @@ async fn a_statement_that_runs_past_its_time_is_stopped_and_the_connection_serve
 
 #[cfg(debug_assertions)]
 #[tokio::test]
-async fn a_lock_is_recorded_as_it_is_taken_and_its_clause_is_the_dialects() {
+#[ignore = "needs PostgreSQL: cargo xtask test runs it"]
+async fn a_lock_is_recorded_as_it_is_taken_and_ends_its_statement() {
     use super::locks::TakenLock;
-    use super::{Dialect, LockRank, RowLock};
+    use super::{LockRank, RowLock};
     use crate::Store;
     use crate::testing::TestDatabase;
 
-    let directory =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/lock-tests");
-    let database = TestDatabase::create(&directory).await;
-    let store = Store::connect(database.db_type(), database.database_connection())
+    let database = TestDatabase::create().await;
+    let store = Store::connect(database.database_connection())
         .await
         .expect("test store");
     let ran = store
@@ -106,27 +101,20 @@ async fn a_lock_is_recorded_as_it_is_taken_and_its_clause_is_the_dialects() {
             assert_eq!(taken, [(LockRank::Container, "c", RowLock::Update)]);
             let mut sql = scope.sql("SELECT 1");
             sql.push_lock(clause);
-            let written = match scope.dialect() {
-                Dialect::Sqlite => "SELECT 1",
-                Dialect::Postgres => "SELECT 1 FOR UPDATE",
-            };
-            assert_eq!(sql.text, written);
-            if scope.dialect() == Dialect::Postgres {
-                return Ok(());
-            }
-            // SQLite holds no row: a lock that only holds is recorded and not run.
-            let not_run = scope.sql("SELECT * FROM no_such_table");
+            assert_eq!(sql.text, "SELECT 1 FOR UPDATE");
+            // A lock that only holds is run, and recorded.
+            let held = scope.sql("SELECT 1");
             scope
-                .hold(LockRank::Block, "b", not_run, RowLock::Update)
+                .hold(LockRank::Block, "b", held, RowLock::Update)
                 .await?;
             // A row found through what it is joined to is recorded by its first column,
             // once it is found.
-            let nothing = scope.sql("SELECT 'w:x', 1 WHERE 1 = 0");
+            let nothing = scope.sql("SELECT 'w:x'::text, 1::bigint WHERE 1 = 0");
             let found: Option<(String, i64)> = scope
                 .first_held(LockRank::WorkspaceMembers, nothing, RowLock::Share)
                 .await?;
             assert_eq!(found, None);
-            let one = scope.sql("SELECT 'w:u', 7");
+            let one = scope.sql("SELECT 'w:u'::text, 7::bigint");
             let found: Option<(String, i64)> = scope
                 .first_held(LockRank::WorkspaceMembers, one, RowLock::Share)
                 .await?;

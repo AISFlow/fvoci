@@ -25,7 +25,7 @@ pub struct Team {
 pub struct TeamMember {
     /// The person's identifier.
     pub user_id: String,
-    /// Their login name.
+    /// Their handle.
     pub username: String,
     /// Their displayed name, empty when none is set.
     pub display_name: String,
@@ -52,7 +52,8 @@ pub fn team_name(text: &str) -> Result<String, AuthParamError> {
 
 /// The form of a team name that names differing only in letter case share. A name is
 /// unique in its workspace by this form, and teams are listed in the order of its code
-/// points; the server makes it, so both databases hold, compare and order the same text.
+/// points; the server makes it, so the database holds, compares and orders it as text
+/// whatever its collation.
 ///
 /// Upper case and then lower case fold what lower case alone keeps apart: `Straße` and
 /// `STRASSE`, a final sigma and another, the long s and `s`. The dotless `ı` stays apart

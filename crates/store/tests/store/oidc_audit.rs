@@ -1,7 +1,7 @@
-//! Durable provider changes, operator attribution, and immutable records on both databases.
+//! Durable provider changes, operator attribution, and immutable records.
 use std::time::Duration;
 
-use crate::common::{self};
+use crate::common;
 use fvoci_model::{AuditAction, AuditRecordActor, new_id};
 use fvoci_store::testing::time_sql;
 use fvoci_store::{AuditPlace, Paging, StoredProvider};
@@ -141,9 +141,8 @@ async fn a_release_or_removal_without_its_record_rolls_back() {
             .await
             .expect("stored")
             .expect("new");
-        test.execute_unchecked("DROP TABLE audit_log")
-            .await
-            .expect("recording fails");
+        // The owner of the tables takes the log away: recording fails.
+        common::execute_raw(&test.owner_database_connection(), "DROP TABLE audit_log").await;
         if required {
             assert!(test.release_sso_by_operator().await.is_err());
         } else {
@@ -159,7 +158,7 @@ async fn an_operator_role_change_is_recorded_only_in_the_instances_organization(
     let test = common::setup().await;
     common::user(&test, "first-admin").await;
     let user = common::user(&test, "next-admin").await;
-    let other = if common::db_type() == fvoci_store::DbType::Postgres {
+    let other = {
         let (org, _) = common::organization(&test.system(), "Another organization").await;
         let other = test.for_org(&org).expect("organization");
         other
@@ -171,8 +170,6 @@ async fn an_operator_role_change_is_recorded_only_in_the_instances_organization(
             .await
             .expect("also a member elsewhere");
         Some(other)
-    } else {
-        None
     };
     test.make_admin_by_operator(&user).await.expect("promoted");
     test.make_admin_by_operator(&user)

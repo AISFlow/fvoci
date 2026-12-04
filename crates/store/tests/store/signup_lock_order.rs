@@ -1,17 +1,14 @@
 //! A registration that replaces the one of its browser, and an acceptance that does,
 //! each hold two links, here of two organizations: whichever goes first holds both
 //! before the other holds any (`crates/store/src/link_locks.rs`), by the turn of
-//! several links, as the rows of the two organizations would not keep them apart. On
-//! PostgreSQL the test stops the registration once it holds its first link, starts the
-//! acceptance, and lets the registration go once the acceptance waits for it; on
-//! SQLite, which holds one organization and whose writers take turns, the two run one
-//! after the other, in one organization.
+//! several links, as the rows of the two organizations would not keep them apart. The
+//! test stops the registration once it holds its first link, starts the acceptance, and
+//! lets the registration go once the acceptance waits for it.
 
 use fvoci_model::ContainerRole;
 use fvoci_model::new_id;
 use fvoci_store::{
-    Acceptor, DbType, NewLink, SIGNUP_LIFETIME_MILLIS, Signup, SignupLookup, SignupStart, Store,
-    Tenant,
+    Acceptor, NewLink, SIGNUP_LIFETIME_MILLIS, Signup, SignupLookup, SignupStart, Store, Tenant,
 };
 
 use crate::common::{self, TestStore};
@@ -36,17 +33,21 @@ fn registration(username: &str, browser: &str, expires_at: i64) -> Signup {
         browser_hash: browser.to_owned(),
         created_at: NOW,
         expires_at,
+        terms_version: None,
+        privacy_version: None,
+        consented_at: None,
+        age_confirmed: false,
     }
 }
 
 /// Registers by the link of `token_hash`, as the server does: its use is taken, and
 /// the registration's start is the link.
-async fn register_by(store: &Store, token_hash: &str, signup: &Signup) {
+async fn register_by(store: &Store, token_hash: &str, signup: &mut Signup) {
     let maker = MakerFound::of(store, token_hash, NOW)
         .await
         .expect("the maker is found");
     let reserved = store
-        .reserve_invitation(token_hash, signup, None, NOW, maker.inviter())
+        .reserve_invitation(token_hash, signup, None, NOW, maker.inviter(), None)
         .await
         .expect("registered");
     assert!(reserved.accepted().is_some(), "the link lets them register");
@@ -62,12 +63,8 @@ async fn uses_of(store: &Store, token_hash: &str) -> i64 {
         .uses
 }
 
-/// The organization the second link is of: on PostgreSQL another, and on SQLite, which
-/// holds one, the test's.
+/// The organization the second link is of: another than the test's.
 async fn other_organization(test: &TestStore) -> (Store, String) {
-    if common::db_type() != DbType::Postgres {
-        return (test.store.clone(), test.org_id.clone());
-    }
     let (org_id, _) = common::organization(&test.scoped(Tenant::Unset), "Other").await;
     (test.for_org(&org_id).expect("an identifier"), org_id)
 }
@@ -99,53 +96,41 @@ async fn a_registration_again_and_an_acceptance_again_take_turns() {
         .await
         .expect("the second link is stored");
     let waiting = NOW + SIGNUP_LIFETIME_MILLIS;
-    register_by(&test, "first", &registration("ended", "gone", NOW + 1)).await;
-    register_by(&test, "first", &registration("tess", "two", waiting)).await;
-    register_by(&theirs, "second", &registration("olga", "one", waiting)).await;
+    register_by(&test, "first", &mut registration("ended", "gone", NOW + 1)).await;
+    register_by(&test, "first", &mut registration("tess", "two", waiting)).await;
+    register_by(&theirs, "second", &mut registration("olga", "one", waiting)).await;
     let again = registration("olga", "one", AFTER + SIGNUP_LIFETIME_MILLIS);
     let maker = MakerFound::of(&theirs, "second", AFTER)
         .await
         .expect("the maker is found");
     let mut account = newcomer("tess");
 
-    if common::db_type() == DbType::Postgres {
-        let mut gate = Gate::before(&test, "DELETE", "signups", "OLD.browser_hash = 'gone'").await;
-        let acceptor = gate.second_store_of(&test, &their_org).await;
-        let registrar = test.store.clone();
-        let renewed = again.clone();
-        let registering =
-            tokio::spawn(
-                async move { registrar.create_signup(&renewed, Some("one"), AFTER).await },
-            );
-        let holding = gate.stopped(&registering).await;
-        let accepting = tokio::spawn(async move {
-            let replacing = Acceptor::Replacing {
-                user: &mut account,
-                browser: "two",
-            };
-            acceptor
-                .accept_invitation("second", replacing, AFTER, maker.inviter())
-                .await
-        });
-        gate.waits_for(holding, &accepting).await;
-        gate.open().await;
-        ended(registering).await.expect("registered again");
-        let accepted = ended(accepting).await.expect("accepted");
-        assert!(accepted.accepted().is_some(), "let in");
-    } else {
-        test.create_signup(&again, Some("one"), AFTER)
+    let mut gate = Gate::before(&test, "DELETE", "signups", "OLD.browser_hash = 'gone'").await;
+    let acceptor = gate.second_store_of(&test, &their_org).await;
+    let registrar = test.store.clone();
+    let mut renewed = again.clone();
+    let registering = tokio::spawn(async move {
+        registrar
+            .create_signup(&mut renewed, Some("one"), AFTER, None)
             .await
-            .expect("registered again");
+    });
+    let holding = gate.stopped(&registering).await;
+    let accepting = tokio::spawn(async move {
         let replacing = Acceptor::Replacing {
+            skip_handle: None,
             user: &mut account,
             browser: "two",
         };
-        let accepted = theirs
+        acceptor
             .accept_invitation("second", replacing, AFTER, maker.inviter())
             .await
-            .expect("accepted");
-        assert!(accepted.accepted().is_some(), "let in");
-    }
+    });
+    gate.waits_for(holding, &accepting).await;
+    gate.open().await;
+    ended(registering).await.expect("registered again");
+    let accepted = ended(accepting).await.expect("accepted");
+    assert!(accepted.accepted().is_some(), "let in");
+
     assert_eq!(
         uses_of(&test, "first").await,
         0,
@@ -189,57 +174,45 @@ async fn an_acceptance_again_and_a_revocation_of_its_link_take_turns() {
         .await
         .expect("a board in the trash");
     let waiting = NOW + SIGNUP_LIFETIME_MILLIS;
-    register_by(&test, "members", &registration("sam", "mine", waiting)).await;
+    register_by(&test, "members", &mut registration("sam", "mine", waiting)).await;
     let maker = MakerFound::of(&test, "members", AFTER)
         .await
         .expect("the maker is found");
     let mut account = newcomer("sam");
 
-    if common::db_type() == DbType::Postgres {
-        let trashed = format!(
-            "SELECT id FROM deleted_containers WHERE workspace_id = '{}' FOR UPDATE",
-            test.workspace_id
-        );
-        let mut gate = Gate::holding(&test, &trashed).await;
-        let revoker = gate.second_store(&test).await;
-        let acceptor = test.store.clone();
-        let accepting = tokio::spawn(async move {
-            let replacing = Acceptor::Replacing {
-                user: &mut account,
-                browser: "mine",
-            };
-            acceptor
-                .accept_invitation("members", replacing, AFTER, maker.inviter())
-                .await
-        });
-        let holding = gate.stopped(&accepting).await;
-        let workspace_id = test.workspace_id.clone();
-        let revoking = tokio::spawn(async move {
-            revoker
-                .revoke_invitation(&workspace_id, &members.id, None, AFTER)
-                .await
-        });
-        gate.waits_for(holding, &revoking).await;
-        gate.open().await;
-        let accepted = ended(accepting).await.expect("accepted");
-        assert!(
-            accepted.accepted().is_some(),
-            "let in before the revocation"
-        );
-        assert!(ended(revoking).await.expect("revoked"), "and revoked after");
-    } else {
+    let trashed = format!(
+        "SELECT id FROM deleted_containers WHERE workspace_id = '{}' FOR UPDATE",
+        test.workspace_id
+    );
+    let mut gate = Gate::holding(&test, &trashed).await;
+    let revoker = gate.second_store(&test).await;
+    let acceptor = test.store.clone();
+    let accepting = tokio::spawn(async move {
         let replacing = Acceptor::Replacing {
+            skip_handle: None,
             user: &mut account,
             browser: "mine",
         };
-        let accepted = test
+        acceptor
             .accept_invitation("members", replacing, AFTER, maker.inviter())
             .await
-            .expect("accepted");
-        assert!(accepted.accepted().is_some(), "let in");
-        let revoked = test.revoke_invitation(&test.workspace_id, &members.id, None, AFTER);
-        assert!(revoked.await.expect("revoked"));
-    }
+    });
+    let holding = gate.stopped(&accepting).await;
+    let workspace_id = test.workspace_id.clone();
+    let revoking = tokio::spawn(async move {
+        revoker
+            .revoke_invitation(&workspace_id, &members.id, None, AFTER)
+            .await
+    });
+    gate.waits_for(holding, &revoking).await;
+    gate.open().await;
+    let accepted = ended(accepting).await.expect("accepted");
+    assert!(
+        accepted.accepted().is_some(),
+        "let in before the revocation"
+    );
+    assert!(ended(revoking).await.expect("revoked"), "and revoked after");
+
     let sam = test
         .live_signup(SignupLookup::Username("sam"), AFTER)
         .await

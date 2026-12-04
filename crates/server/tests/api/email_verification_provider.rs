@@ -179,7 +179,7 @@ async fn a_first_sign_in_through_the_provider_removes_the_registration_at_its_ad
     scene
         .th
         .anonymous()
-        .login("mo", SIGNUP_PASSWORD)
+        .login("mo@example.com", SIGNUP_PASSWORD)
         .await
         .check_status(StatusCode::UNAUTHORIZED);
     assert_eq!(scene.accounts().await, before + 1, "still one");
@@ -317,9 +317,6 @@ async fn a_confirmation_and_a_first_sign_in_at_once_make_one_account() {
 /// through the provider at their address. On a server of several organizations.
 #[tokio::test]
 async fn a_provider_removes_no_registration_outside_its_organization() {
-    if fvoci_store::testing::db_type_of_the_tests() != fvoci_store::DbType::Postgres {
-        return;
-    }
     let scene = Scene::start_on(Setup::native().configure(|config| {
         fvoci_server::config::ORG_CREATION_OPEN.clone_into(&mut config.org_creation);
     }))

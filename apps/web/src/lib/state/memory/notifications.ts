@@ -387,7 +387,7 @@ export class MemoryNotifications implements Notifications {
             : ('card' as const),
       title: block.title,
       commentId:
-        kind === 'review_due' || kind === 'due_soon'
+        kind === 'review_due' || kind === 'due_soon' || kind === 'due_today'
           ? ''
           : comment?.parentId === block.id
             ? comment.id

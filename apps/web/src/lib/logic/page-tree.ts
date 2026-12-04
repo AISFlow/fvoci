@@ -56,7 +56,9 @@ export function pageTree<P extends PlacedPage>(pages: readonly P[]): PageTreeNod
   for (const page of pages) {
     // At the top: its parent is no page of the list (or itself).
     const parent = page.parentId !== page.id && ids.has(page.parentId) ? page.parentId : '';
-    below.set(parent, [...(below.get(parent) ?? []), page]);
+    const siblings = below.get(parent);
+    if (siblings) siblings.push(page);
+    else below.set(parent, [page]);
   }
   const placed = new Set<string>();
   const grow = (parentId: string): PageTreeNode<P>[] =>
@@ -132,21 +134,53 @@ export function firstPage<P extends PlacedPage>(pages: readonly P[]): P | undefi
 }
 
 /**
+ * Flattened list of all course units in depth-first tree display order,
+ * entering every chapter regardless of UI fold state and skipping title-only
+ * chapter headings.
+ */
+export function orderedUnits<P extends PlacedPage & { kind?: 'chapter' | 'unit' }>(
+  nodes: readonly P[],
+): P[] {
+  const units: P[] = [];
+  const collect = (branch: readonly PageTreeNode<P>[]): void => {
+    for (const node of branch) {
+      if (node.page.kind !== 'chapter') units.push(node.page);
+      collect(node.children);
+    }
+  };
+  collect(pageTree(nodes));
+  return units;
+}
+
+/**
+ * Finds the previous and next course units around `unitId` in flattened tree
+ * display order, along with its 0-based `index` (`-1` when absent) and `total`.
+ */
+export function adjacentUnits<P extends PlacedPage & { kind?: 'chapter' | 'unit' }>(
+  nodes: readonly P[],
+  unitId: string,
+): { previous: P | undefined; next: P | undefined; index: number; total: number } {
+  const units = orderedUnits(nodes);
+  const index = units.findIndex((unit) => unit.id === unitId);
+  if (index === -1) {
+    return { previous: undefined, next: undefined, index: -1, total: units.length };
+  }
+  return {
+    previous: index > 0 ? units[index - 1] : undefined,
+    next: units[index + 1],
+    index,
+    total: units.length,
+  };
+}
+
+/**
  * The first unit of a course's outline in display order (depth-first, skipping
  * title-only chapters). Returns undefined when the course has no units yet.
  */
 export function firstUnit<P extends PlacedPage & { kind?: 'chapter' | 'unit' }>(
   nodes: readonly P[],
 ): P | undefined {
-  const find = (branch: readonly PageTreeNode<P>[]): P | undefined => {
-    for (const node of branch) {
-      if (node.page.kind !== 'chapter') return node.page;
-      const inside = find(node.children);
-      if (inside) return inside;
-    }
-    return undefined;
-  };
-  return find(pageTree(nodes));
+  return orderedUnits(nodes)[0];
 }
 
 /** The most characters of a page's title, as the server takes a block's (`BLOCK_TITLE_MAX_CHARS`). */

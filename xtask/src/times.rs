@@ -42,7 +42,7 @@ pub(crate) struct Record {
     pub(crate) seconds: f64,
     pub(crate) verdict: Verdict,
     pub(crate) steps: Vec<StepTime>,
-    /// The builds of the test binaries, one for each database the run covered.
+    /// The builds of the test binaries, one for each suite the run covered.
     pub(crate) builds: Vec<BuildTime>,
     pub(crate) units: Vec<UnitTime>,
     /// Tests that failed in an earlier run of the same source and passed in this one.
@@ -487,7 +487,7 @@ mod tests {
         let file = directory.join("times.jsonl");
         assert_eq!(read(&file).expect("no file"), [], "no file, no records");
 
-        let first = run(1, "a", vec![unit("sqlite", "api", 3.5, &["api::x"])]);
+        let first = run(1, "a", vec![unit("s3", "api", 3.5, &["api::x"])]);
         let second = run(2, "a", vec![]);
         let third = run(3, "a", vec![]);
         append_to(&file, &first).expect("written");
@@ -515,22 +515,19 @@ mod tests {
             run(
                 1,
                 "a",
-                vec![
-                    unit("sqlite", "api", 10.0, &[]),
-                    unit("sqlite", "web", 2.0, &[]),
-                ],
+                vec![unit("s3", "api", 10.0, &[]), unit("s3", "web", 2.0, &[])],
             ),
             run(
                 2,
                 "b",
                 vec![
-                    unit("sqlite", "api", 12.0, &[]),
+                    unit("s3", "api", 12.0, &[]),
                     unit("postgres", "web", 9.0, &[]),
                 ],
             ),
             Record {
                 task: "check".to_owned(),
-                units: vec![unit("sqlite", "web", 99.0, &[])],
+                units: vec![unit("s3", "web", 99.0, &[])],
                 ..Record::default()
             },
             run(
@@ -539,9 +536,9 @@ mod tests {
                 vec![
                     UnitTime {
                         scope: Scope::Chosen,
-                        ..unit("sqlite", "api", 4.0, &[])
+                        ..unit("s3", "api", 4.0, &[])
                     },
-                    unit("sqlite", "web", 0.5, &["web::x"]),
+                    unit("s3", "web", 0.5, &["web::x"]),
                 ],
             ),
             Record {
@@ -551,12 +548,12 @@ mod tests {
                     "b",
                     vec![UnitTime {
                         verdict: Verdict::Interrupted,
-                        ..unit("sqlite", "api", 1.0, &[])
+                        ..unit("s3", "api", 1.0, &[])
                     }],
                 )
             },
         ];
-        let seconds = unit_seconds(&records, "sqlite");
+        let seconds = unit_seconds(&records, "s3");
         assert_eq!(
             seconds.get("api"),
             Some(&12.0),
@@ -575,29 +572,29 @@ mod tests {
         let crashed = UnitTime {
             verdict: Verdict::Failed,
             every_failure_named: false,
-            ..unit("sqlite", "web", 1.0, &[])
+            ..unit("s3", "web", 1.0, &[])
         };
         let partly = UnitTime {
             every_failure_named: false,
-            ..unit("sqlite", "libs", 1.0, &["libs::a"])
+            ..unit("s3", "libs", 1.0, &["libs::a"])
         };
         let records = [
             run(
                 1,
                 "a",
-                vec![unit("sqlite", "api", 1.0, &["api::x"]), crashed, partly],
+                vec![unit("s3", "api", 1.0, &["api::x"]), crashed, partly],
             ),
-            run(2, "b", vec![unit("sqlite", "api", 1.0, &["api::y"])]),
+            run(2, "b", vec![unit("s3", "api", 1.0, &["api::y"])]),
             Record {
                 verdict: Verdict::Interrupted,
                 ..run(
                     4,
                     "a",
                     vec![
-                        unit("sqlite", "card", 1.0, &["card::q"]),
+                        unit("s3", "card", 1.0, &["card::q"]),
                         UnitTime {
                             verdict: Verdict::Interrupted,
-                            ..unit("sqlite", "store", 1.0, &["store::z"])
+                            ..unit("s3", "store", 1.0, &["store::z"])
                         },
                     ],
                 )
@@ -607,7 +604,7 @@ mod tests {
                 "a",
                 vec![
                     unit("postgres", "api/1", 1.0, &["api::x"]),
-                    unit("sqlite", "doc", 1.0, &[]),
+                    unit("s3", "doc", 1.0, &[]),
                 ],
             ),
         ];
@@ -633,11 +630,11 @@ mod tests {
             failures,
             [
                 ("postgres/api/api::x".to_owned(), 3),
-                ("sqlite/api/api::x".to_owned(), 1),
-                ("sqlite/card/card::q".to_owned(), 4),
-                ("sqlite/libs/".to_owned(), 1),
-                ("sqlite/libs/libs::a".to_owned(), 1),
-                ("sqlite/web/".to_owned(), 1)
+                ("s3/api/api::x".to_owned(), 1),
+                ("s3/card/card::q".to_owned(), 4),
+                ("s3/libs/".to_owned(), 1),
+                ("s3/libs/libs::a".to_owned(), 1),
+                ("s3/web/".to_owned(), 1)
             ],
             "commit b's failure is of other code; of the interrupted run, the unit before \
              the interrupt failed and the one it cut short did not; a unit that did not name \
@@ -649,7 +646,7 @@ mod tests {
     fn a_given_time_file_is_read_whole_or_refused() {
         let directory = crate::files::testing::scratch("times-given");
         let file = directory.join("times.jsonl");
-        append_to(&file, &run(1, "a", vec![unit("sqlite", "api", 3.0, &[])])).expect("appends");
+        append_to(&file, &run(1, "a", vec![unit("s3", "api", 3.0, &[])])).expect("appends");
         let given = read_given(&file).expect("a file of records");
         assert_eq!(given.records.len(), 1);
         assert_eq!(given.sha256.len(), 64);
@@ -674,7 +671,7 @@ mod tests {
 
     #[test]
     fn without_a_commit_no_run_is_of_the_same_source() {
-        let records = [run(1, "", vec![unit("sqlite", "api", 1.0, &["api::x"])])];
+        let records = [run(1, "", vec![unit("s3", "api", 1.0, &["api::x"])])];
         assert_eq!(failures_of(&records, &Source::default()).len(), 0);
     }
 

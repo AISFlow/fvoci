@@ -27,6 +27,12 @@ export function passwordProblemOf(error: unknown, next: string): PasswordProblem
   }
   const refused = error.status === 400 ? error.refusalAt('/newPassword') : undefined;
   if (refused) {
+    if (refused.reason === 'invalid_characters') {
+      return { text: m.account_password_invalid_characters(), field: 'next' };
+    }
+    if (refused.reason === 'invalid_format') {
+      return { text: m.account_password_invalid_format(), field: 'next' };
+    }
     if (refused.reason === 'too_short' || characters(next) < PASSWORD_MIN_CHARACTERS) {
       return { text: m.account_new_password_too_short(), field: 'next' };
     }
@@ -36,6 +42,7 @@ export function passwordProblemOf(error: unknown, next: string): PasswordProblem
     ) {
       return { text: m.account_new_password_too_long(), field: 'next' };
     }
+    return { text: m.account_password_invalid_format(), field: 'next' };
   }
   return { text: m.account_failed(), field: undefined };
 }

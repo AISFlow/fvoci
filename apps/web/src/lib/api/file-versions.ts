@@ -7,8 +7,10 @@ import type { UploadedFile } from '../state/backend.ts';
 import type {
   FileLease,
   FileVersion,
+  FileVersionDiff,
   FileVersions,
   HeldFileLease,
+  ListedFile,
 } from '../state/file-versions.ts';
 
 import type { Schemas } from './convert.ts';
@@ -38,6 +40,10 @@ export class ServerFileVersions implements FileVersions {
     this.#bytes = bytes;
   }
 
+  listFiles(containerId: string): Promise<ListedFile[]> {
+    return this.#ask<Schemas['ListedFile'][]>('/containers/{containerId}/files', { containerId });
+  }
+
   list(containerId: string, fileId: string): Promise<FileVersion[]> {
     return this.#ask<Schemas['FileVersion'][]>(
       '/containers/{containerId}/files/{fileId}/versions',
@@ -53,6 +59,25 @@ export class ServerFileVersions implements FileVersions {
       '/containers/{containerId}/files/{fileId}/versions/{version}',
       { containerId, fileId, version: String(version) },
       signal,
+    );
+  }
+
+  diff(
+    containerId: string,
+    fileId: string,
+    fromVersion: number,
+    toVersion: number,
+    signal?: AbortSignal,
+  ): Promise<FileVersionDiff> {
+    return this.#ask<Schemas['FileVersionDiff']>(
+      '/containers/{containerId}/files/{fileId}/versions/{fromVersion}/diff/{toVersion}',
+      {
+        containerId,
+        fileId,
+        fromVersion: String(fromVersion),
+        toVersion: String(toVersion),
+      },
+      signal ? { signal } : undefined,
     );
   }
 

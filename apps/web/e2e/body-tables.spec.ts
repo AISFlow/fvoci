@@ -64,7 +64,7 @@ test('a table is made, written in and changed with the keyboard alone', async ({
   const body = await newPage(page);
   await body.click();
   await page.keyboard.type('/');
-  // The kinds of block, then a table, a board view, and a file where files can go.
+  // The kinds of block, then a table, a board view, a file where files can go, and the studios.
   await expect(slashMenu(page).getByRole('option')).toHaveText([
     'Heading 1',
     'Heading 2',
@@ -81,6 +81,9 @@ test('a table is made, written in and changed with the keyboard alone', async ({
     'Table',
     'Board view',
     'File or image',
+    'Academic table or citation',
+    'Compare filings (DART · 10-K)',
+    'Tidy document',
   ]);
   await page.keyboard.press('Escape');
   await page.keyboard.press('Backspace');

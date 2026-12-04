@@ -12,7 +12,7 @@ use fvoci_model::{
 };
 use serde_json::Value;
 
-use crate::db::{Dialect, Id, OptTime, Param, Scope, SqlFragment};
+use crate::db::{Id, OptTime, Param, Scope};
 use crate::error::StoreError;
 use crate::file_refs::{self, NewBodyFiles};
 use crate::search_outbox;
@@ -81,25 +81,57 @@ pub(crate) async fn refresh(
             (true, false) | (false, true) => true,
         },
     };
+    let mut to_note: Vec<&str> = Vec::new();
     if told {
+        to_note.push(&block.id);
+    }
+    if block.block_type == BlockType::Attachment {
+        match before {
+            Before::Absent | Before::Unknown => {
+                if is_id(&block.parent_id) {
+                    to_note.push(&block.parent_id);
+                }
+            }
+            Before::Unchanged => {}
+            Before::Stored(prev) => {
+                if prev.parent_id != block.parent_id
+                    || prev.fields != block.fields
+                    || prev.body != block.body
+                {
+                    if is_id(&block.parent_id) {
+                        to_note.push(&block.parent_id);
+                    }
+                    if is_id(&prev.parent_id) && prev.parent_id != block.parent_id {
+                        to_note.push(&prev.parent_id);
+                    }
+                }
+            }
+        }
+    }
+    if !to_note.is_empty() {
         // Boxed: every write of a block carries this future, and most never run it.
-        Box::pin(search_outbox::note_blocks(scope, &[&block.id])).await?;
+        Box::pin(search_outbox::note_blocks(scope, &to_note)).await?;
     }
     Ok(())
 }
 
 /// Notes what follows from `blocks` going to the trash, before their rows go: the
-/// search server is to hold no document of them. The files they show, the trash keeps
-/// for them.
+/// search server is to hold no document of them, and parents of trashed attachments are
+/// reindexed without them. The files they show, the trash keeps for them.
 pub(crate) async fn trashed(scope: &mut Scope<'_>, blocks: &[Block]) -> Result<(), StoreError> {
-    let searched: Vec<&str> = blocks
-        .iter()
-        .filter(|block| is_searched(block))
-        .map(|block| block.id.as_str())
-        .collect();
+    let mut searched: Vec<&str> = Vec::new();
+    for block in blocks {
+        if is_searched(block) {
+            searched.push(&block.id);
+        } else if block.block_type == BlockType::Attachment && is_id(&block.parent_id) {
+            searched.push(&block.parent_id);
+        }
+    }
     if searched.is_empty() {
         return Ok(());
     }
+    searched.sort_unstable();
+    searched.dedup();
     search_outbox::note_blocks(scope, &searched).await
 }
 
@@ -155,7 +187,7 @@ pub(crate) async fn forget_block(
     }
     for prefix in [
         "DELETE FROM card_assignees WHERE card_id = ",
-        "DELETE FROM card_due_notices WHERE card_id = ",
+        "DELETE FROM due_reminder_sent WHERE block_id = ",
     ] {
         let mut sql = scope.sql(prefix);
         sql.changing_no_access().bind(Id(block_id));
@@ -164,11 +196,9 @@ pub(crate) async fn forget_block(
         }
         scope.execute(sql).await?;
     }
-    // A card's activity names its organization on PostgreSQL alone: a SQLite database
-    // holds one, and its rows name none (schema/sqlite/0001_baseline.sql).
     let mut events = scope.sql("DELETE FROM card_events WHERE card_id = ");
     events.changing_no_access().bind(Id(block_id));
-    if let Some(org) = org.filter(|_| scope.dialect() == Dialect::Postgres) {
+    if let Some(org) = org {
         events.push_bind(" AND org_id = ", org);
     }
     scope.execute(events).await?;
@@ -195,26 +225,44 @@ pub(crate) async fn forget_gone_blocks(scope: &mut Scope<'_>) -> Result<(), Stor
     body_links::forget_gone_blocks(scope).await?;
     unit_progress::forget_gone_blocks(scope).await?;
     unit_reviews::forget_gone_blocks(scope).await?;
-    forget_gone_card_due_notices(scope).await?;
     crate::favorites::forget_gone_targets(scope).await?;
     crate::card_events::forget_gone_cards(scope).await?;
     file_refs::forget_gone_blocks(scope).await?;
     file_refs::mark(scope, None).await
 }
 
-async fn forget_gone_card_due_notices(scope: &mut Scope<'_>) -> Result<(), StoreError> {
-    let mut frag = SqlFragment::of(&[
-        "DELETE FROM card_due_notices WHERE NOT EXISTS (SELECT 1 FROM blocks AS b \
-         WHERE b.id = card_due_notices.card_id",
-    ]);
-    frag.push_fragment(&scope.same_organization(&[("b", "card_due_notices")]))
-        .push(") AND NOT EXISTS (SELECT 1 FROM deleted_blocks AS d WHERE d.id = card_due_notices.card_id")
-        .push_fragment(&scope.same_organization(&[("d", "card_due_notices")]))
-        .push(")");
-    let mut sql = scope.sql(&frag);
-    sql.changing_no_access();
-    scope.execute(sql).await?;
-    Ok(())
+/// Brings what follows from `cards` up to them, as [`refresh`] does for each new block,
+/// for new ordinary cards at the top of `board`, which is held, just stored with what
+/// their rows hold of their values ([`card_derived`]): what their bodies name, a few
+/// statements for them all, and the search server's documents of them. A card whose
+/// body shows files, or whose values give it to somebody, is brought up alone, as
+/// [`refresh`] does.
+pub(crate) async fn refresh_new_cards(
+    scope: &mut Scope<'_>,
+    board: &Container,
+    cards: &[Block],
+    new_files: NewBodyFiles,
+) -> Result<(), StoreError> {
+    body_links::put_down_new(scope, cards, Refreshing(())).await?;
+    let mut org_id = None;
+    for card in cards {
+        if !card.shown_files().is_empty() {
+            file_refs::refresh(scope, card, new_files, Refreshing(())).await?;
+        }
+        if !card_derived(board, &card.fields).assigned.is_empty() {
+            let org = match &org_id {
+                Some(org) => org,
+                None => org_id.insert(resolve_container_org_id(scope, &board.id).await?),
+            };
+            sync_one_card_derived(scope, board, org, &card.id, &card.fields).await?;
+        }
+    }
+    let searched: Vec<&str> = cards
+        .iter()
+        .filter(|card| is_searched(card))
+        .map(|card| card.id.as_str())
+        .collect();
+    search_outbox::note_blocks(scope, &searched).await
 }
 
 async fn refresh_card_derived(scope: &mut Scope<'_>, block: &Block) -> Result<(), StoreError> {
@@ -267,6 +315,44 @@ async fn resolve_container_org_id(
     Ok(scope.first(sql).await?.unwrap_or_default())
 }
 
+/// What a card's row holds of its values for the lists of what is due and done, and
+/// whom it is given to, by the card's fields on `board`: none of it for a template or a
+/// card of one.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct CardDerived<'a> {
+    /// The day it is due (`due_date`).
+    pub(crate) due_date: Option<String>,
+    /// When it is due, where its due value has a time (`due_at`).
+    pub(crate) due_millis: Option<i64>,
+    /// Whether it is done by its board's rule (`is_done`).
+    pub(crate) is_done: bool,
+    /// The users its person values name, which `card_assignees` holds where they are
+    /// accounts.
+    pub(crate) assigned: Vec<&'a str>,
+}
+
+/// What `fields`, a card's, on `board` come to, as [`CardDerived`] says.
+pub(crate) fn card_derived<'a>(board: &Container, fields: &'a JsonMap) -> CardDerived<'a> {
+    if board.is_template || fields.says_template() {
+        return CardDerived::default();
+    }
+    let values = fields.get("properties").and_then(Value::as_object);
+    let empty = JsonMap::new();
+    let read = values.unwrap_or(&empty);
+    let due = extract_card_due_point(read, board.effective_due_date_property_id());
+    CardDerived {
+        due_date: due.as_ref().map(|d| d.due_date.clone()),
+        due_millis: due.and_then(|d| d.due_millis),
+        is_done: is_card_done(read, &board.card_properties, board.done_when.as_ref()),
+        assigned: values.map_or_default(|values| {
+            assigned_users(values, &board.card_properties)
+                .into_iter()
+                .filter(|uid| is_id(uid))
+                .collect()
+        }),
+    }
+}
+
 async fn sync_one_card_derived(
     scope: &mut Scope<'_>,
     board: &Container,
@@ -274,29 +360,13 @@ async fn sync_one_card_derived(
     card_id: &str,
     fields: &JsonMap,
 ) -> Result<(), StoreError> {
-    let is_card_template = fields.says_template();
-    let empty_props = JsonMap::new();
-    let values = fields
-        .get("properties")
-        .and_then(Value::as_object)
-        .unwrap_or(&empty_props);
-
-    let (due_date, due_millis, is_done, assignees) = if board.is_template || is_card_template {
-        (None, None, false, Vec::new())
-    } else {
-        let due = extract_card_due_point(values, board.effective_due_date_property_id());
-        let done = is_card_done(values, &board.card_properties, board.done_when.as_ref());
-        let candidate_users: Vec<&str> = assigned_users(values, &board.card_properties)
-            .into_iter()
-            .filter(|uid| is_id(uid))
-            .collect();
-        (
-            due.as_ref().map(|d| d.due_date.clone()),
-            due.and_then(|d| d.due_millis),
-            done,
-            existing_user_ids(scope, &candidate_users).await?,
-        )
-    };
+    let CardDerived {
+        due_date,
+        due_millis,
+        is_done,
+        assigned,
+    } = card_derived(board, fields);
+    let assignees = existing_user_ids(scope, &assigned).await?;
 
     let mut upd = scope.sql("UPDATE blocks SET due_date = ");
     upd.changing_no_access()

@@ -6,6 +6,11 @@
 //! interest of `tracing` in each place that logs is shared by the whole process, so
 //! that tests on other threads, without a subscriber, could leave it out.
 
+#![expect(
+    clippy::disallowed_methods,
+    reason = "integration tests use cross-organization helpers to set up and inspect fixtures"
+)]
+
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -87,13 +92,13 @@ impl Api {
         self.send(reqwest::Method::GET, path, None).await
     }
 
-    /// Signs in and returns the client with the session.
-    async fn signed_in(&self, username: &str) -> Self {
+    /// Signs in at `email` and returns the client with the session.
+    async fn signed_in(&self, email: &str) -> Self {
         let answer = self
             .http
             .post(format!("{}/api/v1/login", self.base))
             .header("X-Requested-With", "XMLHttpRequest")
-            .json(&json!({"username": username, "password": PASSWORD}))
+            .json(&json!({"email": email, "password": PASSWORD}))
             .send()
             .await
             .expect("the server answers");
@@ -139,7 +144,7 @@ async fn use_the_links(api: &Api) -> (Vec<String>, Vec<String>) {
         )
         .await;
     assert_eq!(status, 201, "{body}");
-    let admin = api.signed_in("admin").await;
+    let admin = api.signed_in("admin@example.com").await;
     let workspaces: Vec<UserWorkspace> = parsed(admin.get("/api/v1/users/me/workspaces").await);
     let workspace = &workspaces[0].id;
     let board: Container = parsed(
@@ -223,9 +228,8 @@ async fn the_token_of_an_invitation_is_not_logged_stored_or_answered_again() {
         "<html><body>the app</body></html>",
     )
     .expect("the index page is written");
-    let database = TestDatabase::create(&directory).await;
+    let database = TestDatabase::create().await;
     let config = Configuration {
-        database_kind: database.db_type().as_str().to_owned(),
         database_connection: database.database_connection().to_owned(),
         web_app_path: web_app_path.display().to_string(),
         file_storage: "local".to_owned(),

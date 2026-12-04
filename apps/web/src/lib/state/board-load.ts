@@ -2,10 +2,14 @@
 import type { BoardView, Container, ContainerMember } from '../logic/wire.ts';
 
 import {
+  BackendError,
   isBackendError,
   READ_ONLY_PERMISSIONS,
+  type Backend,
+  type BoardSnapshot,
   type CardSummary,
   type ContainerPermissions,
+  type User,
 } from './backend.ts';
 import { assignedIds, authorIds, memberId } from './user-names.ts';
 import { containerOfWorkspace } from './board-parts.ts';
@@ -109,23 +113,63 @@ export async function handleBoardRefreshFailure(
   else host.workspace.report('load', error);
 }
 
+/**
+ * Reads the board `boardId` of the workspace shown: at once where the backend
+ * can (`boardSnapshot`), whose answer brings the names it carries, else read by
+ * read. Whom the reading names and the backend did not bring is asked for.
+ */
 export async function readBoard(workspace: Workspace, boardId: string) {
   const backend = workspace.backend;
   const visit = workspace.info;
-  const [board, views, cards, members, permissions] = await Promise.all([
-    containerOfWorkspace(backend, boardId, visit?.id),
-    backend.views(boardId),
-    backend.cards(boardId),
-    backend.members(boardId),
-    backend.myPermissions(boardId),
-  ]);
+  const { board, views, cards, members, permissions, users } = backend.boardSnapshot
+    ? await backend.boardSnapshot(boardId)
+    : await readOneByOne(backend, boardId, visit?.id);
+  ofWorkspace(board, visit?.id);
   if (workspace.info === visit) {
+    seedUsers(workspace, users);
     const memberIds = members.map(memberId);
     const named = [...authorIds(cards), ...assignedIds(cards, board.cardProperties)];
     void workspace.learnUsers([board.createdBy, ...named, ...memberIds], { members: memberIds });
     listOpened(workspace, board);
   }
   return [board, views, cards, members, permissions] as const;
+}
+
+/** The five reads of a board, together: what a backend without `boardSnapshot` reads it by. */
+async function readOneByOne(
+  backend: Backend,
+  boardId: string,
+  workspaceId: string | undefined,
+): Promise<BoardSnapshot> {
+  const [board, views, cards, members, permissions] = await Promise.all([
+    containerOfWorkspace(backend, boardId, workspaceId),
+    backend.views(boardId),
+    backend.cards(boardId),
+    backend.members(boardId),
+    backend.myPermissions(boardId),
+  ]);
+  return { board, views, cards, members, permissions, users: [] };
+}
+
+/**
+ * Checks that `board` is a board of the workspace `workspaceId`, as
+ * `containerOfWorkspace` does: one of another workspace or kind is not found
+ * there (404), and nor is a template the server ships with.
+ */
+function ofWorkspace(board: Container, workspaceId: string | undefined): void {
+  if (board.workspaceId !== workspaceId) {
+    throw new BackendError(404, { detail: 'the board is of another workspace' });
+  }
+  if (board.kind !== 'board') throw new BackendError(404, { detail: 'the board is no board' });
+}
+
+/**
+ * Keeps the people a board was read with whom the visit does not know yet, as
+ * a lookup of their names keeps them: one known is left as it is.
+ */
+function seedUsers(workspace: Workspace, users: readonly User[]): void {
+  const added = users.filter((user) => !workspace.user(user.id));
+  if (added.length > 0) workspace.users = [...workspace.users, ...added];
 }
 
 /**

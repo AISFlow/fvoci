@@ -28,6 +28,8 @@ export function kindName(viewType: ViewType): string {
       return m.board_view_kind_calendar();
     case 'gantt':
       return m.board_view_kind_gantt();
+    case 'canvas':
+      return m.board_view_kind_canvas();
     default:
       return m.board_view_kind_board();
   }

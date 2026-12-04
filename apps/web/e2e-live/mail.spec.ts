@@ -70,8 +70,17 @@ test('recovers by SMTP link, signs in with the new password and ends old session
   expect(new URL(link.trim()).hash).toHaveLength(44);
   await page.goto(link.trim());
   await expect(page.getByTestId('reset-password-form')).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  );
+  await page.setViewportSize({ width: 1280, height: 720 });
   await mailShot(page, 'new-password');
   await page.getByLabel('New password').fill('New password from SMTP');
+  await page.getByLabel('Confirm password').fill('Different password');
+  await page.getByRole('button', { name: 'Reset password', exact: true }).click();
+  await expect(page.getByTestId('problem-password-confirm')).toHaveText('Passwords do not match.');
+  await page.getByLabel('Confirm password').fill('New password from SMTP');
   await page.getByRole('button', { name: 'Reset password', exact: true }).click();
   await expect(page.getByRole('status')).toContainText('Your password has been reset');
   expect(new URL(page.url()).hash).toBe('');

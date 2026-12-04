@@ -1,7 +1,8 @@
 /**
  * Saving a board, a wiki, a course or a diary from the sidebar, apart from
  * the list, which is long: as an archive (`.fvoci`), which an import makes
- * again whole, or as Markdown files (`.zip`), for another tool.
+ * again whole, or as Markdown files (`.zip`), for another tool. A trip has
+ * neither: its plan is not blocks, and it is saved by its own exports.
  */
 import DownloadIcon from '@lucide/svelte/icons/download';
 import FileTextIcon from '@lucide/svelte/icons/file-text';
@@ -28,20 +29,22 @@ async function exportMarkdown(workspace: Workspace, containerId: string): Promis
 
 /**
  * The entries of a container's menu that save it, under a heading of what it
- * is: a guest's too. Markdown only where the backend writes it.
+ * is: a guest's too. Markdown only where the backend writes it, and none for
+ * a trip, which the server does not archive.
  */
 export function exportActions(
   workspace: Workspace,
   container: Pick<Container, 'id' | 'kind'>,
   separated = false,
 ): MenuAction[] {
-  const containerId = container.id;
+  const { id: containerId, kind } = container;
+  if (kind === 'trip') return [];
   const heading = {
     board: m.shell_export_board,
     wiki: m.shell_export_wiki,
     diary: m.shell_export_diary,
     course: m.shell_export_course,
-  }[container.kind]();
+  }[kind]();
   const archive: MenuAction = {
     id: 'export',
     label: m.shell_export_fvoci(),

@@ -6,8 +6,7 @@ use fvoci_model::{
     Block, BlockType, Container, ContainerMember, ContainerVisibility, UserWorkspace, new_id,
 };
 use fvoci_server::app::ChangeNotification;
-use fvoci_store::testing::db_type_of_the_tests;
-use fvoci_store::{DbType, Tenant};
+use fvoci_store::Tenant;
 use std::time::Duration;
 
 use reqwest::StatusCode;
@@ -71,10 +70,32 @@ pub(crate) async fn counted_in_the_space(client: &Client) -> Value {
     space["boards"].clone()
 }
 
-/// Signs in with the name and the password, and answers what the server said.
-pub(crate) async fn login(ts: &TestServer, username: &str, password: &str) -> (StatusCode, Client) {
+/// Gives the account of `client`, made through a provider, the address `email` of its
+/// own, by its first password, as its person does from their settings: a password
+/// signs in at the account's own address, and the provider's address is its
+/// identity's. On a server that sends no mail the address is the account's at once.
+pub(crate) async fn with_own_address(client: &Client, email: &str) {
+    client
+        .post(
+            "/users/me/email-change",
+            &json!({"email": email, "password": FIRST_PASSWORD}),
+        )
+        .await
+        .check_no_content();
+}
+
+/// That a login at each of `addresses` with `password` is refused as nobody's is.
+async fn refused_at(ts: &TestServer, addresses: &[&str], password: &str) {
+    for address in addresses {
+        let (status, _) = login(ts, address, password).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{address:?}");
+    }
+}
+
+/// Signs in with the email address and the password, and answers what the server said.
+pub(crate) async fn login(ts: &TestServer, email: &str, password: &str) -> (StatusCode, Client) {
     let mut client = ts.anonymous();
-    let answer = client.login(username, password).await;
+    let answer = client.login(email, password).await;
     (answer.status, client)
 }
 
@@ -103,12 +124,8 @@ async fn an_account_made_through_a_provider_sets_its_first_password_once() {
         json!(true),
         "an account that registered with one"
     );
-    let (refused, _) = login(&ts, "ada", FIRST_PASSWORD).await;
-    assert_eq!(
-        refused,
-        StatusCode::UNAUTHORIZED,
-        "no password signs in yet"
-    );
+    // No password signs in yet.
+    refused_at(&ts, &["ada@example.com"], FIRST_PASSWORD).await;
 
     // A password is checked as any new one is, and nobody sets one without a session.
     let short = client
@@ -165,9 +182,14 @@ async fn an_account_made_through_a_provider_sets_its_first_password_once() {
         .await
         .check_status(StatusCode::CONFLICT);
 
-    // The password signs in, in any letter case of the name, and opens what the
-    // provider's session opened.
-    let (status, by_password) = login(&ts, "ADA", FIRST_PASSWORD).await;
+    // A password signs in at an address of the account's own, and the provider's is
+    // the identity's: none yet. Once its person gives it one, the password signs in
+    // there, in any letter case of the address, and opens what the provider's session
+    // opened.
+    // Neither the provider's address, nor the handle, nor an empty address signs in.
+    refused_at(&ts, &["ada@example.com", "ada", ""], FIRST_PASSWORD).await;
+    with_own_address(&client, "ada@example.com").await;
+    let (status, by_password) = login(&ts, "ADA@Example.com", FIRST_PASSWORD).await;
     assert!(status.is_success(), "the password signs in: {status}");
     let (listed, own) = workspaces_and_own(&by_password).await;
     assert!(!listed.is_empty(), "a member of the organization");
@@ -182,7 +204,7 @@ async fn an_account_made_through_a_provider_sets_its_first_password_once() {
     require_sso(&admin, &org_id, &fake, Passwords::Refused)
         .await
         .check_ok();
-    let (status, by_password) = login(&ts, "ada", FIRST_PASSWORD).await;
+    let (status, by_password) = login(&ts, "ada@example.com", FIRST_PASSWORD).await;
     assert!(status.is_success(), "the password signs in: {status}");
     by_password.get(&own_path).await.check_ok();
     let closed = by_password.get(&org_path).await;
@@ -232,6 +254,8 @@ async fn a_space_takes_the_password_alone_once_its_account_has_one() {
     let board = board_in_the_space(&ts, &own, &client.me().await.id).await;
     assert!(boards_of(&client).await.contains(&board), "listed");
     assert_eq!(counted_in_the_space(&client).await, json!(1));
+    let opened_board = format!("{own_path}/boards/{board}/snapshot");
+    client.get(&opened_board).await.check_ok();
 
     let set = client
         .put("/users/me/password", &json!({"password": FIRST_PASSWORD}))
@@ -247,6 +271,7 @@ async fn a_space_takes_the_password_alone_once_its_account_has_one() {
     assert!(!closed.sso_required, "no provider is asked for: {closed:?}");
     check_asks_for_the_password(&client, &own_path).await;
     check_asks_for_the_password(&client, &format!("{own_path}/boards")).await;
+    check_asks_for_the_password(&client, &opened_board).await;
     for suffix in ["/archive/export", "/boards/search?q=board", "/audit"] {
         check_asks_for_the_password(&client, &format!("{own_path}{suffix}")).await;
     }
@@ -258,13 +283,15 @@ async fn a_space_takes_the_password_alone_once_its_account_has_one() {
     check_asks_for_the_password(&later, &own_path).await;
     later.get(&org_path).await.check_ok();
 
-    let (status, by_password) = login(&ts, "ada", FIRST_PASSWORD).await;
+    with_own_address(&later, "ada@example.com").await;
+    let (status, by_password) = login(&ts, "ada@example.com", FIRST_PASSWORD).await;
     assert!(status.is_success(), "the password signs in: {status}");
     let (_, opened) = workspaces_and_own(&by_password).await;
     assert!(!opened.password_required, "by the password: {opened:?}");
     by_password.get(&own_path).await.check_ok();
     by_password.get(&org_path).await.check_ok();
     assert!(boards_of(&by_password).await.contains(&board), "listed");
+    by_password.get(&opened_board).await.check_ok();
     assert_eq!(counted_in_the_space(&by_password).await, json!(1));
     ts.teardown().await;
     fake.stop();
@@ -341,7 +368,8 @@ async fn the_room_of_a_card_of_a_space_takes_the_password_alone_once_there_is_on
     assert_eq!(refused["type"], json!("docRefused"), "{refused}");
     assert_eq!(refused["reason"], json!("not_found"), "{refused}");
 
-    let (status, by_password) = login(&ts, "ada", FIRST_PASSWORD).await;
+    with_own_address(&client, "ada@example.com").await;
+    let (status, by_password) = login(&ts, "ada@example.com", FIRST_PASSWORD).await;
     assert!(status.is_success(), "the password signs in: {status}");
     let mut with_password = Peer::connect(&by_password, 303).await;
     with_password.joined(&own.id, &card).await;
@@ -465,7 +493,9 @@ async fn a_first_password_ends_what_a_provider_session_is_told_of_the_space() {
             !told_of_the_space(&ts, &later, at).await,
             "{name}: a provider's session is told nothing of the space"
         );
-        let (status, by_password) = login(&ts, name, FIRST_PASSWORD).await;
+        let address = format!("{name}@example.com");
+        with_own_address(&later, &address).await;
+        let (status, by_password) = login(&ts, &address, FIRST_PASSWORD).await;
         assert!(status.is_success(), "the password signs in: {status}");
         assert!(
             told_of_the_space(&ts, &by_password, at).await,
@@ -487,9 +517,6 @@ fn open(config: &mut fvoci_server::config::Configuration) {
 /// not the organization.
 #[tokio::test]
 async fn no_provider_is_asked_of_an_account_in_no_organization() {
-    if db_type_of_the_tests() != DbType::Postgres {
-        return;
-    }
     let fake = FakeProvider::start().await;
     let ts = Setup::native()
         .trusting_oidc_provider(&fake.certificate_der)
@@ -513,7 +540,7 @@ async fn no_provider_is_asked_of_an_account_in_no_organization() {
         .post("/register", &alone)
         .await
         .check_created();
-    let (status, carol) = login(&ts, "carol", PASSWORD).await;
+    let (status, carol) = login(&ts, "carol@sample.com", PASSWORD).await;
     assert!(status.is_success(), "the password signs in: {status}");
     let (listed, own) = workspaces_and_own(&carol).await;
     assert_eq!(listed, [], "in no organization");
@@ -522,7 +549,8 @@ async fn no_provider_is_asked_of_an_account_in_no_organization() {
 
     // The member's password session: the organization is closed to it and says why.
     let member = ts.client2.me().await;
-    let (status, by_password) = login(&ts, &member.username, PASSWORD).await;
+    // At the fixture's address: a user as `me` reads it carries none.
+    let (status, by_password) = login(&ts, "user2@sample.com", PASSWORD).await;
     assert!(status.is_success(), "the password signs in: {status}");
     let (listed, own) = workspaces_and_own(&by_password).await;
     assert!(listed.iter().all(|workspace| workspace.sso_required));

@@ -51,6 +51,8 @@
     onOpenSidebar: (event: MouseEvent) => void;
     /** The buttons of the search and of the notifications, where there are any. */
     search?: Snippet<[Workspace]>;
+    /** Opens the keyboard shortcuts dialog from narrow `bar-menu`. */
+    onOpenShortcuts?: (() => void) | undefined;
     /** Kept away: a drawer of the screen below is out. */
     inert?: boolean;
   }
@@ -66,6 +68,7 @@
     menuButton,
     onOpenSidebar,
     search,
+    onOpenShortcuts,
     inert = false,
   }: Props = $props();
 
@@ -101,9 +104,14 @@
     const active = workspace.activeContainer;
     return active?.kind === 'diary' && active.diaryId === containerId ? active : undefined;
   });
+  /** The open trip, where the page is one. */
+  const trip = $derived.by(() => {
+    const active = workspace.activeContainer;
+    return active?.kind === 'trip' && active.tripId === containerId ? active : undefined;
+  });
   /** The container as it is read where it is open, else as the list has it. */
   const container = $derived(
-    store?.board ?? wiki?.wiki ?? course?.course ?? diary?.diary ?? listed,
+    store?.board ?? wiki?.wiki ?? course?.course ?? diary?.diary ?? trip?.trip ?? listed,
   );
   /** Whether an open wiki already renders its own `<h1>` (an open page or its not-found screen). */
   const wikiHasHeading = $derived(
@@ -112,6 +120,8 @@
         wiki.page(wiki.openPage.pageId) !== undefined ||
         wiki.openPage.meta !== undefined),
   );
+  /** Whether the page renders its own `<h1>`: an open wiki's, or a trip's as it is read (`TripScreen`). */
+  const pageHasHeading = $derived(wikiHasHeading || trip?.trip !== undefined);
   /** Sharing is for the board's admins; a template is shared as it is made, never joined. */
   const canShare = $derived(store?.canShare === true && store.board?.isTemplate !== true);
   /** The trash of cards is for the board's editors, as the server has it. */
@@ -185,12 +195,14 @@
       canRestoreCards,
       onOpenCardTrash: openTrash,
       containerTools,
+      onOpenShortcuts,
     }),
   );
 </script>
 
 <header
   data-testid="top-bar"
+  data-print-hide
   {inert}
   class="flex h-12 shrink-0 items-center gap-1 border-b px-1.5 @columns/pane:h-14 @columns/pane:gap-2 @columns/pane:px-3"
 >
@@ -250,7 +262,7 @@
         title={container.title}
         locale={workspace.locale}
       />
-      {#if wikiHasHeading}
+      {#if pageHasHeading}
         <span class="flex min-w-0 shrink text-base font-semibold @columns/pane:text-lg">
           <span data-testid="board-title-text" class="min-w-0 truncate px-1.5">
             {shownTitle(container)}

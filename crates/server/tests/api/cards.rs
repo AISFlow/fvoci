@@ -1232,8 +1232,8 @@ async fn a_card_stored_with_a_malformed_field_is_written_and_copied_without_it()
     th.teardown().await;
 }
 
-/// A title with U+0000 is refused (400 naming `title`) on both databases: PostgreSQL
-/// cannot store it in text, which was a 500 there.
+/// A title with U+0000 is refused (400 naming `title`): PostgreSQL cannot store it in
+/// text, which was a 500.
 #[tokio::test]
 async fn a_title_with_u0000_is_refused() {
     let th = Setup::native().start().await.init_basic().await;
@@ -1265,8 +1265,8 @@ async fn a_title_with_u0000_is_refused() {
     response.check_bad_request();
     assert_eq!(response.refused_at(), "/title");
 
-    // In a field, as in the title: PostgreSQL's jsonb stores no U+0000, and SQLite
-    // refuses it alike. It is refused at the member of the request that holds it: a
+    // In a field, as in the title: PostgreSQL's jsonb stores no U+0000. It is refused
+    // at the member of the request that holds it: a
     // value of a property, or the icon.
     th.client
         .patch(

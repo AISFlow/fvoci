@@ -35,8 +35,8 @@ impl Default for Configuration {
         Self {
             server_url: "http://localhost:8000".to_owned(),
             port: 8000,
-            database_kind: "sqlite".to_owned(),
-            database_connection: "./fvoci.db".to_owned(),
+            database_kind: super::DATABASE_KIND.to_owned(),
+            database_connection: "postgres://fvoci@localhost:5432/fvoci".to_owned(),
             database_max_connections: fvoci_store::DEFAULT_MAX_CONNECTIONS,
             database_connect_attempts: 5,
             server_lock_wait_seconds: 30,
@@ -99,6 +99,7 @@ impl Default for Configuration {
             wiki: wiki::WikiSettings::default(),
             legal: legal::LegalSettings::default(),
             ai: super::ai::AiSettings::default(),
+            geo: super::geo::GeoSettings::default(),
             skip_template_init: false,
             skip_websocket_pings: false,
             notifications_by_hand: false,

@@ -5,7 +5,7 @@
 import type { CardPreview } from '../editor/card-preview.ts';
 import type { FileDetails } from '../editor/files.ts';
 import type { DocNode } from '../editor/schema.ts';
-import type { NameChange } from '../logic/person-names.ts';
+import type { AccountPatch } from '../logic/person-names.ts';
 import type {
   BlockPatch,
   BoardView,
@@ -15,7 +15,7 @@ import type {
 } from '../logic/wire.ts';
 
 import type { CardActivityOfBackend } from './activity-types.ts';
-import type { ServerAuthorityOfBackend } from './authority-types.ts';
+import type { ContainerPermissions, ServerAuthorityOfBackend } from './authority-types.ts';
 import type {
   AccountSettings,
   AccountSettingsPatch,
@@ -42,10 +42,12 @@ import type {
 import type { DocRooms } from './body-doc.ts';
 import type { Category, CategoryDraft, CategoryPatch } from './category-types.ts';
 import type { ChangeListener } from './changes.ts';
+import type { PrivacyOfBackend } from './compliance-types.ts';
 import type { ContentSearchOfBackend } from './content-search.ts';
 import type { CoursesOfBackend } from './course-types.ts';
 import type { DiariesOfBackend } from './diary-types.ts';
 import type { FavoritesOfBackend } from './favorite-types.ts';
+import type { GraphOfBackend } from './graph-types.ts';
 import type { VersionsOfFiles } from './file-versions.ts';
 import type { ImportOptions, ImportSummary } from './import-types.ts';
 import type { MarkdownOfBackend } from './markdown-types.ts';
@@ -53,16 +55,20 @@ import type { NotificationsOfBackend } from './notification-types.ts';
 import type { PresenceOfContainers } from './presence.ts';
 import type { ReactionsOfBackend, WithReactions } from './reaction-types.ts';
 import type { OfBodies } from './references.ts';
+import type { SpreadsheetImportsOfBackend } from './spreadsheet-import-types.ts';
 import type { TimeOfBackend } from './time-types.ts';
 import type { AssistantOfBackend } from './assistant.ts';
 import type { TrashReads } from './trash-reads.ts';
+import type { TripsOfBackend } from './trip-types.ts';
+import type { BoardFormsOfBackend } from './board-form-types.ts';
 import type { WatchesOfBackend } from './watch-types.ts';
 import type { WikisOfBackend } from './wiki-types.ts';
-import type { UserOrganization, WorkspaceInfo } from './workspace-types.ts';
+import type { UserOrganization, WorkspaceEntry, WorkspaceInfo } from './workspace-types.ts';
 
 export * from './authority-types.ts';
 export type * from './account-types.ts';
 export type * from './backend-model.ts';
+export type * from './compliance-types.ts';
 export type { DeletedItem, Paging, TrashReads } from './trash-reads.ts';
 export * from './content-search.ts';
 export type * from './notification-types.ts';
@@ -77,10 +83,27 @@ export {
   type OrgKind,
   type OrgRole,
   type UserOrganization,
+  type WorkspaceEntry,
   type WorkspaceInfo,
 } from './workspace-types.ts';
 export type * from './import-types.ts';
+export type * from './spreadsheet-import-types.ts';
 export * from './problems.ts';
+
+/**
+ * A board as its reader opens it, read at once (`getBoardSnapshot`): what
+ * `container`, `views`, `cards`, `members` and `myPermissions` answer, read in
+ * one snapshot, and the people these name whom the reader sees, as `usersById`
+ * answers for them.
+ */
+export interface BoardSnapshot {
+  board: Container;
+  views: BoardView[];
+  cards: CardSummary[];
+  members: ContainerMember[];
+  permissions: ContainerPermissions;
+  users: User[];
+}
 
 export interface Backend
   extends
@@ -90,25 +113,30 @@ export interface Backend
     OfBodies,
     CardActivityOfBackend,
     WikisOfBackend,
+    SpreadsheetImportsOfBackend,
     DiariesOfBackend,
     CoursesOfBackend,
     ContentSearchOfBackend,
     NotificationsOfBackend,
     WatchesOfBackend,
     FavoritesOfBackend,
+    GraphOfBackend,
     MarkdownOfBackend,
     ReactionsOfBackend,
     TimeOfBackend,
     AssistantOfBackend,
     VersionsOfFiles,
+    PrivacyOfBackend,
+    TripsOfBackend,
+    BoardFormsOfBackend,
     ServerAuthorityOfBackend {
   // The reader and the people around them.
   me(): Promise<User>;
   /**
-   * Changes what the patch names of the reader's name, as the server reads it
-   * (`patchMe`); the user as they are now, `displayName` made anew.
+   * Changes what the patch names of the reader's name and handle, as the server
+   * reads it (`patchMe`); the user as they are now, `displayName` made anew.
    */
-  patchMe(patch: NameChange): Promise<User>;
+  patchMe(patch: AccountPatch): Promise<User>;
   /**
    * Gives the account's password in the session the reader has: their own
    * space, closed to it until then (`passwordRequired`), opens to it for as
@@ -122,6 +150,12 @@ export interface Backend
   organizations(): Promise<UserOrganization[]>;
   /** The people of a workspace: who can be mentioned or set as a person. */
   users(workspaceId: string): Promise<User[]>;
+  /**
+   * What the reader enters a workspace with, read at once (`getWorkspaceEntry`):
+   * what `users`, `categories` and the lists of each kind answer. A backend
+   * without it is read list by list (`entryOf`).
+   */
+  workspaceEntry?(workspaceId: string): Promise<WorkspaceEntry>;
   /**
    * The people of a workspace with these identifiers: for the names `users`
    * did not bring (the server's list of a workspace is short). Whom the reader
@@ -233,6 +267,13 @@ export interface Backend
     containerId: string,
     hidden: boolean,
   ): Promise<void>;
+
+  /**
+   * The board as its reader opens it, read at once (`getBoardSnapshot`). A
+   * backend without it is read by `container`, `views`, `cards`, `members`
+   * and `myPermissions`, the names by `usersById`.
+   */
+  boardSnapshot?(boardId: string): Promise<BoardSnapshot>;
 
   // Views.
   views(boardId: string): Promise<BoardView[]>;

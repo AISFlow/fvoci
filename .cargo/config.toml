@@ -1,3 +1,9 @@
 [alias]
 # `cargo xtask <command>`: the development tasks in xtask/.
 xtask = "run --quiet --package xtask --"
+
+[env]
+# The store's checked reads (`sqlx::query_as!`) are compiled from what `.sqlx/` at the
+# root says of them, never from a database a `DATABASE_URL` of the shell names.
+# `cargo sqlx prepare` sets it to false for its own build, which describes them anew.
+SQLX_OFFLINE = "true"

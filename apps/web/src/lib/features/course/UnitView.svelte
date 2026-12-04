@@ -10,8 +10,11 @@
 
   import { autosize } from '$lib/components/autosize.ts';
   import IconButton from '$lib/components/icon-button/IconButton.svelte';
+  import WideContentToggle from '$lib/components/wide-content-toggle/WideContentToggle.svelte';
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { isComposing } from '$lib/keys.ts';
+  import { paneWidths } from '$lib/layout/pane-widths.svelte.ts';
+  import { page } from '$lib/layout/room.svelte.ts';
   import type { CourseStore, CourseUnit, UnitStore } from '$lib/state/index.ts';
 
   import UnitProgressControls from './UnitProgressControls.svelte';
@@ -110,14 +113,23 @@
 </script>
 
 <article
-  class="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-6 @columns/pane:px-8"
+  class={[
+    'mx-auto flex w-full flex-col gap-4 px-4 py-6 @columns/pane:px-8',
+    paneWidths.wideContent ? 'max-w-none' : 'max-w-3xl',
+  ]}
   aria-label={unit.title || m.course_unit_untitled()}
   data-testid="unit-view"
   data-unit={unit.id}
+  data-wide={paneWidths.wideContent ? '' : undefined}
 >
-  <header class="flex flex-col items-start gap-2" data-testid="unit-heading">
-    <div class="flex w-full items-start gap-2">
-      <div class="min-w-0 flex-1">
+  <!-- Focused (not tabbed to) when the lesson bar steps here, so reading goes on from the top. -->
+  <header
+    class="flex flex-col items-start gap-2 rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+    tabindex="-1"
+    data-testid="unit-heading"
+  >
+    <div class="flex w-full flex-wrap items-start gap-2">
+      <div class="min-w-[min(100%,14rem)] flex-1">
         {#if editable}
           <textarea
             bind:this={field}
@@ -148,9 +160,10 @@
           </h1>
         {/if}
       </div>
-      {#if viewers !== undefined || actions !== undefined || (store.canWatch && store.watching !== undefined)}
-        <div class="flex shrink-0 items-center gap-1 pt-1">
+      {#if page.stage !== 'compact' || viewers !== undefined || actions !== undefined || (store.canWatch && store.watching !== undefined)}
+        <div class="ml-auto flex shrink-0 flex-wrap items-center gap-1 pt-1">
           {@render viewers?.()}
+          <WideContentToggle />
           {#if store.canWatch && store.watching !== undefined}
             <IconButton
               label={store.watching ? m.course_unit_watching() : m.course_unit_watch()}
