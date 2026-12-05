@@ -95,6 +95,41 @@ export interface PersonalDataWorkspace {
   joinedAt: number;
 }
 
+/**
+ * One source of the account's personal data, `kind` saying which and so what it is
+ * processed for: each kind has one purpose (PIPA Article 20).
+ */
+export type CollectionSource =
+  | { kind: 'direct'; firstAt: number }
+  | {
+      kind: 'oidc';
+      /** The provider's issuer; `null` for one whose identity is no longer tied. */
+      issuer: string | null;
+      organization: string | null;
+      firstAt: number;
+    }
+  | {
+      kind: 'invitation';
+      /** The organization that invited, as it was named when the account was made. */
+      organization: string | null;
+      firstAt: number;
+    };
+
+/** The right to have the processing stopped (PIPA Article 37), and where to ask. */
+export interface SuspensionRight {
+  law: 'pipa_article_37';
+  /** The privacy policy, as an absolute URL; `null` without one. */
+  privacyUrl: string | null;
+  suspendedAt: number | null;
+}
+
+/** Where the account's data came from, and how to have its processing stopped. */
+export interface CollectionNotice {
+  /** Oldest first. */
+  sources: CollectionSource[];
+  suspensionRight: SuspensionRight;
+}
+
 export interface PersonalDataPackage {
   exportedAt: number;
   account: PersonalDataAccount;
@@ -104,6 +139,7 @@ export interface PersonalDataPackage {
   consents: ConsentRecord[];
   organizations: PersonalDataOrganization[];
   workspaces: PersonalDataWorkspace[];
+  collectionNotice: CollectionNotice;
 }
 
 /** Data-subject rights capability exposed on both `Account` and `Backend.privacy`. */
@@ -236,6 +272,40 @@ export interface PrivacyDestructionPage {
   nextBefore?: string | null | undefined;
 }
 
+/** Why an address is on the suppression list of outgoing mail. */
+export type MailSuppressionReason =
+  'hard_bounce' | 'complaint' | 'manual' | 'soft_bounce_threshold';
+
+/** Who reported what put an address on the suppression list. */
+export type MailEventSource = 'ses' | 'oci' | 'cloudflare' | 'relay' | 'operator';
+
+/**
+ * An address outgoing mail is not sent to, named by its keyed digest
+ * (`hmac-sha256:<hex>`) and never by the address.
+ */
+export interface MailSuppression {
+  id: string;
+  addressRef: string;
+  reason: MailSuppressionReason;
+  source: MailEventSource;
+  firstSeenAt: number;
+  lastSeenAt: number;
+  suppressedAt: number;
+  eventCount: number;
+}
+
+export interface MailSuppressionPage {
+  entries: MailSuppression[];
+  nextBefore?: string | null | undefined;
+}
+
+/** What the list holds of one address: its suppression, and its bounces for a while. */
+export interface MailSuppressionLookup {
+  addressRef: string;
+  suppression?: MailSuppression | null | undefined;
+  softBounces: number;
+}
+
 export interface OperatorRegisterQuery {
   limit?: number | undefined;
   before?: string | undefined;
@@ -263,4 +333,8 @@ export interface OperatorAdminApi {
   inspectAudit(upToId: string, note: string): Promise<OperatorAuditInspectResult>;
   listPrivileges(query?: OperatorRegisterQuery): Promise<AdminPrivilegePage>;
   listDestructions(query?: OperatorRegisterQuery): Promise<PrivacyDestructionPage>;
+  listMailSuppressions(query?: OperatorRegisterQuery): Promise<MailSuppressionPage>;
+  lookupMailSuppression(address: string, reason: string): Promise<MailSuppressionLookup>;
+  suppressMailAddress(address: string, reason: string): Promise<MailSuppression>;
+  liftMailSuppression(suppressionId: string, reason: string): Promise<MailSuppression>;
 }

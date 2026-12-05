@@ -174,6 +174,7 @@ pub(crate) struct Setup {
     admin_socket: Option<PathBuf>,
     smtp: Option<fvoci_server::config::smtp::SmtpSettings>,
     mail: Option<fvoci_server::config::mail::MailSettings>,
+    mail_events: Option<fvoci_server::config::mail_events::MailEventSettings>,
     search: Option<fvoci_server::config::search::SearchSettings>,
     ai: Option<fvoci_server::config::ai::AiSettings>,
     geo: Option<fvoci_server::config::geo::GeoSettings>,
@@ -188,6 +189,8 @@ pub(crate) struct Setup {
     metrics_at: Option<String>,
     /// Certificates the client of the providers trusts besides the system's.
     oidc_roots: Vec<Vec<u8>>,
+    /// The port the server listens on at 127.0.0.1; 0 for any free one.
+    listen_port: u16,
 }
 
 impl Setup {
@@ -295,6 +298,22 @@ impl Setup {
         self
     }
 
+    /// Listens on `port` of 127.0.0.1 instead of any free one: for a tunnel that
+    /// forwards to a port it was told.
+    pub(crate) fn listen_on(mut self, port: u16) -> Self {
+        self.listen_port = port;
+        self
+    }
+
+    /// Gives the server these keys of the providers' events of mail.
+    pub(crate) fn mail_events(
+        mut self,
+        settings: fvoci_server::config::mail_events::MailEventSettings,
+    ) -> Self {
+        self.mail_events = Some(settings);
+        self
+    }
+
     /// Gives the server these keys of the AI assistant.
     pub(crate) fn ai(mut self, settings: fvoci_server::config::ai::AiSettings) -> Self {
         self.ai = Some(settings);
@@ -392,6 +411,9 @@ impl Setup {
         if let Some(search) = self.search.take() {
             config.search = search;
         }
+        if let Some(mail_events) = self.mail_events.take() {
+            config.mail_events = mail_events;
+        }
         config.ai = self.ai.take().unwrap_or_default();
         config.geo = self.geo.take().unwrap_or_default();
         if let Some(s3) = self.s3.take() {
@@ -437,7 +459,7 @@ impl Setup {
             None => server.app().clone(),
         };
         let metrics_address = server.metrics_address();
-        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", self.listen_port))
             .await
             .expect("a local port is free");
         let address = listener.local_addr().expect("the listener has an address");

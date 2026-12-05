@@ -159,3 +159,47 @@ export function pointerMember(pointer: string, member: string): string | undefin
   const [name = ''] = pointer.slice(prefix.length).split('/');
   return name.replaceAll('~1', '/').replaceAll('~0', '~');
 }
+
+/** A question as far as the choices it offers go. */
+export interface ChoiceField {
+  readonly propertyId: string;
+  readonly type: PropertyType;
+  readonly options: readonly { readonly id: string }[];
+}
+
+/**
+ * The answers kept once the form was read again: each choice of a select or a
+ * multi-select that its question no longer offers is dropped, and everything
+ * else stays as it was typed (an answer to a question the form no longer asks
+ * too: it is not sent while no question asks it). With the questions whose
+ * choices were dropped, in the form's order.
+ */
+export function keptAnswers(
+  fields: readonly ChoiceField[],
+  answers: Answers,
+): { answers: Record<string, Answer>; dropped: string[] } {
+  const kept: Record<string, Answer> = {};
+  for (const [id, answer] of Object.entries(answers)) {
+    if (answer !== undefined) kept[id] = answer;
+  }
+  const dropped: string[] = [];
+  for (const field of fields) {
+    const answer = kept[field.propertyId];
+    if (answer === undefined || (field.type !== 'select' && field.type !== 'multiSelect')) {
+      continue;
+    }
+    const offered = new Set(field.options.map((option) => option.id));
+    const still =
+      typeof answer === 'string'
+        ? answer === '' || offered.has(answer)
+          ? answer
+          : ''
+        : answer.filter((choice) => offered.has(choice));
+    if (still === answer || (typeof still !== 'string' && still.length === answer.length)) {
+      continue;
+    }
+    kept[field.propertyId] = still;
+    dropped.push(field.propertyId);
+  }
+  return { answers: kept, dropped };
+}

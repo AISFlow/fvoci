@@ -1,0 +1,11 @@
+{
+  "Type": "Notification",
+  "MessageId": "8b0a1e2c-0a4b-4c55-9d5e-6f7a8b9c0d1e",
+  "TopicArn": "arn:aws:sns:us-east-1:123456789012:fvoci-ses",
+  "Subject": "Amazon SES Email Event Notification",
+  "Message": "{\"notificationType\":\"Complaint\",\"complaint\":{\"complainedRecipients\":[{\"emailAddress\":\"complaint@simulator.amazonses.com\"}],\"timestamp\":\"2026-12-05T01:05:00.000Z\",\"feedbackId\":\"010001930a0b0c0d-complaint-000000\",\"complaintFeedbackType\":\"abuse\"},\"mail\":{\"messageId\":\"010001930a0b0c0d-message-000001\"}}",
+  "Timestamp": "2026-12-05T01:05:01.000Z",
+  "SignatureVersion": "2",
+  "SigningCertURL": "https://sns.us-east-1.amazonaws.com/SimpleNotificationService-0123456789abcdef0123456789abcdef.pem",
+  "Signature": "eN2ecMWTodGLaXqu0DVfaKOs3LQnqNFZJ80jG0h4lo9LEv9e4k9/RHHCAHpoURTNuFSF/qgb5ySC8hO0vCxLII6CQOO5ysftVcnNIpBQlsRuTcd4fO2hEarhO61o3AXSgRiGkZksi2GrKagUVZM5pSmx6Xxh0jXzC7opZjcCe3wdMd8rz0HX76nW0JkPkgyf1cTuMMSrpZYdSxcLYJNFTAW+YFizH3tHHBHsrBEgYRK9SnzrXX6XICXonWUOaUK3T32dhlYV/CRzYmJCYvM6MBWwZGbg3LQP2djwVYxgm6Mm3ldCKX7rNpcHaf1KiKMi7O/l01qUAAxrs9E0G5YGxA=="
+}

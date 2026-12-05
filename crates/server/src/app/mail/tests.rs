@@ -844,3 +844,117 @@ fn invitation_address_quota_admits_up_to_hourly_limit_case_insensitively() {
         "third to target in the same hour is silently skipped while fresh address passes"
     );
 }
+
+/// A suppression list of every address at `suppressed.test`, there for good.
+struct Suppressing;
+
+impl suppression::SuppressionList for Suppressing {
+    fn reason_of<'a>(&'a self, address: &'a str) -> suppression::Lookup<'a> {
+        let reason = address
+            .ends_with("@suppressed.test")
+            .then_some(fvoci_model::MailSuppressionReason::HardBounce);
+        Box::pin(async move { Ok(reason) })
+    }
+}
+
+/// A suppression list that cannot say: its store fails, or never answers.
+enum Unreadable {
+    Failing,
+    Hanging,
+}
+
+impl suppression::SuppressionList for Unreadable {
+    fn reason_of<'a>(&'a self, _address: &'a str) -> suppression::Lookup<'a> {
+        match self {
+            Self::Failing => Box::pin(async { Err(fvoci_store::StoreError::NoRows) }),
+            Self::Hanging => Box::pin(std::future::pending()),
+        }
+    }
+}
+
+/// The count of `fvoci_mail_suppression_unread_total` of `cause`.
+fn unread(metrics: &Metrics, cause: &str) -> u64 {
+    let text = String::from_utf8(metrics.render().expect("kept").expect("rendered")).expect("text");
+    let label = format!("fvoci_mail_suppression_unread_total{{cause=\"{cause}\"}} ");
+    text.lines()
+        .find_map(|line| line.strip_prefix(&label))
+        .and_then(|value| value.parse().ok())
+        .expect("a counter of each cause")
+}
+
+/// A list that fails, or does not answer within its time, lets the message go: the
+/// place to send it holds is not held for longer, and the cause is counted.
+#[tokio::test(start_paused = true)]
+async fn a_list_that_cannot_say_lets_the_message_go_and_is_counted() {
+    for (list, cause) in [
+        (Unreadable::Failing, "error"),
+        (Unreadable::Hanging, "timeout"),
+    ] {
+        let metrics = Metrics::kept().expect("metrics");
+        let fake = Fake::new(&[Outcome::Sent]);
+        let mut mailer = mailer_of(&fake, metrics.clone());
+        mailer.suppression = Some(Arc::new(list));
+        let started = Instant::now();
+        send(&mailer, reset(&mailer, "a"), "a@example.test")
+            .await
+            .expect("sent");
+        let recipients: Vec<String> = fake.attempts().into_iter().map(|(_, to)| to).collect();
+        assert_eq!(recipients, ["a@example.test"], "{cause}");
+        assert_eq!(unread(&metrics, cause), 1, "{cause}");
+        assert!(
+            started.elapsed() <= suppression::LOOKUP_TIMEOUT + Duration::from_secs(1),
+            "{cause}: waited {:?}",
+            started.elapsed()
+        );
+    }
+}
+
+/// The count of `fvoci_mail_suppressed_total` of `reason`.
+fn suppressed(metrics: &Metrics, reason: &str) -> u64 {
+    let text = String::from_utf8(metrics.render().expect("kept").expect("rendered")).expect("text");
+    let label = format!("fvoci_mail_suppressed_total{{reason=\"{reason}\"}} ");
+    text.lines()
+        .find_map(|line| line.strip_prefix(&label))
+        .and_then(|value| value.parse().ok())
+        .expect("a counter of each reason")
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_suppressed_recipient_gets_nothing_and_holds_nobody_back() {
+    let metrics = Metrics::kept().expect("metrics");
+    let fake = Fake::new(&[Outcome::Sent]);
+    let mut mailer = mailer_of(&fake, metrics.clone());
+    mailer.suppression = Some(Arc::new(Suppressing));
+    let delivered = reset(&mailer, "a")
+        .deliver(
+            &mailer,
+            || async {
+                Ok::<_, ()>(Letter {
+                    to: "A@suppressed.test".to_owned(),
+                    content: Content::reset(&reset_link(), Language::English),
+                })
+            },
+            || async { Ok(true) },
+        )
+        .await;
+    assert!(
+        matches!(delivered, Ok(Delivered::Refused)),
+        "not sent, not retried"
+    );
+    let invited = invitation(&mailer);
+    send(&mailer, invited, "b@example.test")
+        .await
+        .expect("sent");
+    send(&mailer, reset(&mailer, "c"), "c@suppressed.test")
+        .await
+        .expect("done");
+    let recipients: Vec<String> = fake.attempts().into_iter().map(|(_, to)| to).collect();
+    assert_eq!(recipients, ["b@example.test"]);
+    assert_eq!(suppressed(&metrics, "hard_bounce"), 2);
+    assert_eq!(suppressed(&metrics, "complaint"), 0);
+    assert_eq!(
+        failed(&metrics, MailKind::PasswordReset, MailFailure::Permanent),
+        0,
+        "a suppressed message is no failure of the way"
+    );
+}

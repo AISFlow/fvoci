@@ -148,6 +148,28 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION board_forms_of_shared_boards() FROM PUBLIC;
 
+-- What a card was sent agreeing to is not rewritten: its line goes whole, with the card,
+-- and of the line only the form may go, once the form is gone (`form_id` emptied, as the
+-- form's key does when the form is deleted; never while the form is there).
+CREATE FUNCTION board_form_consents_are_kept() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path FROM CURRENT
+    AS $$
+BEGIN
+    IF NEW.form_id IS NULL
+       AND (NEW.org_id, NEW.card_id, NEW.consent_digest, NEW.consent_text, NEW.accepted_at)
+           IS NOT DISTINCT FROM
+           (OLD.org_id, OLD.card_id, OLD.consent_digest, OLD.consent_text, OLD.accepted_at)
+       AND NOT EXISTS (
+           SELECT 1 FROM board_forms AS f WHERE f.org_id = OLD.org_id AND f.id = OLD.form_id
+       ) THEN
+        RETURN NEW;
+    END IF;
+    RAISE EXCEPTION 'what a card was sent agreeing to is not changed'
+        USING ERRCODE = 'restrict_violation';
+END $$;
+REVOKE ALL ON FUNCTION board_form_consents_are_kept() FROM PUBLIC;
+
 CREATE FUNCTION organizations_keep_their_kind() RETURNS trigger
     LANGUAGE plpgsql
     SET search_path FROM CURRENT
@@ -284,6 +306,53 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION user_consent_log_is_kept() FROM PUBLIC;
 
+-- A notice record may be deleted after three years (nothing in the server does) or
+-- with a user row that is deleted. It is changed in three ways only: its delivery's
+-- outcome is written once; a claim left undelivered a day is claimed again; and when
+-- its account is erased, its user becomes the digest the privacy destruction log names
+-- the account by.
+CREATE FUNCTION user_privacy_notice_log_is_kept() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path FROM CURRENT
+    AS $$
+BEGIN
+    IF TG_OP = 'DELETE'
+       AND (OLD.claimed_at <= CURRENT_TIMESTAMP - INTERVAL '1096 days'
+            OR (OLD.user_id IS NOT NULL
+                AND NOT EXISTS (SELECT 1 FROM users WHERE id = OLD.user_id))) THEN
+        RETURN OLD;
+    END IF;
+    IF TG_OP = 'UPDATE' AND (NEW.id, NEW.notice_year) IS NOT DISTINCT FROM (OLD.id, OLD.notice_year) THEN
+        IF OLD.user_id IS NOT NULL
+           AND NEW.user_id IS NULL
+           AND NEW.subject_ref IS NOT NULL
+           AND EXISTS (
+               SELECT 1 FROM users WHERE id = OLD.user_id AND erase_started_at IS NOT NULL
+           )
+           AND (NEW.policy_version, NEW.claimed_at, NEW.delivered_at, NEW.refused_at)
+               IS NOT DISTINCT FROM
+               (OLD.policy_version, OLD.claimed_at, OLD.delivered_at, OLD.refused_at) THEN
+            RETURN NEW;
+        END IF;
+        IF OLD.user_id IS NOT NULL
+           AND (NEW.user_id, NEW.subject_ref) IS NOT DISTINCT FROM (OLD.user_id, OLD.subject_ref)
+           AND OLD.delivered_at IS NULL AND OLD.refused_at IS NULL THEN
+            IF (NEW.policy_version, NEW.claimed_at) IS NOT DISTINCT FROM
+                   (OLD.policy_version, OLD.claimed_at)
+               AND (NEW.delivered_at IS NOT NULL OR NEW.refused_at IS NOT NULL) THEN
+                RETURN NEW;
+            END IF;
+            IF NEW.delivered_at IS NULL AND NEW.refused_at IS NULL
+               AND NEW.claimed_at >= OLD.claimed_at + INTERVAL '24 hours' THEN
+                RETURN NEW;
+            END IF;
+        END IF;
+    END IF;
+    RAISE EXCEPTION 'a record of the user privacy notice log is not changed or removed'
+        USING ERRCODE = 'restrict_violation';
+END $$;
+REVOKE ALL ON FUNCTION user_privacy_notice_log_is_kept() FROM PUBLIC;
+
 CREATE TABLE instance (
     id smallint NOT NULL,
     bootstrapped boolean NOT NULL DEFAULT false,
@@ -328,7 +397,13 @@ CREATE TABLE users (
     age_confirmed_at timestamptz,
     processing_suspended_at timestamptz,
     processing_suspended_reason text,
+    origin text NOT NULL DEFAULT 'direct',
+    origin_org_name text,
+    origin_at timestamptz,
     CONSTRAINT users_pkey PRIMARY KEY (id),
+    CONSTRAINT users_origin_check CHECK (origin IN ('direct', 'invitation', 'oidc')),
+    CONSTRAINT users_origin_org_check CHECK (origin_org_name IS NULL OR origin <> 'direct'),
+    CONSTRAINT users_origin_at_check CHECK (origin_at IS NULL OR origin = 'invitation'),
     CONSTRAINT users_check2 CHECK (erased_at IS NULL OR erase_started_at IS NOT NULL),
     CONSTRAINT users_delete_after_check CHECK (delete_after IS NULL OR deleted_at IS NOT NULL),
     CONSTRAINT users_erase_started_at_check CHECK (erase_started_at IS NULL
@@ -679,6 +754,7 @@ CREATE TABLE board_forms (
     created_at timestamptz NOT NULL,
     updated_at timestamptz NOT NULL,
     CONSTRAINT board_forms_pkey PRIMARY KEY (id),
+    CONSTRAINT board_forms_org_id_id_key UNIQUE (org_id, id),
     CONSTRAINT board_forms_token_key UNIQUE (token),
     CONSTRAINT board_forms_token_check CHECK (char_length(token) >= 32),
     CONSTRAINT board_forms_title_check CHECK (char_length(title) BETWEEN 1 AND 200),
@@ -704,6 +780,39 @@ CREATE TRIGGER board_forms_of_shared_boards
 ALTER TABLE board_forms ENABLE ROW LEVEL SECURITY;
 ALTER TABLE board_forms FORCE ROW LEVEL SECURITY;
 CREATE POLICY org_wall ON board_forms USING (
+    org_id = (SELECT (NULLIF(current_setting('fvoci.org', true), ''))::uuid)
+    OR (SELECT current_setting('fvoci.system', true)) = 'on');
+
+-- What whoever sent a card through a form that asks for consent agreed to: the form's
+-- consent text as it was when the card was stored, its digest (the SHA-256 of the
+-- text's bytes in lowercase hexadecimal, which the form told and the submission sent
+-- back), and when. One line a card, which the board's admins read with it. A line
+-- hangs on no block by a key, as a card's activity does: it stays while the card is in
+-- the trash, and goes when the card is gone for good, with its board, or with its
+-- organization. The form may go first: the line keeps the words, without the form.
+CREATE TABLE board_form_consents (
+    org_id uuid NOT NULL DEFAULT (NULLIF(current_setting('fvoci.org', true), ''))::uuid,
+    card_id uuid NOT NULL,
+    form_id uuid,
+    consent_digest text NOT NULL,
+    consent_text text NOT NULL,
+    accepted_at timestamptz NOT NULL,
+    CONSTRAINT board_form_consents_pkey PRIMARY KEY (org_id, card_id),
+    CONSTRAINT board_form_consents_digest_check CHECK (consent_digest ~ '^[0-9a-f]{64}$'),
+    CONSTRAINT board_form_consents_org_id_fkey
+        FOREIGN KEY (org_id) REFERENCES organizations (id) ON DELETE CASCADE,
+    CONSTRAINT board_form_consents_form_org_fkey
+        FOREIGN KEY (org_id, form_id) REFERENCES board_forms (org_id, id)
+        ON DELETE SET NULL (form_id)
+);
+CREATE INDEX board_form_consents_form_idx
+    ON board_form_consents (form_id) WHERE form_id IS NOT NULL;
+CREATE TRIGGER board_form_consents_are_kept
+    BEFORE UPDATE ON board_form_consents
+    FOR EACH ROW EXECUTE FUNCTION board_form_consents_are_kept();
+ALTER TABLE board_form_consents ENABLE ROW LEVEL SECURITY;
+ALTER TABLE board_form_consents FORCE ROW LEVEL SECURITY;
+CREATE POLICY org_wall ON board_form_consents USING (
     org_id = (SELECT (NULLIF(current_setting('fvoci.org', true), ''))::uuid)
     OR (SELECT current_setting('fvoci.system', true)) = 'on');
 
@@ -2398,6 +2507,7 @@ CREATE TABLE user_identities (
     user_id uuid NOT NULL,
     email text NOT NULL,
     created_at timestamptz NOT NULL,
+    org_name text,
     CONSTRAINT user_identities_pkey PRIMARY KEY (issuer, subject),
     CONSTRAINT user_identities_user_id_fkey
         FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
@@ -2545,6 +2655,32 @@ CREATE TRIGGER user_consent_log_is_kept
     BEFORE DELETE OR UPDATE ON user_consent_log
     FOR EACH ROW EXECUTE FUNCTION user_consent_log_is_kept();
 
+CREATE TABLE user_privacy_notice_log (
+    id uuid NOT NULL,
+    user_id uuid,
+    subject_ref text,
+    notice_year smallint NOT NULL,
+    policy_version text NOT NULL DEFAULT '',
+    claimed_at timestamptz NOT NULL,
+    delivered_at timestamptz,
+    refused_at timestamptz,
+    CONSTRAINT user_privacy_notice_log_pkey PRIMARY KEY (id),
+    CONSTRAINT user_privacy_notice_log_outcome_check
+        CHECK (delivered_at IS NULL OR refused_at IS NULL),
+    CONSTRAINT user_privacy_notice_log_user_year_key UNIQUE (user_id, notice_year),
+    CONSTRAINT user_privacy_notice_log_subject_check
+        CHECK ((user_id IS NULL) = (subject_ref IS NOT NULL)),
+    CONSTRAINT user_privacy_notice_log_subject_ref_check
+        CHECK (subject_ref IS NULL OR length(btrim(subject_ref)) > 0),
+    CONSTRAINT user_privacy_notice_log_notice_year_check
+        CHECK (notice_year BETWEEN 2000 AND 9999),
+    CONSTRAINT user_privacy_notice_log_user_id_fkey
+        FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+);
+CREATE TRIGGER user_privacy_notice_log_is_kept
+    BEFORE DELETE OR UPDATE ON user_privacy_notice_log
+    FOR EACH ROW EXECUTE FUNCTION user_privacy_notice_log_is_kept();
+
 INSERT INTO instance (id, bootstrapped) VALUES (1, FALSE);
 INSERT INTO organizations (id, name, is_system, default_workspace_id, settings, created_at,
                            updated_at)
@@ -2556,6 +2692,71 @@ INSERT INTO workspaces (id, settings, created_at, updated_at, org_id, name, is_s
 
 ALTER TABLE organizations ADD CONSTRAINT organizations_default_workspace_org_fkey
     FOREIGN KEY (id, default_workspace_id) REFERENCES workspaces (org_id, id);
+
+-- The addresses outgoing mail is not sent to: one a provider reported bounced for good
+-- or was complained of, one that bounced for a while too often, or one the operator put
+-- here. No address is kept as text: `address_digest` is HMAC-SHA-256, under a key
+-- derived from the server's secret key, of the address trimmed and in lower case, in
+-- hexadecimal. The table tells whether an address it is asked about is here, and
+-- nothing of the addresses to whoever reads it without that key. The operator lifts a
+-- suppression by deleting its row.
+CREATE TABLE mail_suppressions (
+    id uuid NOT NULL,
+    address_digest text NOT NULL,
+    reason text NOT NULL,
+    source text NOT NULL,
+    first_seen_at timestamptz NOT NULL,
+    last_seen_at timestamptz NOT NULL,
+    suppressed_at timestamptz NOT NULL,
+    event_count bigint NOT NULL,
+    CONSTRAINT mail_suppressions_pkey PRIMARY KEY (id),
+    CONSTRAINT mail_suppressions_address_digest_key UNIQUE (address_digest),
+    CONSTRAINT mail_suppressions_address_digest_check
+        CHECK (address_digest ~ '^[0-9a-f]{64}$'),
+    CONSTRAINT mail_suppressions_reason_check
+        CHECK (reason IN ('hard_bounce', 'complaint', 'manual', 'soft_bounce_threshold')),
+    CONSTRAINT mail_suppressions_source_check
+        CHECK (source IN ('ses', 'oci', 'cloudflare', 'relay', 'operator')),
+    CONSTRAINT mail_suppressions_event_count_check CHECK (event_count > 0),
+    CONSTRAINT mail_suppressions_seen_check CHECK (first_seen_at <= last_seen_at)
+);
+CREATE INDEX mail_suppressions_suppressed_at_idx
+    ON mail_suppressions (suppressed_at DESC, id DESC);
+
+-- The bounces for a while (a full mailbox, a receiving server that was down) of an
+-- address that is not suppressed, counted within a window that starts at the first of
+-- them: past `mail_soft_bounce_threshold` within it, the address is suppressed and its
+-- count goes. A window that ended is started again by the next bounce, and forgotten by
+-- the housekeeping.
+CREATE TABLE mail_soft_bounces (
+    address_digest text NOT NULL,
+    source text NOT NULL,
+    window_started_at timestamptz NOT NULL,
+    last_bounced_at timestamptz NOT NULL,
+    bounce_count bigint NOT NULL,
+    CONSTRAINT mail_soft_bounces_pkey PRIMARY KEY (address_digest),
+    CONSTRAINT mail_soft_bounces_address_digest_check
+        CHECK (address_digest ~ '^[0-9a-f]{64}$'),
+    CONSTRAINT mail_soft_bounces_source_check
+        CHECK (source IN ('ses', 'oci', 'cloudflare', 'relay')),
+    CONSTRAINT mail_soft_bounces_bounce_count_check CHECK (bounce_count > 0),
+    CONSTRAINT mail_soft_bounces_window_check CHECK (window_started_at <= last_bounced_at)
+);
+CREATE INDEX mail_soft_bounces_window_started_at_idx ON mail_soft_bounces (window_started_at);
+
+-- The events of the providers taken, by the identifier their source gave them: an event
+-- delivered again (a retry of SNS, a relay's second attempt) changes nothing. Kept 30
+-- days, past any provider's retries, then forgotten by the housekeeping.
+CREATE TABLE mail_events (
+    source text NOT NULL,
+    event_id text NOT NULL,
+    received_at timestamptz NOT NULL,
+    CONSTRAINT mail_events_pkey PRIMARY KEY (source, event_id),
+    CONSTRAINT mail_events_source_check CHECK (source IN ('ses', 'oci', 'cloudflare', 'relay')),
+    CONSTRAINT mail_events_event_id_check
+        CHECK (length(event_id) BETWEEN 1 AND 200 AND event_id !~ '[[:cntrl:]]')
+) WITH (autovacuum_vacuum_scale_factor = 0.02, autovacuum_analyze_scale_factor = 0.02);
+CREATE INDEX mail_events_received_at_idx ON mail_events (received_at);
 
 -- The record of the migrations is read, never written, by every role but its owner, the
 -- one that migrates: a server broken into does not make the schema read as another
@@ -2578,5 +2779,26 @@ BEGIN
     LOOP
         EXECUTE format('REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON %s FROM %s', migrations,
                        grantee);
+    END LOOP;
+END $$;
+
+-- The record of the providers' events is written once and removed, never changed: the
+-- role a server runs as is given no UPDATE of it (nor TRUNCATE), whatever the owner's
+-- default privileges gave, so that a server broken into cannot make an event that was
+-- taken read as one that was not.
+DO $$
+DECLARE
+    events regclass := to_regclass(format('%I.mail_events', current_schema()));
+    grantee text;
+BEGIN
+    FOR grantee IN
+        SELECT DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE quote_ident(r.rolname) END
+        FROM pg_class AS c
+        CROSS JOIN LATERAL aclexplode(c.relacl) AS a
+        LEFT JOIN pg_roles AS r ON r.oid = a.grantee
+        WHERE c.oid = events AND a.grantee <> c.relowner
+          AND a.privilege_type IN ('UPDATE', 'TRUNCATE')
+    LOOP
+        EXECUTE format('REVOKE UPDATE, TRUNCATE ON %s FROM %s', events, grantee);
     END LOOP;
 END $$;

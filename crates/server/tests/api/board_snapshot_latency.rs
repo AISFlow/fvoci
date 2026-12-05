@@ -2,13 +2,18 @@
 //! 100 cards, 20 members, 5 views) takes to open: by its snapshot, one request, against
 //! the way the web opened it before, five reads together and then the names they carry.
 //! A measurement, not a check: it is run alone, by name, with `--ignored --nocapture`.
+//! So is the opening of a board an organization's worth of people are on
+//! ([`LARGE_MEMBERS`]), whose snapshot names more people than it tells.
 
 use std::time::{Duration, Instant};
 
-use serde_json::Value;
+use futures_util::{StreamExt as _, stream};
+use fvoci_model::{Block, BlockType, ContainerRole, ContainerVisibility, new_id};
+use serde_json::{Value, json};
 
-use crate::board_snapshot::{named_by, populated, snapshot_path};
-use crate::common::{Client, ROOT_WS, Setup};
+use crate::board_snapshot::{named_by, populated, save_member, snapshot_path};
+use crate::boards::{board_with_admin, insert_block, new_board, stored_user};
+use crate::common::{Client, ROOT_WORKSPACE_ID, ROOT_WS, Setup, TestServer};
 
 /// Rounds measured, after [`WARM_UP`] that are not.
 const ROUNDS: usize = 200;
@@ -90,5 +95,94 @@ async fn opening_a_board_by_its_snapshot_against_its_reads() {
             percentile(times, 95)
         );
     }
+    th.teardown().await;
+}
+
+/// The members of the large board, each a person of the workspace.
+const LARGE_MEMBERS: usize = 3000;
+
+/// The cards of the large board, each given to one of its members.
+const LARGE_CARDS: usize = 100;
+
+/// Rounds measured of the large board, after [`WARM_UP`] that are not.
+const LARGE_ROUNDS: usize = 50;
+
+/// How many people are stored at once while the large board is made.
+const AT_ONCE: usize = 16;
+
+/// A private board of the root workspace with [`LARGE_MEMBERS`] members and
+/// [`LARGE_CARDS`] cards, each given to one of them in a property of a person.
+async fn a_large_board(th: &TestServer) -> String {
+    let admin_id = th.client.me().await.id;
+    let board = new_board(ROOT_WORKSPACE_ID, ContainerVisibility::Private, "Everyone");
+    let board = board_with_admin(th, board, &admin_id).await.id;
+    th.client
+        .patch(
+            &format!("{ROOT_WS}/containers/{board}"),
+            &json!({"updatedCardProperties": [
+                {"id": "owner", "name": "Owner", "type": "person", "options": []},
+            ]}),
+        )
+        .await
+        .check_ok();
+    let members: Vec<String> = stream::iter(0..LARGE_MEMBERS)
+        .map(|at| {
+            let board = board.clone();
+            async move {
+                let user = stored_user(th, &format!("everyone{at}")).await;
+                save_member(th, &board, &user, ContainerRole::Commenter).await;
+                user
+            }
+        })
+        .buffered(AT_ONCE)
+        .collect()
+        .await;
+    for (at, owner) in members.iter().take(LARGE_CARDS).enumerate() {
+        let card = Block {
+            id: new_id(),
+            container_id: board.clone(),
+            block_type: BlockType::Card,
+            title: format!("Card {at}"),
+            fields: serde_json::from_value(json!({"properties": {"owner": owner}}))
+                .expect("fields"),
+            ..Block::default()
+        };
+        insert_block(th, card, &admin_id).await;
+    }
+    board
+}
+
+/// Prints the median and the 95th percentile of opening a board [`LARGE_MEMBERS`]
+/// people are on by its snapshot, with the size of the answer and how many people it
+/// tells of.
+#[tokio::test]
+#[ignore = "a measurement: run alone with --ignored --nocapture"]
+async fn opening_a_board_of_many_members_by_its_snapshot() {
+    let th = Setup::native().start().await.init_basic().await;
+    let board = a_large_board(&th).await;
+    let path = snapshot_path(&board);
+    let mut times = Vec::new();
+    let mut last = Vec::new();
+    for round in 0..WARM_UP + LARGE_ROUNDS {
+        let started = Instant::now();
+        let answer = th.client.get(&path).await;
+        let took = started.elapsed();
+        answer.check_ok();
+        if round >= WARM_UP {
+            times.push(took);
+        }
+        last = answer.body;
+    }
+    let told: Value = serde_json::from_slice(&last).expect("the snapshot");
+    let users = told["users"].as_array().map_or(0, Vec::len);
+    let members = told["members"].as_array().map_or(0, Vec::len);
+    println!(
+        "BOARD_OPEN_LARGE members {members}, users told {users}, usersComplete {}, \
+         {} bytes: p50 {:.2} ms, p95 {:.2} ms over {LARGE_ROUNDS}",
+        told["usersComplete"],
+        last.len(),
+        percentile(&mut times, 50),
+        percentile(&mut times, 95)
+    );
     th.teardown().await;
 }

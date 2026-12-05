@@ -1,4 +1,4 @@
-<!-- fvoci: follows the app theme state instead of mode-watcher. See ../README.md. -->
+<!-- fvoci: follows the app theme state instead of mode-watcher, so one state module decides light or dark. -->
 <script lang="ts">
 	import { theme } from "$lib/theme.svelte.js";
 	import { Toaster as Sonner, type ToasterProps as SonnerProps } from "svelte-sonner";

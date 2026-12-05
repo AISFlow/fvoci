@@ -47,6 +47,7 @@ import { ServerPeople } from './people.ts';
 import { ServerReferences } from './references.ts';
 import { ServerSpreadsheetImports } from './spreadsheet-import.ts';
 import { ServerTime } from './time.ts';
+import { UserLookups } from './user-lookups.ts';
 import { ServerAssistant } from './ai.ts';
 import { ServerReactions } from './reactions.ts';
 import { ServerWatches } from './watches.ts';
@@ -72,11 +73,10 @@ function deletedItemsOf(items: readonly Schemas['DeletedItem'][]): DeletedItem[]
   return items.map(({ kind, ...item }) => (kind ? { ...item, kind } : item));
 }
 
-/** How many identifiers `getWorkspaceUsersById` takes at once (its `maxItems`). */
-export const USERS_AT_ONCE = 200;
-
 export class ServerRequests extends AccountRequests implements TrashReads {
   readonly #http: Http;
+  /** The people asked for by their identifiers, a few requests at a time. */
+  readonly #lookups: UserLookups;
   /** Who is in a workspace, and the links that let others in. */
   readonly people: People;
   /** The wikis and their pages, under the workspace of each wiki (`workspaceOf`). */
@@ -148,6 +148,13 @@ export class ServerRequests extends AccountRequests implements TrashReads {
   constructor(http: Http) {
     super(http);
     this.#http = http;
+    this.#lookups = new UserLookups((workspaceId, json) =>
+      http.request<Schemas['User'][]>(
+        underWorkspace('/users'),
+        { workspaceId },
+        { method: 'POST', json },
+      ),
+    );
     this.people = new ServerPeople(http);
     this.emailChange = new ServerEmailChange(http);
     this.apiTokens = new ServerApiTokens(http);
@@ -271,6 +278,15 @@ export class ServerRequests extends AccountRequests implements TrashReads {
     );
   }
 
+  /** Sends a request under the workspace and gives back its answer as it comes. */
+  protected inWorkspaceResponse(
+    path: WorkspacePath,
+    params: Record<string, string>,
+    options: RequestOptions,
+  ): Promise<Response> {
+    return this.#http.respond(underWorkspace(path), this.workspaceOf(params), options);
+  }
+
   /** The bytes at `path` under the workspace (a file). */
   protected inWorkspaceBytes(
     path: WorkspacePath,
@@ -328,27 +344,14 @@ export class ServerRequests extends AccountRequests implements TrashReads {
     return board;
   }
 
-  /**
-   * The people of a workspace by their identifiers, each asked for once. The
-   * server leaves out whom the reader does not see, and takes at most
-   * `USERS_AT_ONCE` identifiers in a request: a longer list is asked for in parts.
-   */
-  async usersById(workspaceId: string, userIds: string[]): Promise<User[]> {
-    const ids = [...new Set(userIds)];
-    const parts: string[][] = [];
-    for (let at = 0; at < ids.length; at += USERS_AT_ONCE) {
-      parts.push(ids.slice(at, at + USERS_AT_ONCE));
-    }
-    const found = await Promise.all(
-      parts.map((json) =>
-        this.#http.request<Schemas['User'][]>(
-          underWorkspace('/users'),
-          { workspaceId },
-          { method: 'POST', json },
-        ),
-      ),
-    );
-    return found.flat().map(userOf);
+  /** The people of a workspace by their identifiers, as [`UserLookups`] asks for them. */
+  usersById(workspaceId: string, userIds: string[]): Promise<User[]> {
+    return this.#lookups.usersById(workspaceId, userIds);
+  }
+
+  /** Leaves `ids` unasked in `workspaceId` for the rest of this task ([`UserLookups`]). */
+  leaveUnasked(workspaceId: string, ids: ReadonlySet<string>): void {
+    this.#lookups.leaveUnasked(workspaceId, ids);
   }
 
   /** The bytes of a file (`getFile`), until `signal` gives the reading up. */

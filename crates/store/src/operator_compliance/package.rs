@@ -4,9 +4,9 @@
 //! workspace content (boards, wikis, courses, blocks, comments, files).
 
 use fvoci_model::{
-    ApiTokenScope, ConsentRecord, ConsentSource, OrgRole, PersonalDataAccount,
+    ApiTokenScope, CollectionNotice, ConsentRecord, ConsentSource, OrgRole, PersonalDataAccount,
     PersonalDataApiToken, PersonalDataIdentity, PersonalDataOrganization, PersonalDataPackage,
-    PersonalDataSession, PersonalDataWorkspace, WorkspaceRole,
+    PersonalDataSession, PersonalDataWorkspace, SuspensionLaw, SuspensionRight, WorkspaceRole,
 };
 
 use crate::db::{Id, Scope, Time};
@@ -29,6 +29,15 @@ pub(super) async fn read_package(
     let consents = read_consents(scope, user_id).await?;
     let organizations = read_shared_organizations(scope, user_id).await?;
     let workspaces = read_shared_workspaces(scope, user_id).await?;
+    // Where the policy is read is the server's to say (`privacy_url`).
+    let collection_notice = CollectionNotice {
+        sources: crate::account_origin::read_sources(scope, user_id).await?,
+        suspension_right: SuspensionRight {
+            law: SuspensionLaw::PipaArticle37,
+            privacy_url: None,
+            suspended_at: account.processing_suspended_at,
+        },
+    };
     Ok(PersonalDataPackage {
         exported_at: now,
         account,
@@ -38,6 +47,7 @@ pub(super) async fn read_package(
         consents,
         organizations,
         workspaces,
+        collection_notice,
     })
 }
 

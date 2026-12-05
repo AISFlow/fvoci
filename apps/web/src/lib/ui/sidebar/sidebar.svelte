@@ -1,4 +1,4 @@
-<!-- fvoci: the title and description of the mobile drawer are translated messages. See ../README.md. -->
+<!-- fvoci: the title and description of the mobile drawer are translated messages, because screen readers read them out. -->
 <script lang="ts">
 	import { m } from "$lib/i18n/paraglide/messages.js";
 	import * as Sheet from "$lib/ui/sheet/index.js";

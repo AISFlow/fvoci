@@ -26,6 +26,7 @@ use utoipa_axum::routes;
 use super::contract::bodies::{Binary, FileForm};
 use super::contract::params::{ContainerId, FileId, MemberWorkspaceId};
 use super::contract::tag;
+use super::etag::{self, if_none_match_matches};
 use super::limits;
 use super::workspace::InContainer;
 use super::{Delegated, Read, Write};
@@ -779,40 +780,7 @@ fn millis_to_system_time(created_at: i64) -> SystemTime {
 /// Builds a strong quoted `ETag` from the SHA-256 digest of the immutable storage `path`
 /// without exposing the raw path itself.
 fn strong_etag(path: &str) -> String {
-    let digest = Sha256::digest(path.as_bytes());
-    let mut tag = String::with_capacity(2 + digest.len() * 2);
-    tag.push('"');
-    for byte in digest {
-        tag.push(lower_hex_digit(byte >> 4));
-        tag.push(lower_hex_digit(byte & 0x0f));
-    }
-    tag.push('"');
-    tag
-}
-
-/// The lower-case hexadecimal digit of a nibble.
-fn lower_hex_digit(nibble: u8) -> char {
-    char::from_digit(u32::from(nibble), 16).unwrap_or('0')
-}
-
-/// Whether `If-None-Match` matches `current_etag` under RFC 9110 §13.1.2 (weak
-/// comparison over comma-separated entity-tags, or `*`).
-fn if_none_match_matches(headers: &HeaderMap, current_etag: &str) -> bool {
-    headers
-        .get_all(IF_NONE_MATCH)
-        .iter()
-        .filter_map(|value| value.to_str().ok())
-        .any(|value| {
-            let trimmed = value.trim();
-            if trimmed == "*" {
-                return true;
-            }
-            trimmed.split(',').any(|part| {
-                let candidate = part.trim();
-                let opaque = candidate.strip_prefix("W/").unwrap_or(candidate);
-                opaque == current_etag
-            })
-        })
+    etag::quoted(&Sha256::digest(path.as_bytes()))
 }
 
 /// Whether `If-Range` (RFC 9110 §13.1.5) permits honouring `Range`: true when absent,

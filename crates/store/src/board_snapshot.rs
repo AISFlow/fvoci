@@ -13,7 +13,9 @@
 
 use std::collections::BTreeSet;
 
-use fvoci_model::{Block, BlockType, Container, ContainerMember, User, assigned_users, is_id};
+use fvoci_model::{
+    Block, BlockType, Container, ContainerMember, SNAPSHOT_USERS_MAX, User, assigned_users, is_id,
+};
 
 use crate::Store;
 use crate::blocks::{self, BlockFilter, ListedBlock, Paging, Previews};
@@ -56,7 +58,12 @@ pub struct BoardRead {
     /// The people the board names (its maker, the writers of the cards read, whom those
     /// are given to, its members) whom the reader sees by name in the
     /// workspace, as [`Store::get_users_in_sight`] finds them: the oldest account first.
+    /// Of the first [`SNAPSHOT_USERS_MAX`] it names alone: those its cards name before
+    /// its members.
     pub users: Vec<User>,
+    /// Whether the board names no more than [`SNAPSHOT_USERS_MAX`] people, all of whom
+    /// `users` answers for.
+    pub users_complete: bool,
 }
 
 impl Store {
@@ -108,36 +115,45 @@ async fn board_contents(
     let cards = blocks::listed_blocks(scope, &page, Previews::Without).await?;
     let members = container_team_access::effective_members(scope, opening.board_id).await?;
     let named = named_on(&board, &cards, &members);
-    let users = seen_by_name(scope, opening, &named).await?;
+    let users_complete = named.len() <= SNAPSHOT_USERS_MAX;
+    let told = &named[..named.len().min(SNAPSHOT_USERS_MAX)];
+    let users = seen_by_name(scope, opening, told).await?;
     Ok(BoardRead {
         board,
         views,
         cards,
         members,
         users,
+        users_complete,
     })
 }
 
-/// Whom the board names, each once: who made it, who made and last changed each of
-/// `cards`, whom those are given to in its properties of people ([`assigned_users`]),
-/// and its `members`. Only identifiers: a value that is none names nobody.
+/// Whom the board names, each once, in the order a snapshot tells of them: first who
+/// made it, who made and last changed each of `cards` and whom those are given to in
+/// its properties of people ([`assigned_users`]), then its `members`; each part in the
+/// order of the identifiers, so that the same board names the same people first. Only
+/// identifiers: a value that is none names nobody.
 fn named_on<'a>(
     board: &'a Container,
     cards: &'a [ListedBlock],
     members: &'a [ContainerMember],
 ) -> Vec<&'a str> {
-    let mut named: BTreeSet<&str> = BTreeSet::new();
-    named.insert(&board.created_by);
+    let mut on_cards: BTreeSet<&str> = BTreeSet::new();
+    on_cards.insert(&board.created_by);
     for ListedBlock { block, .. } in cards {
-        named.insert(&block.created_by);
-        named.insert(&block.modified_by);
+        on_cards.insert(&block.created_by);
+        on_cards.insert(&block.modified_by);
         if let Some(values) = block.card_values() {
-            named.extend(assigned_users(values, &board.card_properties));
+            on_cards.extend(assigned_users(values, &board.card_properties));
         }
     }
-    named.extend(members.iter().map(|member| member.user_id.as_str()));
-    named.retain(|id| is_id(id));
-    named.into_iter().collect()
+    on_cards.retain(|id| is_id(id));
+    let others: BTreeSet<&str> = members
+        .iter()
+        .map(|member| member.user_id.as_str())
+        .filter(|id| is_id(id) && !on_cards.contains(id))
+        .collect();
+    on_cards.into_iter().chain(others).collect()
 }
 
 /// The users of `named` whom the reader of `opening` sees by name in its workspace, as
@@ -228,6 +244,29 @@ mod tests {
         assert_eq!(
             named_on(&board, &cards, &members),
             [MAKER, WRITER, CHANGER, GIVEN, MEMBER]
+        );
+    }
+
+    /// Whom the cards name comes before the members, though a member's identifier
+    /// orders first, and a member the cards name too is named once, with them.
+    #[test]
+    fn a_board_names_whom_its_cards_name_before_its_members() {
+        const EARLY_MEMBER: &str = "0190ffff-0000-7000-8000-000000000009";
+        let board = Container {
+            created_by: MAKER.to_owned(),
+            ..Container::default()
+        };
+        let member = |user_id: &str| ContainerMember {
+            container_id: String::new(),
+            user_id: user_id.to_owned(),
+            role: fvoci_model::ContainerRole::Viewer,
+            synthetic: false,
+            inherited_role: None,
+        };
+        let members = [member(MEMBER), member(EARLY_MEMBER), member(WRITER)];
+        assert_eq!(
+            named_on(&board, &[card(json!({}))], &members),
+            [MAKER, WRITER, CHANGER, EARLY_MEMBER, MEMBER]
         );
     }
 }

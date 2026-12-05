@@ -4,7 +4,7 @@ use super::UNLIKE_ANY;
 use crate::db::{Id, Scope};
 use crate::error::StoreError;
 use crate::link_locks;
-use crate::operator_compliance::ErasedCounts;
+use crate::operator_compliance::{self, ErasedCounts};
 
 /// The tables of what is a person's alone, and the column that names them: what goes
 /// when their account is erased, whichever organization a row is of. An upload that
@@ -60,6 +60,22 @@ pub(super) async fn delete_personal_rows(
         }
     }
     Ok(counts)
+}
+
+/// Takes the account out of the record of the yearly notices it was sent (PIPA Article
+/// 20-2): each keeps its year, its policy's version and when it was sent, as proof for
+/// three years, and names the account by the digest the privacy destruction log names
+/// it by. The account is being erased: the record's trigger lets this change alone.
+pub(super) async fn de_identify_notices(
+    scope: &mut Scope<'_>,
+    user_id: &str,
+) -> Result<(), StoreError> {
+    let subject_ref = operator_compliance::subject_ref_hash("account", user_id);
+    let mut sql = scope.sql("UPDATE user_privacy_notice_log SET user_id = NULL, subject_ref = ");
+    sql.bind(subject_ref.as_str())
+        .push_bind(" WHERE user_id = ", Id(user_id));
+    scope.execute(sql).await?;
+    Ok(())
 }
 
 /// The address of the account that is its own (`users.email`), as a list: none for an

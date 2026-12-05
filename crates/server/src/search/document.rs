@@ -1,7 +1,5 @@
 //! What tells whether the search server holds a card or a page as it is now.
 
-use std::fmt::Write as _;
-
 use sha2::{Digest as _, Sha256};
 
 /// How many bytes of the hash a digest keeps: enough that two texts of one card or
@@ -17,12 +15,7 @@ pub(crate) fn digest(title: &str, text: &str) -> String {
     hasher.update(u64::try_from(title.len()).unwrap_or(u64::MAX).to_be_bytes());
     hasher.update(title.as_bytes());
     hasher.update(text.as_bytes());
-    let mut digest = String::with_capacity(2 * DIGEST_BYTES);
-    for byte in hasher.finalize().iter().take(DIGEST_BYTES) {
-        // Writing to a string cannot fail.
-        let _ = write!(digest, "{byte:02x}");
-    }
-    digest
+    fvoci_model::lower_hex(&hasher.finalize()[..DIGEST_BYTES])
 }
 
 #[cfg(test)]

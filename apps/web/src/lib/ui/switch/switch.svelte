@@ -1,4 +1,4 @@
-<!-- fvoci: the unchecked track uses the 3:1 token `input-border` on the light theme. See ../README.md. -->
+<!-- fvoci: the unchecked track uses the 3:1 token `input-border` on the light theme, because at 1.2:1 the track and thumb vanish into the background. -->
 <script lang="ts">
 	import { Switch as SwitchPrimitive } from "bits-ui";
 	import { cn, type WithoutChildrenOrChild } from "$lib/utils.js";

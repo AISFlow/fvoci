@@ -1,4 +1,4 @@
-<!-- fvoci: the close label is a translated message, the dialog is centred above the on-screen keyboard (`--keyboard`), and closing restores focus through `useDialogFocus`. See ../README.md. -->
+<!-- fvoci: the close label is a translated message; the dialog is centred above the on-screen keyboard (`--keyboard`), because iPhone Safari does not shrink the page for it; and closing restores focus through `useDialogFocus`, for dialogs opened without a trigger. -->
 <script lang="ts">
 	import { Dialog as DialogPrimitive } from "bits-ui";
 	import XIcon from '@lucide/svelte/icons/x';

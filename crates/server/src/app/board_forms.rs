@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 
 use fvoci_model::{
-    BoardForm, BoardFormPatch, BoardFormSettings, Container, FormSubmission, FormSubmitted,
+    BoardForm, BoardFormPatch, BoardFormSettings, FormConsentRecord, FormSubmission, FormSubmitted,
     PublicBoardForm, new_id,
 };
 use fvoci_store::{FormCard, StoreError};
@@ -127,32 +127,59 @@ impl App {
             .or_missing(FORM)
     }
 
-    /// What whoever holds the address of the form `form` reads of it: its questions, as
-    /// the board's properties are now.
+    /// What whoever holds the address `token` reads of its form: its questions, as the
+    /// board's properties are now, and the digest of its consent text. The token, the
+    /// form, its board and the policy of its organization are read in one snapshot
+    /// ([`fvoci_store::Store::public_board_form`]): a new token or a change committed
+    /// meanwhile is all of what is read, or none of it. `None` while the server is
+    /// configured without public links, and for a token that opens no form that takes
+    /// cards.
     ///
     /// # Errors
     ///
-    /// Returns not found for a form or a board that went since its token was looked up.
+    /// Returns the store's error if the form cannot be read.
     pub async fn public_board_form(
         &self,
-        form: &OpenBoardForm,
-    ) -> Result<PublicBoardForm, AppError> {
-        let (settings, board) = self.form_and_board(form).await?;
-        Ok(PublicBoardForm::of(&settings, &board.card_properties))
+        token: &str,
+    ) -> Result<Option<PublicBoardForm>, AppError> {
+        if !self.config().allow_public_links {
+            return Ok(None);
+        }
+        Ok(self.store().public_board_form(token).await?)
+    }
+
+    /// What the card `card_id` of the board `board_id` was sent agreeing to through an
+    /// intake form: the words, their digest, the form and when; for the board's admins.
+    ///
+    /// # Errors
+    ///
+    /// Returns not found for a card the board does not have, and for one that was not
+    /// sent through a form that asked for consent.
+    pub async fn board_form_consent(
+        &self,
+        board_id: &str,
+        card_id: &str,
+    ) -> Result<FormConsentRecord, AppError> {
+        self.store()
+            .board_form_consent(board_id, card_id)
+            .await?
+            .ok_or_else(|| AppError::not_found("consent"))
     }
 
     /// Stores the card that the holder of the address of `form`, under `token`, sends:
     /// made by nobody, titled as they say, with their answers to the questions the form
     /// shows them, the values it sets unasked, the option its assignment draws, and
     /// their note as its body. The answers are checked against the form, the board's
-    /// properties and the organization's policy as they are while the card is stored
-    /// ([`fvoci_store::Store::submit_board_form`]). Whoever follows the board is told
-    /// before the answer.
+    /// properties and the organization's policy as they are while the card is stored,
+    /// with the policy held against a change ([`fvoci_store::Store::submit_board_form`]);
+    /// consent is taken only to the words the form has then, and kept with the card.
+    /// Whoever follows the board is told before the answer.
     ///
     /// # Errors
     ///
-    /// Returns 400 with every member the submission is refused at, and not found for a
-    /// form that took no cards by then.
+    /// Returns 400 with every member the submission is refused at, 409 with the reason
+    /// `consent_changed` for consent to other words than the form's (or to none where the
+    /// form asks for it), and not found for a form that took no cards by then.
     pub async fn submit_board_form(
         &self,
         form: &OpenBoardForm,
@@ -196,20 +223,6 @@ impl App {
             submitted: true,
             thank_you_message: accepted.thank_you_message,
         })
-    }
-
-    /// The settings of the form and its board, as they are now.
-    async fn form_and_board(
-        &self,
-        form: &OpenBoardForm,
-    ) -> Result<(BoardFormSettings, Container), AppError> {
-        let found = self
-            .store()
-            .board_form(&form.container_id, &form.form_id)
-            .await?
-            .ok_or_else(|| AppError::not_found(FORM))?;
-        let board = self.container(&form.container_id).await.or_missing(FORM)?;
-        Ok((found.settings, board))
     }
 
     /// Refuses with 403 (reason `public_links_off`) while the organization has its

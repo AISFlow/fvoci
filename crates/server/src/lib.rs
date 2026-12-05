@@ -361,7 +361,7 @@ impl Server {
         let restock = app::start_template_restock(&self.app);
         let search = search::start_upkeep(&self.app);
         let telling = app::start_notification_upkeep(&self.app);
-        let due_reminders = app::start_due_reminders_upkeep(&self.app);
+        let mail_upkeep = app::start_mail_upkeep(&self.app);
 
         let service = self
             .router()
@@ -435,9 +435,7 @@ impl Server {
         if let Some(telling) = telling {
             telling.cancel().await;
         }
-        if let Some(due_reminders) = due_reminders {
-            due_reminders.cancel().await;
-        }
+        mail_upkeep.cancel().await;
         served.context("serving HTTP")
     }
 
@@ -548,7 +546,7 @@ pub async fn keep_house(app: &App) {
 
 /// Deletes the sessions that have ended: unused for the idle limit, or past their
 /// absolute limit. What such a session still has open is closed. Then deletes the
-/// registrations that were not confirmed in time.
+/// registrations that were not confirmed in time, and forgets old mail events.
 async fn clean_up_sessions(app: &App) -> JobOutcome {
     #[expect(clippy::disallowed_methods, reason = "scheduled session cleanup")]
     let app = &app.housekeeping();
@@ -579,7 +577,8 @@ async fn clean_up_sessions(app: &App) -> JobOutcome {
             JobOutcome::Failed
         }
     };
-    sessions.and(signups)
+    let events = app.forget_old_mail_events(now).await;
+    sessions.and(signups).and(events)
 }
 
 /// Removes for good what has been in the trash for longer than `trash_retention_days`,

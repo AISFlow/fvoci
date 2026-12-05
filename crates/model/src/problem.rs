@@ -91,7 +91,9 @@ pub struct InvalidInput {
     /// Why it was refused, stable: the `reason` of the problem where it has one, else
     /// what the check found: `required` (missing or blank), `too_short`, `too_long`,
     /// `invalid_format` (not the form the member has), `invalid_characters`, `unknown`
-    /// (the request has no such member), or `invalid` where no finer cause is told.
+    /// (the request has no such member), `unknown_option` (a choice the question no
+    /// longer offers: taken away or replaced since it was read), or `invalid` where no
+    /// finer cause is told.
     pub reason: String,
 }
 

@@ -23,7 +23,7 @@ serde.workspace = true
 serde_json.workspace = true
 # The digests by which the names check knows the words it bans.
 sha2.workspace = true
-syn = { version = "3", default-features = false, features = ["full", "parsing", "printing", "visit"] }
+syn = { version = "3", default-features = false, features = ["full", "parsing", "printing", "visit", "visit-mut"] }
 
 [lints]
 workspace = true

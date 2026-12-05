@@ -23,6 +23,7 @@ mod courses;
 mod database;
 mod files;
 mod mail;
+mod mail_events;
 mod notifications;
 mod objects;
 mod ready;
@@ -39,6 +40,7 @@ pub(crate) use courses::{CourseSource, ScheduleRedistributionScope, UnitCompleti
 pub(crate) use database::{DbAccess, DbOutcome};
 pub(crate) use files::{FilesBackend, FilesOperation, FilesOutcome};
 pub(crate) use mail::{MailFailure, MailKind};
+pub(crate) use mail_events::{ListUnread, MailEventEndpoint, MailEventResult, SuppressedFor};
 pub(crate) use notifications::NotificationSettled;
 pub(crate) use objects::LooseObjects;
 #[cfg(test)]

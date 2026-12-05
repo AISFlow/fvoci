@@ -319,7 +319,7 @@ pub(crate) struct Place<'a> {
 /// The longest a name may be in a message, in characters: the name of a person.
 const INVITER_LONGEST: usize = 40;
 /// The longest the name of an organization or a board may be in a message, in characters.
-const PLACE_LONGEST: usize = 60;
+pub(super) const PLACE_LONGEST: usize = 60;
 
 impl Invited<'_> {
     /// The sentence that says who invites and to what: the subject of the message and
@@ -376,7 +376,7 @@ impl Invited<'_> {
 /// ([`is_invisible_or_control`]: those a display name refuses, with the tag characters) go,
 /// the ends are trimmed, and what is longer than `longest`
 /// characters is cut with an ellipsis. Empty for a name that had nothing else in it.
-fn one_line(name: &str, longest: usize) -> String {
+pub(super) fn one_line(name: &str, longest: usize) -> String {
     let mut line = String::with_capacity(name.len().min(longest * 4));
     let mut spaced = true;
     for c in name.chars() {
@@ -398,7 +398,7 @@ fn one_line(name: &str, longest: usize) -> String {
     format!("{}…", kept.trim_end())
 }
 
-fn escape(text: &str) -> String {
+pub(super) fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")

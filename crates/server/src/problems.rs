@@ -259,7 +259,8 @@ fn describe_reason(reason: Reason) -> &'static str {
         | Reason::CannotRemoveSelf
         | Reason::PasswordSignInRequired
         | Reason::PublicLinksOff
-        | Reason::CopyOutDisabled => describe_organization(reason).unwrap_or_default(),
+        | Reason::CopyOutDisabled
+        | Reason::ConsentChanged => describe_organization(reason).unwrap_or_default(),
         Reason::AiDisabled
         | Reason::AiNotConfigured
         | Reason::AiKeyUnreadable
@@ -639,6 +640,13 @@ fn describe_organization(reason: Reason) -> Option<&'static str> {
         Reason::CopyOutDisabled => {
             "Status 403. The organization has turned off copying containers out to another \
              organization, including to a user's personal space (`allowCopyOut`)."
+        }
+        Reason::ConsentChanged => {
+            "Status 409, sending an intake form (`submitPublicForm`): the form's consent text \
+             changed since the form was read (the `consentDigest` sent names other words), \
+             or the form asks for consent where it did not (none was sent). Nothing was \
+             stored. Read the form again (`getPublicForm`) and send the answers agreeing to \
+             its words as they are now."
         }
         _ => return None,
     })

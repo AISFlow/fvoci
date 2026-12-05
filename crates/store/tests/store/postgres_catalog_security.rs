@@ -206,12 +206,14 @@ async fn every_organizations_table_holds_what_it_writes_to_what_it_reads() {
 }
 
 /// The tables whose rows are written and emptied the most (the queues of what to tell
-/// and to index, the log of a body's updates, the objects to doom, and the sessions),
+/// and to index, the log of a body's updates, the objects to doom, the record of the
+/// mail providers' events, and the sessions),
 /// paired with whether they also keep a tenth of each page (`fillfactor = 90`) for HOT
 /// updates (`sessions`, whose `last_used_at` is updated in place).
-const CHURNED: [(&str, bool); 5] = [
+const CHURNED: [(&str, bool); 6] = [
     ("body_updates", false),
     ("loose_objects", false),
+    ("mail_events", false),
     ("notification_outbox", false),
     ("search_outbox", false),
     ("sessions", true),

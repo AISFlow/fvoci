@@ -174,7 +174,8 @@ pub(super) async fn exercise_course(case: &mut Case) {
 
 /// An intake form of a board of the founder's: made, listed and changed by its admin,
 /// read and filled in by its address, which names nothing of the workspace or of who
-/// made it, then given a new address and deleted.
+/// made it, agreeing to its words, which the admin reads with the card; then given a
+/// new address and deleted.
 pub(super) async fn exercise_forms(case: &mut Case) {
     let made = case
         .run(
@@ -190,7 +191,8 @@ pub(super) async fn exercise_forms(case: &mut Case) {
         .run(
             "createBoardForm",
             at,
-            json!({"title": format!("{} intake form", case.label)}),
+            json!({"title": format!("{} intake form", case.label),
+                "consentRequired": true, "consentText": "I agree"}),
         )
         .await
         .value();
@@ -212,12 +214,31 @@ pub(super) async fn exercise_forms(case: &mut Case) {
             "a form's address names nothing of its board"
         );
     }
+    let digest = read.value()["consentDigest"]
+        .as_str()
+        .expect("the digest of the form's words")
+        .to_owned();
     case.run(
         "submitPublicForm",
         address,
-        json!({"title": format!("{} sent by the form", case.label)}),
+        json!({"title": format!("{} sent by the form", case.label),
+            "consentAccepted": true, "consentDigest": digest}),
     )
     .await;
+    let cards = case.run("getCards", at, json!({})).await.value();
+    let card = cards
+        .as_array()
+        .and_then(|cards| cards.first())
+        .and_then(|card| card["id"].as_str())
+        .expect("the card the form took")
+        .to_owned();
+    let of_card = &[("boardId", board.as_str()), ("cardId", card.as_str())];
+    let agreed = case.run("getCardFormConsent", of_card, json!({})).await;
+    assert_eq!(
+        agreed.value()["consentText"],
+        json!("I agree"),
+        "the admin reads the words the card was sent agreeing to"
+    );
     case.run("rotateBoardFormToken", of_form, json!({})).await;
     case.run("deleteBoardForm", of_form, json!({})).await;
 }

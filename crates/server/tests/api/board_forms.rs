@@ -44,7 +44,7 @@ impl Fixture {
     }
 }
 
-fn select(id: &str, options: &[&str]) -> Value {
+pub(crate) fn select(id: &str, options: &[&str]) -> Value {
     let options: Vec<Value> = options
         .iter()
         .map(|option| json!({"id": option, "label": option.to_uppercase()}))
@@ -73,6 +73,12 @@ pub(crate) fn settings() -> Value {
             "propertyId": "cohort", "optionIds": ["group-a", "group-b"], "strategy": "balanced",
         },
     })
+}
+
+/// The digest of the consent text of the fixture's form: what a submission sends back,
+/// agreeing to it.
+pub(crate) fn agreed() -> String {
+    fvoci_model::consent_digest("I agree to be contacted.")
 }
 
 pub(crate) async fn fixture() -> Fixture {
@@ -226,6 +232,7 @@ async fn whoever_holds_the_address_reads_what_the_form_asks_and_nothing_else() {
     assert_eq!(
         members,
         [
+            "consentDigest",
             "consentRequired",
             "consentText",
             "description",
@@ -243,6 +250,11 @@ async fn whoever_holds_the_address_reads_what_the_form_asks_and_nothing_else() {
         .filter_map(|field| field["propertyId"].as_str())
         .collect();
     assert_eq!(fields, ["kind", "steps", "urgent", "mail"]);
+    assert_eq!(
+        form["consentDigest"],
+        json!(agreed()),
+        "the words, by their digest"
+    );
     assert_eq!(
         form["fields"][0]["label"],
         json!("kind"),
@@ -435,7 +447,8 @@ async fn a_form_naming_what_its_board_no_longer_has_is_turned_off_and_edited() {
         .filter_map(|field| field["propertyId"].as_str())
         .collect();
     assert_eq!(asked, ["kind", "urgent", "mail"]);
-    let idea = json!({"title": "An idea", "values": {"kind": "idea"}, "consentAccepted": true});
+    let idea = json!({"title": "An idea", "values": {"kind": "idea"},
+        "consentAccepted": true, "consentDigest": agreed()});
     anonymous
         .post(&format!("{}/submit", f.address()), &idea)
         .await

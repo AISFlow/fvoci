@@ -69,6 +69,7 @@ impl App {
             cards,
             mut members,
             users,
+            users_complete,
         } = read;
         let now = now_millis();
         let cards = cards
@@ -84,6 +85,7 @@ impl App {
             members,
             permissions: grant.to_container_permissions(),
             users,
+            users_complete,
         })
     }
 

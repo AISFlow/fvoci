@@ -5,6 +5,8 @@ use std::process::Command;
 
 use anyhow::{Result, bail};
 
+use crate::guard::Listing;
+use crate::guards;
 use crate::steps::{self, Step};
 use crate::times;
 
@@ -26,6 +28,8 @@ const LOCAL_TOOLS: &str = "target/tools/bin";
 pub(crate) fn run(root: &Path, licenses: Licenses) -> Result<()> {
     let cargo = steps::cargo();
     let test_threads: Vec<(&str, String)> = crate::cpus::test_threads()?.into_iter().collect();
+    // The guards of both steps read the sources once.
+    let workspace = guards::Workspace::new(root);
     let mut checks = vec![
         Step::new("format", || {
             steps::run(root, &cargo, &["fmt", "--all", "--check"], &[])
@@ -68,16 +72,18 @@ pub(crate) fn run(root: &Path, licenses: Licenses) -> Result<()> {
             )
         }),
         Step::new("names", || {
-            // Both run, so that one's failure does not hide the other's.
+            // All run, so that one's failure does not hide another's.
             let banned = crate::banned::run(root);
             let workspaces = crate::names::run(root);
-            banned.and(workspaces)
+            let text = guards::run(&workspace, &guards::TEXT_GUARDS, Listing::Short);
+            banned.and(workspaces).and(text)
         }),
         Step::new("layers", || {
-            // Both run, so that one's failure does not hide the other's.
+            // All run, so that one's failure does not hide another's.
             let layers = crate::layers::run(root);
             let locks = crate::locks::run(root);
-            layers.and(locks)
+            let code = guards::run(&workspace, &guards::CODE_GUARDS, Listing::Short);
+            layers.and(locks).and(code)
         }),
         Step::new("lengths", || crate::lengths::run(root)),
         Step::new("contract", || {

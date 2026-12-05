@@ -66,6 +66,9 @@ pulldown-cmark = { version = "0.13", default-features = false }
 object_store = { version = "0.14", default-features = false, features = ["aws"] }
 rcgen = "0.14"
 reqwest = { version = "0.13", default-features = false, features = ["form", "json", "multipart", "rustls"] }
+# The key of SNS's signing certificates, read by the X.509 parser rustls uses already.
+# License: ISC.
+rustls-webpki = { version = "0.103", default-features = false, features = ["alloc"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 # The digest under which session tokens are stored. License: MIT OR Apache-2.0.
@@ -169,6 +172,11 @@ exhaustive_enums = "allow"
 
 string_add = "warn"
 wildcard_imports = "warn"
+
+# An error dropped with `.ok();` is an error nobody hears of. (`let _ =`, `map_err(|_| …)`:
+# `cargo clippy -- -W clippy::let_underscore_must_use -W clippy::map_err_ignore` counts
+# what is left of those.)
+unused_result_ok = "warn"
 
 dbg_macro = "warn"
 todo = "warn"

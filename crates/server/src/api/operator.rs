@@ -50,9 +50,9 @@ pub(super) fn routes() -> OpenApiRouter<App> {
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
-struct RegisterListQuery {
-    limit: String,
-    before: String,
+pub(super) struct RegisterListQuery {
+    pub(super) limit: String,
+    pub(super) before: String,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -63,7 +63,7 @@ struct AuditListQuery {
     uninspected_only: String,
 }
 
-fn parse_limit(raw: &str) -> Result<u32, AppError> {
+pub(super) fn parse_limit(raw: &str) -> Result<u32, AppError> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Ok(OPERATOR_REGISTER_DEFAULT_LIMIT);
@@ -80,7 +80,7 @@ fn parse_limit(raw: &str) -> Result<u32, AppError> {
     Ok(parsed)
 }
 
-fn parse_before(raw: &str) -> Option<&str> {
+pub(super) fn parse_before(raw: &str) -> Option<&str> {
     let trimmed = raw.trim();
     (!trimmed.is_empty()).then_some(trimmed)
 }
@@ -96,7 +96,7 @@ fn parse_uninspected_only(raw: &str) -> Result<OperatorAuditFilter, AppError> {
     }
 }
 
-fn client_ip_text(client: Option<Extension<ClientAddress>>) -> String {
+pub(super) fn client_ip_text(client: Option<Extension<ClientAddress>>) -> String {
     address_of(client).map_or_default(|ip| ip.to_string())
 }
 

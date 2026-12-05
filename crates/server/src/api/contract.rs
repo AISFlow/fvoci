@@ -283,7 +283,8 @@ pub fn document() -> Result<String, ContractError> {
         .merge(routes.json)
         .merge(routes.unauthenticated)
         .merge(routes.uploads)
-        .merge(routes.shared);
+        .merge(routes.shared)
+        .merge(routes.mail_events);
     let (_, openapi) = OpenApiRouter::<App>::new()
         .nest(super::PREFIX, api)
         .split_for_parts();

@@ -28,6 +28,7 @@ mod card_property;
 mod card_revert;
 mod category;
 mod client_config;
+mod collection_source;
 mod comment_version;
 mod compliance;
 mod container;
@@ -41,6 +42,7 @@ mod csv_cell;
 mod date_value;
 mod deleted_item;
 mod diary;
+mod digest;
 mod favorite;
 mod file_lease;
 mod file_version;
@@ -51,6 +53,7 @@ mod handle;
 mod id;
 mod invitation;
 mod linked;
+mod mail_suppression;
 mod name;
 mod notification;
 mod oidc;
@@ -61,6 +64,7 @@ mod overview;
 mod page;
 mod page_tree;
 mod person_name;
+mod personal_data;
 mod problem;
 mod public_containers;
 mod public_link;
@@ -133,10 +137,11 @@ pub use block_ids::{
 };
 pub use board_form::{
     ASKED_TYPES, ASSIGNMENT_OPTIONS_MAX, AssignmentStrategy, BoardForm, BoardFormPatch,
-    BoardFormSettings, FORM_ANSWER_MAX_CHARS, FORM_FIELDS_MAX, FORM_HELP_MAX_CHARS,
-    FORM_LABEL_MAX_CHARS, FORM_NOTE_MAX_CHARS, FORM_TEXT_MAX_CHARS, FORMS_PER_BOARD,
-    FieldCondition, FormField, FormSubmission, FormSubmitted, PublicBoardForm, PublicFormField,
-    RandomAssignment, is_asked_type, pick_index, submitted_values,
+    BoardFormSettings, CONSENT_DIGEST_CHARS, ConsentChanged, ConsentGiven, FORM_ANSWER_MAX_CHARS,
+    FORM_FIELDS_MAX, FORM_HELP_MAX_CHARS, FORM_LABEL_MAX_CHARS, FORM_NOTE_MAX_CHARS,
+    FORM_TEXT_MAX_CHARS, FORMS_PER_BOARD, FieldCondition, FormConsentRecord, FormField,
+    FormSubmission, FormSubmitted, PublicBoardForm, PublicFormField, RandomAssignment,
+    consent_digest, is_asked_type, pick_index, submitted_values,
 };
 pub use board_ops::{
     BlankBoardScaffolding, BoardLocale, BoardViewPatch, CardBatchIds, CardBatchPatch, CardDuePoint,
@@ -145,7 +150,7 @@ pub use board_ops::{
     DuplicateAs, MAX_CARD_BATCH, NewCardAttachment, RestoredCards, default_blank_board_scaffolding,
     extract_card_due_first_date, extract_card_due_point, is_card_done,
 };
-pub use board_snapshot::BoardSnapshot;
+pub use board_snapshot::{BoardSnapshot, SNAPSHOT_USERS_MAX};
 pub use body::{
     BODY_MAX_BOARD_VIEWS, BODY_MAX_BYTES, BODY_MAX_DEPTH, BODY_MAX_NODES, BODY_VERSION, Body,
     BodyChange, BodyError, BodySummary, TaskCount,
@@ -179,6 +184,10 @@ pub use category::{
     SidebarVisibility,
 };
 pub use client_config::ClientConfig;
+pub use collection_source::{
+    AccountOrigin, CollectionNotice, CollectionSource, DirectCollection, InvitationCollection,
+    OidcCollection, SuspensionLaw, SuspensionRight,
+};
 pub use comment_version::CommentVersion;
 pub use compliance::{
     AdminPrivilegeChannel, AdminPrivilegeEntry, AdminPrivilegePage, ConsentRecord, ConsentSource,
@@ -189,11 +198,9 @@ pub use compliance::{
     OperatorPolicies, OperatorPoliciesRequest, OperatorReasonRequest, OperatorSuspensionRequest,
     OperatorSuspensionResult, OperatorUserOrganization, OperatorUserSearchRequest,
     OperatorUserSearchResponse, OperatorUserSummary, POLICY_VERSION_MAX_CHARS,
-    ParseComplianceValueError, PersonalDataAccount, PersonalDataApiToken, PersonalDataIdentity,
-    PersonalDataOrganization, PersonalDataPackage, PersonalDataSession, PersonalDataWorkspace,
-    PrivacyDestructionChannel, PrivacyDestructionEntry, PrivacyDestructionKind,
-    PrivacyDestructionPage, ReconsentRequest, operator_note, operator_reason,
-    operator_search_query, policy_version,
+    ParseComplianceValueError, PrivacyDestructionChannel, PrivacyDestructionEntry,
+    PrivacyDestructionKind, PrivacyDestructionPage, ReconsentRequest, operator_note,
+    operator_reason, operator_search_query, policy_version,
 };
 pub use container::{
     Container, ContainerError, ContainerKind, ContainerKinds, ContainerMember,
@@ -247,6 +254,7 @@ pub use diary::{
     ParseMonthDayError, ParseMoodError, entry_body_updated_at, entry_date, entry_mood,
     is_empty_entry,
 };
+pub use digest::{lower_hex, sha256_hex};
 pub use favorite::{Favorite, FavoriteKind, MAX_FAVORITES, UnknownFavoriteKind};
 pub use file_lease::{FileLease, FileLeaseRequest, HeldFileLease};
 pub use file_version::{
@@ -277,6 +285,10 @@ pub use invitation::{
     Invitation, InvitationMail, InvitationPreview, InvitationToken, NewInvitation,
 };
 pub use linked::{LinkedBlock, LinkedKind};
+pub use mail_suppression::{
+    MailEventSource, MailSuppression, MailSuppressionAddressRequest, MailSuppressionCursor,
+    MailSuppressionLookup, MailSuppressionPage, MailSuppressionReason,
+};
 pub use name::{Named, required_name};
 pub use notification::{
     DueReminderKind, DueReminderTarget, Notification, NotificationFilter, NotificationKind,
@@ -307,6 +319,10 @@ pub use page_tree::{DEFAULT_PAGE_DEPTH, DEFAULT_WIKI_PAGES, PageLimits, PageTree
 pub use person_name::{
     Credential, MAX_CREDENTIALS, NAME_PART_MAX_LENGTH, NameShown, PersonName, PersonNameChange,
     Title, UnknownCode,
+};
+pub use personal_data::{
+    PersonalDataAccount, PersonalDataApiToken, PersonalDataIdentity, PersonalDataOrganization,
+    PersonalDataPackage, PersonalDataSession, PersonalDataWorkspace,
 };
 pub use problem::{InvalidInput, PROBLEM_MEDIA_TYPE, Problem, json_pointer, pointer_token};
 pub use public_containers::PublicContainers;

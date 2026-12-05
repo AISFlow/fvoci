@@ -257,11 +257,12 @@ async fn the_paths_from_before_the_workspace_are_not_there() {
     // and the previews of a board's cards (getBoardCardPreviews), 82 with file
     // version text diffing (getFileVersionDiff), 85 with the spreadsheet import
     // (previewSpreadsheet, importSpreadsheetBoard, importSpreadsheetCards), 86 with
-    // the board opened in one read (getBoardSnapshot), and 91 with a board's intake
+    // the board opened in one read (getBoardSnapshot), 91 with a board's intake
     // forms (listBoardForms, createBoardForm, updateBoardForm, deleteBoardForm,
-    // rotateBoardFormToken).
+    // rotateBoardFormToken), and 92 with what a card sent through one agreed to
+    // (getCardFormConsent).
     assert_eq!(
-        count, 91,
+        count, 92,
         "the operations that moved or came after under the workspace, and the two that went"
     );
     assert!(violations.is_empty(), "{}", violations.join("\n"));

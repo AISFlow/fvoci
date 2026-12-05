@@ -5,11 +5,8 @@
 //! values start with the time and continue a counter within a millisecond; they are 256
 //! bits from the operating system's random number generator.
 
-use std::fmt::Write as _;
-
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use sha2::{Digest as _, Sha256};
 
 /// The number of random bytes in a secret.
 const SECRET_BYTES: usize = 32;
@@ -38,13 +35,7 @@ pub fn new_secret() -> String {
 /// value is no credential. Whoever reads the sessions table, or a backup of it, cannot
 /// present what is there as a token.
 pub fn token_digest(token: &str) -> String {
-    let digest = Sha256::digest(token.as_bytes());
-    let mut hex = String::with_capacity(digest.len() * 2);
-    for byte in digest {
-        // Writing to a `String` cannot fail.
-        let _ = write!(hex, "{byte:02x}");
-    }
-    hex
+    fvoci_model::sha256_hex(token.as_bytes())
 }
 
 #[cfg(test)]

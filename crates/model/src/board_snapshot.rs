@@ -6,6 +6,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Block, Card, Container, ContainerMember, ContainerPermissions, User};
 
+/// The most people a board's snapshot tells of by name ([`BoardSnapshot::users`]): those
+/// its first page of cards names first (who made the board, who made and last changed
+/// each card, whom the cards are given to), then its members, each in the order of
+/// their identifiers. Past it the snapshot says it told of fewer than it names
+/// ([`BoardSnapshot::users_complete`]), and the rest are asked for by name
+/// (`getWorkspaceUsersById`) where they are shown.
+pub const SNAPSHOT_USERS_MAX: usize = 500;
+
 /// A board as its reader opens it: what `getContainer`, `getBoardViews`, `getCards`,
 /// `getMembers`, `getMyContainerPermissions` and `getWorkspaceUsersById` answer, read
 /// together.
@@ -26,6 +34,10 @@ pub struct BoardSnapshot {
     pub permissions: ContainerPermissions,
     /// The people the board, its cards and its members name that the reader sees in the
     /// workspace, as `getWorkspaceUsersById` answers for them: who made the board, who
-    /// made and last changed each card, whom the cards are given to, and the members.
+    /// made and last changed each card, whom the cards are given to, and the members,
+    /// of the first [`SNAPSHOT_USERS_MAX`] the board names.
     pub users: Vec<User>,
+    /// Whether `users` answers for everyone the board names: false where it names more
+    /// than [`SNAPSHOT_USERS_MAX`] people, the rest of whom are asked for by name.
+    pub users_complete: bool,
 }

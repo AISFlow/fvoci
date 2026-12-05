@@ -4,10 +4,14 @@
  * lookup of the names, with the cards past a full first page read as `cards`
  * reads them; from a backend without it, read by read as before. The people the
  * snapshot brings are known at once and not asked for; whom it left out (one the
- * reader does not see) is asked for as before.
+ * reader does not see) is not asked for by the reading that follows it, and
+ * whom it named past its bound is asked for. A board read again is asked for
+ * with the tag of its last answer, and a `304` is that answer, kept in memory
+ * alone.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { KEPT_SNAPSHOTS } from '$lib/api/board-snapshot.ts';
 import { MAX_PER_PAGE } from '$lib/state/page-reads.ts';
 import type { Backend, BoardSnapshot, User } from '$lib/state/backend.ts';
 import type { MemoryBackend } from '$lib/state/memory/backend.ts';
@@ -93,6 +97,7 @@ function snapshotOf(cards: readonly Record<string, unknown>[]): Record<string, u
     cards,
     members: [{ containerId: 'b1', userId: 'u1', role: 'admin' }],
     permissions: { canEdit: true },
+    usersComplete: true,
     users: [
       {
         id: 'u1',
@@ -121,6 +126,188 @@ function serve(answer: (url: string) => unknown): string[] {
   });
   return asked;
 }
+
+/** What a request to the snapshot carried: its tag, and how the browser's cache took part. */
+interface Asked {
+  ifNoneMatch: string | undefined;
+  cache: RequestCache | undefined;
+}
+
+/**
+ * Answers the snapshot as the server does: with the tag `etag` and, where the
+ * request carries it, `304` and no body. The cards past the first page are
+ * `later`.
+ */
+function serveTagged(
+  etag: () => string,
+  snapshot: () => Record<string, unknown>,
+  later: () => unknown[] = () => [],
+): Asked[] {
+  const asked: Asked[] = [];
+  vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
+    if (!url.includes('/snapshot')) {
+      return Promise.resolve(Response.json(url.includes('page=1&') ? later() : []));
+    }
+    const headers = (init.headers ?? {}) as Record<string, string>;
+    const ifNoneMatch = headers['If-None-Match'];
+    asked.push({ ifNoneMatch, cache: init.cache });
+    const tag = etag();
+    if (ifNoneMatch === tag) return Promise.resolve(new Response(null, { status: 304 }));
+    return Promise.resolve(
+      new Response(JSON.stringify(snapshot()), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json', ETag: tag },
+      }),
+    );
+  });
+  return asked;
+}
+
+describe('a board read again', () => {
+  it('is asked for with the tag of its last answer, and a 304 is that answer', async () => {
+    let tag = '"one"';
+    let title = 'Plan';
+    const asked = serveTagged(
+      () => tag,
+      () => {
+        const told = snapshotOf([card('c1')]);
+        return { ...told, board: { ...(told.board as object), title } };
+      },
+    );
+    const backend = serverBackend('/base');
+    expect((await backend.boardSnapshot('b1')).board.title).toBe('Plan');
+    title = 'Changed, but the server says it is not';
+    const again = await backend.boardSnapshot('b1');
+    expect(again.board.title).toBe('Plan');
+    expect(again.cards.map((one) => one.id)).toEqual(['c1']);
+    tag = '"two"';
+    title = 'Renamed';
+    expect((await backend.boardSnapshot('b1')).board.title).toBe('Renamed');
+    expect(asked).toEqual([
+      { ifNoneMatch: undefined, cache: 'no-store' },
+      { ifNoneMatch: '"one"', cache: 'no-store' },
+      { ifNoneMatch: '"one"', cache: 'no-store' },
+    ]);
+  });
+
+  it('answers each reading with a board of its own, which a reader changing it leaves kept as it came', async () => {
+    serveTagged(
+      () => '"same"',
+      () => snapshotOf([{ ...card('c1'), properties: { kind: 'bug' } }]),
+    );
+    const backend = serverBackend('/base');
+    const first = await backend.boardSnapshot('b1');
+    const firstCard = first.cards[0];
+    if (!firstCard) throw new Error('a card');
+    firstCard.fields.properties.kind = 'changed by its reader';
+    first.board.cardProperties.push({ id: 'added', name: 'Added', type: 'text', options: [] });
+    first.users.length = 0;
+    for (const _ of [0, 1]) {
+      const again = await backend.boardSnapshot('b1');
+      expect(again.cards[0]?.fields.properties.kind).toBe('bug');
+      expect(again.board.cardProperties).toEqual([]);
+      expect(again.users.map((user) => user.id)).toEqual(['u1']);
+      const againCard = again.cards[0];
+      if (againCard) againCard.fields.properties.kind = 'changed again';
+    }
+  });
+
+  it('reads the cards past a full first page again, though the first is the same', async () => {
+    const full = Array.from({ length: MAX_PER_PAGE }, (_, at) => card(`c${String(at)}`));
+    let later = [card('late')];
+    serveTagged(
+      () => '"same"',
+      () => snapshotOf(full),
+      () => later,
+    );
+    const backend = serverBackend('/base');
+    expect((await backend.boardSnapshot('b1')).cards.at(-1)?.id).toBe('late');
+    later = [card('later still')];
+    const again = await backend.boardSnapshot('b1');
+    expect(again.cards.at(-1)?.id).toBe('later still');
+  });
+
+  it('keeps the answers of the boards read last alone', async () => {
+    const asked = serveTagged(
+      () => '"tag"',
+      () => snapshotOf([]),
+    );
+    const backend = serverBackend('/base');
+    /** The tag `board` is asked for with, read now. */
+    const askedWith = async (board: string) => {
+      // Each board answers as `b1` does: the board is the server's, whichever is asked.
+      await backend.boardSnapshot(board);
+      return asked.at(-1)?.ifNoneMatch;
+    };
+    for (let at = 0; at < KEPT_SNAPSHOTS; at += 1) {
+      expect(await askedWith(`b${String(at)}`)).toBeUndefined();
+    }
+    // As many boards as are kept: the first is asked for with its tag, and is then
+    // the one read last.
+    expect(await askedWith('b0')).toBe('"tag"');
+    // One past them: the board read longest ago (`b1`) goes, the others stay.
+    expect(await askedWith(`b${String(KEPT_SNAPSHOTS)}`)).toBeUndefined();
+    expect(await askedWith('b1')).toBeUndefined();
+    expect(await askedWith('b0')).toBe('"tag"');
+  });
+});
+
+/** Answers the snapshot as `snapshot` and every lookup of people with nobody, keeping whom each asked for. */
+function serveLookups(snapshot: Record<string, unknown>): string[][] {
+  const lookups: string[][] = [];
+  vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
+    if (url.endsWith('/users')) lookups.push(JSON.parse(init.body as string) as string[]);
+    return Promise.resolve(Response.json(url.endsWith('/users') ? [] : snapshot));
+  });
+  return lookups;
+}
+
+/** Lets the task end, and what it put off run. */
+const taskEnded = () =>
+  new Promise((done) => {
+    setTimeout(done, 0);
+  });
+
+describe('whom a snapshot said its reader does not see', () => {
+  it('is left unasked by the reading that follows it, and asked for once the task is over', async () => {
+    const lookups = serveLookups(snapshotOf([{ ...card('c1'), createdBy: 'unseen' }]));
+    const backend = serverBackend('/base');
+    await backend.boardSnapshot('b1');
+    expect(await backend.usersById('w1', ['unseen'])).toEqual([]);
+    await backend.usersById('w1', ['unseen', 'u9']);
+    expect(lookups).toEqual([['u9']]);
+    await backend.usersById('w2', ['unseen']);
+    expect(lookups.at(-1)).toEqual(['unseen']);
+    await taskEnded();
+    await backend.usersById('w1', ['unseen']);
+    expect(lookups.at(-1)).toEqual(['unseen']);
+  });
+
+  it('is whom any snapshot of the workspace read in the task said', async () => {
+    const lookups: string[][] = [];
+    vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
+      if (!url.endsWith('/users')) {
+        const maker = url.includes('/boards/b2/') ? 'unseen2' : 'unseen1';
+        return Promise.resolve(Response.json(snapshotOf([{ ...card('c1'), createdBy: maker }])));
+      }
+      lookups.push(JSON.parse(init.body as string) as string[]);
+      return Promise.resolve(Response.json([]));
+    });
+    const backend = serverBackend('/base');
+    await Promise.all([backend.boardSnapshot('b1'), backend.boardSnapshot('b2')]);
+    await backend.usersById('w1', ['unseen1', 'unseen2', 'u9']);
+    expect(lookups).toEqual([['u9']]);
+  });
+
+  it('is nobody past its bound: whom it named and did not tell of is asked for', async () => {
+    const board = snapshotOf([{ ...card('c1'), createdBy: 'unseen' }]);
+    const lookups = serveLookups({ ...board, usersComplete: false });
+    const backend = serverBackend('/base');
+    await backend.boardSnapshot('b1');
+    await backend.usersById('w1', ['unseen']);
+    expect(lookups).toEqual([['unseen']]);
+  });
+});
 
 describe('the snapshot of a board from the server', () => {
   it('is asked for once, with the people it names', async () => {
@@ -177,14 +364,8 @@ function withSnapshot(
       backend.members(boardId),
       backend.myPermissions(boardId),
     ]);
-    return {
-      board,
-      views,
-      cards,
-      members,
-      permissions,
-      users: told([...made.world.users.values()]),
-    };
+    const users = told([...made.world.users.values()]);
+    return { board, views, cards, members, permissions, users };
   };
   return Object.assign(backend, { boardSnapshot: vi.fn(asked) });
 }

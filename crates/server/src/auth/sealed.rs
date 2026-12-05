@@ -55,6 +55,22 @@ impl SecretKey {
         Ok(Self(key))
     }
 
+    /// A key of its own for `purpose`, derived from this one (HMAC-SHA256 of the purpose
+    /// under it): what is made with it says nothing of this key, nor of another
+    /// purpose's.
+    ///
+    /// # Panics
+    ///
+    /// Never: an HMAC-SHA256 tag is as long as a key.
+    #[must_use]
+    pub fn derive(&self, purpose: &str) -> [u8; KEY_BYTES] {
+        let key = aws_lc_rs::hmac::Key::new(aws_lc_rs::hmac::HMAC_SHA256, &self.0);
+        let tag = aws_lc_rs::hmac::sign(&key, format!("fvoci/{purpose}").as_bytes());
+        tag.as_ref()
+            .try_into()
+            .expect("an HMAC-SHA256 tag is 32 bytes")
+    }
+
     fn cipher(&self) -> LessSafeKey {
         LessSafeKey::new(
             UnboundKey::new(&AES_256_GCM, &self.0).expect("a key of 32 bytes is an AES-256 key"),

@@ -17,6 +17,7 @@ import {
   type PersonalDataPackage,
   type PrivacyDestructionEntry,
 } from './backend.ts';
+import { OperatorMailStore } from './operator-mail.svelte.ts';
 
 export type OperatorAdminStatus = 'loading' | 'stepUp' | 'ready' | 'forbidden' | 'failed';
 
@@ -70,6 +71,9 @@ export class OperatorAdminStore {
   destructionError = $state.raw<unknown>(undefined);
   destructionsLoaded = false;
 
+  /** The tab of the suppression list of outgoing mail. */
+  readonly mail: OperatorMailStore;
+
   readonly selectedUser = $derived<OperatorUserSummary | undefined>(
     this.searchResults.find((user) => user.id === this.selectedUserId),
   );
@@ -87,6 +91,10 @@ export class OperatorAdminStore {
   constructor(api: OperatorAdminApi, shell?: OperatorAdminShell) {
     this.#api = api;
     this.#shell = shell;
+    this.mail = new OperatorMailStore(api, {
+      intercept: (error) => this.#intercept(error),
+      changed: () => this.refreshOverview(),
+    });
   }
 
   #intercept(error: unknown, initialLoad = false): boolean {

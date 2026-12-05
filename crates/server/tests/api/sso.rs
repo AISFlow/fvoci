@@ -635,17 +635,22 @@ const OPEN_TO_ANY_SESSION: &[&str] = &[
     // Instance SaaS operator compliance endpoints require `users.is_admin` + recent
     // `confirmPassword` step-up, read only global account metadata and immutable PIPA
     // registers (zero customer content or personal spaces), and include emergency SSO
-    // recovery (`operatorReleaseOrgSso`).
+    // recovery (`operatorReleaseOrgSso`). The instance's suppression list of outgoing
+    // mail is no organization's: it names addresses by their digests only.
     "operatorEraseUser",
     "operatorGetPersonalDataPackage",
     "operatorInspectAuditRegister",
+    "operatorLiftMailSuppression",
     "operatorListAuditRegister",
     "operatorListDestructionRegister",
+    "operatorListMailSuppressions",
     "operatorListPrivilegeRegister",
+    "operatorLookupMailSuppression",
     "operatorOverview",
     "operatorReleaseOrgSso",
     "operatorSearchUsers",
     "operatorSetUserSuspension",
+    "operatorSuppressMailAddress",
     "operatorUpdatePolicies",
     "operatorVerifyUserEmail",
     "patchClientState",
@@ -689,6 +694,10 @@ const OPEN_TO_ANY_SESSION: &[&str] = &[
     "startOidcCarryOver",
     "startOidcLogin",
     "stopTimeEntry",
+    // The mail providers' events are posted by SNS and a relay, signed, and look at no
+    // session: a browser's is not read, and they name no organization.
+    "takeSignedMailEvent",
+    "takeSnsMailEvent",
     "unlinkIdentity",
 ];
 

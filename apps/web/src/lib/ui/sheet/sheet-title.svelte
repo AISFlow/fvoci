@@ -1,4 +1,4 @@
-<!-- fvoci: room for the close button, for titles of two lines. See ../README.md. -->
+<!-- fvoci: room for the close button, because a two-line title otherwise runs under it. -->
 <script lang="ts">
 	import { Dialog as SheetPrimitive } from "bits-ui";
 	import { cn } from "$lib/utils.js";

@@ -127,6 +127,12 @@ pub enum StoreError {
     #[error(transparent)]
     Refused(#[from] Refusals),
 
+    /// A card sent through an intake form consents to other words than the form asks
+    /// to agree to as the card is stored: its consent text changed since the form was
+    /// read, or the form asks for consent where it did not. Nothing was written.
+    #[error(transparent)]
+    ConsentChanged(#[from] fvoci_model::ConsentChanged),
+
     /// A statement that writes was given text that is not an identifier where it needs
     /// one. The HTTP layer answers it as a bad request.
     #[error("{0:?} is not an identifier")]

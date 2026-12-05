@@ -204,6 +204,8 @@ export function operatorErrorMessage(error: unknown, options: OperatorErrorOptio
       return m.operator_err_not_found();
     case 'too_many_requests':
       return m.operator_err_too_many();
+    case 'secret_key_required':
+      return m.operator_mail_err_no_key();
     default:
       break;
   }

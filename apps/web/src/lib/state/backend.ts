@@ -94,7 +94,7 @@ export * from './problems.ts';
  * A board as its reader opens it, read at once (`getBoardSnapshot`): what
  * `container`, `views`, `cards`, `members` and `myPermissions` answer, read in
  * one snapshot, and the people these name whom the reader sees, as `usersById`
- * answers for them.
+ * answers for them: up to a bound, past which the rest are asked for by name.
  */
 export interface BoardSnapshot {
   board: Container;

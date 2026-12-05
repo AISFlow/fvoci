@@ -52,6 +52,13 @@ impl Row {
         Ok(value.map_or_default(|uuid| uuid.hyphenated().to_string()))
     }
 
+    /// Reads an identifier column that may be `NULL`, as `None`: for where no identifier
+    /// is told apart from one (a reference its row outlived).
+    pub(crate) fn opt_id(&self, index: usize) -> Result<Option<String>, StoreError> {
+        let value: Option<Uuid> = self.0.try_get(index)?;
+        Ok(value.map(|uuid| uuid.hyphenated().to_string()))
+    }
+
     /// Reads a `timestamptz` column, in milliseconds since the Unix epoch.
     ///
     /// # Errors

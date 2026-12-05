@@ -36,20 +36,24 @@
   /** The reading under way; a later one stops it. */
   let reading: AbortController | undefined;
 
-  async function read(): Promise<void> {
+  /** Reads the form; the form read, once it is the one shown, else nothing. */
+  async function read(): Promise<PublicForm | undefined> {
     reading?.abort();
     const mine = new AbortController();
     reading = mine;
     failed = undefined;
     try {
       const read = await (await forms).read(token, mine.signal);
-      if (reading === mine) form = read;
+      if (reading !== mine) return undefined;
+      form = read;
+      return read;
     } catch (error) {
-      if (reading !== mine) return;
+      if (reading !== mine) return undefined;
       const missing = isBackendError(error) && error.status === 404;
       // A form that is gone is not shown; one that could not be read again stays.
       if (missing) form = undefined;
       failed = missing ? 'missing' : 'failed';
+      return undefined;
     }
   }
   void read();
@@ -82,7 +86,7 @@
       <IntakeForm
         form={shown}
         send={async (submission: FormSubmission) => (await forms).submit(token, submission)}
-        onChanged={() => void read()}
+        onChanged={read}
       />
     {:else if failed === 'missing'}
       <div class="grid gap-2" data-testid="intake-missing">

@@ -245,6 +245,11 @@ impl App {
                                 language,
                                 invitation.role,
                                 &names.invited(),
+                            )
+                            .with_invitation_notice(
+                                &names.organization,
+                                invitation.role,
+                                &self.privacy_links().contact(),
                             ),
                             to: recipient,
                         })
@@ -274,13 +279,14 @@ impl App {
 
     /// The names a message of `invitation` says, as the page the recipient's link opens
     /// does (`App::preview_invitation`): who made the link they get, the workspace it
-    /// leads into (the organization, to them) and, for a guest, the board or wiki. A
-    /// member link is the one link that was made, by whoever made it; a guest link is
-    /// made for the recipient by `sender` as the message leaves.
+    /// leads into (the organization, to them) and, for a guest, the board or wiki; and
+    /// the name of the organization, which its notice of PIPA Article 20 says entered
+    /// the address. A member link is the one link that was made, by whoever made it; a
+    /// guest link is made for the recipient by `sender` as the message leaves.
     ///
     /// # Errors
-    /// Returns 404 for a board or wiki that is gone, the 404 a link to it would answer;
-    /// otherwise the store's error.
+    /// Returns 404 for a board or wiki that is gone, the 404 a link to it would answer,
+    /// and for an organization that is gone; otherwise the store's error.
     async fn names_of_invitation(
         &self,
         invitation: &Invitation,
@@ -295,9 +301,11 @@ impl App {
             }
             None => None,
         };
+        let organization = self.organization().await?;
         Ok(InvitationNames {
             inviter: name_shown(inviter),
-            organization: workspace.title,
+            workspace: workspace.title,
+            organization: organization.name,
             place,
         })
     }
@@ -400,6 +408,12 @@ fn link_maker<'a>(invitation: &'a Invitation, sender: &'a str) -> &'a str {
 /// What a message of an invitation names, read once for the message and owned.
 struct InvitationNames {
     inviter: String,
+    /// The workspace the link leads into, which the message calls the organization to
+    /// its reader, as the page of the link does.
+    workspace: String,
+    /// The name of the organization whose person entered the address, which the notice
+    /// of PIPA Article 20 names: what the account made through the link is told its
+    /// data came from (`organizations.name`).
     organization: String,
     place: Option<(fvoci_model::ContainerKind, String)>,
 }
@@ -408,7 +422,7 @@ impl InvitationNames {
     fn invited(&self) -> Invited<'_> {
         Invited {
             inviter: &self.inviter,
-            organization: &self.organization,
+            organization: &self.workspace,
             place: self
                 .place
                 .as_ref()

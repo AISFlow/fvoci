@@ -717,6 +717,11 @@ pub(in super::super) const WORKSPACE_ROUTES: &[(&str, &str, &str)] = &[
         "/boards/{boardId}/forms/{formId}/rotate-token",
         "rotateBoardFormToken",
     ),
+    (
+        "GET",
+        "/boards/{boardId}/cards/{cardId}/form-consent",
+        "getCardFormConsent",
+    ),
     ("GET", "/boards/{boardId}/views/{viewId}", "getBoardView"),
     (
         "PATCH",

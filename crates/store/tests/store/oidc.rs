@@ -13,7 +13,7 @@ use sqlx::Connection as _;
 use crate::common;
 
 /// The provider of the sign-ins of these tests, and who it vouches for.
-const ISSUER: &str = "https://idp.example.com";
+pub(crate) const ISSUER: &str = "https://idp.example.com";
 const SUBJECT: &str = "existing-identity";
 
 /// One sign-in through the provider ending in the account: what `App::let_in` stores.
@@ -47,7 +47,7 @@ fn join_task(
 
 /// An account the provider's identity names, its password hash, and the provider of
 /// the organization: the identifier of each.
-async fn known_account_and_provider(test: &Store) -> (String, String, String) {
+pub(crate) async fn known_account_and_provider(test: &Store) -> (String, String, String) {
     let account = common::user(&test.scoped(Tenant::Unset), "existing-identity").await;
     test.system()
         .execute_unchecked(&format!(

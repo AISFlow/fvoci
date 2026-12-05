@@ -7,7 +7,7 @@ use reqwest::StatusCode;
 use serde_json::{Value, json};
 
 use crate::board_broadcasts::WorkspaceSocket;
-use crate::board_forms::{Fixture, fixture};
+use crate::board_forms::{Fixture, agreed, fixture};
 use crate::common::TEST_WS;
 use crate::common::{Client, TEST_WORKSPACE_ID};
 
@@ -31,6 +31,7 @@ fn an_idea(title: &str) -> Value {
         "note": "first line\n\nthird line",
         "values": {"kind": "idea", "steps": "dropped, as the field is hidden"},
         "consentAccepted": true,
+        "consentDigest": agreed(),
     })
 }
 
@@ -117,6 +118,7 @@ async fn a_shown_field_is_required_and_consent_is_asked_for() {
         &json!({
             "title": " ",
             "values": {"kind": "bug", "urgent": "true", "mail": "not mail", "owner": "x"},
+            "consentDigest": agreed(),
         }),
     )
     .await;
@@ -135,6 +137,7 @@ async fn a_shown_field_is_required_and_consent_is_asked_for() {
         "title": "It broke",
         "values": {"kind": "bug", "steps": "Open it", "urgent": "false", "mail": "not mail"},
         "consentAccepted": true,
+        "consentDigest": agreed(),
     });
     submit(&anonymous, &f, &bug).await.check_ok();
     let cards = cards_of(&f).await;

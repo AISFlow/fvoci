@@ -432,6 +432,90 @@ async fn policy_versions_enforce_consent_and_record_history() {
     ts.teardown().await;
 }
 
+/// The consent given while accepting the link a mailed guest link made for an address is
+/// recorded as given on the invitation's page, as it is for a link for anyone: where the
+/// consent was collected is one thing, and where the address came from (an invitation,
+/// here; the person's own word, for a link for anyone) another.
+#[tokio::test]
+async fn a_consent_given_through_a_mailed_link_is_recorded_at_the_invitation() {
+    let smtp = FakeSmtp::start_on(0).await;
+    let ts = Setup::native()
+        .smtp(smtp.settings())
+        .start()
+        .await
+        .init_basic()
+        .await;
+    let operator = confirm_password(&ts, &ts.client).await;
+    operator
+        .put(
+            "/operator/policies",
+            &json!({"termsVersion": "2026-06", "privacyVersion": "2026-06", "reason": "publish"}),
+        )
+        .await
+        .check_ok();
+    // The operator's session is the one its password confirmation rotated.
+    let workspace = crate::common::ROOT_WORKSPACE_ID;
+    let board: fvoci_model::Container = operator
+        .post(
+            &format!("/w/{workspace}/boards"),
+            &fvoci_model::Container {
+                workspace_id: workspace.to_owned(),
+                visibility: ContainerVisibility::Open,
+                ..fvoci_model::Container::default()
+            },
+        )
+        .await
+        .created_json();
+    let links = format!("/w/{workspace}/invitations");
+    let link: fvoci_model::Invitation = operator
+        .post(
+            &links,
+            &json!({"role": "guest", "containerId": board.id, "containerRole": "viewer"}),
+        )
+        .await
+        .created_json();
+    operator
+        .post(
+            &format!("{links}/mail"),
+            &json!({"token": link.token, "recipients": ["mailed@sample.com"]}),
+        )
+        .await
+        .check_no_content();
+    let token = crate::invitation_mail::invite_tokens(&smtp.received(1).await[0]).remove(0);
+    ts.anonymous()
+        .post(
+            "/invitations/accept",
+            &json!({
+                "token": token,
+                "account": {
+                    "username": "mailed_user",
+                    "email": "mailed@sample.com",
+                    "password": PASSWORD,
+                    "acceptedTerms": true,
+                    "acceptedPrivacy": true,
+                    "confirmedAge": true
+                }
+            }),
+        )
+        .await
+        .check_ok();
+
+    let mailed = ts.login("mailed_user", PASSWORD).await;
+    let pkg: Value = mailed.get("/users/me/personal-data").await.ok_json();
+    assert_eq!(
+        pkg["consents"][0]["source"],
+        json!("invite_accept"),
+        "{pkg}"
+    );
+    assert_eq!(
+        pkg["collectionNotice"]["sources"][0]["kind"],
+        json!("invitation"),
+        "{pkg}"
+    );
+    ts.teardown().await;
+    smtp.stop().await;
+}
+
 /// Operator verify-email, immediate erasure, privilege register (audited), and PII-free
 /// destruction register (never copies free-form operator reason containing PII).
 #[tokio::test]

@@ -216,8 +216,9 @@ pub(crate) async fn forget_block(
 
 /// Forgets what blocks that are gone for good, neither on a board nor in the trash,
 /// leave behind: what they showed is shown no more (a file no block shows is marked, to
-/// be collected after the grace period), their bodies, versions and links go, and the
-/// texts of the comments among them.
+/// be collected after the grace period), their bodies, versions and links go, the
+/// texts of the comments among them, and what the cards among them were sent agreeing
+/// to.
 pub(crate) async fn forget_gone_blocks(scope: &mut Scope<'_>) -> Result<(), StoreError> {
     comment_versions::forget_gone_comments(scope).await?;
     body_docs::forget_gone_blocks(scope).await?;
@@ -227,6 +228,7 @@ pub(crate) async fn forget_gone_blocks(scope: &mut Scope<'_>) -> Result<(), Stor
     unit_reviews::forget_gone_blocks(scope).await?;
     crate::favorites::forget_gone_targets(scope).await?;
     crate::card_events::forget_gone_cards(scope).await?;
+    crate::board_forms::forget_consents_of_gone_cards(scope).await?;
     file_refs::forget_gone_blocks(scope).await?;
     file_refs::mark(scope, None).await
 }

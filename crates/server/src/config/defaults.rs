@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use super::{
     Configuration, DEFAULT_MAX_REQUEST_BYTES, ORG_CREATION_FIRST_USER_ONLY, S3Config, UnreadKeys,
-    collab, legal, mail, search, smtp, wiki,
+    collab, legal, mail, mail_events, search, smtp, wiki,
 };
 
 /// The largest file, unless the configuration says otherwise: 100 MiB.
@@ -95,6 +95,7 @@ impl Default for Configuration {
             collab: collab::CollabSettings::default(),
             smtp: smtp::SmtpSettings::default(),
             mail: mail::MailSettings::default(),
+            mail_events: mail_events::MailEventSettings::default(),
             search: search::SearchSettings::default(),
             wiki: wiki::WikiSettings::default(),
             legal: legal::LegalSettings::default(),

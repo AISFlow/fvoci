@@ -1318,11 +1318,15 @@
             "description": "What the reader may do there, as `getMyContainerPermissions` answers it."
           },
           "users": {
-            "description": "The people the board, its cards and its members name that the reader sees in the\nworkspace, as `getWorkspaceUsersById` answers for them: who made the board, who\nmade and last changed each card, whom the cards are given to, and the members.",
+            "description": "The people the board, its cards and its members name that the reader sees in the\nworkspace, as `getWorkspaceUsersById` answers for them: who made the board, who\nmade and last changed each card, whom the cards are given to, and the members,\nof the first `SNAPSHOT_USERS_MAX` the board names.",
             "items": {
               "$ref": "#/components/schemas/User"
             },
             "type": "array"
+          },
+          "usersComplete": {
+            "description": "Whether `users` answers for everyone the board names: false where it names more\nthan `SNAPSHOT_USERS_MAX` people, the rest of whom are asked for by name.",
+            "type": "boolean"
           },
           "views": {
             "description": "Its views, as `getBoardViews` lists them: the oldest first.",
@@ -1338,6 +1342,7 @@
           "members",
           "permissions",
           "users",
+          "usersComplete",
           "views"
         ],
         "type": "object"
@@ -2538,6 +2543,101 @@
           }
         },
         "type": "object"
+      },
+      "CollectionNotice": {
+        "description": "What PIPA Article 20 asks to be told of an account: where its data came from, and\nhow to have the processing stopped. What each source's data is processed for is not\nsent: each source's `kind` has one purpose, which `CollectionSource` names.",
+        "properties": {
+          "sources": {
+            "description": "The sources, oldest first (by `firstAt`, then by kind).",
+            "items": {
+              "$ref": "#/components/schemas/CollectionSource"
+            },
+            "type": "array"
+          },
+          "suspensionRight": {
+            "$ref": "#/components/schemas/SuspensionRight",
+            "description": "The right to have the processing stopped (Article 37)."
+          }
+        },
+        "required": [
+          "sources",
+          "suspensionRight"
+        ],
+        "type": "object"
+      },
+      "CollectionSource": {
+        "description": "One source of an account's personal data; `kind` says which, and so what its data\nis processed for: each kind has one purpose, which its variant names.",
+        "oneOf": [
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DirectCollection",
+                "description": "The person gave it themselves, signing up or joining through a link. Processed to\nkeep the account and give them the service they use with it."
+              },
+              {
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "direct"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "type": "object"
+              }
+            ],
+            "description": "The person gave it themselves, signing up or joining through a link. Processed to\nkeep the account and give them the service they use with it."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OidcCollection",
+                "description": "An organization's `OpenID Connect` provider gave it: who the person is there,\ntheir address and their name. One for each identity tied to the account, and\none for an account a provider made whose identity is no longer tied. Processed to\nlet the provider sign the person in, and to show the name and keep the address\nit gives."
+              },
+              {
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "oidc"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "type": "object"
+              }
+            ],
+            "description": "An organization's `OpenID Connect` provider gave it: who the person is there,\ntheir address and their name. One for each identity tied to the account, and\none for an account a provider made whose identity is no longer tied. Processed to\nlet the provider sign the person in, and to show the name and keep the address\nit gives."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/InvitationCollection",
+                "description": "A person of an organization entered the person's address to invite them, and the\naccount was made at that address with the link made for it alone. Processed to\ndeliver the invitation and make the account its link was accepted with."
+              },
+              {
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "invitation"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "type": "object"
+              }
+            ],
+            "description": "A person of an organization entered the person's address to invite them, and the\naccount was made at that address with the link made for it alone. Processed to\ndeliver the invitation and make the account its link was accepted with."
+          }
+        ]
       },
       "ColumnMapping": {
         "additionalProperties": false,
@@ -4201,6 +4301,20 @@
         ],
         "type": "object"
       },
+      "DirectCollection": {
+        "description": "Data the person gave themselves.",
+        "properties": {
+          "firstAt": {
+            "description": "When the account was made, in milliseconds since the Unix epoch.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "firstAt"
+        ],
+        "type": "object"
+      },
       "DoneWhen": {
         "additionalProperties": false,
         "description": "Rule on a board defining when one of its cards counts as completed (`done`).",
@@ -4633,6 +4747,42 @@
         ],
         "type": "object"
       },
+      "FormConsentRecord": {
+        "description": "What a card a form made was sent agreeing to, as the board's admins read it with\nthe card: which words, by their digest and as they were, and when.",
+        "properties": {
+          "acceptedAt": {
+            "description": "When the card was stored with the consent, in milliseconds since the Unix epoch.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "cardId": {
+            "description": "The card.",
+            "type": "string"
+          },
+          "consentDigest": {
+            "description": "The digest of the words agreed to (`consent_digest`), as the form told it and\nthe submission sent it back.",
+            "type": "string"
+          },
+          "consentText": {
+            "description": "The words agreed to, as the form had them when the card was stored.",
+            "type": "string"
+          },
+          "formId": {
+            "description": "The form it was sent through; none once the form is deleted.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "acceptedAt",
+          "cardId",
+          "consentDigest",
+          "consentText"
+        ],
+        "type": "object"
+      },
       "FormField": {
         "additionalProperties": false,
         "description": "A property of the board that a form asks for.",
@@ -4680,6 +4830,13 @@
           "consentAccepted": {
             "description": "Whether the consent text was agreed to.",
             "type": "boolean"
+          },
+          "consentDigest": {
+            "description": "The `consentDigest` of the form as it was read: the words agreed to. Required\nwhere the form asks for consent; a consent to other words is refused (409,\n`consent_changed`).",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "note": {
             "description": "A note, the card's body: plain text, each line a paragraph.",
@@ -5163,7 +5320,7 @@
             "type": "string"
           },
           "reason": {
-            "description": "Why it was refused, stable: the `reason` of the problem where it has one, else\nwhat the check found: `required` (missing or blank), `too_short`, `too_long`,\n`invalid_format` (not the form the member has), `invalid_characters`, `unknown`\n(the request has no such member), or `invalid` where no finer cause is told.",
+            "description": "Why it was refused, stable: the `reason` of the problem where it has one, else\nwhat the check found: `required` (missing or blank), `too_short`, `too_long`,\n`invalid_format` (not the form the member has), `invalid_characters`, `unknown`\n(the request has no such member), `unknown_option` (a choice the question no\nlonger offers: taken away or replaced since it was read), or `invalid` where no\nfiner cause is told.",
             "type": "string"
           }
         },
@@ -5259,6 +5416,28 @@
           "role",
           "uses",
           "workspaceId"
+        ],
+        "type": "object"
+      },
+      "InvitationCollection": {
+        "description": "Data an organization's invitation brought.",
+        "properties": {
+          "firstAt": {
+            "description": "When the link the account was made with was made for the person's address, in\nmilliseconds since the Unix epoch.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "organization": {
+            "description": "The name the organization that invited had when the account was made; `null` if\nit had none.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "firstAt",
+          "organization"
         ],
         "type": "object"
       },
@@ -5773,6 +5952,151 @@
           "password"
         ],
         "type": "object"
+      },
+      "MailEventSource": {
+        "description": "Who reported what put an address on the suppression list.",
+        "enum": [
+          "ses",
+          "oci",
+          "cloudflare",
+          "relay",
+          "operator"
+        ],
+        "type": "string"
+      },
+      "MailSuppression": {
+        "description": "One address on the suppression list.",
+        "properties": {
+          "addressRef": {
+            "description": "The keyed digest of the address (`hmac-sha256:<hex>`), never the address: the\nsame address always has the same digest on this server.",
+            "type": "string"
+          },
+          "eventCount": {
+            "description": "How many events of the address were received: the bounces for a while counted\nin its window before it was put on the list (a provider's suppression takes them\nalong; the operator's starts at one), the event that put it there, and every\nevent received while it is on the list.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "firstSeenAt": {
+            "description": "When the first event of the address that led here happened, in milliseconds\nsince the Unix epoch.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "description": "Identifier of the suppression; lifting it is asked by this.",
+            "type": "string"
+          },
+          "lastSeenAt": {
+            "description": "When the last event of the address was received, in milliseconds since the\nUnix epoch.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/MailSuppressionReason",
+            "description": "Why the address is on the list."
+          },
+          "source": {
+            "$ref": "#/components/schemas/MailEventSource",
+            "description": "Who reported what put it there."
+          },
+          "suppressedAt": {
+            "description": "When the address was put on the list, in milliseconds since the Unix epoch.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "addressRef",
+          "eventCount",
+          "firstSeenAt",
+          "id",
+          "lastSeenAt",
+          "reason",
+          "source",
+          "suppressedAt"
+        ],
+        "type": "object"
+      },
+      "MailSuppressionAddressRequest": {
+        "additionalProperties": false,
+        "description": "Request naming an address, with the operator's reason: looking it up, or putting\nit on the list by hand. Posted, so that the address is in no URL or access log.",
+        "properties": {
+          "address": {
+            "description": "The email address, in any letter case.",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Mandatory operator reason recorded in `operator_audit_log` (1-500 chars).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "address",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "MailSuppressionLookup": {
+        "description": "What the suppression list holds of one address.",
+        "properties": {
+          "addressRef": {
+            "description": "The keyed digest of the address looked up (`hmac-sha256:<hex>`).",
+            "type": "string"
+          },
+          "softBounces": {
+            "description": "The bounces for a while counted of it within the current window, which put it on\nthe list when they reach `mail_soft_bounce_threshold`.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "suppression": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MailSuppression",
+                "description": "Its suppression, if it is on the list."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "addressRef",
+          "softBounces"
+        ],
+        "type": "object"
+      },
+      "MailSuppressionPage": {
+        "description": "One page of the suppression list, the most recently suppressed first.",
+        "properties": {
+          "entries": {
+            "description": "Suppressions in descending `(suppressedAt, id)` order.",
+            "items": {
+              "$ref": "#/components/schemas/MailSuppression"
+            },
+            "type": "array"
+          },
+          "nextBefore": {
+            "description": "Cursor to pass as `before`, as it is, for the next page, if more entries remain.\nIt names a place in the list's order, not an entry, so it still reads on after\nthe last entry of this page is lifted.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "entries"
+        ],
+        "type": "object"
+      },
+      "MailSuppressionReason": {
+        "description": "Why an address is on the suppression list.",
+        "enum": [
+          "hard_bounce",
+          "complaint",
+          "manual",
+          "soft_bounce_threshold"
+        ],
+        "type": "string"
       },
       "MarkdownAppend": {
         "additionalProperties": false,
@@ -7695,6 +8019,36 @@
         ],
         "type": "object"
       },
+      "OidcCollection": {
+        "description": "Data an organization's provider gave.",
+        "properties": {
+          "firstAt": {
+            "description": "When the identity was first tied, or the account made, in milliseconds since\nthe Unix epoch.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "issuer": {
+            "description": "The provider's issuer; `null` for the provider that made an account whose\nidentity is no longer tied to it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "organization": {
+            "description": "The name the organization whose provider it is had when the identity was tied,\nor the account made; `null` for an identity that names none.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "firstAt",
+          "issuer",
+          "organization"
+        ],
+        "type": "object"
+      },
       "OidcFormerProvider": {
         "description": "The provider an organization moved away from, kept for a while: nobody signs in\nthrough it, but somebody the new provider vouches for who has no account yet may\nshow who they were at it, and so tie the new identity to the account they had.",
         "properties": {
@@ -9510,6 +9864,10 @@
             },
             "type": "array"
           },
+          "collectionNotice": {
+            "$ref": "#/components/schemas/CollectionNotice",
+            "description": "Where the account's data came from, and how to have its processing stopped\n(PIPA Articles 20 and 37)."
+          },
           "consents": {
             "description": "Recorded consent and re-consent history, newest first.",
             "items": {
@@ -9554,6 +9912,7 @@
         "required": [
           "account",
           "apiTokens",
+          "collectionNotice",
           "consents",
           "exportedAt",
           "identities",
@@ -10394,6 +10753,11 @@
             "type": "/problems/copy-out-disabled"
           },
           {
+            "reason": "consent_changed",
+            "title": "Consent text changed",
+            "type": "/problems/consent-changed"
+          },
+          {
             "reason": "too_many_recipients",
             "title": "Too many recipients",
             "type": "/problems/too-many-recipients"
@@ -10606,6 +10970,13 @@
       "PublicBoardForm": {
         "description": "A form as whoever holds its address reads it: what it asks and says, and nothing of\nthe board, its organization or its people, nor what the form sets unasked.",
         "properties": {
+          "consentDigest": {
+            "description": "The digest of `consentText` (the SHA-256 of its UTF-8 bytes in lowercase\nhexadecimal), while consent is required: a submission sends it back as\n`consentDigest`, naming the words it agrees to.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "consentRequired": {
             "description": "Whether it is not sent without agreeing to `consentText`.",
             "type": "boolean"
@@ -11038,6 +11409,58 @@
           "ss",
           "ff",
           "sf"
+        ],
+        "type": "string"
+      },
+      "RelayEvent": {
+        "additionalProperties": false,
+        "description": "An event a relay signed with `mail_events_secret`.",
+        "properties": {
+          "id": {
+            "description": "The provider's identifier of the event, the same however often it is sent: 1 to\n200 characters without control characters. The same `id` of a provider is taken\nonce.",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/RelayProvider"
+          },
+          "recipients": {
+            "description": "The addresses the event is about: 1 to 100.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "type": "array"
+          },
+          "type": {
+            "$ref": "#/components/schemas/RelayEventType"
+          }
+        },
+        "required": [
+          "id",
+          "provider",
+          "recipients",
+          "type"
+        ],
+        "type": "object"
+      },
+      "RelayEventType": {
+        "description": "What became of the mail: `hard_bounce` (the address does not take mail),\n`soft_bounce` (it did not for a while) or `complaint` (its person said the mail is\nunwanted).",
+        "enum": [
+          "hard_bounce",
+          "soft_bounce",
+          "complaint"
+        ],
+        "type": "string"
+      },
+      "RelayProvider": {
+        "description": "Who sent the mail: `oci` (OCI Email Delivery), `cloudflare` (Cloudflare Email\nService), or `relay` for any other way of sending.",
+        "enum": [
+          "oci",
+          "cloudflare",
+          "relay"
         ],
         "type": "string"
       },
@@ -12017,6 +12440,43 @@
           "createdAt",
           "notifiedAt",
           "userId"
+        ],
+        "type": "object"
+      },
+      "SuspensionLaw": {
+        "description": "The law that gives a person the right to have the processing of their data stopped.",
+        "enum": [
+          "pipa_article_37"
+        ],
+        "type": "string"
+      },
+      "SuspensionRight": {
+        "description": "The right to have the processing of one's data stopped, and where to ask for it.",
+        "properties": {
+          "law": {
+            "$ref": "#/components/schemas/SuspensionLaw",
+            "description": "The law that gives it: `pipa_article_37`."
+          },
+          "privacyUrl": {
+            "description": "Where the server's privacy policy, which says whom to ask, is read, as an\nabsolute URL (`privacy_url`); `null` when the operator set none.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "suspendedAt": {
+            "description": "Since when the processing of the account is stopped, in milliseconds since the\nUnix epoch; `null` while it is not.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "law",
+          "privacyUrl",
+          "suspendedAt"
         ],
         "type": "object"
       },
@@ -17623,7 +18083,7 @@
     },
     "/api/v1/forms/{token}": {
       "get": {
-        "description": "What the form asks: its title, description and the labels of its title field and\nits button, whether it asks for consent and in which words, and its questions in\norder, each with the type of its answer, the options of a `select` or `multiSelect`,\nwhether it must be answered, and the earlier question whose answer shows it\n(`showWhen`). A question of a property the board no longer has, or that waits for a\nvalue no longer there, is left out. Nothing else of the board is told: not the\nboard, its workspace or organization, who made the form, the values it sets unasked,\nwhat it draws, or how many cards it took. No session is needed, and one that comes\nalong is not looked at. 404 unless the token opens a form that takes cards; 429 for\nan address that has had many such answers within a minute.",
+        "description": "What the form asks: its title, description and the labels of its title field and\nits button, whether it asks for consent and in which words (`consentText`) with\ntheir digest (`consentDigest`, the SHA-256 of the text's UTF-8 bytes in lowercase\nhexadecimal, told only where consent is asked for), and its questions in order, each with the type of its answer, the options of a `select` or `multiSelect`,\nwhether it must be answered, and the earlier question whose answer shows it\n(`showWhen`). A question of a property the board no longer has, or that waits for a\nvalue no longer there, is left out. Nothing else of the board is told: not the\nboard, its workspace or organization, who made the form, the values it sets unasked,\nwhat it draws, or how many cards it took. The token, the form, its board and the\npolicy of its organization are read in one snapshot: a new token or a change of the\nform or its board committed meanwhile is all of what is answered, or none of it. No\nsession is needed, and one that comes along is not looked at. 404 unless the token\nopens a form that takes cards; 429 for an address that has had many such answers\nwithin a minute.",
         "operationId": "getPublicForm",
         "parameters": [
           {
@@ -17669,7 +18129,7 @@
     },
     "/api/v1/forms/{token}/submit": {
       "post": {
-        "description": "Sends the form a card: its `title` (required), a `note` that becomes its body, the\nanswers to the form's questions by property (`values`), and `consentAccepted`,\nrequired true where the form asks for consent. A question that its `showWhen` hides\nneeds no answer, and what is sent for it is dropped; one that is shown and required\nmust be answered, and every answer must fit its property. What is refused is\nanswered 400 with every member at fault. The card is made by nobody, with the values\nthe form sets unasked over the answers, and the option its assignment draws; it is\ncounted as the form's in the same transaction, and whoever follows the board is told.\nThe answers are checked against the form, the board's properties and the\norganization's policy as they are when the card is stored. The answer is the form's\nthank-you message. No session is needed, and one that comes along is not looked at.\n404 unless the token opens a form that takes cards; 429 for an address that sent 30\ncards within ten minutes.",
+        "description": "Sends the form a card: its `title` (required), a `note` that becomes its body, the\nanswers to the form's questions by property (`values`), and `consentAccepted`,\nrequired true where the form asks for consent, with `consentDigest`, the digest of\nthe words agreed to as `getPublicForm` told it. Consent is taken only to the words\nthe form has as the card is stored: a digest of other words, or none where the form\nasks for consent (it asks where it did not when it was read), is answered 409 with\nthe reason `consent_changed`, and nothing is stored. A question that its `showWhen`\nhides needs no answer, and what is sent for it is dropped; one that is shown and\nrequired must be answered, and every answer must fit its property: a choice its\n`select` or `multiSelect` no longer offers (taken away or replaced since the form\nwas read) is refused under `/values/<propertyId>` with the reason `unknown_option`.\nWhat is refused is answered 400 with every member at fault. The card is made by nobody, with the values\nthe form sets unasked over the answers, and the option its assignment draws; it is\ncounted as the form's in the same transaction, with the words agreed to and when,\nwhich the board's admins read (`getCardFormConsent`), and whoever follows the board is\ntold. The answers are checked against the form, the board's properties and the\norganization's policy as they are when the card is stored: the policy is held\nagainst a change meanwhile, so that no card is taken once public links are off. The answer is the form's\nthank-you message. No session is needed, and one that comes along is not looked at.\n404 unless the token opens a form that takes cards; 429 for an address that sent 30\ncards within ten minutes.",
         "operationId": "submitPublicForm",
         "parameters": [
           {
@@ -18032,6 +18492,114 @@
         "summary": "Sign out",
         "tags": [
           "auth"
+        ]
+      }
+    },
+    "/api/v1/mail-events/signed": {
+      "post": {
+        "description": "A bounce or a complaint of a provider whose own events cannot be verified here (OCI\nEmail Delivery, Cloudflare Email Service), sent by a relay the operator runs. The\nrelay signs it with `mail_events_secret`: `Fvoci-Mail-Event-Timestamp` is the Unix\ntime in seconds, and `Fvoci-Mail-Event-Signature` is `sha256=` and the HMAC-SHA256,\nin lower-case hexadecimal, of the timestamp, a `.` and the body. A timestamp more\nthan five minutes from the server's clock is refused. The event is taken as SES's\nare (`takeSnsMailEvent`), once per `provider` and `id`, and refused alike; only\nevents signed with the secret count toward their address's limit, since a relay may\nsend from addresses others share. A relay sends again on 429 (after `Retry-After`)\nand 503, and drops what is answered 403.",
+        "operationId": "takeSignedMailEvent",
+        "parameters": [
+          {
+            "description": "The Unix time, in seconds, of the signature.",
+            "in": "header",
+            "name": "Fvoci-Mail-Event-Timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`sha256=` and the hexadecimal HMAC-SHA256 of the timestamp, `.` and the body.",
+            "in": "header",
+            "name": "Fvoci-Mail-Event-Signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RelayEvent"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Taken, or taken before."
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now."
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Take an event a relay signed",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/v1/mail-events/sns": {
+      "post": {
+        "description": "The HTTPS subscription of an SNS topic that Amazon SES publishes its bounces and\ncomplaints to (`mail_events_sns_topic_arns`). The message is taken only if SNS\nsigned it (`SignatureVersion` 1 or 2, with the certificate of SNS in the topic's\nregion), within a day of its `Timestamp`, for a configured topic. A permanent bounce\nor a complaint puts its recipients on the suppression list; any other bounce is\ncounted, and `mail_soft_bounce_threshold` of them within\n`mail_soft_bounce_window_days` put the address on the list. The same bounce or\ncomplaint is taken once. A `SubscriptionConfirmation` of a configured topic is\nconfirmed. Whatever is not taken is answered with the same 403, which says nothing\nof why; an address with too many requests, or too many refused, within a minute is\nanswered 429 (a message of no configured topic is not counted: SNS sends every AWS\naccount's topics from the same addresses); a message whose certificate SNS could\nnot give now (no answer, its error, 408 or 429), a confirmation SNS did not take,\nor a verified message that could not be taken, 503, and SNS tries it again.",
+        "operationId": "takeSnsMailEvent",
+        "parameters": [
+          {
+            "description": "The message's `Type`, as SNS names it; a message without it, or naming another, is refused.",
+            "in": "header",
+            "name": "x-amz-sns-message-type",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "text/plain": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          },
+          "description": "The JSON of SNS's message, as SNS sends it.",
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Taken, taken before, or nothing to take."
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now."
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Take a message of Amazon SNS",
+        "tags": [
+          "system"
         ]
       }
     },
@@ -18431,6 +18999,195 @@
         "summary": "Mark a notification as unread",
         "tags": [
           "notifications"
+        ]
+      }
+    },
+    "/api/v1/operator/mail-suppressions": {
+      "get": {
+        "description": "One page of the addresses outgoing mail is not sent to, the most recently\nsuppressed first. Each names its address by its keyed digest (`addressRef`), never\nthe address: why it is there (`hard_bounce`, `complaint`, `manual`,\n`soft_bounce_threshold`), who reported it, and when. Records\n`list_mail_suppressions` in `operator_audit_log` before answering.",
+        "operationId": "operatorListMailSuppressions",
+        "parameters": [
+          {
+            "description": "Maximum register entries per page (1-200, default 50).",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Exclusive cursor from `nextBefore` of the previous page, as it was answered. It names a place in the list, not a suppression, so it still reads on after that suppression is lifted. Anything else is 400.",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailSuppressionPage"
+                }
+              }
+            },
+            "description": "One page of the suppression list."
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now."
+          }
+        },
+        "summary": "List the suppression list",
+        "tags": [
+          "operator"
+        ]
+      },
+      "post": {
+        "description": "Suppresses the address by hand (`manual`): no mail of any kind is sent to it until\nthe suppression is lifted. An address on the list already keeps its suppression,\nwhich is answered. Its count of bounces for a while ends.",
+        "operationId": "operatorSuppressMailAddress",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MailSuppressionAddressRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailSuppression"
+                }
+              }
+            },
+            "description": "The address's suppression."
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now."
+          }
+        },
+        "summary": "Put an address on the suppression list",
+        "tags": [
+          "operator"
+        ]
+      }
+    },
+    "/api/v1/operator/mail-suppressions/lookup": {
+      "post": {
+        "description": "Answers the address's digest, its suppression if it is on the list, and the bounces\nfor a while counted of it in the current window (`mail_soft_bounce_window_days`).\nWithout `FVOCI_SECRET_KEY` the server keeps no list: 409 (`secret_key_required`).",
+        "operationId": "operatorLookupMailSuppression",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MailSuppressionAddressRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailSuppressionLookup"
+                }
+              }
+            },
+            "description": "What the list holds of the address."
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now."
+          }
+        },
+        "summary": "Look an address up on the suppression list",
+        "tags": [
+          "operator"
+        ]
+      }
+    },
+    "/api/v1/operator/mail-suppressions/{suppressionId}/lift": {
+      "post": {
+        "description": "Takes the address off the list: mail is sent to it again, until a bounce or a\ncomplaint puts it back. Answers the suppression lifted; 404 if it is not on the list.",
+        "operationId": "operatorLiftMailSuppression",
+        "parameters": [
+          {
+            "description": "The identifier of a suppression on the list of addresses outgoing mail is not sent to.",
+            "in": "path",
+            "name": "suppressionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OperatorReasonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailSuppression"
+                }
+              }
+            },
+            "description": "The suppression lifted."
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now."
+          }
+        },
+        "summary": "Lift a suppression",
+        "tags": [
+          "operator"
         ]
       }
     },
@@ -25234,6 +25991,67 @@
         "x-fvoci-api-token": "read"
       }
     },
+    "/api/v1/w/{workspaceId}/boards/{boardId}/cards/{cardId}/form-consent": {
+      "get": {
+        "description": "For the board's admins, as the routes of its forms are: the consent text of the\nform as it was when the card was sent through it (`consentText`), its digest\n(`consentDigest`, as the form told it and the submission sent it back), the form\n(`formId`, empty once the form is deleted) and when (`acceptedAt`). It is kept while\nthe card is in the trash, and read again once the card is restored; it goes when the\ncard does. 404 for a card the board does not have (one in its trash too), and for one\nthat was not sent through a form that asked for consent.",
+        "operationId": "getCardFormConsent",
+        "parameters": [
+          {
+            "description": "The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too.",
+            "in": "path",
+            "name": "workspaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The identifier of the board.",
+            "in": "path",
+            "name": "boardId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The identifier of the card.",
+            "in": "path",
+            "name": "cardId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FormConsentRecord"
+                }
+              }
+            },
+            "description": "What the card was sent agreeing to."
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now."
+          }
+        },
+        "summary": "What a card was sent agreeing to through an intake form",
+        "tags": [
+          "forms"
+        ]
+      }
+    },
     "/api/v1/w/{workspaceId}/boards/{boardId}/forms": {
       "get": {
         "description": "The forms of the board, the oldest first, with their tokens, how many cards each took\n(`submissionCount`) and how many of them each option of its assignment was drawn for\n(`assignmentCounts`). For the board's admins (403 for anybody else who sees it); a\nboard of the user's own space has none, and is not there (404).",
@@ -25685,7 +26503,7 @@
     },
     "/api/v1/w/{workspaceId}/boards/{boardId}/snapshot": {
       "get": {
-        "description": "What a client reads of a board on opening it, in one answer read in one snapshot of\nthe database: the board (`board`) as `getContainer` answers it; its views (`views`)\nas `getBoardViews` lists them, oldest first; the first page of its cards (`cards`)\nas `getCards` answers it for `perPage` 1000 and nothing else asked, oldest first,\nwhere a full page says there may be more, which `getCards` reads from `page` 1 on;\nits members (`members`) as `getMembers` lists them to the user; what the user may do\nthere (`permissions`) as `getMyContainerPermissions` says; and the people these name\n(`users`) as `getWorkspaceUsersById` answers for them, oldest account first: who\nmade the board, who made and last changed each card of the page, whom those are\ngiven to in its properties of people, and its members. Whom the user does not see\nthere is left out, as one who does not exist.\n\nFor whoever may read the board and list its members, decided in the same snapshot,\nas `getBoardViews`, `getCards` and `getMembers` decide it: whoever works in the\nworkspace reads an open board without joining it; 404 for a board that is not there\nfor the user (none, one of another workspace, another kind of container, one they do\nnot see, or one they only manage), 403 for one they see without the permission. A\nsession's alone, as `getMembers` is: a personal API token is refused (403, reason\n`token_forbidden_endpoint`).",
+        "description": "What a client reads of a board on opening it, in one answer read in one snapshot of\nthe database: the board (`board`) as `getContainer` answers it; its views (`views`)\nas `getBoardViews` lists them, oldest first; the first page of its cards (`cards`)\nas `getCards` answers it for `perPage` 1000 and nothing else asked, oldest first,\nwhere a full page says there may be more, which `getCards` reads from `page` 1 on;\nits members (`members`) as `getMembers` lists them to the user; what the user may do\nthere (`permissions`) as `getMyContainerPermissions` says; and the people these name\n(`users`) as `getWorkspaceUsersById` answers for them: who made the board, who made\nand last changed each card of the page, whom those are given to in its properties of\npeople, then its members, each in the order of their identifiers. Whom the user does\nnot see there is left out, as one who does not exist. At most 500 people are told of:\npast them `usersComplete` is false, and the rest are asked for by name\n(`getWorkspaceUsersById`) where they are shown.\n\nFor whoever may read the board and list its members, decided in the same snapshot,\nas `getBoardViews`, `getCards` and `getMembers` decide it: whoever works in the\nworkspace reads an open board without joining it; 404 for a board that is not there\nfor the user (none, one of another workspace, another kind of container, one they do\nnot see, or one they only manage), 403 for one they see without the permission. A\nsession's alone, as `getMembers` is: a personal API token is refused (403, reason\n`token_forbidden_endpoint`).\n\nEvery answer carries a strong `ETag`, the digest of the snapshot's JSON and of the\nuser it was read for: a change of anything the snapshot tells the user (a card, a\nmember's name, a permission, whom the user sees) is another tag. A request whose\n`If-None-Match` names the tag of the snapshot as it reads now is answered 304 with no\nbody, once the snapshot is read and the user's access decided as above. The answer is\nthe user's alone and is checked again each time it is used (`Cache-Control: private,\nno-cache`, `Vary: Cookie, Authorization`).",
         "operationId": "getBoardSnapshot",
         "parameters": [
           {
@@ -25705,6 +26523,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The `ETag` of the snapshot the client keeps, as an answer of this operation told it to the same user: where the snapshot reads the same now, it is answered 304 with no body, and the client shows the one it keeps. A list of tags is compared with each, and `W/` before one is not looked at.",
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -25716,7 +26543,50 @@
                 }
               }
             },
-            "description": "The board, its views, cards and members, what the user may do there, and the people these name."
+            "description": "The board, its views, cards and members, what the user may do there, and the people these name.",
+            "headers": {
+              "Cache-Control": {
+                "description": "`private, no-cache`: the user's alone, checked again each time it is used.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "The strong tag of the snapshot as it was read for the user.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Vary": {
+                "description": "`Cookie, Authorization`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "The snapshot reads as the one whose tag `If-None-Match` names. No body.",
+            "headers": {
+              "Cache-Control": {
+                "description": "`private, no-cache`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "The strong tag of the snapshot, the one asked about.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Vary": {
+                "description": "`Cookie, Authorization`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "default": {
             "content": {

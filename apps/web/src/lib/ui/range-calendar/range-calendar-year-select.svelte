@@ -1,4 +1,4 @@
-<!-- fvoci: the field outline uses the 3:1 token `input-border`. See ../README.md. -->
+<!-- fvoci: the field outline uses the 3:1 token `input-border`, because the generated `--input` is 1.2:1 against the background. -->
 <script lang="ts">
 	import { RangeCalendar as RangeCalendarPrimitive } from "bits-ui";
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';

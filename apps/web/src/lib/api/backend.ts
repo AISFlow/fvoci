@@ -66,7 +66,7 @@ import type {
 import { openRoomLater } from '../state/doc-opener.ts';
 import { BlockTurns } from '../state/write.ts';
 
-import { readBoardSnapshot } from './board-snapshot.ts';
+import { KeptSnapshots, readBoardSnapshot } from './board-snapshot.ts';
 import { ServerBlocks } from './block-requests.ts';
 import { ServerBulk } from './bulk-requests.ts';
 import { ServerContainers } from './container-requests.ts';
@@ -91,6 +91,8 @@ export class ServerBackend extends ServerRequests implements Backend, Account {
   readonly #blocks: ServerBlocks;
   readonly #bulk: ServerBulk;
   readonly #transfers: ServerTransfers;
+  /** The snapshots of the boards read last, which a `304` stands for. */
+  readonly #snapshots = new KeptSnapshots();
 
   constructor(basePath: string, http = new Http(basePath)) {
     super(http);
@@ -319,11 +321,16 @@ export class ServerBackend extends ServerRequests implements Backend, Account {
       {
         inWorkspace: <T>(...request: Parameters<ServerRequests['inWorkspace']>): Promise<T> =>
           this.inWorkspace<T>(...request),
+        respond: (...request) => this.inWorkspaceResponse(...request),
+        kept: this.#snapshots,
         learnPlaces: (boards) => {
           this.learnPlaces(boards);
         },
         learnView: (view) => {
           this.#blocks.learnView(view);
+        },
+        leaveUnasked: (workspaceId, ids) => {
+          this.leaveUnasked(workspaceId, ids);
         },
       },
       boardId,

@@ -1,4 +1,4 @@
-<!-- fvoci: the label is a translated message. See ../README.md. -->
+<!-- fvoci: the label is a translated message, not fixed English. -->
 <script lang="ts">
 	import { m } from "$lib/i18n/paraglide/messages.js";
 	import PanelLeftIcon from '@lucide/svelte/icons/panel-left';

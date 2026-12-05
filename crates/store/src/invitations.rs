@@ -16,6 +16,7 @@ use fvoci_model::{
     AuditAction, ContainerMember, ContainerRole, Invitation, OrgRole, User, WorkspaceRole, new_id,
 };
 
+use crate::account_origin::Origin;
 use crate::accounts::{self, Which};
 use crate::audit::{self, AuditEntry};
 use crate::containers::{find_member, save_member};
@@ -386,11 +387,12 @@ impl Store {
             let user_id = match acceptor {
                 Acceptor::Account(user_id) => user_id.to_owned(),
                 Acceptor::NewAccount { user, skip_handle } => {
-                    accounts::insert_account_with_consent_source(
+                    let origin = Origin::of_link(&link, &user.email);
+                    accounts::insert_account_from(
                         scope,
                         user,
                         InstanceRole::User,
-                        fvoci_model::ConsentSource::InviteAccept,
+                        origin,
                         skip_handle,
                     )
                     .await?;
@@ -402,11 +404,12 @@ impl Store {
                     if let Some((browser, turn)) = replacing {
                         signups::discard_of_browser(scope, browser, turn).await?;
                     }
-                    accounts::insert_account_with_consent_source(
+                    let origin = Origin::of_link(&link, &user.email);
+                    accounts::insert_account_from(
                         scope,
                         user,
                         InstanceRole::User,
-                        fvoci_model::ConsentSource::InviteAccept,
+                        origin,
                         skip_handle,
                     )
                     .await?;

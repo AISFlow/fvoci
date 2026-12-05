@@ -87,3 +87,95 @@ async fn mail_smoke_one_invitation_leaves_through_the_way_of_the_environment() {
     eprintln!("{transport}: the invitation left for the recipient");
     th.teardown().await;
 }
+
+/// What SES says of the mail after it left, through SNS to the server, for whoever
+/// holds the keys of SES and of an SNS topic: ignored unless asked for.
+///
+/// ```sh
+/// FVOCI_MAIL_SMOKE_MAIL_TRANSPORT=ses FVOCI_MAIL_SMOKE_SES_REGION=… \
+/// FVOCI_MAIL_SMOKE_SES_ACCESS_KEY_ID=… FVOCI_MAIL_SMOKE_SES_SECRET_ACCESS_KEY=… \
+/// FVOCI_MAIL_SMOKE_MAIL_FROM=sender@your.domain \
+/// FVOCI_MAIL_SMOKE_MAIL_EVENTS_SNS_TOPIC_ARNS=arn:aws:sns:<region>:<account>:<topic> \
+/// FVOCI_MAIL_SMOKE_SES_EVENTS_PORT=18480 \
+/// cargo test -p fvoci-server --test api -- --ignored mail_smoke_ses_events --nocapture
+/// ```
+///
+/// The server listens on `127.0.0.1:<FVOCI_MAIL_SMOKE_SES_EVENTS_PORT>`. A tunnel
+/// (cloudflared, ngrok) makes `https://<its host>/api/v1/mail-events/sns` reach it, the
+/// topic has an HTTPS subscription of that URL (a pending one is confirmed when SNS
+/// sends its confirmation again), and SES publishes the bounces and complaints of the
+/// sending identity to the topic. Invitations go to SES's mailbox simulator
+/// (`bounce@simulator.amazonses.com`, `complaint@simulator.amazonses.com`); the test
+/// passes when both addresses are on the suppression list, within five minutes.
+#[tokio::test]
+#[ignore = "sends real mail and needs a public HTTPS tunnel: FVOCI_MAIL_SMOKE_*"]
+async fn mail_smoke_ses_events_put_the_simulators_bounce_and_complaint_on_the_list() {
+    let smoke = |name: &str| std::env::var(format!("{PREFIX}{name}")).ok();
+    let Some(raw) = smoke("SES_EVENTS_PORT") else {
+        eprintln!("{PREFIX}SES_EVENTS_PORT is not set: nothing is sent");
+        return;
+    };
+    // Set, the port is meant: a typo fails the test rather than passing it unsent.
+    let port = match raw.parse::<u16>() {
+        Ok(port) if port != 0 => port,
+        Ok(_) => panic!("{PREFIX}SES_EVENTS_PORT is 0: a port of 1-65535 is needed"),
+        Err(error) => panic!("{PREFIX}SES_EVENTS_PORT={raw:?} is no port of 1-65535: {error}"),
+    };
+    let read = Configuration::parse("{}", |name| {
+        name.strip_prefix("FVOCI_")
+            .and_then(|key| std::env::var(format!("{PREFIX}{key}")).ok())
+    })
+    .expect("the keys of the environment are read");
+    assert!(
+        !read.mail_events.mail_events_sns_topic_arns.is_empty(),
+        "{PREFIX}MAIL_EVENTS_SNS_TOPIC_ARNS names the topic"
+    );
+    let th = Setup::native()
+        .mail((read.smtp.clone(), read.mail.clone()))
+        .mail_events(read.mail_events.clone())
+        .configure(|config| config.secret_key = Some(crate::oidc::secret_key()))
+        .listen_on(port)
+        .start()
+        .await
+        .init_basic()
+        .await;
+    let path = format!("/w/{ROOT_WORKSPACE_ID}/invitations");
+    let link: Invitation = th
+        .client
+        .post(&path, &json!({"role":"member"}))
+        .await
+        .created_json();
+    let simulators = [
+        "bounce@simulator.amazonses.com",
+        "complaint@simulator.amazonses.com",
+    ];
+    th.client
+        .post(
+            &format!("{path}/mail"),
+            &json!({"token":link.token,"recipients":simulators}),
+        )
+        .await
+        .check_no_content();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(300);
+    let reasons = loop {
+        let page = th
+            .app
+            .store()
+            .list_mail_suppressions(10, None)
+            .await
+            .expect("the list");
+        let mut reasons: Vec<&str> = page.entries.iter().map(|e| e.reason.as_str()).collect();
+        reasons.sort_unstable();
+        if reasons == ["complaint", "hard_bounce"] || tokio::time::Instant::now() >= deadline {
+            break reasons;
+        }
+        tokio::time::sleep(Duration::from_secs(5)).await;
+    };
+    assert_eq!(
+        reasons,
+        ["complaint", "hard_bounce"],
+        "SNS brought the simulator's bounce and complaint (the log says what came)"
+    );
+    eprintln!("ses: the bounce and the complaint reached the suppression list");
+    th.teardown().await;
+}

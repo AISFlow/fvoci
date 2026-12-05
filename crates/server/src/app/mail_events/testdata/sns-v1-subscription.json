@@ -1,0 +1,12 @@
+{
+  "Type": "SubscriptionConfirmation",
+  "MessageId": "165545c9-2a5c-472c-8df2-7ff2be2b3b1b",
+  "Token": "2336412f37fb687f5d51e6e2425f004aed64dd9d1a4e3ff0d5ab6e2d7d3e1c4f",
+  "TopicArn": "arn:aws:sns:us-east-1:123456789012:fvoci-ses",
+  "Message": "You have chosen to subscribe to the topic arn:aws:sns:us-east-1:123456789012:fvoci-ses.\nTo confirm the subscription, visit the SubscribeURL included in this message.",
+  "SubscribeURL": "https://sns.us-east-1.amazonaws.com/?Action=ConfirmSubscription&TopicArn=arn:aws:sns:us-east-1:123456789012:fvoci-ses&Token=2336412f37fb687f5d51e6e2425f004aed64dd9d1a4e3ff0d5ab6e2d7d3e1c4f",
+  "Timestamp": "2026-12-05T01:00:00.000Z",
+  "SignatureVersion": "1",
+  "SigningCertURL": "https://sns.us-east-1.amazonaws.com/SimpleNotificationService-0123456789abcdef0123456789abcdef.pem",
+  "Signature": "FQ7NcQU8wooT5d0fzmNsmohs6adSkW/BwZbx2EV1hBqvfQGkK3ec8b+SZQbIdLAfxnFmPkubx1kz5+BEf/5CQUf3kDtc7amc940iEOsLmb0IMacgCl4p71jbrzZSTWz86xcNTljq45QQCKwybH6CsSRNNLEQK90TZJBPksjdIr9riM/JoeMOvWXYI2nAemkR3+xOoW8LKwqmAICJT7W/SiwjpB8DoU2gzjcysIap7UZXX1XPKzoEkwk2QYLVoxEqe0VQkyENpnoJ1t2eQdXYPs/pQq0PiKCzvcJrnXI2OM3q2DvQifhRB5rDMprDG1bGiZ0omCCcTzzxSk0gQtz/qg=="
+}

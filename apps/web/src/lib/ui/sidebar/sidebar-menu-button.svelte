@@ -1,4 +1,4 @@
-<!-- fvoci: an inactive item has no `data-active` attribute at all. See ../README.md. -->
+<!-- fvoci: an inactive item has no `data-active` attribute at all, so a selector that tests only for the attribute (`data-[active]:`) is right too. -->
 <script lang="ts" module>
 	import { tv, type VariantProps } from "tailwind-variants";
 

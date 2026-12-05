@@ -7,6 +7,8 @@
 //!   `--unit` choose fewer, `--s3` the S3 storage test alone.
 //! * `cargo xtask openapi` — fails if `contracts/openapi.json` is not the document the
 //!   server prints; `--write` rewrites the file.
+//! * `cargo xtask guards` — every place of every guard of `check`, those that are off
+//!   (counted, not failing) included.
 //! * `cargo xtask docker` — builds the images of `docker/`, starts them as an
 //!   installation, tries it from outside and takes it down; `--push-plan` prints how
 //!   the images go to GHCR. Not part of `check` or `test`: it takes minutes.
@@ -15,16 +17,28 @@ mod banned;
 mod check;
 mod containers;
 mod cpus;
+mod doc_links;
 mod docker;
+mod env_reads;
+mod escaping;
 mod files;
+mod guard;
+mod guards;
+mod json_values;
 mod layers;
 mod lengths;
 mod locks;
+mod migrations;
 mod names;
 mod openapi;
+mod production;
 mod steps;
+mod swallowed;
 mod test;
 mod times;
+mod trailers;
+mod web_sources;
+mod yap;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -87,6 +101,9 @@ enum Command {
         #[arg(long)]
         write: bool,
     },
+    /// Lists every place of every guard of `check`, those that are off included: what
+    /// the change that turns one on has to clean.
+    Guards,
     /// Builds the server's and the search server's images for this machine, and the
     /// server's once more from a source older than the build cache, starts them with
     /// docker/compose.yaml, signs up, writes a card and finds it by search, checks what
@@ -153,6 +170,7 @@ fn main() -> ExitCode {
             };
             openapi::run(&root, mode)
         }
+        Command::Guards => guards::list(&root),
         Command::Docker { push_plan: true } => docker::print_push_plan(&root),
         Command::Docker { push_plan: false } => docker::run(&root),
     };

@@ -16,14 +16,14 @@ use axum::extract::rejection::RawPathParamsRejection;
 use axum::extract::{FromRequestParts, Path, RawPathParams};
 use axum::http::request::Parts;
 use fvoci_model::{
-    BoardForm, BoardFormPatch, BoardFormSettings, FormSubmission, FormSubmitted, OrgKind,
-    PublicBoardForm,
+    BoardForm, BoardFormPatch, BoardFormSettings, FormConsentRecord, FormSubmission, FormSubmitted,
+    OrgKind, PublicBoardForm,
 };
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use super::contract::bodies::NewBoardForm;
-use super::contract::params::{BoardId, FormId, FormToken, MemberWorkspaceId};
+use super::contract::params::{BoardId, CardId, FormId, FormToken, MemberWorkspaceId};
 use super::contract::tag;
 use super::workspace::InWorkspace;
 use super::{
@@ -39,6 +39,7 @@ pub(super) fn routes() -> OpenApiRouter<App> {
         .routes(routes!(handle_list_board_forms, handle_create_board_form))
         .routes(routes!(handle_update_board_form, handle_delete_board_form))
         .routes(routes!(handle_rotate_board_form_token))
+        .routes(routes!(handle_get_card_form_consent))
 }
 
 /// The routes of a form's address, which look at no session.
@@ -217,18 +218,16 @@ async fn handle_rotate_board_form_token(
     Ok(json_response(&form))
 }
 
-/// The intake form the token of the path opens, while it takes cards: the application
-/// behind the wall of its organization, reaching boards alone.
+/// A form's address as a request names it, once the client's address may ask: the
+/// token of the path, with the application before the wall of any organization.
 ///
-/// Extraction fails with 404 unless the token opens a form that takes cards, and with
-/// 429 for an address that has had too many such answers of late.
+/// Extraction fails with 429 for an address that has had too many answers that opened
+/// nothing of late.
 #[derive(Debug)]
-struct InForm {
-    /// The application, reaching the rows of the form's organization.
+struct FormAddress {
+    /// The application, before the wall of any organization.
     app: App,
-    /// The form.
-    form: OpenBoardForm,
-    /// The token of the path, which a card is sent under.
+    /// The token of the path.
     token: String,
     /// The client's address.
     address: Option<IpAddr>,
@@ -237,7 +236,16 @@ struct InForm {
 /// The path parameter that holds a form's token.
 const TOKEN: &str = "token";
 
-impl FromRequestParts<App> for InForm {
+impl FormAddress {
+    /// The answer to an address whose token opens no form that takes cards, counted
+    /// against the client's address.
+    fn opens_nothing(&self) -> AppError {
+        self.app.shared_reads().failed(self.address);
+        AppError::not_found("form")
+    }
+}
+
+impl FromRequestParts<App> for FormAddress {
     type Rejection = AppError;
 
     async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self, Self::Rejection> {
@@ -256,15 +264,44 @@ impl FromRequestParts<App> for InForm {
             Err(RawPathParamsRejection::InvalidUtf8InPathParam(_)) => String::new(),
             Err(_) => return Err(AppError::internal("the route has no path parameters")),
         };
-        let Some((app, form)) = app.enter_board_form(&token).await? else {
-            app.shared_reads().failed(address);
-            return Err(AppError::not_found("form"));
+        Ok(Self {
+            app: app.clone(),
+            token,
+            address,
+        })
+    }
+}
+
+/// The intake form the token of the path opens, while it takes cards: the application
+/// behind the wall of its organization, reaching boards alone.
+///
+/// Extraction fails with 404 unless the token opens a form that takes cards, and with
+/// 429 for an address that has had too many such answers of late.
+#[derive(Debug)]
+struct InForm {
+    /// The application, reaching the rows of the form's organization.
+    app: App,
+    /// The form.
+    form: OpenBoardForm,
+    /// The token of the path, which a card is sent under.
+    token: String,
+    /// The client's address.
+    address: Option<IpAddr>,
+}
+
+impl FromRequestParts<App> for InForm {
+    type Rejection = AppError;
+
+    async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self, Self::Rejection> {
+        let at = FormAddress::from_request_parts(parts, app).await?;
+        let Some((app, form)) = at.app.enter_board_form(&at.token).await? else {
+            return Err(at.opens_nothing());
         };
         Ok(Self {
             app,
             form,
-            token,
-            address,
+            token: at.token,
+            address: at.address,
         })
     }
 }
@@ -272,15 +309,19 @@ impl FromRequestParts<App> for InForm {
 /// An intake form, as whoever holds its address reads it
 ///
 /// What the form asks: its title, description and the labels of its title field and
-/// its button, whether it asks for consent and in which words, and its questions in
-/// order, each with the type of its answer, the options of a `select` or `multiSelect`,
+/// its button, whether it asks for consent and in which words (`consentText`) with
+/// their digest (`consentDigest`, the SHA-256 of the text's UTF-8 bytes in lowercase
+/// hexadecimal, told only where consent is asked for), and its questions in order, each with the type of its answer, the options of a `select` or `multiSelect`,
 /// whether it must be answered, and the earlier question whose answer shows it
 /// (`showWhen`). A question of a property the board no longer has, or that waits for a
 /// value no longer there, is left out. Nothing else of the board is told: not the
 /// board, its workspace or organization, who made the form, the values it sets unasked,
-/// what it draws, or how many cards it took. No session is needed, and one that comes
-/// along is not looked at. 404 unless the token opens a form that takes cards; 429 for
-/// an address that has had many such answers within a minute.
+/// what it draws, or how many cards it took. The token, the form, its board and the
+/// policy of its organization are read in one snapshot: a new token or a change of the
+/// form or its board committed meanwhile is all of what is answered, or none of it. No
+/// session is needed, and one that comes along is not looked at. 404 unless the token
+/// opens a form that takes cards; 429 for an address that has had many such answers
+/// within a minute.
 #[utoipa::path(
     get,
     path = "/forms/{token}",
@@ -290,8 +331,10 @@ impl FromRequestParts<App> for InForm {
     security(()),
     responses((status = 200, description = "The form.", body = PublicBoardForm)),
 )]
-async fn handle_get_public_form(form: InForm) -> ApiResult {
-    let public = form.app.public_board_form(&form.form).await?;
+async fn handle_get_public_form(at: FormAddress) -> ApiResult {
+    let Some(public) = at.app.public_board_form(&at.token).await? else {
+        return Err(at.opens_nothing());
+    };
     Ok(json_response(&public))
 }
 
@@ -299,14 +342,22 @@ async fn handle_get_public_form(form: InForm) -> ApiResult {
 ///
 /// Sends the form a card: its `title` (required), a `note` that becomes its body, the
 /// answers to the form's questions by property (`values`), and `consentAccepted`,
-/// required true where the form asks for consent. A question that its `showWhen` hides
-/// needs no answer, and what is sent for it is dropped; one that is shown and required
-/// must be answered, and every answer must fit its property. What is refused is
-/// answered 400 with every member at fault. The card is made by nobody, with the values
+/// required true where the form asks for consent, with `consentDigest`, the digest of
+/// the words agreed to as `getPublicForm` told it. Consent is taken only to the words
+/// the form has as the card is stored: a digest of other words, or none where the form
+/// asks for consent (it asks where it did not when it was read), is answered 409 with
+/// the reason `consent_changed`, and nothing is stored. A question that its `showWhen`
+/// hides needs no answer, and what is sent for it is dropped; one that is shown and
+/// required must be answered, and every answer must fit its property: a choice its
+/// `select` or `multiSelect` no longer offers (taken away or replaced since the form
+/// was read) is refused under `/values/<propertyId>` with the reason `unknown_option`.
+/// What is refused is answered 400 with every member at fault. The card is made by nobody, with the values
 /// the form sets unasked over the answers, and the option its assignment draws; it is
-/// counted as the form's in the same transaction, and whoever follows the board is told.
-/// The answers are checked against the form, the board's properties and the
-/// organization's policy as they are when the card is stored. The answer is the form's
+/// counted as the form's in the same transaction, with the words agreed to and when,
+/// which the board's admins read (`getCardFormConsent`), and whoever follows the board is
+/// told. The answers are checked against the form, the board's properties and the
+/// organization's policy as they are when the card is stored: the policy is held
+/// against a change meanwhile, so that no card is taken once public links are off. The answer is the form's
 /// thank-you message. No session is needed, and one that comes along is not looked at.
 /// 404 unless the token opens a form that takes cards; 429 for an address that sent 30
 /// cards within ten minutes.
@@ -328,4 +379,30 @@ async fn handle_submit_public_form(form: InForm, body: Bytes) -> ApiResult {
         .submit_board_form(&form.form, &form.token, &submission)
         .await?;
     Ok(json_response(&submitted))
+}
+
+/// What a card was sent agreeing to through an intake form
+///
+/// For the board's admins, as the routes of its forms are: the consent text of the
+/// form as it was when the card was sent through it (`consentText`), its digest
+/// (`consentDigest`, as the form told it and the submission sent it back), the form
+/// (`formId`, empty once the form is deleted) and when (`acceptedAt`). It is kept while
+/// the card is in the trash, and read again once the card is restored; it goes when the
+/// card does. 404 for a card the board does not have (one in its trash too), and for one
+/// that was not sent through a form that asked for consent.
+#[utoipa::path(
+    get,
+    path = "/w/{workspaceId}/boards/{boardId}/cards/{cardId}/form-consent",
+    operation_id = "getCardFormConsent",
+    tag = tag::FORMS,
+    params(MemberWorkspaceId, BoardId, CardId),
+    responses((status = 200, description = "What the card was sent agreeing to.", body = FormConsentRecord)),
+)]
+async fn handle_get_card_form_consent(
+    ws: InWorkspace,
+    Path((_, board_id, card_id)): Path<(String, String, String)>,
+) -> ApiResult {
+    admin_of(&ws, &board_id).await?;
+    let consent = ws.app.board_form_consent(&board_id, &card_id).await?;
+    Ok(json_response(&consent))
 }

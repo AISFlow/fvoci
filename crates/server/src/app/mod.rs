@@ -57,6 +57,8 @@ mod limits;
 mod list_page;
 mod loose_objects;
 mod mail;
+mod mail_events;
+mod mail_upkeep;
 mod notification_triage;
 mod notifications;
 mod oidc;
@@ -68,12 +70,14 @@ mod oidc_purpose;
 mod oidc_settings;
 mod onboarding;
 mod operator_compliance;
+mod operator_mail;
 mod org_admin;
 mod organizations;
 mod overview;
 mod pages;
 mod password_reset;
 mod presence;
+mod privacy_notice;
 mod reached;
 mod reactions;
 mod readiness;
@@ -100,13 +104,13 @@ pub use card_writes::{CREATE_CARD_DENIED, NewCardRequest, PATCH_CARD_DENIED};
 pub(crate) use changes::Changes;
 pub use comments::is_comment_on;
 pub(crate) use download::download;
-pub(crate) use due_reminders::start_upkeep as start_due_reminders_upkeep;
 pub use mail::UnsentMail;
+pub(crate) use mail_events::RelayEvent;
+pub(crate) use mail_upkeep::start as start_mail_upkeep;
 pub(crate) use notifications::start_upkeep as start_notification_upkeep;
 pub use notifications::tend as tend_notifications;
 pub(crate) use presence::PresenceAccess;
-pub(crate) use server_lock::HeldLock;
-pub(crate) use server_lock::take_server_lock;
+pub(crate) use server_lock::{HeldLock, take_server_lock};
 use slots::Busy;
 pub use slots::Slot;
 pub use stamped::{MAX_AGE as CACHED_READS_MAX_AGE, Reuse};
@@ -344,6 +348,7 @@ struct Inner {
     login_limiter: LoginLimiter,
     reset_limiter: LoginLimiter,
     mail: mail::Mailer,
+    mail_events: mail_events::MailEvents,
     password_work: HashQueue,
     files: FileBackend,
     webhook: Webhook,
@@ -471,6 +476,14 @@ impl App {
         if search.configured() {
             store.keep_search_outbox();
         }
+        let mail_events = mail_events::MailEvents::new(config)?;
+        let mail = mail::Mailer::new(
+            &config.smtp,
+            &config.mail,
+            settings.server_url().as_str(),
+            metrics.clone(),
+        )?
+        .suppressing(mail_events.digests(), &store);
         Ok(Self {
             store,
             ws,
@@ -478,12 +491,8 @@ impl App {
             org_kind: Arc::new(tokio::sync::OnceCell::new()),
             inner: Arc::new(Inner {
                 reset_limiter: LoginLimiter::new(Limits::from_config(config)),
-                mail: mail::Mailer::new(
-                    &config.smtp,
-                    &config.mail,
-                    settings.server_url().as_str(),
-                    metrics.clone(),
-                )?,
+                mail,
+                mail_events,
                 settings,
                 auth,
                 login_limiter,

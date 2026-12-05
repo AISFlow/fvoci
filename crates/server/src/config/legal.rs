@@ -1,20 +1,29 @@
 //! What the operator of a server answers for besides running it: the pages of its terms
 //! (`terms_url`, `privacy_url`), which the web app links to and a registration agrees
-//! to, and whether the web app opens Hangul documents (`allow_hwp_viewer`).
+//! to, whether the web app opens Hangul documents (`allow_hwp_viewer`), and whether the
+//! server mails each account the yearly notice of how its data was used
+//! (`annual_privacy_notice`, PIPA Article 20-2), which says what was given to third
+//! parties as the operator tells it (`privacy_notice_provision`).
 
 use anyhow::bail;
 use serde::Deserialize;
 
 use super::security::{is_valid_https, is_valid_uri_tail};
 
-pub(super) const ENV_KEYS: [(&str, super::EnvKind); 3] = [
+pub(super) const ENV_KEYS: [(&str, super::EnvKind); 5] = [
     ("terms_url", super::EnvKind::Text),
     ("privacy_url", super::EnvKind::Text),
     ("allow_hwp_viewer", super::EnvKind::Flag),
+    ("annual_privacy_notice", super::EnvKind::Flag),
+    ("privacy_notice_provision", super::EnvKind::Text),
 ];
 
-/// The keys `terms_url`, `privacy_url` and `allow_hwp_viewer`, flattened into the main
-/// configuration file.
+/// The word of `privacy_notice_provision` that says no personal data was given to a
+/// third party.
+const NO_PROVISION: &str = "none";
+
+/// The keys `terms_url`, `privacy_url`, `allow_hwp_viewer`, `annual_privacy_notice`
+/// and `privacy_notice_provision`, flattened into the main configuration file.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[cfg_attr(test, derive(serde::Serialize))]
 #[serde(default)]
@@ -27,6 +36,15 @@ pub struct LegalSettings {
     /// Whether the web app opens Hangul (HWP, HWPX) documents, in its viewer and its
     /// editor (rhwp). Off, it offers them as downloads only, and never fetches rhwp.
     pub allow_hwp_viewer: bool,
+    /// Whether the server mails, once each calendar year, every account that is owed it
+    /// the notice of how its data was collected, used and given (PIPA Article 20-2).
+    /// Off, the operator sends it on a day of their choosing through the administration
+    /// socket, or leaves people to read it in their account's settings.
+    pub annual_privacy_notice: bool,
+    /// What the yearly notice says of the personal data given to third parties
+    /// ([`NoticeProvision`]): the word `none`, or where the operator's record of it is
+    /// read ([`LegalUrl`]). None, or empty, and no yearly notice is sent.
+    pub privacy_notice_provision: Option<String>,
 }
 
 impl Default for LegalSettings {
@@ -35,21 +53,74 @@ impl Default for LegalSettings {
             terms_url: None,
             privacy_url: None,
             allow_hwp_viewer: true,
+            annual_privacy_notice: false,
+            privacy_notice_provision: None,
         }
     }
 }
 
 impl LegalSettings {
-    /// Reads the pages of the terms.
+    /// Reads the pages of the terms, and what the yearly notice says was given to third
+    /// parties.
     ///
     /// # Errors
     ///
-    /// Returns an error naming the key of a page that is no [`LegalUrl`].
+    /// Returns an error naming the key of a page that is no [`LegalUrl`], or of a
+    /// provision that is neither `none` nor one.
     pub(super) fn links(&self) -> anyhow::Result<LegalLinks> {
         Ok(LegalLinks {
             terms: LegalUrl::parse("terms_url", self.terms_url.as_deref())?,
             privacy: LegalUrl::parse("privacy_url", self.privacy_url.as_deref())?,
+            provision: NoticeProvision::parse(self.privacy_notice_provision.as_deref())?,
         })
+    }
+
+    /// Why the server sends no yearly notice by itself though `annual_privacy_notice` is
+    /// on: `privacy_notice_provision` is not set, and the notice would not say what was
+    /// given to third parties.
+    pub(super) fn notice_warning(&self) -> Option<String> {
+        let unset = self
+            .privacy_notice_provision
+            .as_deref()
+            .is_none_or(str::is_empty);
+        (self.annual_privacy_notice && unset).then(|| {
+            "annual_privacy_notice is on but privacy_notice_provision is not set: the server \
+             sends no yearly privacy notice until it is told what was given to third parties; \
+             set privacy_notice_provision to \"none\" or to the address of the record of it"
+                .to_owned()
+        })
+    }
+}
+
+/// What the yearly notice says of the personal data given to third parties
+/// (`privacy_notice_provision`, PIPA Article 20-2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NoticeProvision {
+    /// None was given to a third party: the word `none`.
+    None,
+    /// The operator's record of what was given, to whom, for what and which items.
+    Record(LegalUrl),
+}
+
+impl NoticeProvision {
+    /// Reads `privacy_notice_provision`; none, or an empty text, is not set.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming the key if the text is neither `none` nor a [`LegalUrl`].
+    fn parse(raw: Option<&str>) -> anyhow::Result<Option<Self>> {
+        const KEY: &str = "privacy_notice_provision";
+        if raw == Some(NO_PROVISION) {
+            return Ok(Some(Self::None));
+        }
+        LegalUrl::parse(KEY, raw)
+            .map(|record| record.map(Self::Record))
+            .map_err(|error| {
+                error.context(format!(
+                    "{KEY} is either {NO_PROVISION:?}, for no personal data given to a third \
+                     party, or where the record of what was given is read"
+                ))
+            })
     }
 }
 
@@ -61,6 +132,9 @@ pub struct LegalLinks {
     pub terms: Option<LegalUrl>,
     /// The privacy policy (`privacy_url`).
     pub privacy: Option<LegalUrl>,
+    /// What the yearly notice says was given to third parties
+    /// (`privacy_notice_provision`); `None` while it is not set.
+    pub provision: Option<NoticeProvision>,
 }
 
 /// Where a page of the server's terms is read: an `https://` URL with a host and no
@@ -122,6 +196,10 @@ mod tests {
             "no page unless one is set"
         );
         assert!(LegalSettings::default().allow_hwp_viewer, "on unless set");
+        assert!(
+            !LegalSettings::default().annual_privacy_notice,
+            "off unless set"
+        );
     }
 
     #[test]
@@ -230,9 +308,65 @@ mod tests {
             terms_url: Some("/terms".to_owned()),
             privacy_url: Some("http://fvoci.com/privacy".to_owned()),
             allow_hwp_viewer: false,
+            annual_privacy_notice: false,
+            privacy_notice_provision: None,
         };
         let refused = settings.links().expect_err("the privacy page").to_string();
         assert!(refused.contains("privacy_url"), "{refused}");
         assert!(!refused.contains("terms_url"), "{refused}");
+    }
+
+    #[test]
+    fn the_provision_is_the_word_none_or_the_address_of_its_record() {
+        let read = |raw: Option<&str>| {
+            LegalSettings {
+                privacy_notice_provision: raw.map(str::to_owned),
+                ..LegalSettings::default()
+            }
+            .links()
+            .map(|links| links.provision)
+        };
+        assert_eq!(read(None).expect("unset"), None);
+        assert_eq!(read(Some("")).expect("empty"), None);
+        assert_eq!(
+            read(Some("none")).expect("none"),
+            Some(NoticeProvision::None)
+        );
+        for raw in ["https://fvoci.com/provision", "/legal/provision"] {
+            assert_eq!(
+                read(Some(raw)).expect("an address"),
+                Some(NoticeProvision::Record(LegalUrl(raw.to_owned()))),
+                "{raw}"
+            );
+        }
+        for raw in [
+            "None",
+            "NONE",
+            " none",
+            "no",
+            "http://fvoci.com/provision",
+            "provision",
+        ] {
+            let refused = format!("{:#}", read(Some(raw)).expect_err(raw));
+            assert!(
+                refused.contains("privacy_notice_provision") && refused.contains("\"none\""),
+                "{raw}: {refused}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_notice_switched_on_without_a_provision_is_said_once() {
+        let settings = |on: bool, provision: Option<&str>| LegalSettings {
+            annual_privacy_notice: on,
+            privacy_notice_provision: provision.map(str::to_owned),
+            ..LegalSettings::default()
+        };
+        let warned = settings(true, None).notice_warning().expect("warned");
+        assert!(warned.contains("privacy_notice_provision"), "{warned}");
+        assert!(settings(true, Some("")).notice_warning().is_some());
+        assert_eq!(settings(true, Some("none")).notice_warning(), None);
+        assert_eq!(settings(true, Some("/provision")).notice_warning(), None);
+        assert_eq!(settings(false, None).notice_warning(), None);
     }
 }

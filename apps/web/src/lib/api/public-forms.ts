@@ -36,7 +36,13 @@ export class ServerPublicForms implements PublicForms {
       { token },
       signal ? { signal } : {},
     );
-    return { ...form, fields: fieldsOf(form.fields) };
+    const { consentDigest, ...asked } = form;
+    return {
+      ...asked,
+      fields: fieldsOf(form.fields),
+      // Told only while the form asks for consent.
+      ...(consentDigest ? { consentDigest } : {}),
+    };
   }
 
   async submit(token: string, submission: FormSubmission) {

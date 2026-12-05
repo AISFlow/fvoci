@@ -27,6 +27,7 @@ const FORM: PublicForm = {
   thankYouMessage: '',
   consentRequired: true,
   consentText: 'You may write back to me.',
+  consentDigest: 'a'.repeat(64),
   fields: [
     {
       propertyId: 'kind',
@@ -91,6 +92,7 @@ describe('the page of an intake form', () => {
       note: '',
       values: { kind: 'idea' },
       consentAccepted: true,
+      consentDigest: 'a'.repeat(64),
     });
     await fireEvent.click(screen.getByTestId('intake-another'));
     expect(screen.getByTestId('intake-title')).toHaveValue('');
@@ -227,19 +229,20 @@ describe('the page of an intake form', () => {
   it('reads the form again when it asks for consent it did not, and shows it said as missing', async () => {
     const read = vi
       .fn<PublicForms['read']>()
-      .mockResolvedValueOnce({ ...FORM, consentRequired: false })
+      .mockResolvedValueOnce({ ...FORM, consentRequired: false, consentDigest: undefined })
       .mockResolvedValue(FORM);
-    const refusal = new BackendError(400, {
-      errors: [{ pointer: '/consentAccepted', detail: 'not accepted', reason: 'required' }],
-    });
-    const forms: PublicForms = { read, submit: () => Promise.reject(refusal) };
+    const refusal = new BackendError(409, { reason: 'consent_changed' });
+    const submit = vi.fn((_submission: FormSubmission) => Promise.reject(refusal));
+    const forms: PublicForms = { read, submit: (_token, submission) => submit(submission) };
     render(FormApp, { forms: Promise.resolve(forms), token: 'secret' });
     await screen.findByTestId('intake-form');
     expect(screen.queryByTestId('intake-consent')).toBeNull();
     await fireEvent.input(screen.getByTestId('intake-title'), { target: { value: 'Broken' } });
     await fireEvent.click(screen.getByTestId('intake-submit'));
-    expect(await screen.findByText(/This form changed while you filled it in/)).toBeInTheDocument();
-    const consent = await screen.findByTestId('intake-consent');
+    expect(await screen.findByText(/The consent text changed/)).toBeInTheDocument();
+    expect(submit.mock.calls[0]?.[0]).not.toHaveProperty('consentDigest');
+    expect(await screen.findByText('Agree to send your response.')).toBeInTheDocument();
+    const consent = screen.getByTestId('intake-consent');
     expect(consent).toHaveAttribute('aria-invalid', 'true');
     expect(read).toHaveBeenCalledTimes(2);
     expect(screen.getByTestId('intake-title')).toHaveValue('Broken');

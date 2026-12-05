@@ -1,4 +1,4 @@
-<!-- fvoci: the field outline uses the 3:1 token `input-border`, and the text is 16px on narrow screens. See ../README.md. -->
+<!-- fvoci: the field outline uses the 3:1 token `input-border` (the generated `--input` is 1.2:1), and the text is 16px on narrow screens, because iOS zooms the page when it focuses a field under 16px. -->
 <script lang="ts">
 	import { Command as CommandPrimitive } from "bits-ui";
 	import * as InputGroup from "$lib/ui/input-group/index.js";

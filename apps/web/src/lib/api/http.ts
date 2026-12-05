@@ -35,6 +35,13 @@ function errorStatus(status: number): ErrorStatus {
   return (ERROR_STATUSES as readonly number[]).includes(status) ? (status as ErrorStatus) : 500;
 }
 
+/**
+ * Whether `headers` make the request conditional (`If-None-Match`, its name in
+ * any case, as header names are): a `304` is then an answer, not a failure.
+ */
+const asksIfChanged = (headers: Record<string, string>): boolean =>
+  Object.keys(headers).some((name) => name.toLowerCase() === 'if-none-match');
+
 const isText = (value: unknown): value is string => typeof value === 'string';
 const isCount = (value: unknown): value is number => typeof value === 'number';
 
@@ -110,6 +117,12 @@ export interface RequestOptions {
   signal?: AbortSignal;
   /** Sent even as the page goes (a small request: the browser takes 64 KiB of them at once). */
   keepalive?: boolean;
+  /**
+   * How the browser's own cache takes part (`fetch`'s `cache`). A request
+   * that carries `If-None-Match` is answered `304` as a success: the caller
+   * asked for it and holds what it stands for.
+   */
+  cache?: RequestCache;
   /**
    * Success replaces the session cookie (`Set-Cookie`): concurrent requests
    * refused as signed out under the previous cookie wait for this to settle
@@ -240,12 +253,19 @@ export class Http {
   async #send(
     send: () => Promise<Response>,
     noAnswer: string,
-    options: { rotates?: boolean; signal?: AbortSignal; rethrowAbort: boolean },
+    options: {
+      rotates?: boolean;
+      signal?: AbortSignal;
+      rethrowAbort: boolean;
+      conditional?: boolean;
+    },
   ): Promise<Response> {
+    const answered = (response: Response) =>
+      response.ok || (options.conditional === true && response.status === 304);
     if (options.rotates) {
       return this.#trackRotation(async () => {
         const response = await this.#fetch(send, noAnswer, options.signal, options.rethrowAbort);
-        if (!response.ok) throw await errorOf(response);
+        if (!answered(response)) throw await errorOf(response);
         return response;
       });
     }
@@ -253,7 +273,7 @@ export class Http {
       const epoch = this.#rotation;
       const pending = [...this.#rotations];
       const response = await this.#fetch(send, noAnswer, options.signal, options.rethrowAbort);
-      if (response.ok) return response;
+      if (answered(response)) return response;
       const error = await errorOf(response);
       if (
         attempt < MAX_ROTATION_RETRIES &&
@@ -319,9 +339,15 @@ export class Http {
           credentials: this.#credentials,
           signal: options.signal,
           keepalive: options.keepalive,
+          ...(options.cache === undefined ? {} : { cache: options.cache }),
         }),
       `${method} ${path}: no answer`,
-      { rotates: options.rotates, signal: options.signal, rethrowAbort: true },
+      {
+        rotates: options.rotates,
+        signal: options.signal,
+        rethrowAbort: true,
+        conditional: asksIfChanged(headers),
+      },
     );
   }
 

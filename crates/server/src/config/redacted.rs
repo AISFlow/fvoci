@@ -47,6 +47,7 @@ impl std::fmt::Debug for Configuration {
         f.debug_struct("Configuration")
             .field("smtp", &self.smtp)
             .field("mail", &self.mail)
+            .field("mail_events", &self.mail_events)
             .field("search", &self.search)
             .field("wiki", &self.wiki)
             .field("legal", &self.legal)

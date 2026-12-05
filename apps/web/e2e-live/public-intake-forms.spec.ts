@@ -7,8 +7,12 @@
  * missing consent are said before anything is sent, the card it sends lands
  * on the open board without a reload with the server's values, a new link
  * leaves the old one opening nothing, and a form naming properties the board
- * no longer has is still saved and turned off. Pictures go to
- * `target/screens/intake-forms/` when `FVOCI_SCREENS` is set.
+ * no longer has is still saved and turned off. A form whose consent text
+ * changes while it is filled in is read again with the answers kept and
+ * consent unchecked, and the card it then sends keeps the words agreed to; a
+ * choice taken away meanwhile is dropped, its question named, and every other
+ * answer kept. Pictures go to `target/screens/intake-forms/` when
+ * `FVOCI_SCREENS` is set.
  */
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
@@ -321,6 +325,121 @@ test('a form made in the share dialog takes a card from anyone with its link, un
 
   expect(errors).toEqual([]);
   expect(ownerErrors).toEqual([]);
+  await visitor.close();
+  await api.dispose();
+});
+
+test('a form that changes while it is filled in says so, keeps the answers, and records the words agreed to', async ({
+  browser,
+  baseURL,
+}) => {
+  const base = baseURL ?? '';
+  const owner = person('intake-change');
+  await register(base, owner);
+  const api = await signedIn(base, owner);
+  const board = await makeIntakeBoard(api);
+  const formsPath = `/api/v1/w/${board.workspaceId}/boards/${board.boardId}/forms`;
+  const made = await api.post(formsPath, {
+    data: {
+      title: 'Report a problem',
+      fields: [{ propertyId: 'kind' }, { propertyId: 'steps' }],
+      consentRequired: true,
+      consentText: 'You may write back to me.',
+    },
+  });
+  expect(made.status()).toBe(201);
+  const form = (await made.json()) as Schemas['BoardForm'];
+  const formPath = `/forms/${form.token}`;
+
+  const visitor = await browser.newContext({
+    locale: 'en-US',
+    baseURL: base,
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+  });
+  const page = await visitor.newPage();
+  const errors = watchErrors(page);
+  await page.goto(formPath);
+  const shown = page.getByTestId('intake-form');
+  await expect(shown.getByText('You may write back to me.')).toBeVisible();
+  await shown.getByTestId('intake-title').fill('Export does nothing');
+  await shown.getByLabel('Kind').selectOption({ label: 'Bug' });
+  await shown.getByLabel('Steps').fill('Press Export.');
+  await shown.getByTestId('intake-consent').check();
+
+  // The admin changes the words while the visitor fills the form in.
+  const changed = await api.patch(`${formsPath}/${form.id}`, {
+    data: { consentText: 'You may write back to me and keep my answers for a year.' },
+  });
+  expect(changed.status()).toBe(200);
+  await shown.getByTestId('intake-submit').click();
+  await expect(page.getByTestId('intake-failure')).toContainText('The consent text changed');
+  await expect(
+    shown.getByText('You may write back to me and keep my answers for a year.'),
+  ).toBeVisible();
+  await expect(shown.getByTestId('intake-consent')).not.toBeChecked();
+  await expect(shown.getByTestId('intake-title')).toHaveValue('Export does nothing');
+  await expect(shown.getByLabel('Kind')).toHaveValue('bug');
+  await expect(shown.getByLabel('Steps')).toHaveValue('Press Export.');
+  await shoot(page, 'form-390-consent-changed');
+  await shown.getByTestId('intake-consent').check();
+  await shown.getByTestId('intake-submit').click();
+  await expect(page.getByTestId('intake-thanks')).toBeVisible();
+
+  // The board's admin reads which words the card was sent agreeing to.
+  const cardsPath = `/api/v1/w/${board.workspaceId}/boards/${board.boardId}/cards`;
+  const cards = (await (await api.get(cardsPath)).json()) as Schemas['Card'][];
+  const card = cards.find((one) => one.title === 'Export does nothing');
+  expect(card).toBeDefined();
+  const consent = await api.get(`${cardsPath}/${card?.id ?? ''}/form-consent`);
+  expect(consent.status()).toBe(200);
+  const record = (await consent.json()) as Record<string, unknown>;
+  expect(record).toMatchObject({
+    cardId: card?.id,
+    formId: form.id,
+    consentText: 'You may write back to me and keep my answers for a year.',
+  });
+  expect(record.consentDigest).toMatch(/^[0-9a-f]{64}$/);
+
+  // The option chosen is replaced on the board while the next answer is filled in.
+  await page.getByTestId('intake-another').click();
+  await shown.getByTestId('intake-title').fill('The page is blank');
+  await shown.getByLabel('Kind').selectOption({ label: 'Bug' });
+  await shown.getByLabel('Steps').fill('Open the board.');
+  await shown.getByTestId('intake-consent').check();
+  const option = (id: string, label: string) => ({ id, label, color: 'blue' });
+  const replaced = await api.patch(`/api/v1/w/${board.workspaceId}/containers/${board.boardId}`, {
+    data: {
+      updatedCardProperties: [
+        {
+          id: 'kind',
+          name: 'Kind',
+          type: 'select',
+          options: [option('defect', 'Defect'), option('idea', 'Idea')],
+        },
+      ],
+    },
+  });
+  expect(replaced.status()).toBe(200);
+  await shown.getByTestId('intake-submit').click();
+  await expect(page.getByTestId('intake-failure')).toContainText(
+    'The choices of Kind changed while you filled in the form.',
+  );
+  await expect(shown.getByLabel('Kind')).toHaveValue('');
+  await expect(shown.getByText('The choice you made is no longer offered.')).toBeVisible();
+  await expect(shown.getByTestId('intake-title')).toHaveValue('The page is blank');
+  await expect(shown.getByTestId('intake-consent')).toBeChecked();
+  await shoot(page, 'form-390-choice-gone');
+  await expect(shown.getByLabel('Steps')).toHaveValue('Open the board.');
+  await shown.getByLabel('Kind').selectOption({ label: 'Defect' });
+  await shown.getByTestId('intake-submit').click();
+  await expect(page.getByTestId('intake-thanks')).toBeVisible();
+  const after = (await (await api.get(cardsPath)).json()) as Schemas['Card'][];
+  expect(after.find((one) => one.title === 'The page is blank')?.properties).toMatchObject({
+    kind: 'defect',
+  });
+
+  expect(errors).toEqual([]);
   await visitor.close();
   await api.dispose();
 });

@@ -1,6 +1,8 @@
 <!--
   Data-subject personal privacy controls inside Account Settings:
   - displays accepted Terms of Service & Privacy Policy versions and timestamps;
+  - tells where the account's personal data came from and how to have its
+    processing stopped (PIPA Articles 20 and 37);
   - warns clearly when PIPA Article 37 processing suspension is active;
   - downloads the PIPA Article 35 personal data JSON package safely as
     `fvoci-personal-data-YYYY-MM-DD.json`.
@@ -12,17 +14,35 @@
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { dateOfInstant } from '$lib/logic/dates.ts';
   import { fileName, saveBlob } from '$lib/save.ts';
-  import type { PersonalDataPackage, User } from '$lib/state/index.ts';
+  import type { CollectionNotice, PersonalDataPackage, User } from '$lib/state/index.ts';
   import { Button } from '$lib/ui/button/index.js';
+
+  import CollectionSources from './CollectionSources.svelte';
 
   interface Props {
     me: User;
     locale: string;
     timeZone: string;
     exportPersonalData: () => Promise<PersonalDataPackage>;
+    /** Where the account's personal data came from, read as the section opens. */
+    readCollectionNotice: () => Promise<CollectionNotice>;
+    /** The section was asked for by name (the yearly notice's link): it comes into view. */
+    reveal?: boolean;
   }
 
-  let { me, locale, timeZone, exportPersonalData }: Props = $props();
+  let {
+    me,
+    locale,
+    timeZone,
+    exportPersonalData,
+    readCollectionNotice,
+    reveal = false,
+  }: Props = $props();
+
+  /** Brings the section into view where it was asked for by name. */
+  function revealed(section: HTMLElement): void {
+    if (reveal) section.scrollIntoView({ block: 'nearest' });
+  }
 
   let working = $state(false);
   let exported = $state(false);
@@ -59,7 +79,7 @@
   }
 </script>
 
-<section class="grid gap-3 border-t pt-4" data-testid="personal-privacy-section">
+<section {@attach revealed} class="grid gap-3 border-t pt-4" data-testid="personal-privacy-section">
   <h4 class="font-medium">{m.account_privacy_title()}</h4>
 
   {#if me.processingSuspendedAt !== undefined}
@@ -100,6 +120,8 @@
       </dd>
     </div>
   </dl>
+
+  <CollectionSources read={readCollectionNotice} {locale} {timeZone} />
 
   <div class="flex flex-wrap items-center gap-2">
     <Button

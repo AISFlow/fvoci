@@ -6,8 +6,10 @@
 import { isGone } from '../../logic/users.ts';
 import {
   BackendError,
-  refusedMember,
   type AdminPrivilegePage,
+  type MailSuppression,
+  type MailSuppressionLookup,
+  type MailSuppressionPage,
   type OperatorAdminApi,
   type OperatorAuditEntry,
   type OperatorAuditInspectResult,
@@ -25,6 +27,18 @@ import {
   type User,
 } from '../backend.ts';
 
+import {
+  liftSuppression,
+  lookUpSuppression,
+  suppressByHand,
+  suppressionPage,
+} from './operator-mail.ts';
+import {
+  checkTextField,
+  digestRef,
+  paginateByCursor,
+  REASON_MAX_CHARS,
+} from './operator-shared.ts';
 import { buildPersonalDataPackage, sharedOrgsOf } from './privacy.ts';
 import { fail } from './refuse.ts';
 import { copy } from './shapes.ts';
@@ -32,81 +46,8 @@ import { eraseUser as eraseMemoryUser } from './users.ts';
 import type { World } from './world.ts';
 
 const STEP_UP_WINDOW_MS = 15 * 60 * 1000;
-const DEFAULT_LIMIT = 50;
-const MAX_LIMIT = 200;
-const REASON_MAX_CHARS = 500;
 const POLICY_MAX_CHARS = 64;
 const QUERY_MAX_CHARS = 254;
-function hasControlChar(text: string): boolean {
-  for (let i = 0; i < text.length; i += 1) {
-    const code = text.charCodeAt(i);
-    if (code < 0x20 || code === 0x7f) return true;
-  }
-  return false;
-}
-
-function checkTextField(field: string, raw: string, maxChars: number, required: boolean): string {
-  const trimmed = raw.trim();
-  if (required && trimmed === '') {
-    throw new BackendError(400, {
-      detail: `${field} is required`,
-      errors: [refusedMember(field, `${field} is required`, 'required')],
-    });
-  }
-  if (Array.from(trimmed).length > maxChars) {
-    throw new BackendError(400, {
-      detail: `${field} is too long`,
-      errors: [refusedMember(field, `${field} must be at most ${maxChars} characters`, 'too_long')],
-    });
-  }
-  if (hasControlChar(trimmed)) {
-    throw new BackendError(400, {
-      detail: `${field} has control characters`,
-      errors: [refusedMember(field, `${field} contains control characters`, 'invalid_characters')],
-    });
-  }
-  return trimmed;
-}
-
-/** Deterministic non-PII hex digest matching the `sha256:<64-hex>` wire shape for memory tests. */
-async function digestRef(seed: string): Promise<string> {
-  const data = new TextEncoder().encode(`fvoci:subject:${seed}`);
-  const subtle = (globalThis.crypto as { subtle?: SubtleCrypto } | undefined)?.subtle;
-  if (subtle) {
-    const hash = await subtle.digest('SHA-256', data);
-    const hex = [...new Uint8Array(hash)]
-      .map((byte) => byte.toString(16).padStart(2, '0'))
-      .join('');
-    return `sha256:${hex}`;
-  }
-  let acc = 0x811c9dc5;
-  for (const byte of data) acc = Math.imul(acc ^ byte, 0x01000193) >>> 0;
-  return `sha256:${acc.toString(16).padStart(64, '0')}`;
-}
-
-function paginateByCursor<T extends { id: string; createdAt: number }>(
-  items: readonly T[],
-  query: OperatorRegisterQuery,
-): { entries: T[]; nextBefore?: string } {
-  const limit = Math.min(Math.max(query.limit ?? DEFAULT_LIMIT, 1), MAX_LIMIT);
-  const sorted = [...items].sort(
-    (a, b) => b.createdAt - a.createdAt || (b.id > a.id ? 1 : b.id < a.id ? -1 : 0),
-  );
-  let filtered = sorted;
-  if (query.before) {
-    const cursor = sorted.find((entry) => entry.id === query.before);
-    if (!cursor) return { entries: [] };
-    filtered = sorted.filter(
-      (entry) =>
-        entry.createdAt < cursor.createdAt ||
-        (entry.createdAt === cursor.createdAt && entry.id < cursor.id),
-    );
-  }
-  const hasMore = filtered.length > limit;
-  const page = filtered.slice(0, limit).map(copy);
-  const last = page[page.length - 1];
-  return hasMore && last ? { entries: page, nextBefore: last.id } : { entries: page };
-}
 
 /** Seeds realistic initial compliance register rows on a memory `World` once if empty. */
 export function ensureSeedComplianceLogs(world: World, adminId: string): void {
@@ -491,5 +432,49 @@ export class MemoryOperatorAdmin implements OperatorAdminApi {
   async listDestructions(query: OperatorRegisterQuery = {}): Promise<PrivacyDestructionPage> {
     this.#requireStepUp();
     return Promise.resolve(paginateByCursor(this.#world.privacyDestructionLog, query));
+  }
+
+  async listMailSuppressions(query: OperatorRegisterQuery = {}): Promise<MailSuppressionPage> {
+    this.#requireStepUp();
+    const page = suppressionPage(this.#world, query);
+    this.#recordAudit('list_mail_suppressions', 'list the suppression list of outgoing mail', {
+      detail: { entryCount: page.entries.length },
+    });
+    return Promise.resolve(page);
+  }
+
+  async lookupMailSuppression(address: string, reason: string): Promise<MailSuppressionLookup> {
+    this.#requireStepUp();
+    const validReason = checkTextField('reason', reason, REASON_MAX_CHARS, true);
+    const found = await lookUpSuppression(this.#world, address);
+    const suppressionId = found.suppression?.id ?? null;
+    this.#recordAudit('lookup_mail_suppression', validReason, {
+      detail: { addressRef: found.addressRef, suppressionId, softBounces: found.softBounces },
+    });
+    return found;
+  }
+
+  async suppressMailAddress(address: string, reason: string): Promise<MailSuppression> {
+    this.#requireStepUp();
+    const validReason = checkTextField('reason', reason, REASON_MAX_CHARS, true);
+    const { suppression, added } = await suppressByHand(this.#world, address);
+    this.#recordAudit('suppress_mail_address', validReason, {
+      detail: { addressRef: suppression.addressRef, suppressionId: suppression.id, added },
+    });
+    return suppression;
+  }
+
+  async liftMailSuppression(suppressionId: string, reason: string): Promise<MailSuppression> {
+    this.#requireStepUp();
+    const validReason = checkTextField('reason', reason, REASON_MAX_CHARS, true);
+    const lifted = liftSuppression(this.#world, suppressionId);
+    this.#recordAudit('lift_mail_suppression', validReason, {
+      detail: {
+        addressRef: lifted.addressRef,
+        suppressionId: lifted.id,
+        suppressionReason: lifted.reason,
+      },
+    });
+    return Promise.resolve(lifted);
   }
 }

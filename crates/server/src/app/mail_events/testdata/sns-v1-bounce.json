@@ -1,0 +1,11 @@
+{
+  "Type": "Notification",
+  "MessageId": "22b80b92-fdea-4c2c-8f9d-bdfb0c7bf324",
+  "TopicArn": "arn:aws:sns:us-east-1:123456789012:fvoci-ses",
+  "Message": "{\"notificationType\":\"Bounce\",\"bounce\":{\"bounceType\":\"Permanent\",\"bounceSubType\":\"General\",\"bouncedRecipients\":[{\"emailAddress\":\"bounce@simulator.amazonses.com\",\"action\":\"failed\",\"status\":\"5.1.1\",\"diagnosticCode\":\"smtp; 550 5.1.1 user unknown\"}],\"timestamp\":\"2026-12-05T01:02:03.456Z\",\"feedbackId\":\"010001930a0b0c0d-feedback-000000\"},\"mail\":{\"timestamp\":\"2026-12-05T01:02:02.000Z\",\"source\":\"fvoci@example.test\",\"messageId\":\"010001930a0b0c0d-message-000000\",\"destination\":[\"bounce@simulator.amazonses.com\"]}}",
+  "Timestamp": "2026-12-05T01:02:04.000Z",
+  "UnsubscribeURL": "https://sns.us-east-1.amazonaws.com/?Action=Unsubscribe&SubscriptionArn=x",
+  "SignatureVersion": "1",
+  "SigningCertURL": "https://sns.us-east-1.amazonaws.com/SimpleNotificationService-0123456789abcdef0123456789abcdef.pem",
+  "Signature": "B2HZwY5YJhyU7fb86Gu31dKJOOdJVGMt2pp6xfXUw+W4MzIPIBdpTWRYOhYtdboRPtKttr5wN/PziaUqIOMxvfccfiw0wMtXHt2F+MxgA6u/xkfaoijy1xXTXHpB0c4N5brKRcV0aMrcX6dUNwPKHUOhNcSe7aL4CCSa5z4/8IymVHOu6lHtUlnQMgdz8ULWIsJkwT4+1tJbZiO8qY5bnQaGdbR91/C1TvKB1vDVilTLhyfTOZW7LzdRqWK44k36r2u+XZta4Jx2dr0QJP22pmFlG5gxaqouQjDyMGx3SAiygzEncLRwlQPuiKeU0ioqhw8DDXugOmz53P3gyFHxVg=="
+}

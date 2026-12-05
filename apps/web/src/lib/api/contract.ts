@@ -414,15 +414,19 @@ export interface paths {
         /**
          * An intake form, as whoever holds its address reads it
          * @description What the form asks: its title, description and the labels of its title field and
-         *     its button, whether it asks for consent and in which words, and its questions in
-         *     order, each with the type of its answer, the options of a `select` or `multiSelect`,
+         *     its button, whether it asks for consent and in which words (`consentText`) with
+         *     their digest (`consentDigest`, the SHA-256 of the text's UTF-8 bytes in lowercase
+         *     hexadecimal, told only where consent is asked for), and its questions in order, each with the type of its answer, the options of a `select` or `multiSelect`,
          *     whether it must be answered, and the earlier question whose answer shows it
          *     (`showWhen`). A question of a property the board no longer has, or that waits for a
          *     value no longer there, is left out. Nothing else of the board is told: not the
          *     board, its workspace or organization, who made the form, the values it sets unasked,
-         *     what it draws, or how many cards it took. No session is needed, and one that comes
-         *     along is not looked at. 404 unless the token opens a form that takes cards; 429 for
-         *     an address that has had many such answers within a minute.
+         *     what it draws, or how many cards it took. The token, the form, its board and the
+         *     policy of its organization are read in one snapshot: a new token or a change of the
+         *     form or its board committed meanwhile is all of what is answered, or none of it. No
+         *     session is needed, and one that comes along is not looked at. 404 unless the token
+         *     opens a form that takes cards; 429 for an address that has had many such answers
+         *     within a minute.
          */
         get: operations["getPublicForm"];
         put?: never;
@@ -446,14 +450,22 @@ export interface paths {
          * Send a card to an intake form
          * @description Sends the form a card: its `title` (required), a `note` that becomes its body, the
          *     answers to the form's questions by property (`values`), and `consentAccepted`,
-         *     required true where the form asks for consent. A question that its `showWhen` hides
-         *     needs no answer, and what is sent for it is dropped; one that is shown and required
-         *     must be answered, and every answer must fit its property. What is refused is
-         *     answered 400 with every member at fault. The card is made by nobody, with the values
+         *     required true where the form asks for consent, with `consentDigest`, the digest of
+         *     the words agreed to as `getPublicForm` told it. Consent is taken only to the words
+         *     the form has as the card is stored: a digest of other words, or none where the form
+         *     asks for consent (it asks where it did not when it was read), is answered 409 with
+         *     the reason `consent_changed`, and nothing is stored. A question that its `showWhen`
+         *     hides needs no answer, and what is sent for it is dropped; one that is shown and
+         *     required must be answered, and every answer must fit its property: a choice its
+         *     `select` or `multiSelect` no longer offers (taken away or replaced since the form
+         *     was read) is refused under `/values/<propertyId>` with the reason `unknown_option`.
+         *     What is refused is answered 400 with every member at fault. The card is made by nobody, with the values
          *     the form sets unasked over the answers, and the option its assignment draws; it is
-         *     counted as the form's in the same transaction, and whoever follows the board is told.
-         *     The answers are checked against the form, the board's properties and the
-         *     organization's policy as they are when the card is stored. The answer is the form's
+         *     counted as the form's in the same transaction, with the words agreed to and when,
+         *     which the board's admins read (`getCardFormConsent`), and whoever follows the board is
+         *     told. The answers are checked against the form, the board's properties and the
+         *     organization's policy as they are when the card is stored: the policy is held
+         *     against a change meanwhile, so that no card is taken once public links are off. The answer is the form's
          *     thank-you message. No session is needed, and one that comes along is not looked at.
          *     404 unless the token opens a form that takes cards; 429 for an address that sent 30
          *     cards within ten minutes.
@@ -644,6 +656,68 @@ export interface paths {
          *     that waits to be deleted is ended too.
          */
         post: operations["logout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail-events/signed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take an event a relay signed
+         * @description A bounce or a complaint of a provider whose own events cannot be verified here (OCI
+         *     Email Delivery, Cloudflare Email Service), sent by a relay the operator runs. The
+         *     relay signs it with `mail_events_secret`: `Fvoci-Mail-Event-Timestamp` is the Unix
+         *     time in seconds, and `Fvoci-Mail-Event-Signature` is `sha256=` and the HMAC-SHA256,
+         *     in lower-case hexadecimal, of the timestamp, a `.` and the body. A timestamp more
+         *     than five minutes from the server's clock is refused. The event is taken as SES's
+         *     are (`takeSnsMailEvent`), once per `provider` and `id`, and refused alike; only
+         *     events signed with the secret count toward their address's limit, since a relay may
+         *     send from addresses others share. A relay sends again on 429 (after `Retry-After`)
+         *     and 503, and drops what is answered 403.
+         */
+        post: operations["takeSignedMailEvent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail-events/sns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take a message of Amazon SNS
+         * @description The HTTPS subscription of an SNS topic that Amazon SES publishes its bounces and
+         *     complaints to (`mail_events_sns_topic_arns`). The message is taken only if SNS
+         *     signed it (`SignatureVersion` 1 or 2, with the certificate of SNS in the topic's
+         *     region), within a day of its `Timestamp`, for a configured topic. A permanent bounce
+         *     or a complaint puts its recipients on the suppression list; any other bounce is
+         *     counted, and `mail_soft_bounce_threshold` of them within
+         *     `mail_soft_bounce_window_days` put the address on the list. The same bounce or
+         *     complaint is taken once. A `SubscriptionConfirmation` of a configured topic is
+         *     confirmed. Whatever is not taken is answered with the same 403, which says nothing
+         *     of why; an address with too many requests, or too many refused, within a minute is
+         *     answered 429 (a message of no configured topic is not counted: SNS sends every AWS
+         *     account's topics from the same addresses); a message whose certificate SNS could
+         *     not give now (no answer, its error, 408 or 429), a confirmation SNS did not take,
+         *     or a verified message that could not be taken, 503, and SNS tries it again.
+         */
+        post: operations["takeSnsMailEvent"];
         delete?: never;
         options?: never;
         head?: never;
@@ -875,6 +949,79 @@ export interface paths {
          *     not open (`getNotifications`).
          */
         post: operations["unreadNotification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/mail-suppressions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the suppression list
+         * @description One page of the addresses outgoing mail is not sent to, the most recently
+         *     suppressed first. Each names its address by its keyed digest (`addressRef`), never
+         *     the address: why it is there (`hard_bounce`, `complaint`, `manual`,
+         *     `soft_bounce_threshold`), who reported it, and when. Records
+         *     `list_mail_suppressions` in `operator_audit_log` before answering.
+         */
+        get: operations["operatorListMailSuppressions"];
+        put?: never;
+        /**
+         * Put an address on the suppression list
+         * @description Suppresses the address by hand (`manual`): no mail of any kind is sent to it until
+         *     the suppression is lifted. An address on the list already keeps its suppression,
+         *     which is answered. Its count of bounces for a while ends.
+         */
+        post: operations["operatorSuppressMailAddress"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/mail-suppressions/lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Look an address up on the suppression list
+         * @description Answers the address's digest, its suppression if it is on the list, and the bounces
+         *     for a while counted of it in the current window (`mail_soft_bounce_window_days`).
+         *     Without `FVOCI_SECRET_KEY` the server keeps no list: 409 (`secret_key_required`).
+         */
+        post: operations["operatorLookupMailSuppression"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/mail-suppressions/{suppressionId}/lift": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Lift a suppression
+         * @description Takes the address off the list: mail is sent to it again, until a bounce or a
+         *     complaint puts it back. Answers the suppression lifted; 404 if it is not on the list.
+         */
+        post: operations["operatorLiftMailSuppression"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3918,6 +4065,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/w/{workspaceId}/boards/{boardId}/cards/{cardId}/form-consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What a card was sent agreeing to through an intake form
+         * @description For the board's admins, as the routes of its forms are: the consent text of the
+         *     form as it was when the card was sent through it (`consentText`), its digest
+         *     (`consentDigest`, as the form told it and the submission sent it back), the form
+         *     (`formId`, empty once the form is deleted) and when (`acceptedAt`). It is kept while
+         *     the card is in the trash, and read again once the card is restored; it goes when the
+         *     card does. 404 for a card the board does not have (one in its trash too), and for one
+         *     that was not sent through a form that asked for consent.
+         */
+        get: operations["getCardFormConsent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/w/{workspaceId}/boards/{boardId}/forms": {
         parameters: {
             query?: never;
@@ -4085,10 +4258,12 @@ export interface paths {
          *     where a full page says there may be more, which `getCards` reads from `page` 1 on;
          *     its members (`members`) as `getMembers` lists them to the user; what the user may do
          *     there (`permissions`) as `getMyContainerPermissions` says; and the people these name
-         *     (`users`) as `getWorkspaceUsersById` answers for them, oldest account first: who
-         *     made the board, who made and last changed each card of the page, whom those are
-         *     given to in its properties of people, and its members. Whom the user does not see
-         *     there is left out, as one who does not exist.
+         *     (`users`) as `getWorkspaceUsersById` answers for them: who made the board, who made
+         *     and last changed each card of the page, whom those are given to in its properties of
+         *     people, then its members, each in the order of their identifiers. Whom the user does
+         *     not see there is left out, as one who does not exist. At most 500 people are told of:
+         *     past them `usersComplete` is false, and the rest are asked for by name
+         *     (`getWorkspaceUsersById`) where they are shown.
          *
          *     For whoever may read the board and list its members, decided in the same snapshot,
          *     as `getBoardViews`, `getCards` and `getMembers` decide it: whoever works in the
@@ -4097,6 +4272,14 @@ export interface paths {
          *     not see, or one they only manage), 403 for one they see without the permission. A
          *     session's alone, as `getMembers` is: a personal API token is refused (403, reason
          *     `token_forbidden_endpoint`).
+         *
+         *     Every answer carries a strong `ETag`, the digest of the snapshot's JSON and of the
+         *     user it was read for: a change of anything the snapshot tells the user (a card, a
+         *     member's name, a permission, whom the user sees) is another tag. A request whose
+         *     `If-None-Match` names the tag of the snapshot as it reads now is answered 304 with no
+         *     body, once the snapshot is read and the user's access decided as above. The answer is
+         *     the user's alone and is checked again each time it is used (`Cache-Control: private,
+         *     no-cache`, `Vary: Cookie, Authorization`).
          */
         get: operations["getBoardSnapshot"];
         put?: never;
@@ -9581,9 +9764,15 @@ export interface components {
             /**
              * @description The people the board, its cards and its members name that the reader sees in the
              *     workspace, as `getWorkspaceUsersById` answers for them: who made the board, who
-             *     made and last changed each card, whom the cards are given to, and the members.
+             *     made and last changed each card, whom the cards are given to, and the members,
+             *     of the first `SNAPSHOT_USERS_MAX` the board names.
              */
             users: components["schemas"]["User"][];
+            /**
+             * @description Whether `users` answers for everyone the board names: false where it names more
+             *     than `SNAPSHOT_USERS_MAX` people, the rest of whom are asked for by name.
+             */
+            usersComplete: boolean;
             /** @description Its views, as `getBoardViews` lists them: the oldest first. */
             views: components["schemas"]["Block"][];
         };
@@ -10330,6 +10519,31 @@ export interface components {
                 [key: string]: string;
             };
         };
+        /**
+         * @description What PIPA Article 20 asks to be told of an account: where its data came from, and
+         *     how to have the processing stopped. What each source's data is processed for is not
+         *     sent: each source's `kind` has one purpose, which `CollectionSource` names.
+         */
+        CollectionNotice: {
+            /** @description The sources, oldest first (by `firstAt`, then by kind). */
+            sources: components["schemas"]["CollectionSource"][];
+            /** @description The right to have the processing stopped (Article 37). */
+            suspensionRight: components["schemas"]["SuspensionRight"];
+        };
+        /**
+         * @description One source of an account's personal data; `kind` says which, and so what its data
+         *     is processed for: each kind has one purpose, which its variant names.
+         */
+        CollectionSource: (components["schemas"]["DirectCollection"] & {
+            /** @enum {string} */
+            kind: "direct";
+        }) | (components["schemas"]["OidcCollection"] & {
+            /** @enum {string} */
+            kind: "oidc";
+        }) | (components["schemas"]["InvitationCollection"] & {
+            /** @enum {string} */
+            kind: "invitation";
+        });
         /** @description How one column of a sheet is imported. */
         ColumnMapping: {
             /**
@@ -11144,6 +11358,14 @@ export interface components {
             /** @description The last day of the run, `2026-11-21`. */
             to: string;
         };
+        /** @description Data the person gave themselves. */
+        DirectCollection: {
+            /**
+             * Format: int64
+             * @description When the account was made, in milliseconds since the Unix epoch.
+             */
+            firstAt: number;
+        };
         /** @description Rule on a board defining when one of its cards counts as completed (`done`). */
         DoneWhen: {
             /**
@@ -11386,6 +11608,28 @@ export interface components {
             /** @description The secret from the reset link's fragment. */
             token: string;
         };
+        /**
+         * @description What a card a form made was sent agreeing to, as the board's admins read it with
+         *     the card: which words, by their digest and as they were, and when.
+         */
+        FormConsentRecord: {
+            /**
+             * Format: int64
+             * @description When the card was stored with the consent, in milliseconds since the Unix epoch.
+             */
+            acceptedAt: number;
+            /** @description The card. */
+            cardId: string;
+            /**
+             * @description The digest of the words agreed to (`consent_digest`), as the form told it and
+             *     the submission sent it back.
+             */
+            consentDigest: string;
+            /** @description The words agreed to, as the form had them when the card was stored. */
+            consentText: string;
+            /** @description The form it was sent through; none once the form is deleted. */
+            formId?: string | null;
+        };
         /** @description A property of the board that a form asks for. */
         FormField: {
             /** @description What is shown under the field. */
@@ -11402,6 +11646,12 @@ export interface components {
         FormSubmission: {
             /** @description Whether the consent text was agreed to. */
             consentAccepted?: boolean;
+            /**
+             * @description The `consentDigest` of the form as it was read: the words agreed to. Required
+             *     where the form asks for consent; a consent to other words is refused (409,
+             *     `consent_changed`).
+             */
+            consentDigest?: string | null;
             /** @description A note, the card's body: plain text, each line a paragraph. */
             note?: string;
             /** @description The card's title; not blank. */
@@ -11645,7 +11895,9 @@ export interface components {
              * @description Why it was refused, stable: the `reason` of the problem where it has one, else
              *     what the check found: `required` (missing or blank), `too_short`, `too_long`,
              *     `invalid_format` (not the form the member has), `invalid_characters`, `unknown`
-             *     (the request has no such member), or `invalid` where no finer cause is told.
+             *     (the request has no such member), `unknown_option` (a choice the question no
+             *     longer offers: taken away or replaced since it was read), or `invalid` where no
+             *     finer cause is told.
              */
             reason: string;
         };
@@ -11693,6 +11945,20 @@ export interface components {
             uses: number;
             /** @description The workspace the link leads into. */
             workspaceId: string;
+        };
+        /** @description Data an organization's invitation brought. */
+        InvitationCollection: {
+            /**
+             * Format: int64
+             * @description When the link the account was made with was made for the person's address, in
+             *     milliseconds since the Unix epoch.
+             */
+            firstAt: number;
+            /**
+             * @description The name the organization that invited had when the account was made; `null` if
+             *     it had none.
+             */
+            organization: string | null;
         };
         /** @description A request to email an existing invitation to one or more recipients. */
         InvitationMail: {
@@ -11975,6 +12241,88 @@ export interface components {
             /** @description The password of the account that `email` names. */
             password: string;
         };
+        /**
+         * @description Who reported what put an address on the suppression list.
+         * @enum {string}
+         */
+        MailEventSource: "ses" | "oci" | "cloudflare" | "relay" | "operator";
+        /** @description One address on the suppression list. */
+        MailSuppression: {
+            /**
+             * @description The keyed digest of the address (`hmac-sha256:<hex>`), never the address: the
+             *     same address always has the same digest on this server.
+             */
+            addressRef: string;
+            /**
+             * Format: int64
+             * @description How many events of the address were received: the bounces for a while counted
+             *     in its window before it was put on the list (a provider's suppression takes them
+             *     along; the operator's starts at one), the event that put it there, and every
+             *     event received while it is on the list.
+             */
+            eventCount: number;
+            /**
+             * Format: int64
+             * @description When the first event of the address that led here happened, in milliseconds
+             *     since the Unix epoch.
+             */
+            firstSeenAt: number;
+            /** @description Identifier of the suppression; lifting it is asked by this. */
+            id: string;
+            /**
+             * Format: int64
+             * @description When the last event of the address was received, in milliseconds since the
+             *     Unix epoch.
+             */
+            lastSeenAt: number;
+            /** @description Why the address is on the list. */
+            reason: components["schemas"]["MailSuppressionReason"];
+            /** @description Who reported what put it there. */
+            source: components["schemas"]["MailEventSource"];
+            /**
+             * Format: int64
+             * @description When the address was put on the list, in milliseconds since the Unix epoch.
+             */
+            suppressedAt: number;
+        };
+        /**
+         * @description Request naming an address, with the operator's reason: looking it up, or putting
+         *     it on the list by hand. Posted, so that the address is in no URL or access log.
+         */
+        MailSuppressionAddressRequest: {
+            /** @description The email address, in any letter case. */
+            address: string;
+            /** @description Mandatory operator reason recorded in `operator_audit_log` (1-500 chars). */
+            reason: string;
+        };
+        /** @description What the suppression list holds of one address. */
+        MailSuppressionLookup: {
+            /** @description The keyed digest of the address looked up (`hmac-sha256:<hex>`). */
+            addressRef: string;
+            /**
+             * Format: int64
+             * @description The bounces for a while counted of it within the current window, which put it on
+             *     the list when they reach `mail_soft_bounce_threshold`.
+             */
+            softBounces: number;
+            suppression?: components["schemas"]["MailSuppression"] | null;
+        };
+        /** @description One page of the suppression list, the most recently suppressed first. */
+        MailSuppressionPage: {
+            /** @description Suppressions in descending `(suppressedAt, id)` order. */
+            entries: components["schemas"]["MailSuppression"][];
+            /**
+             * @description Cursor to pass as `before`, as it is, for the next page, if more entries remain.
+             *     It names a place in the list's order, not an entry, so it still reads on after
+             *     the last entry of this page is lifted.
+             */
+            nextBefore?: string | null;
+        };
+        /**
+         * @description Why an address is on the suppression list.
+         * @enum {string}
+         */
+        MailSuppressionReason: "hard_bounce" | "complaint" | "manual" | "soft_bounce_threshold";
         /** @description Markdown to add after the last of a body. */
         MarkdownAppend: {
             /**
@@ -12980,6 +13328,25 @@ export interface components {
             /** @description The workspace of the card or the page. */
             workspaceId: string;
         };
+        /** @description Data an organization's provider gave. */
+        OidcCollection: {
+            /**
+             * Format: int64
+             * @description When the identity was first tied, or the account made, in milliseconds since
+             *     the Unix epoch.
+             */
+            firstAt: number;
+            /**
+             * @description The provider's issuer; `null` for the provider that made an account whose
+             *     identity is no longer tied to it.
+             */
+            issuer: string | null;
+            /**
+             * @description The name the organization whose provider it is had when the identity was tied,
+             *     or the account made; `null` for an identity that names none.
+             */
+            organization: string | null;
+        };
         /**
          * @description The provider an organization moved away from, kept for a while: nobody signs in
          *     through it, but somebody the new provider vouches for who has no account yet may
@@ -13932,6 +14299,11 @@ export interface components {
             account: components["schemas"]["PersonalDataAccount"];
             /** @description Personal API token metadata without secret hashes. */
             apiTokens: components["schemas"]["PersonalDataApiToken"][];
+            /**
+             * @description Where the account's data came from, and how to have its processing stopped
+             *     (PIPA Articles 20 and 37).
+             */
+            collectionNotice: components["schemas"]["CollectionNotice"];
             /** @description Recorded consent and re-consent history, newest first. */
             consents: components["schemas"]["ConsentRecord"][];
             /**
@@ -14124,6 +14496,12 @@ export interface components {
          *     the board, its organization or its people, nor what the form sets unasked.
          */
         PublicBoardForm: {
+            /**
+             * @description The digest of `consentText` (the SHA-256 of its UTF-8 bytes in lowercase
+             *     hexadecimal), while consent is required: a submission sends it back as
+             *     `consentDigest`, naming the words it agrees to.
+             */
+            consentDigest?: string | null;
             /** @description Whether it is not sent without agreeing to `consentText`. */
             consentRequired: boolean;
             /** @description What is agreed to. */
@@ -14395,6 +14773,32 @@ export interface components {
          * @enum {string}
          */
         RelationKind: "fs" | "ss" | "ff" | "sf";
+        /** @description An event a relay signed with `mail_events_secret`. */
+        RelayEvent: {
+            /**
+             * @description The provider's identifier of the event, the same however often it is sent: 1 to
+             *     200 characters without control characters. The same `id` of a provider is taken
+             *     once.
+             */
+            id: string;
+            provider: components["schemas"]["RelayProvider"];
+            /** @description The addresses the event is about: 1 to 100. */
+            recipients: string[];
+            type: components["schemas"]["RelayEventType"];
+        };
+        /**
+         * @description What became of the mail: `hard_bounce` (the address does not take mail),
+         *     `soft_bounce` (it did not for a while) or `complaint` (its person said the mail is
+         *     unwanted).
+         * @enum {string}
+         */
+        RelayEventType: "hard_bounce" | "soft_bounce" | "complaint";
+        /**
+         * @description Who sent the mail: `oci` (OCI Email Delivery), `cloudflare` (Cloudflare Email
+         *     Service), or `relay` for any other way of sending.
+         * @enum {string}
+         */
+        RelayProvider: "oci" | "cloudflare" | "relay";
         RequestEmailChange: {
             /** @description The address the account is to have. White space around it is dropped. */
             email: string;
@@ -14845,6 +15249,27 @@ export interface components {
             notifiedAt: number;
             /** @description The identifier of the subscribed user. */
             userId: string;
+        };
+        /**
+         * @description The law that gives a person the right to have the processing of their data stopped.
+         * @enum {string}
+         */
+        SuspensionLaw: "pipa_article_37";
+        /** @description The right to have the processing of one's data stopped, and where to ask for it. */
+        SuspensionRight: {
+            /** @description The law that gives it: `pipa_article_37`. */
+            law: components["schemas"]["SuspensionLaw"];
+            /**
+             * @description Where the server's privacy policy, which says whom to ask, is read, as an
+             *     absolute URL (`privacy_url`); `null` when the operator set none.
+             */
+            privacyUrl: string | null;
+            /**
+             * Format: int64
+             * @description Since when the processing of the account is stopped, in milliseconds since the
+             *     Unix epoch; `null` while it is not.
+             */
+            suspendedAt: number | null;
         };
         /**
          * @description The next card a completion made, to take back: it goes to the trash and the card it
@@ -17810,6 +18235,77 @@ export interface operations {
             };
         };
     };
+    takeSignedMailEvent: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Unix time, in seconds, of the signature. */
+                "Fvoci-Mail-Event-Timestamp": string;
+                /** @description `sha256=` and the hexadecimal HMAC-SHA256 of the timestamp, `.` and the body. */
+                "Fvoci-Mail-Event-Signature": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RelayEvent"];
+            };
+        };
+        responses: {
+            /** @description Taken, or taken before. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    takeSnsMailEvent: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The message's `Type`, as SNS names it; a message without it, or naming another, is refused. */
+                "x-amz-sns-message-type": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The JSON of SNS's message, as SNS sends it. */
+        requestBody: {
+            content: {
+                "text/plain": string;
+            };
+        };
+        responses: {
+            /** @description Taken, taken before, or nothing to take. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     postMcp: {
         parameters: {
             query?: never;
@@ -18101,6 +18597,142 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    operatorListMailSuppressions: {
+        parameters: {
+            query?: {
+                /** @description Maximum register entries per page (1-200, default 50). */
+                limit?: number;
+                /** @description Exclusive cursor from `nextBefore` of the previous page, as it was answered. It names a place in the list, not a suppression, so it still reads on after that suppression is lifted. Anything else is 400. */
+                before?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the suppression list. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailSuppressionPage"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    operatorSuppressMailAddress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailSuppressionAddressRequest"];
+            };
+        };
+        responses: {
+            /** @description The address's suppression. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailSuppression"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    operatorLookupMailSuppression: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailSuppressionAddressRequest"];
+            };
+        };
+        responses: {
+            /** @description What the list holds of the address. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailSuppressionLookup"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    operatorLiftMailSuppression: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of a suppression on the list of addresses outgoing mail is not sent to. */
+                suppressionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OperatorReasonRequest"];
+            };
+        };
+        responses: {
+            /** @description The suppression lifted. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailSuppression"];
+                };
             };
             /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {
@@ -22622,6 +23254,42 @@ export interface operations {
             };
         };
     };
+    getCardFormConsent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
+                workspaceId: string;
+                /** @description The identifier of the board. */
+                boardId: string;
+                /** @description The identifier of the card. */
+                cardId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the card was sent agreeing to. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormConsentRecord"];
+                };
+            };
+            /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     listBoardForms: {
         parameters: {
             query?: never;
@@ -22901,7 +23569,10 @@ export interface operations {
     getBoardSnapshot: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `ETag` of the snapshot the client keeps, as an answer of this operation told it to the same user: where the snapshot reads the same now, it is answered 304 with no body, and the client shows the one it keeps. A list of tags is compared with each, and `W/` before one is not looked at. */
+                "If-None-Match"?: string;
+            };
             path: {
                 /** @description The identifier of the workspace. 404 unless the user of the session is a member of it, a guest too. */
                 workspaceId: string;
@@ -22915,11 +23586,30 @@ export interface operations {
             /** @description The board, its views, cards and members, what the user may do there, and the people these name. */
             200: {
                 headers: {
+                    /** @description `private, no-cache`: the user's alone, checked again each time it is used. */
+                    "Cache-Control"?: string;
+                    /** @description The strong tag of the snapshot as it was read for the user. */
+                    ETag?: string;
+                    /** @description `Cookie, Authorization`. */
+                    Vary?: string;
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["BoardSnapshot"];
                 };
+            };
+            /** @description The snapshot reads as the one whose tag `If-None-Match` names. No body. */
+            304: {
+                headers: {
+                    /** @description `private, no-cache`. */
+                    "Cache-Control"?: string;
+                    /** @description The strong tag of the snapshot, the one asked about. */
+                    ETag?: string;
+                    /** @description `Cookie, Authorization`. */
+                    Vary?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description The request was refused, or failed. The status says the kind: 400 for a request that is malformed or asks for what cannot be, 401 without a session, 403 for what the user may not do, 404 for what is not there for them, 405 for a method the path does not have, 409 for what is in the way, 412 for a condition of the request that does not hold, 413 for a body that is too large, 416 for a range that is not there, 422 for a document or entity the server cannot process, 429 for too many requests, 500 for a failure of the server, 503 for a server that cannot serve for now. */
             default: {

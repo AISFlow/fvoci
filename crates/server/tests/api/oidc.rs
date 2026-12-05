@@ -357,6 +357,23 @@ async fn the_first_sign_in_makes_an_account_and_the_next_finds_it() {
         .await
         .expect("the session is stored");
     assert_eq!(session.login, None);
+
+    // Where the account's data came from: the organization it signed in to through the
+    // provider, named as it was then, whatever it is named later.
+    ts.app
+        .store()
+        .execute_unchecked("UPDATE organizations SET name = 'Renamed Co'")
+        .await
+        .expect("the organization is renamed");
+    let exported: serde_json::Value = client.get("/users/me/personal-data").await.ok_json();
+    let sources = &exported["collectionNotice"]["sources"];
+    assert_eq!(sources.as_array().map(Vec::len), Some(1), "{sources}");
+    assert_eq!(sources[0]["kind"], json!("oidc"), "{sources}");
+    assert_eq!(
+        sources[0]["organization"],
+        json!(crate::common::ORG_NAME),
+        "{sources}"
+    );
     ts.teardown().await;
     fake.stop();
 }

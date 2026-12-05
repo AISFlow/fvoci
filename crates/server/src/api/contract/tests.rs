@@ -109,8 +109,9 @@ fn the_contract_says_when_each_reason_comes() {
     }
 }
 
-/// The operations that need no session at all.
-const NO_SESSION: [&str; 20] = [
+/// The operations that need no session at all. The providers' events of mail
+/// (`take*MailEvent`) are signed instead.
+const NO_SESSION: [&str; 22] = [
     "completeEmailVerification",
     "completePasswordReset",
     "confirmEmailChange",
@@ -131,6 +132,8 @@ const NO_SESSION: [&str; 20] = [
     "startOidcCarryOver",
     "startOidcLogin",
     "submitPublicForm",
+    "takeSignedMailEvent",
+    "takeSnsMailEvent",
 ];
 /// The operations that read a shared container with its read token, and look at no session.
 const READ_TOKEN: [&str; 11] = [

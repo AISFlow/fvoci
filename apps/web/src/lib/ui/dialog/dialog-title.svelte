@@ -1,4 +1,4 @@
-<!-- fvoci: room for the close button and normal line height, for titles of two lines. See ../README.md. -->
+<!-- fvoci: room for the close button and normal line height, because a two-line title otherwise runs under the button and its lines touch. -->
 <script lang="ts">
 	import { Dialog as DialogPrimitive } from "bits-ui";
 	import { cn } from "$lib/utils.js";

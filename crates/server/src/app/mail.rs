@@ -5,30 +5,36 @@ mod content;
 mod mime;
 mod outbound;
 mod pace;
+mod privacy;
 mod provider;
 mod quota;
 mod secret_link;
 mod share;
 mod smtp;
+mod suppression;
 #[cfg(test)]
 mod tests;
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::Context as _;
+use fvoci_model::MailSuppressionReason;
+use fvoci_store::Store;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::time::Instant;
 
 use crate::auth::limiter::RetryAfter;
 use crate::config::mail::{MailSettings, Way, is_loopback_url};
 use crate::config::smtp::SmtpSettings;
-use crate::metrics::{MailFailure, MailKind, Metrics, ResetMailDrop};
+use crate::metrics::{ListUnread, MailFailure, MailKind, Metrics, ResetMailDrop};
 
 pub(super) use content::{Content, DueReminderMail, Invited, Place};
 use outbound::{Mailbox, Outbound, Outcome, Outgoing};
+pub(super) use privacy::{AnnualNotice, PrivacyContact, Provision};
 pub(super) use secret_link::{SecretLink, SecretPage};
 pub(super) use share::Organizations;
+pub(crate) use suppression::AddressDigests;
 
 /// At most four messages are being sent at once; HTTP requests never wait for them.
 const CONNECTIONS: usize = 4;
@@ -98,6 +104,8 @@ pub(super) struct Mailer {
     invitation_queue: Arc<Semaphore>,
     /// The places of `invitation_queue` (`mail_invitation_queue`).
     invitation_places: usize,
+    /// Held while the yearly notices count their room in `invitation_queue` and take it.
+    notice_taking: Arc<Mutex<()>>,
     /// Invitation messages per workspace and hour, up to `invitation_mail_per_hour`.
     workspace_quota: Arc<quota::HourlyQuota>,
     workspace_per_hour: u32,
@@ -125,6 +133,8 @@ pub(super) struct Mailer {
     reset_per_hour: u32,
     pace: Arc<pace::Pace>,
     metrics: Metrics,
+    /// The list of the addresses not mailed, if the server keeps one.
+    suppression: Option<Arc<dyn suppression::SuppressionList>>,
 }
 
 impl std::fmt::Debug for Mailer {
@@ -201,6 +211,7 @@ impl Mailer {
             reset_places,
             invitation_queue: Arc::new(Semaphore::new(invitation_places)),
             invitation_places,
+            notice_taking: Arc::default(),
             workspace_quota: Arc::default(),
             workspace_per_hour: settings.invitation_mail_per_hour,
             org_quota: Arc::default(),
@@ -218,7 +229,20 @@ impl Mailer {
             reset_per_hour: settings.mail_reset_per_account_hour,
             pace: Arc::new(pace::Pace::new(settings.mail_per_second)),
             metrics,
+            suppression: None,
         })
+    }
+
+    /// This mailer, sending nothing to the addresses on the suppression list the store
+    /// keeps under `digests`; with no digests (no `FVOCI_SECRET_KEY`), no list is read.
+    #[must_use]
+    pub(super) fn suppressing(mut self, digests: Option<AddressDigests>, store: &Store) -> Self {
+        self.suppression = digests.map(|digests| {
+            let list: Arc<dyn suppression::SuppressionList> =
+                Arc::new(suppression::StoredList::new(digests, store.clone()));
+            list
+        });
+        self
     }
 
     /// Whether outgoing mail transport is configured.
@@ -248,6 +272,38 @@ impl Mailer {
                 place,
                 org: None,
             })
+    }
+
+    /// Takes places in the invitation queue for up to `most` yearly notices (PIPA
+    /// Article 20-2): as many as it has beyond half of its places, so that the notices,
+    /// which go after recovery mail as invitations do, never leave invitations and due
+    /// reminders without room. None while outgoing mail is off. Sweeps that take at
+    /// once take in turn, each counting what the others took.
+    pub(super) fn queue_privacy_notices(&self, most: usize) -> Vec<Queued> {
+        if !self.is_enabled() {
+            return Vec::new();
+        }
+        let _taking = self.notice_taking.lock().expect("lock poisoned");
+        let room = self
+            .invitation_queue
+            .available_permits()
+            .saturating_sub(self.invitation_places / 2);
+        let Ok(taking) = u32::try_from(room.min(most)) else {
+            return Vec::new();
+        };
+        let Ok(mut places) = Arc::clone(&self.invitation_queue).try_acquire_many_owned(taking)
+        else {
+            return Vec::new();
+        };
+        let mut queued = Vec::new();
+        while let Some(place) = places.split(1) {
+            queued.push(Queued {
+                kind: MailKind::PrivacyNotice,
+                place,
+                org: None,
+            });
+        }
+        queued
     }
 
     /// The messages that hold a place in a queue now: waiting for their turn or for
@@ -573,15 +629,12 @@ impl Queued {
                     .outgoing(write().await?)
                     .map(|written| &*message.insert(written))
             };
-            let outcome = match ready {
-                Some(message) => tokio::time::timeout(ATTEMPT_TIMEOUT, outbound.send(message))
-                    .await
-                    .unwrap_or(Outcome::Later {
-                        after: None,
-                        code: None,
-                    }),
-                // A recipient's address that is none: every way refuses it.
-                None => Outcome::Refused { code: None },
+            let Some(outcome) = mailer
+                .attempt(outbound.as_ref(), kind, attempt, ready)
+                .await
+            else {
+                delivered = Delivered::Refused;
+                break;
             };
             drop(sending);
             let way = outbound.name();
@@ -633,6 +686,73 @@ enum Next {
 }
 
 impl Mailer {
+    /// Attempt `number` of a message of `kind` that is `ready`: `None` if its recipient
+    /// is on the suppression list, which is logged and counted here and leaves the
+    /// message unsent for good; otherwise what the way made of it.
+    async fn attempt(
+        &self,
+        outbound: &dyn Outbound,
+        kind: MailKind,
+        number: u32,
+        ready: Option<&Outgoing>,
+    ) -> Option<Outcome> {
+        let Some(message) = ready else {
+            // A recipient's address that is none: every way refuses it.
+            return Some(Outcome::Refused { code: None });
+        };
+        if let Some(list) = &self.suppression
+            && let Some(reason) = self.listed(list.as_ref(), message.to.as_str()).await
+        {
+            tracing::info!(
+                kind = kind.as_str(),
+                attempt = number,
+                reason = reason.as_str(),
+                "mail not sent: its recipient is on the suppression list"
+            );
+            self.metrics
+                .mail_suppressed(suppression::counted_as(reason));
+            return None;
+        }
+        Some(
+            tokio::time::timeout(ATTEMPT_TIMEOUT, outbound.send(message))
+                .await
+                .unwrap_or(Outcome::Later {
+                    after: None,
+                    code: None,
+                }),
+        )
+    }
+
+    /// Why `address` is on the suppression `list`, or `None` to send to it. A list that
+    /// fails, or does not answer within [`suppression::LOOKUP_TIMEOUT`] (a connection of
+    /// the store included), says `None` too, logged and counted: one message more to an
+    /// address that bounced harms less than holding every message back while the
+    /// database is away, and the place to send this one holds is held meanwhile.
+    async fn listed(
+        &self,
+        list: &dyn suppression::SuppressionList,
+        address: &str,
+    ) -> Option<MailSuppressionReason> {
+        let cause = match tokio::time::timeout(suppression::LOOKUP_TIMEOUT, list.reason_of(address))
+            .await
+        {
+            Ok(Ok(reason)) => return reason,
+            Ok(Err(error)) => {
+                tracing::warn!(%error, "the suppression list could not be read: the message is sent");
+                ListUnread::Error
+            }
+            Err(elapsed) => {
+                tracing::warn!(
+                    %elapsed,
+                    "the suppression list did not answer in time: the message is sent"
+                );
+                ListUnread::Timeout
+            }
+        };
+        self.metrics.mail_suppression_unread(cause);
+        None
+    }
+
     /// Waits for the turn of a message of `kind`. A recovery message that the way has
     /// been closed to since `closed_since` waits until [`LONGEST_PATH_WAIT`] from then
     /// at most: its link ages, and its place is for mail that may still go. An
@@ -710,7 +830,7 @@ impl Mailer {
 pub(super) enum Delivered {
     /// The way took it.
     Sent,
-    /// The way refused it for good.
+    /// The way refused it for good, or its recipient is on the suppression list.
     Refused,
     /// The way asked for later at every attempt, or for longer than it may wait.
     GivenUp,
@@ -741,8 +861,8 @@ struct Sending {
 impl Mailer {
     /// Waits for what a message of `kind` holds before its turn: an invitation its
     /// organization's share `org` and one of the invitations' sendings; a due reminder
-    /// (no `org`) one of the invitations' sendings, so that reminders too leave one
-    /// connection for recovery; any other message without `org` (recovery) nothing.
+    /// or a yearly notice (no `org`) one of the invitations' sendings, so that they too
+    /// leave one connection for recovery; a recovery message nothing.
     async fn invitation_sendings(&self, kind: MailKind, org: Option<&share::OrgPlace>) -> Held {
         let org = match org {
             Some(org) => Some(
@@ -753,7 +873,7 @@ impl Mailer {
             ),
             None => None,
         };
-        if org.is_none() && kind != MailKind::DueReminder {
+        if org.is_none() && kind.goes_first() {
             return Held {
                 _invitations: None,
                 _org: None,

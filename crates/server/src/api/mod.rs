@@ -37,6 +37,7 @@ mod diaries;
 mod diary_versions;
 mod email_change;
 mod email_verification;
+mod etag;
 mod favorites;
 mod file_leases;
 mod file_versions;
@@ -47,6 +48,7 @@ mod invitations;
 mod items;
 mod limits;
 mod lists;
+mod mail_events;
 mod mcp;
 mod members;
 mod notifications;
@@ -54,6 +56,7 @@ mod oidc;
 mod oidc_held;
 mod onboarding;
 mod operator;
+mod operator_mail;
 mod org;
 mod org_admin;
 mod org_ai;
@@ -150,6 +153,8 @@ struct Routes {
     uploads: OpenApiRouter<App>,
     /// The routes of a shared board, read with its read token: they look at no session.
     shared: OpenApiRouter<App>,
+    /// The routes the mail providers' events come to: signed, with no session.
+    mail_events: OpenApiRouter<App>,
 }
 
 /// Every route under [`PREFIX`]. The router and the contract are both made from this.
@@ -157,6 +162,7 @@ fn routes() -> Routes {
     let json = OpenApiRouter::new()
         .merge(account_deletion::routes())
         .merge(operator::routes())
+        .merge(operator_mail::routes())
         .merge(api_tokens::routes())
         .merge(calendar_feed::routes())
         .merge(archive::routes())
@@ -245,6 +251,7 @@ fn routes() -> Routes {
         shared: shared::routes()
             .merge(calendar_feed::feed_routes())
             .merge(board_forms::public_routes()),
+        mail_events: mail_events::routes(),
     }
 }
 
@@ -278,6 +285,11 @@ pub fn router(app: &App) -> Router<App> {
         UNAUTHENTICATED_BODY_LIMIT,
         limit_request_body,
     ));
+    // The providers' events are posted by servers, with no session.
+    let mail_events = Router::from(routes.mail_events).layer(middleware::from_fn_with_state(
+        mail_events::BODY_LIMIT,
+        limit_request_body,
+    ));
 
     Router::new()
         .merge(json)
@@ -288,6 +300,7 @@ pub fn router(app: &App) -> Router<App> {
             session::renew_session_cookie,
         ))
         .merge(shared)
+        .merge(mail_events)
         // The limits above are the ones that count, and they answer in the API's own
         // shape; the framework's limit of 2 MB on what an extractor reads would cut in
         // below them with an answer of its own.
@@ -336,6 +349,8 @@ pub fn admin_router() -> Router<App> {
 /// The MCP server ([`mcp`]) needs no header: it reads no cookie, so a browser sends it
 /// nothing a page of another site could use, and a client that sends no token is told
 /// so (401) as the transport has it. Its `Origin` is checked all the same.
+/// The endpoints of the mail providers' events ([`mail_events`]) read no cookie either:
+/// their requests are verified by their own signatures.
 pub(crate) async fn guard_against_forgery(
     State(app): State<App>,
     request: Request,
@@ -352,7 +367,9 @@ pub(crate) async fn guard_against_forgery(
     let reads_no_cookie = request
         .extensions()
         .get::<MatchedPath>()
-        .is_some_and(|path| path.as_str().ends_with(mcp::PATH));
+        .is_some_and(|path| {
+            path.as_str().ends_with(mcp::PATH) || mail_events::is_mail_event_path(path.as_str())
+        });
     let sent_on_purpose = reads_no_cookie
         || crate::http_credentials::bearer_token(headers).is_some()
         || headers

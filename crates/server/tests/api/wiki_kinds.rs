@@ -125,6 +125,7 @@ const REACHED: &[(&str, Reaches)] = &[
     ("updateBoardForm", Reaches::BOARDS),
     ("deleteBoardForm", Reaches::BOARDS),
     ("rotateBoardFormToken", Reaches::BOARDS),
+    ("getCardFormConsent", Reaches::BOARDS),
     ("moveBoardView", Reaches::BOARDS),
     ("duplicateBoardView", Reaches::BOARDS),
     ("moveViewCards", Reaches::BOARDS),

@@ -292,6 +292,7 @@ pub(super) async fn exercise(
         .await;
     case.client.token = confirmed.session_cookie().expect("rotated session cookie");
     operator_compliance(case, server).await;
+    super::mail_events::operator(case).await;
     let changed = case
         .run(
             "changePassword",
@@ -406,7 +407,7 @@ async fn operator_compliance(case: &mut Case, server: &TestServer) {
     .await;
 }
 
-async fn send_operator_case(
+pub(super) async fn send_operator_case(
     case: &mut Case,
     op: &'static str,
     params: &[(&str, &str)],

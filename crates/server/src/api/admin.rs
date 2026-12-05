@@ -2,7 +2,7 @@
 //! also ends every session of that user, confirming the address of a registration whose
 //! mail does not arrive, making a user an administrator of the instance, releasing an
 //! organization from taking no password, comparing the file storage with the records,
-//! and making the search index again.
+//! making the search index again, and sending the yearly privacy notice now.
 //!
 //! It is served on the local Unix socket only, never on the TCP listener, so that being
 //! able to open the socket file is the credential. No session cookie or cross-site
@@ -18,6 +18,8 @@ use fvoci_model::OperatorAuditOutcome;
 use serde::Deserialize;
 
 use super::{ApiResult, decode_json, json_response, no_content};
+
+mod privacy_notices;
 use crate::Peer;
 use crate::app::{App, Unrecorded};
 use crate::auth::now_millis;
@@ -59,6 +61,10 @@ pub(super) fn routes() -> Router<App> {
         .route(
             &format!("{}/admin/search/reindex", super::PREFIX),
             post(handle_reindex_search),
+        )
+        .route(
+            &format!("{}/admin/privacy-notices/send", super::PREFIX),
+            post(privacy_notices::handle_send),
         )
         .route_layer(middleware::from_fn(require_unix_connection))
         // The socket speaks the API's language for what it does not have as well.
@@ -307,6 +313,8 @@ enum Command<'a> {
     ReconcileFiles,
     /// Making the search index again: the whole server.
     ReindexSearch,
+    /// Sending the yearly privacy notice: the whole server.
+    SendPrivacyNotices,
 }
 
 impl<'a> Command<'a> {
@@ -321,6 +329,7 @@ impl<'a> Command<'a> {
             Self::ReleaseSso(_) => "release_sso",
             Self::ReconcileFiles => "reconcile_files",
             Self::ReindexSearch => "reindex_search",
+            Self::SendPrivacyNotices => "send_privacy_notices",
         }
     }
 
@@ -333,7 +342,7 @@ impl<'a> Command<'a> {
             | Self::VerifyEmail(user_id)
             | Self::EraseAccount(user_id) => (user_id.unwrap_or_default(), ""),
             Self::ReleaseSso(org_id) => ("", org_id.unwrap_or_default()),
-            Self::ReconcileFiles | Self::ReindexSearch => ("", ""),
+            Self::ReconcileFiles | Self::ReindexSearch | Self::SendPrivacyNotices => ("", ""),
         }
     }
 }

@@ -198,6 +198,8 @@ impl Keys {
                 "FVOCI_OCI_COMPARTMENT",
                 of(Provider::Oci, "ocid1.compartment.oc1..smoke"),
             ),
+            // No provider's events are taken in a trial.
+            ("FVOCI_MAIL_EVENTS_SECRET", String::new()),
             ("FVOCI_OCI_PRIVATE_KEY", of(Provider::Oci, &self.oci_key)),
         ]
     }

@@ -644,7 +644,7 @@ fn the_server_names_an_organization_for_a_handle_in_few_places() {
 /// does not look for: the jobs the server runs by itself (the start and the schedule
 /// in `lib.rs`, the housekeeping, the upkeep of the search index, the list of whom to
 /// tell and the notifications read long ago, the meetings that come up, the reminders
-/// of due dates), the erasing
+/// of due dates, the yearly privacy notice), the erasing
 /// of an account, which is of several organizations, and the operator's command on the
 /// administration socket. Nothing that answers the request of a session or a token is
 /// among them: a handler that took it would read every organization for whoever asked.
@@ -655,13 +655,14 @@ fn the_server_names_an_organization_for_a_handle_in_few_places() {
 /// be as a handler's: it fails here, to be counted in by whoever read it.
 #[test]
 fn the_housekeepings_reach_is_taken_in_few_places() {
-    const TAKEN: [(&str, usize); 8] = [
+    const TAKEN: [(&str, usize); 9] = [
         ("api/admin.rs", 1),
         ("app/account_erasure.rs", 2),
         ("app/course_events.rs", 1),
         ("app/due_reminders.rs", 1),
         ("app/housekeeping.rs", 2),
         ("app/notifications.rs", 2),
+        ("app/privacy_notice.rs", 1),
         ("lib.rs", 7),
         ("search/upkeep.rs", 3),
     ];
@@ -799,10 +800,11 @@ fn few_tests_act_as_the_owner_of_the_tables() {
     // The harnesses that hand the owner's connection out, the tests named in
     // `few_tests_connect_as_a_superuser`, and those that make a database fail or wait on
     // purpose, analyze it, or read its catalog past the wall; and this file.
-    const ALLOWED: [&str; 19] = [
+    const ALLOWED: [&str; 20] = [
         "server/tests/api/common.rs",
         "server/tests/api/email_verification_again.rs",
         "server/tests/api/metrics_work.rs",
+        "server/tests/api/privacy_notice_outcomes.rs",
         "server/tests/api/readiness.rs",
         "server/tests/api/rooms_access.rs",
         "server/tests/api/rooms_review.rs",

@@ -37,11 +37,12 @@ const JOBS: [&str; 6] = [
 const FIRST_PAUSE: Duration = Duration::from_secs(1);
 const PAUSE_MARGIN: Duration = Duration::from_millis(100);
 
-const MAIL_KINDS: [&str; 4] = [
+const MAIL_KINDS: [&str; 5] = [
     "password_reset",
     "invitation",
     "email_verification",
     "email_change",
+    "privacy_notice",
 ];
 
 /// The job ran once, and did all its work.

@@ -109,15 +109,22 @@ export interface PublicForm {
   thankYouMessage: string;
   consentRequired: boolean;
   consentText: string;
+  /** The digest of `consentText` while consent is required: what a submission agrees to. */
+  consentDigest?: string | undefined;
   fields: PublicFormField[];
 }
 
-/** What a filled-in form sends: the card's title, a note for its body, the answers by property. */
+/**
+ * What a filled-in form sends: the card's title, a note for its body, the
+ * answers by property, and where consent is required, that it was given and to
+ * which words (`consentDigest`, as the form read had it).
+ */
 export interface FormSubmission {
   title: string;
   note: string;
   values: Record<string, unknown>;
   consentAccepted: boolean;
+  consentDigest?: string;
 }
 
 /** A form's address, read and sent to without an account. */

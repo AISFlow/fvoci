@@ -52,6 +52,8 @@
     justLinked: boolean;
     /** The connected sign-ins were asked for by name. */
     linkedAsked: boolean;
+    /** The privacy part was asked for by name (the yearly privacy notice's link). */
+    privacyAsked?: boolean;
     /** Asks for the account to be deleted. */
     onDelete: (username: string, password: string) => Promise<void>;
     /** The reader left the organization. */
@@ -68,6 +70,7 @@
     onUnlink,
     justLinked,
     linkedAsked,
+    privacyAsked = false,
     onDelete,
     onLeft,
   }: Props = $props();
@@ -173,6 +176,9 @@
     locale={workspace.locale}
     timeZone={workspace.regional.timeZone}
     exportPersonalData={() => signedIn(() => privacy.personalData())}
+    readCollectionNotice={() =>
+      signedIn(() => privacy.personalData()).then((pkg) => pkg.collectionNotice)}
+    reveal={privacyAsked}
   />
 {/if}
 {#if workspace.me && account}

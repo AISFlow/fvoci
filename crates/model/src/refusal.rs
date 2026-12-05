@@ -42,6 +42,10 @@ refusal_reasons! {
     InvalidCharacters => "invalid_characters";
     /// The request has no such member.
     Unknown => "unknown";
+    /// The value is a choice its question does not offer: an option of a `select` or
+    /// a `multiSelect` that its property no longer has, as when the option was taken
+    /// away or replaced after the question was read.
+    UnknownOption => "unknown_option";
     /// The value is one the member cannot have, for a cause no finer than that.
     Invalid => "invalid";
 }

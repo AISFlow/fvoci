@@ -472,6 +472,7 @@ impl Store {
                 crate::card_events::forget_actor(scope, user_id).await?;
                 crate::trips::forget_erased_traveler(scope, user_id).await?;
                 let counts = personal::delete_personal_rows(scope, user_id).await?;
+                personal::de_identify_notices(scope, user_id).await?;
                 let mut sql = scope.sql(
                     "UPDATE users SET username = '', email = '', email_verified_at = NULL, \
                      display_name = '', custom_name = '', first_name = '', last_name = '', \
@@ -480,7 +481,8 @@ impl Store {
                      delete_after = NULL, terms_version = NULL, terms_accepted_at = NULL, \
                      privacy_version = NULL, privacy_accepted_at = NULL, \
                      age_confirmed_at = NULL, processing_suspended_at = NULL, \
-                     processing_suspended_reason = NULL, is_admin = ",
+                     processing_suspended_reason = NULL, origin_org_name = NULL, \
+                     origin_at = NULL, is_admin = ",
                 );
                 sql.bind(false)
                     .push_bind(", erased_at = ", Time(now))

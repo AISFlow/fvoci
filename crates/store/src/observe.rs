@@ -115,6 +115,7 @@ impl Outcome {
             | StoreError::InvalidCategory(_)
             | StoreError::InvalidSubscription(_)
             | StoreError::Refused(_)
+            | StoreError::ConsentChanged(_)
             | StoreError::InvalidId(_)
             | StoreError::TimeOutOfRange(_)
             | StoreError::Conflict(_)

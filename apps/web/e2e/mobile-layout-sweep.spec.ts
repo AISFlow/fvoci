@@ -327,7 +327,7 @@ test('Org administration screen fits 390x844 with zero horizontal overflow', asy
   ]);
 });
 
-test('PIPA operator console (/admin) fits 390x844 across all 4 tabs with zero horizontal overflow', async ({
+test('PIPA operator console (/admin) fits 390x844 across all 5 tabs with zero horizontal overflow', async ({
   page,
 }) => {
   await openApp(page);
@@ -381,6 +381,20 @@ test('PIPA operator console (/admin) fits 390x844 across all 4 tabs with zero ho
   await assertScreenFits(page, '/admin (Destructions)', [
     { name: 'tab-destructions', locator: page.getByTestId('operator-tab-destructions') },
     { name: 'destructions-tab', locator: page.getByTestId('operator-destructions-tab') },
+  ]);
+
+  // Tab 5: Mail suppression, with a suppressed address's row (its digest is the widest text).
+  await page.getByTestId('operator-tab-mail').click();
+  await expect(page.getByTestId('operator-mail-tab')).toBeVisible();
+  await page.getByTestId('operator-mail-address').fill('bounced@example.test');
+  await page.getByTestId('operator-mail-reason').fill('Mobile layout sweep check');
+  await page.getByTestId('operator-mail-suppress').click();
+  await expect(page.getByTestId('operator-mail-row')).toHaveCount(1);
+  await assertScreenFits(page, '/admin (Mail suppression)', [
+    { name: 'tab-mail', locator: page.getByTestId('operator-tab-mail') },
+    { name: 'mail-suppress', locator: page.getByTestId('operator-mail-suppress') },
+    { name: 'mail-lookup-result', locator: page.getByTestId('operator-mail-lookup-result') },
+    { name: 'mail-lift', locator: page.getByTestId('operator-mail-lift') },
   ]);
 });
 

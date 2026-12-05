@@ -1,4 +1,4 @@
-<!-- fvoci: the default title and description are translated messages. See ../README.md. -->
+<!-- fvoci: the default title and description are translated messages, because screen readers read them out. -->
 <script lang="ts">
 	import { m } from "$lib/i18n/paraglide/messages.js";
 	import * as Dialog from "$lib/ui/dialog/index.js";

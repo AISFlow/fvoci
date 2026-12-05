@@ -7,50 +7,33 @@
 
 ## 1. Architecture Map (Server Crates, Contracts & Svelte 5 Web App)
 
-`fvoci` is a single-repository multi-tenant SaaS workspace platform (Rust Edition 2024, MSRV `1.100`, Svelte 5 + Vite 8 + Tailwind CSS v4). All server and web layers share one default branch (`main`) and one generated API contract.
+`fvoci` is a single-repository multi-tenant SaaS workspace platform: a Rust server and a Svelte 5 web app on one default branch (`main`) and one generated API contract. Versions are in `Cargo.toml` and `apps/web/package.json`.
 
 ### 1.1 Rust Workspace (`Cargo.toml`)
 
 | Crate / Directory | Role & Architectural Boundaries |
 |---|---|
-| `crates/model` (`fvoci-model`) | Pure domain types, validation (`Refusals`), rich-text `Body` schema & sanitization, card property types, board forms (`board_form`), CSV formula hardening (`csv_cell`), OIDC/PIPA/AI/Geo value models. Zero I/O, zero database or HTTP dependencies. |
-| `crates/store` (`fvoci-store`) | PostgreSQL 17–19 persistence layer (`sqlx` 0.9, `SQLX_OFFLINE` via `.sqlx/`), `0001_baseline.sql` schema & migration runner, tenant-scoped `Scope` enforcing `SET LOCAL fvoci.org`, cross-org directory lookups (`directory/`), object storage abstraction (`local` disk & S3/R2 via `object_store`), and `REPEATABLE READ READ ONLY` snapshot reads. |
-| `crates/collab` (`fvoci-collab`) | Isolated Yjs CRDT collaborative body engine (`yrs = "=0.28.2"`). Untrusted client binary updates are pre-scanned by `scan.rs` before decoding and executed in dedicated child worker processes (`RLIMIT_AS`, no DB/socket/file access). |
-| `crates/server` (`fvoci-server`) | Axum 0.8 HTTP + WebSocket API (`api/`), application services & authorization (`app/`), session/OIDC/API token/MCP authentication, embedded i18n templates (`assets/templates/`), OpenSearch (`nori`) / Meilisearch indexing, transactional mail (SMTP, Cloudflare, SES, OCI), AI assistant proxy (operator key + AES-256-GCM BYOK), Google Maps geo proxy, Prometheus `/metrics` listener, and Unix admin socket. |
-| `xtask` | Automated quality gate (`cargo xtask check` — 9 zero-exception checks), container-managed integration runner (`cargo xtask test`), OpenAPI drift checker (`cargo xtask openapi [--write]`), and Docker compose smoke harness (`cargo xtask docker`). |
-| `contracts/` | Generated OpenAPI spec (`openapi.json`: **300 paths**, **402 operations**, **25 tags**, **445 schemas**), WebSocket protocol spec (`websocket.md`, `websocket.json`), and shared cross-language conformance vectors (`*-vectors.json`). |
-
-Strict workspace lints (`[workspace.lints]`) enforce `-D warnings`, `unwrap_used`, `panic_in_result_fn`, `as_conversions`, `missing_docs`, and zero-exception static gates in `xtask/src/{layers,lengths,names,banned}.rs` (file ceiling 500 lines, function ceiling 100 lines, zero `*exceptions*.txt` files).
+| `crates/model` (`fvoci-model`) | Pure domain types and validation (`Refusals`), the rich-text `Body` schema and sanitization, card properties, board forms, CSV formula hardening. No I/O, no database or HTTP. |
+| `crates/store` (`fvoci-store`) | PostgreSQL 17–19 persistence (`sqlx`, offline `.sqlx/`), the baseline and migration runner, tenant-scoped `Scope` (`SET LOCAL fvoci.org`), cross-org directory lookups (`directory/`), object storage (local disk, S3/R2), `REPEATABLE READ READ ONLY` snapshot reads. |
+| `crates/collab` (`fvoci-collab`) | Yjs body engine. Untrusted binary updates are pre-scanned (`scan.rs`) and decoded in child worker processes with no database, socket or file access. |
+| `crates/server` (`fvoci-server`) | Axum HTTP + WebSocket API (`api/`), services and authorization (`app/`), session/OIDC/API token/MCP authentication, embedded templates (`assets/templates/`), search indexing, mail, AI and geo proxies, the `/metrics` listener and the Unix admin socket. |
+| `xtask` | `cargo xtask check` (zero-exception static gate), `test` (containers), `openapi [--write]`, `docker`, `guards`. |
+| `contracts/` | Generated `openapi.json`, the WebSocket protocol (`websocket.md`, `websocket.json`), conformance vectors (`*-vectors.json`). |
 
 ### 1.2 Svelte 5 Web App (`apps/web/`)
 
-- **Stack**: Svelte 5.59 (runes), TypeScript 6.0, Vite 8.4 (Rolldown), Tailwind CSS v4, Bits UI / shadcn-svelte, Tiptap 3.35 + Yjs 13.6, Paraglide i18n (`messages/en.json`, `messages/ko.json`), Playwright 1.65 (Chromium + WebKit) & Storybook 10.6.
-- **API & Pre-auth Entry (`src/app/`, `src/lib/api/`)**:
-  - `src/lib/api/contract.ts` is generated from `contracts/openapi.json` via `pnpm --filter web run api:types`.
-  - Pre-auth routes (`/login`, `/register`, `/shared/...`, `/forms/...`) stay minimal via chunk isolation (`tools/build/chunk-isolation.ts` `LAZY_FEATURES`), keeping initial boot JS flat (~31.8 kB gzipped / ~406 kB total boot) and lazy-loading heavy studios, charts, viewers, and authenticated workspace modules on demand.
-- **25 Feature Modules (`apps/web/src/lib/features/`)**:
-  - Core shell & identity: `shell`, `account`, `organization`, `notifications`, `operator-admin`, `search`, `today`, `time`
-  - Boards & knowledge: `views` (Kanban, Table, Gallery, Calendar, Gantt, Timeline), `view-header`, `card`, `board-import`, `board-insights`, `forms` (public intake forms), `wiki`, `graph`, `canvas`
-  - Vertical modules: `course` (learning/exams/reviews), `trip` (itinerary/settlement/maps), `diary` (personal 3-year diary), `ai`
-  - Browser-local zero-upload studios: `document-studio` (`@rhwp/core` 0.9.0 HWP/HWPX + DOCX/PPTX/PDF), `academic` (statistical tables & citations), `filing-compare` (structured filing diff), `academic-rnr` (peer-review response & revision matrix)
+- `src/lib/api/contract.ts` is generated from `contracts/openapi.json` (`pnpm --filter web run api:types`).
+- Pre-auth routes (`/login`, `/register`, `/shared/...`, `/forms/...`) stay small through chunk isolation (`tools/build/chunk-isolation.ts`, `LAZY_FEATURES`); studios, charts, viewers and the signed-in workspace load on demand.
+- Screens are the feature modules of `src/lib/features/`; the layers and their rules are `src/lib/README.md`. The browser-local studios (`document-studio`, `academic`, `filing-compare`, `academic-rnr`) keep files in memory until the user saves.
 
 ---
 
 ## 2. PostgreSQL 18 Baseline Schema (`0001_baseline.sql`)
 
-All database state starts from a **single locked baseline migration**: `crates/store/schema/postgres/0001_baseline.sql` (**2,582 lines**; zero `0002+` incremental files). PostgreSQL **17, 18, and 19** are officially supported (PostgreSQL 16 and earlier are rejected at startup; SQLite is unsupported and rejected before touching disk).
+All database state starts from one baseline migration, `crates/store/schema/postgres/0001_baseline.sql`, while the database is pre-launch. PostgreSQL 17, 18 and 19 are supported (16 and older are refused at startup; SQLite is refused before touching disk). The store's tests read the schema from the catalog: every organization table behind `org_wall`, keys that begin with `org_id`, an index per foreign key, the role's flags (`crates/store/tests/store/`); `cargo xtask check` holds the migrations against `STEPS`.
 
-### 2.1 Structural Summary
 
-| Schema Element | Count | Enforcement Mechanism |
-|---|---|---|
-| Tables (`CREATE TABLE`) | **84** | Normalized `timestamptz` timestamps, UUIDv7 IDs, composite `(org_id, ...)` foreign keys across tenant tables |
-| Row-Level Security (`org_wall`) | **67** | Every org-scoped table has both `ENABLE ROW LEVEL SECURITY` and `FORCE ROW LEVEL SECURITY` bound to `current_setting('fvoci.org', true)` / `fvoci.system` |
-| Triggers (`CREATE TRIGGER`) | **20** | Cross-table invariants including `board_forms_of_shared_boards` (blocks forms on `Diary` / `personal` orgs) and immutable audit/PIPA ledger protections |
-| Indexes (`CREATE [UNIQUE] INDEX`) | **180** | Verified by `crates/store/tests/store/foreign_key_indexes.rs` (every FK has a leading-column index) |
-| Offline SQLx Cache (`.sqlx/`) | **5** | Compile-time `checked_select!` queries verified on PG 17, 18, and 19 without a live DB (`SQLX_OFFLINE=true`) |
-
-### 2.2 Role & Isolation Model
+### 2.1 Role & Isolation Model
 
 - **Two-role separation**: Superuser (`postgres`, table owner) runs `fvoci-server --migrate`. The runtime server connects as unprivileged role **`fvoci`** (`NOSUPERUSER NOBYPASSRLS`, DML privileges only). Even a compromised app process cannot disable RLS or alter policies.
 - **Organization kinds**: `organizations.kind` is `'shared'` (collaborative organizations) or `'personal'` (`My Space`, strictly isolated from org admins and `/admin`).
@@ -113,12 +96,8 @@ docker stop fvoci-test-postgres
 
 ### 3.2 CI Pipeline (`.github/workflows/ci.yml`)
 
-Every PR and push to `main` runs `.github/scripts/plan.sh` followed by parallel shards:
-- `cargo xtask check` + S3 tests + workflow lint (`actionlint`, `shellcheck`, `plan-verdict-tests.sh`, `zizmor`)
-- `cargo xtask test (PostgreSQL)` split 3 ways (PG 18) + `crates/store/tests/store` on **PostgreSQL 17 and 19** (`sqlx --check`)
-- `web check`, `web test` (3 time zones), `web build`, `web test:storybook`
-- `web e2e` (4 Chromium shards), `web e2e:apple` (10 WebKit shards), `web e2e:live` (`first-use`, `orgs`)
-- Aggregated by `ci-done` (must conclude `SUCCESS` before merge).
+Every PR and push to `main` runs the commands above; `.github/scripts/plan.sh` says what a run may skip, and `ci-done` must conclude `SUCCESS` before merge.
+
 
 ### 3.3 Production Docker Compose Deployment (`docker/compose.yaml`)
 
@@ -162,18 +141,7 @@ docker/restore.sh -f docker/compose.yaml -f override.yaml <backup-folder>
 
 ### 3.4 Key Environment Variables & Secrets (`docs/configuration.md`)
 
-All runtime secrets in `docker/compose.yaml` are mounted as `/run/secrets/*` files (never plain container env vars):
-
-| Category | Variables / Secret Files | Notes |
-|---|---|---|
-| Core HTTP & TLS | `FVOCI_SERVER_URL`, `FVOCI_BIND` (`127.0.0.1`), `FVOCI_HOST_PORT` (`8080`), `FVOCI_TRUSTED_PROXIES`, `FVOCI_ORG_CREATION` (`first_user_only` \| `open`) | `https://` activates `Secure` + `__Host-fvoci_session` cookie. Set `FVOCI_TRUSTED_PROXIES` behind Amazon CloudFront, Cloudflare CDN/WAF/Tunnel, or Nginx (`docs/fvoci-cdn.md`). |
-| Database | `FVOCI_DATABASE_KIND=postgres`, `FVOCI_DATABASE_CONNECTION`, `PGPASSWORD_FILE`, `FVOCI_DATABASE_MAX_CONNECTIONS` (`20`) | `roles` creates `fvoci` role; `migrate` runs `fvoci-server --migrate` as `postgres` before `fvoci` starts. |
-| Encryption & Metrics | `FVOCI_SECRET_KEY_FILE`, `FVOCI_METRICS_ADDRESS` (`0.0.0.0:9092`), `FVOCI_METRICS_TOKEN_FILE` | `FVOCI_SECRET_KEY` seals OIDC secrets & org BYOK AI/Geo keys (AES-256-GCM). |
-| Object Storage | `FVOCI_FILE_STORAGE` (`local` \| `s3`), `FVOCI_FILE_STORAGE_S3_{ENDPOINT,BUCKET,REGION,HTTPS,KEY_PREFIX}`, `AWS_ACCESS_KEY_ID_FILE`, `AWS_SECRET_ACCESS_KEY_FILE` | Compatible with Cloudflare R2, AWS S3, OCI Object Storage, SeaweedFS/MinIO. Configure bucket lifecycle `AbortIncompleteMultipartUpload` (2 days). |
-| Search | `FVOCI_SEARCH_ENGINE` (`opensearch` \| `meilisearch`), `FVOCI_SEARCH_URL`, `FVOCI_SEARCH_USERNAME`, `FVOCI_SEARCH_PASSWORD_FILE`, `FVOCI_SEARCH_CA_FILE` | Built-in `search` service runs OpenSearch with Korean `nori` + self-managed CA; falls back cleanly to DB search if disabled. |
-| Mail | `FVOCI_MAIL_TRANSPORT` (`smtp` \| `cloudflare` \| `ses` \| `oci`), `FVOCI_MAIL_FROM`, `FVOCI_EMAIL_VERIFICATION`, provider secret file (`*_FILE`) | `FVOCI_EMAIL_VERIFICATION=true` requires an active transport (server refuses startup without one). |
-| Optional AI & Geo | `FVOCI_ANTHROPIC_API_KEY_FILE`, `FVOCI_ANTHROPIC_DEFAULT_MODEL`, `FVOCI_AI_REQUESTS_PER_{USER,ORG}_HOUR`, org BYOK (`org_ai_settings`, `org_geo_settings`) | Optional. Never transmits `Diary` data under any setting. |
-| Legal & Viewer Flags | `FVOCI_TERMS_URL`, `FVOCI_PRIVACY_URL`, `FVOCI_SECURITY_CONTACT`, `FVOCI_ALLOW_PUBLIC_LINKS`, `FVOCI_ALLOW_HWP_VIEWER` | Setting `TERMS_URL` or `PRIVACY_URL` enables age (14+) & policy consent gating at registration/invite accept. |
+Every key, its environment variable and default is in `docs/configuration.md` (its table is test-verified against `crates/server/src/config.rs`). `docker/compose.yaml` mounts every secret as a `/run/secrets/*` file, never a plain environment variable.
 
 ---
 
@@ -183,12 +151,13 @@ All runtime secrets in `docker/compose.yaml` are mounted as `/run/secrets/*` fil
   - Email-first login with auto-generated mutable `@handle`, Argon2id password hashing, optional email verification, password reset, email-change confirmation, 30-day grace account deletion with automatic hourly erasure & de-identification.
   - Organizations (`shared` + `personal`), Workspaces, Teams, Guests (scoped per-container invites & child links), OIDC SSO (with dual-provider migration grace window), scoped API tokens, and MCP server (`15` tools).
   - `/admin` SaaS operator console requiring Step-Up password confirmation + mandatory access reason logging into immutable PIPA ledgers (`operator_audit_log`, `admin_privilege_log`, `privacy_destruction_log`, `user_consent_log`), plus self-service JSON personal-data export.
+  - **PIPA Art. 20 / 20-2 notices**: typed collection sources per account (`direct` / `oidc` / `invitation`, `users.origin*`) in `GET /api/v1/users/me/personal-data` (`collectionNotice`, Art. 37 pointer) and Account Settings → Privacy (`/?settings=privacy`); Art. 20 footer in member/guest invitation mail; opt-in yearly notice (`FVOCI_ANNUAL_PRIVACY_NOTICE`, sent only with `FVOCI_PRIVACY_NOTICE_PROVISION`; claimed in `user_privacy_notice_log` with its delivered or refused outcome, owed again a day after a claim left without one; de-identified on erasure) and the admin socket's `POST /api/v1/admin/privacy-notices/send`.
 - **Boards, Real-Time Collab & Analytics**:
   - 6 views (Kanban, Table, Gallery, Calendar with time-grid/DST handling, Gantt with cycle-safe auto-shift & milestones, Timeline), card hierarchy, comments/versions, emoji reactions, activity history, favorites, bulk edits, quick/compound filters, CSV/Markdown/archive import & export.
   - Real-time collaborative card/page bodies via sandboxed Yjs worker processes + WebSocket presence & notifications, plus body version history and diff/restore.
-  - **Atomic Board Snapshot**: `GET /api/v1/w/{workspaceId}/boards/{boardId}/snapshot` serves the complete board state in a single `REPEATABLE READ READ ONLY` transaction behind `org_wall` with `Sight::InWorkspace` guest visibility boundaries.
+  - **Atomic Board Snapshot**: `GET /api/v1/w/{workspaceId}/boards/{boardId}/snapshot` serves the complete board state in a single `REPEATABLE READ READ ONLY` transaction behind `org_wall` with `Sight::InWorkspace` guest visibility boundaries; a strong `ETag` (SHA-256 of the body and the reader) answers `If-None-Match` with `304` (`Cache-Control: private, no-cache`, `Vary: Cookie, Authorization`), and `users` is capped at `SNAPSHOT_USERS_MAX` (500, card-named people first) with `usersComplete: false` while the web reads the rest by id.
   - **Board Insights Studio**: Lazy-loaded analytics studio (KPIs, Bar/Donut, Assignee×Status workload, 6-bucket Deadline horizon, power-of-two rescaled numeric stats + R-7 IQR, drill-down view filtering, Markdown copy, standalone sRGB SVG export, read-only public `/shared/...` support).
-  - **Public Intake Forms**: `board_forms` table in `0001_baseline.sql` with `org_wall` RLS and `board_forms_of_shared_boards` trigger; anonymous `/forms/{token}` intake creating board cards inside a single board-locked transaction, conditional fields, hidden defaults, OS CSPRNG uniform/balanced random assignment, constant-time token lookup, uniform `404`, `30/10m` per-IPv6-`/64` rate limit, `64 KiB` body cap, and stale-property pruning.
+  - **Public Intake Forms**: `board_forms` table in `0001_baseline.sql` with `org_wall` RLS and `board_forms_of_shared_boards` trigger; anonymous `/forms/{token}` intake creating board cards inside a single board-locked transaction, conditional fields, hidden defaults, OS CSPRNG uniform/balanced random assignment, constant-time token lookup, uniform `404`, `30/10m` per-IPv6-`/64` rate limit, `64 KiB` body cap, and stale-property pruning; consent pinned by `consentDigest` (SHA-256 of the text, `409 consent_changed` on mismatch, words kept per card in `board_form_consents` for admins via `getCardFormConsent`), the organization policy held `FOR SHARE` while a card is taken, the public read in one `REPEATABLE READ READ ONLY` snapshot, and a replaced select option refused as `unknown_option` so the page reads the form again keeping the other answers.
 - **Wikis, Knowledge Graph & Cross-Module Navigation**:
   - Hierarchical Wikis (depth up to 10, up to 5,000 pages, backlinks, page versions, Markdown/ZIP import/export), interactive Knowledge Graph & Canvas, Unified `⌘K` Search, and Workspace Entry / Today / Time tracking.
 - **Vertical Modules & Personal Space**:
@@ -200,6 +169,7 @@ All runtime secrets in `docker/compose.yaml` are mounted as `/run/secrets/*` fil
   - 4 dedicated zero-upload local studios (`DocumentStudio`, `AcademicStudio`, `FilingCompareStudio`, `AcademicRnrStudio`) running 100% in browser memory until the user explicitly saves to a board or wiki.
 - **Built-in AI Assistant**:
   - Card, wiki page, and course unit summarization/drafting/self-check quizzes via operator key or org-level AES-256-GCM sealed BYOK (`Diary` 0% excluded).
+- **Mail Bounce/Complaint Suppression**: SES via SNS (`POST /api/v1/mail-events/sns`, SignatureVersion 1 & 2, region-pinned certificate fetch, configured topics only) and relay-signed OCI/Cloudflare events (`POST /api/v1/mail-events/signed`, HMAC-SHA256 ±5 min) feed a global keyed-digest suppression list the mail queue checks before every send (`fvoci_mail_suppressed_total{reason}`), with soft-bounce thresholds and `/admin` list/lookup/suppress/lift behind step-up + audited reason.
 
 ---
 
@@ -207,12 +177,11 @@ All runtime secrets in `docker/compose.yaml` are mounted as `/run/secrets/*` fil
 
 1. **Single-process writer per database**: Horizontal multi-replica server deployment against one PostgreSQL database is **not supported**. WebSocket fan-out, presence, rate limiters, mail queues, pending upload tracking, and collaborative Yjs worker routing live in server memory and are guarded by the PostgreSQL session advisory lock. Deployments must stop the old container before starting the new one (`Recreate`, handled automatically by `docker/update.sh`).
 2. **PostgreSQL 17–19 only (no SQLite, no down-migrations)**: SQLite and PG `<= 16` are intentionally rejected. Schema upgrades are forward-only; rollback after a schema change uses `docker/restore.sh` from the pre-update `pg_dump -Fc` backup.
-3. **In-memory mail queue & graceful shutdown**: Unsent emails remaining in memory past the 10-second shutdown grace window are dropped and counted in shutdown logs. Bounce/complaint webhooks (SES SNS / OCI Events / Cloudflare) are not yet wired.
+3. **In-memory mail queue & graceful shutdown**: Unsent emails remaining in memory past the 10-second shutdown grace window are dropped and counted in shutdown logs. OCI Email Delivery and Cloudflare Email Service publish no signed webhook, so their bounces/complaints reach the suppression list only through an operator-run relay (OCI Function / Cloudflare Worker) signing the neutral HMAC format (`docs/configuration.md` "키: 메일의 반송과 수신 거부"); the list's address digests are keyed by `FVOCI_SECRET_KEY`, so rotating it orphans the list.
 4. **Release binary stack traces**: `[profile.release]` compiles with `lto = "thin"`, `codegen-units = 1`, and `strip = "symbols"` (~57 MB binary). Panic logs retain message, file, and line number, but symbol backtraces contain addresses only.
 5. **Public Intake Forms intentional boundaries**:
    - Anonymous submissions are capped at `64 KiB` JSON and `30` attempts per 10 minutes per IPv6 `/64` (or IPv4).
    - Forms deliberately do **not** accept file uploads, person/user pickers, or cross-board relation links, and are blocked on `personal` organizations, `Diary`, and board templates.
-   - Consent text version/digest attestation on wire submissions and automatic dropdown refresh when a select option is replaced mid-fill are deferred as follow-up work.
 6. **Object storage without versioning (e.g., Cloudflare R2)**: Permanently deleted attachments are purged from object storage within 1 hour; point-in-time DB recovery requires running `docker/backup.sh --offsite` (`docker/offsite.sh` immutable file copy into a versioned secondary bucket with `>= 35`-day lifecycle).
 7. **CDN / Reverse-Proxy requirements (`docs/fvoci-cdn.md`)**: Whether fronting with **Amazon CloudFront** or **Cloudflare CDN/WAF/Tunnel**, `/api/*` and `/ws` must disable caching and forward all viewer cookies/headers (`__Host-fvoci_session`, `Origin`), origin read timeout must be `>= 120s` for archive exports, WAF body-size rules must exempt 8 MiB chunked upload paths, and direct origin access must be firewalled.
 8. **Browser / test coverage boundaries**: Automated E2E covers headless Chromium (desktop + mobile) and WebKit (Safari / iPhone / iPad viewports). Real physical mobile devices, Firefox, screen readers, Korean IME composition edge cases, and native Apple SwiftUI apps are outside the automated CI matrix.
@@ -233,7 +202,7 @@ Use one of the two ready-to-paste coordinator kickoff prompts below (plus its ma
 ```text
 This codebase is yours: what it's for and how it's built are your call, and you'll keep building on it.
 
-You are cold-starting as the fvoci coordinator session in Mode A (Pre-Launch Wave Resume, Wave 22x+). First read `HANDOFF.md`, `docs/handoff.md`, `apps/web/docs/handoff.md`, and `AGENTS.md`, then verify the repository is on clean `origin/main` (PostgreSQL 18 `0001_baseline.sql` with 84 tables, 67 `org_wall` RLS policies, 20 triggers, 180 indexes; OpenAPI 300 paths / 402 operations; 25 Svelte 5 feature modules; zero length exceptions).
+You are cold-starting as the fvoci coordinator session in Mode A (Pre-Launch Wave Resume, Wave 22x+). First read `HANDOFF.md`, `docs/handoff.md`, `apps/web/docs/handoff.md`, and `AGENTS.md`, then verify the repository is on clean `origin/main` (PostgreSQL 18 `0001_baseline.sql` with 88 tables, 68 `org_wall` RLS policies, 21 triggers, 184 indexes; OpenAPI 306 paths / 409 operations; 25 Svelte 5 feature modules; zero length exceptions).
 
 Operating rules to preserve strictly:
 1. Worktrees & Git Hygiene: Spawn every implementation lane in its own conflict-isolated ORCA worktree off `origin/main` (never commit directly to `main`, never force-push or amend/rebase pushed commits, omit co-author trailers, and keep every `orca-ide` command suffixed with `< /dev/null`). Open every worker prompt with the exact ownership line and instruct workers to read `.agents/skills/` before editing Rust, store, or Svelte files.

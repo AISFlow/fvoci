@@ -129,7 +129,7 @@ test.describe('font files of a first screen', () => {
   });
 
   test.afterAll(() => {
-    // The numbers for docs/notes.md: `pnpm --filter web run e2e` prints them.
+    // What each language downloads, for whoever changes the fonts or their rules.
     for (const [language, { files, bytes }] of Object.entries(measured)) {
       process.stdout.write(
         `fonts ${language}: ${files.length} request(s), ${bytes} bytes: ${files.join(', ')}\n`,

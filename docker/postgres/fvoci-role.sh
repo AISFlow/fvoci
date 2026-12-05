@@ -72,6 +72,12 @@ SELECT to_regclass('public._sqlx_migrations') IS NOT NULL AS recorded \gset
 \if :recorded
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public._sqlx_migrations FROM :"role";
 \endif
+-- The record of the mail providers' events is added to and removed from, never
+-- changed (the baseline takes UPDATE back the same way).
+SELECT to_regclass('public.mail_events') IS NOT NULL AS events \gset
+\if :events
+REVOKE UPDATE, TRUNCATE ON public.mail_events FROM :"role";
+\endif
 COMMIT;
 \connect postgres
 SET client_min_messages = warning;

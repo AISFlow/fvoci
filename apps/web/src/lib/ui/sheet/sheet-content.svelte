@@ -1,4 +1,4 @@
-<!-- fvoci: the close label is a translated message. See ../README.md. -->
+<!-- fvoci: the close label is a translated message, not fixed English. -->
 <script lang="ts" module>
 	export type Side = "top" | "right" | "bottom" | "left";
 </script>

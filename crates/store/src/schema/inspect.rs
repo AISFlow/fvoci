@@ -159,7 +159,8 @@ pub(crate) async fn whereabouts(store: &Store) -> Result<(String, String), Store
 }
 
 /// The tables of the schema the role may not read and write all of (of the record of
-/// the migrations, read): a role that does not own them, on a schema that is up to
+/// the migrations, read; of the record of the mail providers' events, read, add to and
+/// remove from): a role that does not own them, on a schema that is up to
 /// date, would otherwise start and fail its requests (the default privileges cover only
 /// the tables made after them).
 ///
@@ -176,6 +177,9 @@ pub(crate) async fn ungranted_tables(store: &Store) -> Result<Vec<String>, Store
                  AND c.relkind IN ('r', 'p') \
                  AND NOT (has_table_privilege(c.oid, 'SELECT') \
                    AND (c.relname = '_sqlx_migrations' \
+                     OR (c.relname = 'mail_events' \
+                       AND has_table_privilege(c.oid, 'INSERT') \
+                       AND has_table_privilege(c.oid, 'DELETE')) \
                      OR (has_table_privilege(c.oid, 'INSERT') \
                        AND has_table_privilege(c.oid, 'UPDATE') \
                        AND has_table_privilege(c.oid, 'DELETE')))) \

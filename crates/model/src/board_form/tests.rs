@@ -242,8 +242,8 @@ fn a_shown_field_is_required_and_checked() {
     assert_eq!(
         pointers(&refused),
         [
-            ("/values/kind".to_owned(), RefusalReason::Invalid),
-            ("/values/tags".to_owned(), RefusalReason::Invalid),
+            ("/values/kind".to_owned(), RefusalReason::UnknownOption),
+            ("/values/tags".to_owned(), RefusalReason::UnknownOption),
         ],
     );
 }

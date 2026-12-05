@@ -1,4 +1,4 @@
-<!-- fvoci: formats the month as a calendar date, without the time zone of the device. See ../README.md. -->
+<!-- fvoci: formats the month as a calendar date, without the time zone of the device, because a month of the calendar has none and only `src/lib/regional.ts` reads the device's. -->
 <script lang="ts">
 	import { DateFormatter, type DateValue } from "@internationalized/date";
 	import CalendarMonthSelect from "./calendar-month-select.svelte";

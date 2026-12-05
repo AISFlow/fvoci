@@ -847,6 +847,7 @@ fn the_configuration_document_lists_every_key() {
         .chain(&super::collab::ENV_KEYS)
         .chain(&super::smtp::ENV_KEYS)
         .chain(&super::mail::ENV_KEYS)
+        .chain(&super::mail_events::ENV_KEYS)
         .chain(&super::search::ENV_KEYS)
         .chain(&super::wiki::ENV_KEYS)
         .chain(&super::legal::ENV_KEYS)

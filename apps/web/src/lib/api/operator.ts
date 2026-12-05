@@ -5,6 +5,9 @@
  */
 import type {
   AdminPrivilegePage,
+  MailSuppression,
+  MailSuppressionLookup,
+  MailSuppressionPage,
   OperatorAdminApi,
   OperatorAuditInspectResult,
   OperatorAuditPage,
@@ -140,6 +143,41 @@ export class ServerOperatorAdmin implements OperatorAdminApi {
       '/api/v1/operator/registers/destructions',
       {},
       { query: { limit: query.limit, before: query.before } },
+    );
+  }
+
+  listMailSuppressions(query: OperatorRegisterQuery = {}): Promise<MailSuppressionPage> {
+    return this.#http.request<Schemas['MailSuppressionPage']>(
+      '/api/v1/operator/mail-suppressions',
+      {},
+      { query: { limit: query.limit, before: query.before } },
+    );
+  }
+
+  lookupMailSuppression(address: string, reason: string): Promise<MailSuppressionLookup> {
+    const json: Schemas['MailSuppressionAddressRequest'] = { address, reason };
+    return this.#http.request<Schemas['MailSuppressionLookup']>(
+      '/api/v1/operator/mail-suppressions/lookup',
+      {},
+      { method: 'POST', json },
+    );
+  }
+
+  suppressMailAddress(address: string, reason: string): Promise<MailSuppression> {
+    const json: Schemas['MailSuppressionAddressRequest'] = { address, reason };
+    return this.#http.request<Schemas['MailSuppression']>(
+      '/api/v1/operator/mail-suppressions',
+      {},
+      { method: 'POST', json },
+    );
+  }
+
+  liftMailSuppression(suppressionId: string, reason: string): Promise<MailSuppression> {
+    const json: Schemas['OperatorReasonRequest'] = { reason };
+    return this.#http.request<Schemas['MailSuppression']>(
+      '/api/v1/operator/mail-suppressions/{suppressionId}/lift',
+      { suppressionId },
+      { method: 'POST', json },
     );
   }
 }

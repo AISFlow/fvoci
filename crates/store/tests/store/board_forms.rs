@@ -15,7 +15,7 @@ use serde_json::json;
 
 use crate::common::{self, TestStore};
 
-fn select(id: &str, options: &[&str]) -> CardPropertyDefinition {
+pub(crate) fn select(id: &str, options: &[&str]) -> CardPropertyDefinition {
     let mut definition = CardPropertyDefinition::new(id, id, PropertyType::Select);
     definition.options = options
         .iter()
@@ -25,7 +25,7 @@ fn select(id: &str, options: &[&str]) -> CardPropertyDefinition {
 }
 
 /// A board of the test's organization with a question, a group and someone to name.
-async fn board(test: &TestStore, user_id: &str) -> String {
+pub(crate) async fn board(test: &TestStore, user_id: &str) -> String {
     let mut board = Container {
         id: new_id(),
         workspace_id: test.workspace_id.clone(),
@@ -46,7 +46,7 @@ async fn board(test: &TestStore, user_id: &str) -> String {
     board.id
 }
 
-fn form(board_id: &str, user_id: &str, token: &str) -> BoardForm {
+pub(crate) fn form(board_id: &str, user_id: &str, token: &str) -> BoardForm {
     BoardForm {
         id: new_id(),
         board_id: board_id.to_owned(),
@@ -73,12 +73,12 @@ fn form(board_id: &str, user_id: &str, token: &str) -> BoardForm {
     }
 }
 
-fn token(seed: char) -> String {
+pub(crate) fn token(seed: char) -> String {
     std::iter::repeat_n(seed, 43).collect()
 }
 
 /// What is sent: a title and the kind `kind`, without consent.
-fn sent(kind: &str) -> FormSubmission {
+pub(crate) fn sent(kind: &str) -> FormSubmission {
     FormSubmission {
         title: "It broke".to_owned(),
         values: json!({"kind": kind})
@@ -89,23 +89,33 @@ fn sent(kind: &str) -> FormSubmission {
     }
 }
 
-/// What is sent, consent given.
-fn consenting(kind: &str) -> FormSubmission {
-    FormSubmission {
-        consent_accepted: true,
-        ..sent(kind)
-    }
-}
-
-/// A form of the board, which asks nothing but the title of a card.
+/// A form of the board, which asks nothing but the title of a card and consent, and a
+/// card sent through it agreeing to its words.
 pub(crate) async fn a_form_of(store: &Store, board_id: &str, user_id: &str) {
-    let mut asks_little = form(board_id, user_id, &new_id().repeat(2));
+    let token = new_id().repeat(2);
+    let mut asks_little = form(board_id, user_id, &token);
     asks_little.settings.fields.clear();
     asks_little.settings.random_assignment = None;
+    asks_little.settings.consent_required = true;
+    "I agree".clone_into(&mut asks_little.settings.consent_text);
     store
         .create_board_form(&asks_little)
         .await
         .expect("the form is made");
+    let opened = OpenForm {
+        org_id: String::new(),
+        form_id: asks_little.id.clone(),
+        container_id: board_id.to_owned(),
+    };
+    let agreeing = FormSubmission {
+        title: "Sent agreeing".to_owned(),
+        consent_accepted: true,
+        consent_digest: Some(fvoci_model::consent_digest("I agree")),
+        ..FormSubmission::default()
+    };
+    send(store, &opened, &token, &agreeing, 0)
+        .await
+        .expect("a card is sent agreeing to the form's words");
 }
 
 async fn submit(
@@ -123,7 +133,7 @@ async fn submit(
 }
 
 /// Sends `submission` to the form an address opened, under `token`.
-async fn send(
+pub(crate) async fn send(
     store: &Store,
     opened: &OpenForm,
     token: &str,
@@ -145,7 +155,7 @@ async fn send(
 }
 
 /// The members a refusal names.
-fn refused_at(error: &StoreError) -> Vec<String> {
+pub(crate) fn refused_at(error: &StoreError) -> Vec<String> {
     match error {
         StoreError::Refused(refused) => refused
             .iter()
@@ -355,64 +365,6 @@ async fn a_form_naming_what_its_board_no_longer_has_is_turned_off_and_changed() 
         .await
         .expect_err("what it sends is checked");
     assert_eq!(refused_at(&error), ["/fields/0/propertyId"]);
-    test.teardown().await;
-}
-
-#[tokio::test]
-async fn a_submission_is_checked_against_the_form_and_policy_as_they_are_when_it_is_stored() {
-    let test = common::setup().await;
-    let admin = common::user(&test, "admin").await;
-    let board_id = board(&test, &admin).await;
-    let made = test
-        .create_board_form(&form(&board_id, &admin, &token('j')))
-        .await
-        .expect("the form is made");
-    // The address is read first, as a request does before it sends anything.
-    let opened = test
-        .open_board_form(&token('j'))
-        .await
-        .expect("read")
-        .expect("the address opens the form");
-    let consent = BoardFormPatch {
-        consent_required: Some(true),
-        consent_text: Some("I agree".to_owned()),
-        ..BoardFormPatch::default()
-    };
-    test.update_board_form(&board_id, &made.id, consent)
-        .await
-        .expect("consent is asked for from now on");
-    let error = send(&test, &opened, &token('j'), &sent("bug"), 0)
-        .await
-        .expect_err("refused without consent");
-    assert_eq!(refused_at(&error), ["/consentAccepted"]);
-    send(&test, &opened, &token('j'), &consenting("bug"), 0)
-        .await
-        .expect("taken with consent");
-    let narrowed = ContainerPatch {
-        updated_card_properties: vec![select("kind", &["idea"])],
-        ..ContainerPatch::default()
-    };
-    test.patch_container(&board_id, &narrowed, &admin)
-        .await
-        .expect("an option goes");
-    let error = send(&test, &opened, &token('j'), &consenting("bug"), 0)
-        .await
-        .expect_err("an option the board no longer has");
-    assert_eq!(refused_at(&error), ["/values/kind"]);
-    let off = format!(
-        "UPDATE organizations SET public_links = false WHERE id = '{}'",
-        test.org_id
-    );
-    common::execute_raw(&test.database_connection(), &off).await;
-    let error = send(&test, &opened, &token('j'), &consenting("idea"), 0)
-        .await
-        .expect_err("public links are off");
-    assert!(error.is_not_found(), "{error:?}");
-    let cards = test
-        .get_blocks(&fvoci_store::BlockFilter::container(&board_id))
-        .await
-        .expect("read");
-    assert_eq!(cards.len(), 1, "nothing stored for what was refused");
     test.teardown().await;
 }
 

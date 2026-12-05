@@ -70,7 +70,7 @@ impl<'a> OperatorRegisterQuery<'a> {
 
 /// Target identifiers attached to an `operator_audit_log` row.
 #[derive(Debug, Clone, Copy, Default)]
-struct AuditTarget<'a> {
+pub(super) struct AuditTarget<'a> {
     subject_user_id: Option<&'a str>,
     target_org_id: Option<&'a str>,
 }
@@ -188,6 +188,7 @@ impl App {
         self.store()
             .personal_data_package(user_id, now_millis())
             .await
+            .map(|package| self.with_privacy_policy(package))
             .map_err(|error| {
                 if error.is_not_found() {
                     AppError::not_found("user")
@@ -841,7 +842,7 @@ impl App {
         Ok(())
     }
 
-    async fn checked_reason(
+    pub(super) async fn checked_reason(
         &self,
         ctx: &OperatorContext<'_>,
         action: &str,
@@ -866,7 +867,7 @@ impl App {
         }
     }
 
-    async fn write_web_audit(
+    pub(super) async fn write_web_audit(
         &self,
         ctx: &OperatorContext<'_>,
         action: &str,
@@ -916,7 +917,7 @@ impl App {
     }
 }
 
-fn web_audit_entry<'a>(
+pub(super) fn web_audit_entry<'a>(
     ctx: &OperatorContext<'a>,
     action: &'a str,
     target: AuditTarget<'a>,
@@ -940,7 +941,7 @@ fn web_audit_entry<'a>(
     }
 }
 
-fn audit_outcome(error: &AppError) -> OperatorAuditOutcome {
+pub(super) fn audit_outcome(error: &AppError) -> OperatorAuditOutcome {
     if error.status() >= 500 {
         OperatorAuditOutcome::Failed
     } else {

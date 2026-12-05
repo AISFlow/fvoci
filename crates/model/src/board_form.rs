@@ -18,10 +18,14 @@ use serde::{Deserialize, Serialize};
 use crate::{JsonMap, PropertyType};
 
 mod assignment;
+mod consent;
 mod public;
 mod settings_check;
 
 pub use assignment::pick_index;
+pub use consent::{
+    CONSENT_DIGEST_CHARS, ConsentChanged, ConsentGiven, FormConsentRecord, consent_digest,
+};
 pub use public::{
     FormSubmission, FormSubmitted, PublicBoardForm, PublicFormField, submitted_values,
 };

@@ -269,6 +269,9 @@ reasons! {
     PublicLinksOff => "public_links_off", "Public links turned off";
     /// The organization has turned off copying containers out to another organization.
     CopyOutDisabled => "copy_out_disabled", "Copying out of the organization turned off";
+    /// An intake form's consent text changed since the form was read, or the form asks
+    /// for consent where it did not: what was sent consents to other words, or to none.
+    ConsentChanged => "consent_changed", "Consent text changed";
     /// An invitation mail request names more recipients than one may.
     TooManyRecipients => "too_many_recipients", "Too many recipients";
     /// The workspace queued as many invitation messages within the hour as it may.

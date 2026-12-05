@@ -6,7 +6,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::settings_check::{asked_definition, check_value, is_value_of};
-use super::{BoardFormSettings, FORM_NOTE_MAX_CHARS, FieldCondition, is_asked_type};
+use super::{
+    BoardFormSettings, FORM_NOTE_MAX_CHARS, FieldCondition, consent_digest, is_asked_type,
+};
 use crate::block::BLOCK_TITLE_MAX_CHARS;
 use crate::{
     Body, Card, CardPropertyDefinition, JsonMap, PropertyOption, PropertyType, RefusalReason,
@@ -32,6 +34,11 @@ pub struct PublicBoardForm {
     pub consent_required: bool,
     /// What is agreed to.
     pub consent_text: String,
+    /// The digest of `consentText` (the SHA-256 of its UTF-8 bytes in lowercase
+    /// hexadecimal), while consent is required: a submission sends it back as
+    /// `consentDigest`, naming the words it agrees to.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub consent_digest: Option<String>,
     /// The fields, in order: of each, only what fills it in.
     pub fields: Vec<PublicFormField>,
 }
@@ -75,6 +82,11 @@ pub struct FormSubmission {
     /// Whether the consent text was agreed to.
     #[serde(default)]
     pub consent_accepted: bool,
+    /// The `consentDigest` of the form as it was read: the words agreed to. Required
+    /// where the form asks for consent; a consent to other words is refused (409,
+    /// `consent_changed`).
+    #[serde(default)]
+    pub consent_digest: Option<String>,
 }
 
 /// What sending a form answers: that it was taken, and nothing of the card it made.
@@ -138,6 +150,9 @@ impl PublicBoardForm {
             thank_you_message: settings.thank_you_message.clone(),
             consent_required: settings.consent_required,
             consent_text: settings.consent_text.clone(),
+            consent_digest: settings
+                .consent_required
+                .then(|| consent_digest(&settings.consent_text)),
             fields,
         }
     }
@@ -150,8 +165,8 @@ impl PublicBoardForm {
     ///
     /// Returns every member that is refused: a blank or overlong title, an overlong note,
     /// consent not given where it is required, an answer under a property the form does
-    /// not ask for, a required field left empty, and an answer that does not fit its
-    /// field.
+    /// not ask for, a required field left empty, a choice its field does not offer
+    /// ([`RefusalReason::UnknownOption`]), and an answer that does not fit its field.
     pub fn answers(&self, submission: &FormSubmission) -> Result<JsonMap, Refusals> {
         let mut refused = Refusals::new();
         check_title_and_note(&mut refused, submission);
@@ -205,6 +220,12 @@ impl PublicBoardForm {
                     "the form is not sent without this answer",
                 ),
                 None => {}
+                Some(value) if field.offers_none_of(value) => refused.refuse_within(
+                    "values",
+                    &field.property_id,
+                    RefusalReason::UnknownOption,
+                    "the question does not offer this choice",
+                ),
                 Some(value) => match field.checked(value) {
                     Ok(value) => {
                         answers.insert(field.property_id.clone(), value);
@@ -321,6 +342,21 @@ fn is_blank(kind: PropertyType, value: &Value) -> bool {
 }
 
 impl PublicFormField {
+    /// Whether `value`, an answer of the shape of a choice, names an option the
+    /// question does not offer: a text of a `select`, or a text of the list of a
+    /// `multiSelect`. An answer of another shape, or an empty text, is no choice
+    /// ([`check_value`]).
+    fn offers_none_of(&self, value: &Value) -> bool {
+        let offered = |id: &str| id.is_empty() || self.options.iter().any(|option| option.id == id);
+        match (self.property_type, value) {
+            (PropertyType::Select, Value::String(id)) => !offered(id),
+            (PropertyType::MultiSelect, Value::Array(items)) => items
+                .iter()
+                .any(|item| item.as_str().is_some_and(|id| !offered(id))),
+            _ => false,
+        }
+    }
+
     /// The answer `value` as the card keeps it: a list of choices without one twice.
     fn checked(&self, value: &Value) -> Result<Value, String> {
         let definition = CardPropertyDefinition {

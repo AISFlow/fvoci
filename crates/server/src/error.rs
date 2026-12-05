@@ -808,6 +808,9 @@ impl From<StoreError> for AppError {
                 Self::forbidden("copying containers outside this organization is disabled")
                     .with_reason(Reason::CopyOutDisabled)
             }
+            StoreError::ConsentChanged(_) => {
+                Self::conflict(error).with_reason(Reason::ConsentChanged)
+            }
             StoreError::NotFound(_) | StoreError::NotAllFound { .. } | StoreError::NoRows => {
                 tracing::debug!(%error, "not found in the store");
                 Self::new(ErrorKind::NotFound, "not found")

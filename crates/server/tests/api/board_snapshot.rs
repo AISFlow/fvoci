@@ -125,7 +125,7 @@ pub(crate) async fn populated(th: &TestServer) -> Populated {
 }
 
 /// Puts `user_id` on `board` as `role`, past the routes.
-async fn save_member(th: &TestServer, board: &str, user_id: &str, role: ContainerRole) {
+pub(crate) async fn save_member(th: &TestServer, board: &str, user_id: &str, role: ContainerRole) {
     th.app
         .store()
         .save_member(&member(board, user_id, role))
@@ -241,6 +241,7 @@ pub(crate) async fn read_one_by_one(client: &Client, board: &str) -> Value {
         "members": members,
         "permissions": permissions,
         "users": users,
+        "usersComplete": true,
     })
 }
 

@@ -6,6 +6,8 @@ mod actions;
 mod files;
 #[path = "workspace_operations/identity.rs"]
 mod identity;
+#[path = "workspace_operations/mail_events.rs"]
+mod mail_events;
 #[path = "workspace_operations/service.rs"]
 mod service;
 #[path = "workspace_operations/shared.rs"]
@@ -293,12 +295,14 @@ async fn every_contract_operation_is_exercised_by_both_founders() {
     let index = FakeSearch::start().await;
     let anthropic = FakeAnthropic::start().await;
     let geo = FakeGeo::start().await;
+    let sns = super::fake_sns::FakeSns::start().await;
     let server = Setup::local_mode()
         .trusting_oidc_provider(&fake.certificate_der)
         .smtp(smtp.settings())
         .search(index.settings())
         .ai(anthropic.settings())
         .geo(geo.settings())
+        .mail_events(mail_events::settings(&sns))
         .configure(open)
         .configure(identity::configure)
         .configure(|config| config.mail.email_verification = true)
@@ -314,6 +318,7 @@ async fn every_contract_operation_is_exercised_by_both_founders() {
     keep_a_diary(&mut first).await;
     trips::exercise(&mut first).await;
     service::exercise(&mut first, &server, &fake, &smtp).await;
+    mail_events::exercise(&mut first, &server, &sns).await;
     first.assert_complete();
     let mut second = Case::founder(&server, &smtp, "parity-other", first.identifiers).await;
     actions::exercise(&mut second).await;
@@ -324,6 +329,7 @@ async fn every_contract_operation_is_exercised_by_both_founders() {
     keep_a_diary(&mut second).await;
     trips::exercise(&mut second).await;
     service::exercise(&mut second, &server, &fake, &smtp).await;
+    mail_events::exercise(&mut second, &server, &sns).await;
     second.assert_complete();
     assert_eq!(
         first.seen.remove("setUserAdmin"),
@@ -348,6 +354,10 @@ async fn every_contract_operation_is_exercised_by_both_founders() {
         ("operatorInspectAuditRegister", 200),
         ("operatorListPrivilegeRegister", 200),
         ("operatorListDestructionRegister", 200),
+        ("operatorListMailSuppressions", 200),
+        ("operatorLookupMailSuppression", 200),
+        ("operatorSuppressMailAddress", 200),
+        ("operatorLiftMailSuppression", 200),
     ] {
         assert_eq!(
             first.seen.remove(op),

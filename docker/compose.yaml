@@ -230,6 +230,7 @@ services:
       - cloudflare_api_token
       - ses_secret_access_key
       - oci_private_key
+      - mail_events_secret
       - anthropic_api_key
     environment:
       FVOCI_SERVER_URL: ${FVOCI_SERVER_URL:-http://localhost:8080}
@@ -290,6 +291,13 @@ services:
       FVOCI_OCI_COMPARTMENT:
       # The server reads the key's file itself.
       FVOCI_OCI_PRIVATE_KEY_FILE: ${FVOCI_OCI_PRIVATE_KEY:+/run/secrets/oci_private_key}
+      # What the providers say of the mail after it left: the SNS topics of SES's
+      # bounces and complaints, the secret a relay signs the others' events with, and
+      # when bounces for a while suppress an address.
+      FVOCI_MAIL_EVENTS_SNS_TOPIC_ARNS:
+      FVOCI_MAIL_EVENTS_SECRET_FILE: ${FVOCI_MAIL_EVENTS_SECRET:+/run/secrets/mail_events_secret}
+      FVOCI_MAIL_SOFT_BOUNCE_THRESHOLD:
+      FVOCI_MAIL_SOFT_BOUNCE_WINDOW_DAYS:
       # The AI assistant: the operator's Anthropic key, for organizations that turn it
       # on without a key of their own (empty: only their own keys).
       FVOCI_ANTHROPIC_API_KEY_FILE: ${FVOCI_ANTHROPIC_API_KEY:+/run/secrets/anthropic_api_key}
@@ -574,6 +582,8 @@ secrets:
     environment: FVOCI_SES_SECRET_ACCESS_KEY
   oci_private_key:
     environment: FVOCI_OCI_PRIVATE_KEY
+  mail_events_secret:
+    environment: FVOCI_MAIL_EVENTS_SECRET
   anthropic_api_key:
     environment: FVOCI_ANTHROPIC_API_KEY
   tunnel_token:

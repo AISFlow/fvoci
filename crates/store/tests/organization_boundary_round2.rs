@@ -554,6 +554,8 @@ const NO_KEY_TRIGGERS: &[(&str, &str)] = &[
     // No key: what keeps a record of the audit log from being changed, or
     // removed but with its workspace.
     ("audit_log", "audit_log_kept"),
+    // No key: what a card was sent agreeing to through a form is not rewritten.
+    ("board_form_consents", "board_form_consents_are_kept"),
     // No key says an intake form is of a board of a shared organization.
     ("board_forms", "board_forms_of_shared_boards"),
     (
@@ -588,6 +590,9 @@ const NO_KEY_TRIGGERS: &[(&str, &str)] = &[
     ("uploads", "uploads_target_of_its_organization"),
     // No key: statutory immutability of consent records until account erasure.
     ("user_consent_log", "user_consent_log_is_kept"),
+    // No key: statutory 3-year proof of the yearly notice (PIPA Article 20-2), kept
+    // apart from the account once it is erased.
+    ("user_privacy_notice_log", "user_privacy_notice_log_is_kept"),
     ("workspace_members", "workspace_members_of_a_space"),
 ];
 

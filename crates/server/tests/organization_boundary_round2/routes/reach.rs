@@ -127,6 +127,7 @@ pub(super) const REACHED_BY_ITEM: &[&str] = &[
     "updateBoardForm",
     "deleteBoardForm",
     "rotateBoardFormToken",
+    "getCardFormConsent",
     "getDeletedCards",
     "restoreContainer",
     "createUpload",

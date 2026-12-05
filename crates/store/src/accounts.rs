@@ -10,10 +10,10 @@
 //! later, as an account that is there ([`Store::start_organization`]).
 
 use fvoci_model::{
-    AdminPrivilegeChannel, ConsentSource, InstanceRole, OrgRole, User, Workspace, WorkspaceRole,
-    new_id,
+    AdminPrivilegeChannel, InstanceRole, OrgRole, User, Workspace, WorkspaceRole, new_id,
 };
 
+use crate::account_origin::{self, Origin};
 use crate::db::{Id, Scope, Sql, Time};
 use crate::error::{StoreError, Taken};
 use crate::operator_compliance::{
@@ -447,16 +447,19 @@ pub(crate) async fn insert_account(
     role: InstanceRole,
     skip_handle: Option<&str>,
 ) -> Result<OwnSpace, StoreError> {
-    insert_account_with_consent_source(scope, user, role, ConsentSource::Signup, skip_handle).await
+    insert_account_from(scope, user, role, Origin::Direct, skip_handle).await
 }
 
-pub(crate) async fn insert_account_with_consent_source(
+/// Stores the row of a new account as [`insert_account`] does, and how it came to be
+/// (`origin`, [`account_origin::record`]): its consent is recorded as collected there.
+pub(crate) async fn insert_account_from(
     scope: &mut Scope<'_>,
     user: &mut User,
     role: InstanceRole,
-    consent_source: ConsentSource,
+    origin: Origin,
     skip_handle: Option<&str>,
 ) -> Result<OwnSpace, StoreError> {
+    let consent_source = origin.consent_source();
     let now = scope.now_millis();
     signups::claim_account_names(scope).await?;
     handles::settle(scope, &mut user.username, &user.email, skip_handle).await?;
@@ -473,6 +476,7 @@ pub(crate) async fn insert_account_with_consent_source(
     user.is_admin = role == InstanceRole::Administrator;
     user.display_name = user.name.shown();
     users::insert_user_row(scope, user).await?;
+    account_origin::record(scope, &user.id, origin).await?;
     if role == InstanceRole::Administrator {
         operator_compliance::record_admin_privilege_in_tx(
             scope,

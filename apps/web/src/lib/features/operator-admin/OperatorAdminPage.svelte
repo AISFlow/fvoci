@@ -17,6 +17,7 @@
   import * as Tabs from '$lib/ui/tabs/index.js';
 
   import DestructionsTab from './DestructionsTab.svelte';
+  import MailSuppressionsTab from './MailSuppressionsTab.svelte';
   import OperatorStepUpGate from './OperatorStepUpGate.svelte';
   import OverviewTab from './OverviewTab.svelte';
   import RegistersTab from './RegistersTab.svelte';
@@ -46,7 +47,7 @@
 
   nameWindow(() => [m.operator_title()]);
 
-  type TabId = 'overview' | 'subjects' | 'registers' | 'destructions';
+  type TabId = 'overview' | 'subjects' | 'registers' | 'destructions' | 'mail';
   let activeTab = $state<TabId>('overview');
 
   $effect(() => {
@@ -64,6 +65,10 @@
       } else if (tab === 'destructions') {
         if (!store.destructionsLoaded && !store.destructionLoading) {
           void store.loadDestructions({ reset: true }).catch(() => undefined);
+        }
+      } else if (tab === 'mail') {
+        if (!store.mail.loaded && !store.mail.loading) {
+          void store.mail.load({ reset: true });
         }
       }
     });
@@ -170,6 +175,13 @@
         >
           {m.operator_tab_destructions()}
         </Tabs.Trigger>
+        <Tabs.Trigger
+          value="mail"
+          class="h-auto flex-none px-3 py-1.5 roomy:min-h-touch"
+          data-testid="operator-tab-mail"
+        >
+          {m.operator_tab_mail()}
+        </Tabs.Trigger>
       </Tabs.List>
 
       <Tabs.Content value="overview">
@@ -183,6 +195,9 @@
       </Tabs.Content>
       <Tabs.Content value="destructions">
         <DestructionsTab {store} {locale} {timeZone} />
+      </Tabs.Content>
+      <Tabs.Content value="mail">
+        <MailSuppressionsTab {store} {locale} {timeZone} />
       </Tabs.Content>
     </Tabs.Root>
   {/if}
