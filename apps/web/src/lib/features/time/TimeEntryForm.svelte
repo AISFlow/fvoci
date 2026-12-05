@@ -28,10 +28,8 @@
     isPasswordSignInRequired,
     isSignedOut,
     ssoOrgOf,
-    type CreateTimeEntryRequest,
-    type TimeEntry,
-    type TimeEntryPatch,
-  } from '$lib/state/index.ts';
+  } from '$lib/state/backend.ts';
+  import type { CreateTimeEntryRequest, TimeEntry, TimeEntryPatch } from '$lib/state/time-types.ts';
   import { Button } from '$lib/ui/button/index.js';
   import { Input } from '$lib/ui/input/index.js';
   import { Label } from '$lib/ui/label/index.js';

@@ -1,7 +1,7 @@
 /** The title a board, wiki, diary, course or trip is shown under: its own, or the words for one without. */
 import { m } from '$lib/i18n/paraglide/messages.js';
 import type { Container, ContainerKind } from '$lib/logic/wire.ts';
-import type { Favorite } from '$lib/state/index.ts';
+import type { Favorite } from '$lib/state/favorite-types.ts';
 
 export function shownTitle(container: Pick<Container, 'title' | 'kind'>): string {
   if (container.title) return container.title;

@@ -6,7 +6,9 @@
   import MyTimeScreen from '$lib/features/time/MyTimeScreen.svelte';
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { nameWindow } from '$lib/layout/window-title.svelte.ts';
-  import { timeTracker, type TimeEntry, type Workspace } from '$lib/state/index.ts';
+  import type { TimeEntry } from '$lib/state/time-types.ts';
+  import { timeTracker } from '$lib/state/time.svelte.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
 
   import NotFound from './NotFound.svelte';
   import type { Router } from './router.svelte.ts';

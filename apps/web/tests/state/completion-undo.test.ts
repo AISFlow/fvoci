@@ -15,9 +15,11 @@ import type { DocNode } from '$lib/editor/schema.ts';
 import type { CalendarDate } from '$lib/logic/dates.ts';
 import type { Recurrence } from '$lib/logic/recurrence.ts';
 import { cardProperty, cardRecurrence } from '$lib/logic/wire.ts';
-import { nextCardNotices, setCardsProperty, type BoardStore } from '$lib/state/index.ts';
+import { setCardsProperty } from '$lib/state/board-bulk.ts';
+import type { BoardStore } from '$lib/state/board.svelte.ts';
+import { nextCardNotices } from '$lib/state/next-cards.svelte.ts';
 
-import { serverBackend, settle, setup, STATUS } from './support.ts';
+import { serverBackend, settle, setup, STATUS, boardOpened } from './support.ts';
 
 const DUE = 'due';
 const HOWS = ['single', 'drop', 'bulk'] as const;
@@ -55,7 +57,7 @@ async function chores() {
     dueDatePropertyId: DUE,
   });
   await made.workspace.load();
-  const board = await made.workspace.openBoard(found.id);
+  const board = await boardOpened(made.workspace, found.id);
   const read = (cardId: string) => made.backend.card(found.id, cardId);
   return { ...made, board, boardId: found.id, read };
 }

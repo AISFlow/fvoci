@@ -13,6 +13,10 @@ use anyhow::{Context as _, Result};
 
 use crate::names;
 
+mod regex;
+
+use self::regex::{Before, is_name, regex_end};
+
 /// The directory of the web app's code, from the workspace root.
 const SOURCES: &str = "apps/web/src/";
 
@@ -22,24 +26,6 @@ const MANIFEST: &str = "package.json";
 
 /// The words that, after a script's generator, name the file it writes.
 const OUTPUT_FLAGS: [&str; 2] = ["-o", "--output"];
-
-/// The keywords after which a `/` starts a regular expression, not a division.
-const REGEX_AFTER: [&str; 14] = [
-    "return",
-    "typeof",
-    "instanceof",
-    "in",
-    "of",
-    "new",
-    "delete",
-    "void",
-    "throw",
-    "case",
-    "do",
-    "else",
-    "yield",
-    "await",
-];
 
 /// A production file of the web app.
 #[derive(Debug)]
@@ -210,7 +196,7 @@ pub(crate) fn lex(code: &str) -> Lexed {
     // The open templates, with the depth of braces of their `${…}`.
     let mut templates: Vec<usize> = Vec::new();
     let mut state = State::Code;
-    let mut last_code: u8 = b'\n';
+    let mut before = Before::default();
     let mut at = 0;
     while at < bytes.len() {
         let byte = bytes[at];
@@ -220,13 +206,13 @@ pub(crate) fn lex(code: &str) -> Lexed {
             if bytes.get(end) == Some(&b'`') {
                 templates.pop();
                 at = end + 1;
-                last_code = b'`';
-                state = State::Code;
+                before.punct(b'`');
             } else {
                 // `${`: code until its closing brace.
                 at = end + 2;
-                state = State::Code;
+                before.punct(b'{');
             }
+            state = State::Code;
             continue;
         }
         match byte {
@@ -249,26 +235,26 @@ pub(crate) fn lex(code: &str) -> Lexed {
                 let end = string_end(bytes, at);
                 blank(&mut masked, at + 1, end.saturating_sub(1).max(at + 1));
                 at = end;
-                last_code = byte;
+                before.punct(byte);
             }
             b'`' => {
                 templates.push(0);
                 at += 1;
                 state = State::Template;
             }
-            b'/' if starts_expression(last_code) || follows_keyword(bytes, at) => {
+            b'/' if before.opens_regex(bytes) => {
                 let end = regex_end(bytes, at);
                 regexes.push((at, end));
                 blank(&mut masked, at + 1, end.saturating_sub(1).max(at + 1));
                 at = end;
-                last_code = b'/';
+                before.punct(b'/');
             }
             b'{' => {
                 if let Some(depth) = templates.last_mut() {
                     *depth += 1;
                 }
                 at += 1;
-                last_code = byte;
+                before.punct(byte);
             }
             b'}' => {
                 match templates.last_mut() {
@@ -277,11 +263,19 @@ pub(crate) fn lex(code: &str) -> Lexed {
                     None => {}
                 }
                 at += 1;
-                last_code = byte;
+                before.punct(byte);
+            }
+            _ if is_name(byte) => {
+                let end = bytes[at..]
+                    .iter()
+                    .position(|&next| !is_name(next))
+                    .map_or(bytes.len(), |length| at + length);
+                before.word(bytes, at, end);
+                at = end;
             }
             _ => {
                 if !byte.is_ascii_whitespace() {
-                    last_code = byte;
+                    before.punct(byte);
                 }
                 at += 1;
             }
@@ -353,138 +347,5 @@ fn template_text_end(bytes: &[u8], at: usize) -> usize {
     bytes.len()
 }
 
-/// Whether a `/` after `last` starts a regular expression rather than divides.
-fn starts_expression(last: u8) -> bool {
-    !(last.is_ascii_alphanumeric()
-        || matches!(last, b')' | b']' | b'}' | b'_' | b'$' | b'\'' | b'"' | b'`'))
-}
-
-/// Whether the word before the `/` at `at` is one of [`REGEX_AFTER`], and not a
-/// property (`x.in`): after `return` or `typeof` a `/` opens a regular expression.
-fn follows_keyword(bytes: &[u8], at: usize) -> bool {
-    let is_name = |byte: &u8| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'$');
-    let end = bytes[..at]
-        .iter()
-        .rposition(|byte| !byte.is_ascii_whitespace())
-        .map_or(0, |last| last + 1);
-    let start = bytes[..end]
-        .iter()
-        .rposition(|byte| !is_name(byte))
-        .map_or(0, |before| before + 1);
-    let word = &bytes[start..end];
-    (start == 0 || bytes[start - 1] != b'.')
-        && REGEX_AFTER.iter().any(|keyword| keyword.as_bytes() == word)
-}
-
-/// Where a regular expression that starts at `at` ends: after its flags.
-fn regex_end(bytes: &[u8], at: usize) -> usize {
-    let mut next = at + 1;
-    let mut in_class = false;
-    while let Some(&byte) = bytes.get(next) {
-        match byte {
-            b'\\' => next += 2,
-            b'\n' => return next,
-            b'[' => {
-                in_class = true;
-                next += 1;
-            }
-            b']' => {
-                in_class = false;
-                next += 1;
-            }
-            b'/' if !in_class => {
-                next += 1;
-                while bytes.get(next).is_some_and(u8::is_ascii_alphabetic) {
-                    next += 1;
-                }
-                return next;
-            }
-            _ => next += 1,
-        }
-    }
-    bytes.len()
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn strings_templates_regexes_and_comments_are_blanked() {
-        let code =
-            "const a = 'x{'; // c {\nconst b = `t${ {k: 1}.k }{`;\nconst r = /}{/g; x / 2;\n";
-        let lexed = lex(code);
-        assert_eq!(lexed.masked.len(), code.len());
-        assert_eq!(lexed.masked.lines().count(), code.lines().count());
-        let braces: String = lexed.masked.chars().filter(|c| "{}".contains(*c)).collect();
-        // The `{` of `${` and the braces of the object inside it are code.
-        assert_eq!(braces, "{{}}", "{}", lexed.masked);
-        assert_eq!(
-            lexed.comments,
-            [Comment {
-                line: 1,
-                text: " c {".to_owned(),
-                alone: false,
-                goes_on: false
-            }]
-        );
-        assert!(lexed.masked.contains("x / 2"), "{}", lexed.masked);
-    }
-
-    #[test]
-    fn a_comment_under_another_goes_on() {
-        let lexed = lex("// one\n// two\nx; // three\n/* four\n five */\n");
-        let goes_on: Vec<bool> = lexed.comments.iter().map(|c| c.goes_on).collect();
-        assert_eq!(goes_on, [false, true, false, false]);
-        assert_eq!(lexed.comments[3].line, 4);
-    }
-
-    #[test]
-    fn the_scripts_and_markup_comments_of_svelte_are_found() {
-        let source = WebSource {
-            file: "apps/web/src/A.svelte".to_owned(),
-            text: "<script lang=\"ts\">\nlet a = 1;\n</script>\n<!-- note -->\n<p>it's</p>\n"
-                .to_owned(),
-        };
-        assert_eq!(source.scripts(), [(1, "\nlet a = 1;\n")]);
-        assert_eq!(source.markup_comments(), [(4, " note ")]);
-    }
-
-    #[test]
-    fn markup_comments_are_not_read_in_scripts_or_styles() {
-        let source = WebSource {
-            file: "apps/web/src/A.svelte".to_owned(),
-            text: "<script lang=\"ts\">\nconst html = '<!-- in a string -->';\n</script>\n\
-                   <style>\n  /* <!-- in a style --> */\n</style>\n<!-- markup -->\n"
-                .to_owned(),
-        };
-        assert_eq!(source.markup_comments(), [(7, " markup ")]);
-    }
-
-    #[test]
-    fn a_slash_after_a_keyword_starts_a_regular_expression() {
-        let code = "function f(s) {\n  if (typeof /`/.test(s)) return /'/.test(s);\n  \
-                    return returned / 2 / x.in / 3;\n}\n// after\n";
-        let lexed = lex(code);
-        assert_eq!(lexed.regexes.len(), 2, "{lexed:?}");
-        let comments: Vec<(usize, &str)> = lexed
-            .comments
-            .iter()
-            .map(|comment| (comment.line, comment.text.as_str()))
-            .collect();
-        assert_eq!(comments, [(5, " after")]);
-    }
-
-    #[test]
-    fn the_generated_files_are_those_a_script_writes() {
-        let manifest = r#"{"scripts": {
-            "api:types": "openapi-typescript ../../contracts/openapi.json -o src/lib/api/contract.ts",
-            "check": "openapi-typescript x.json -o ./src/lib/api/contract.ts --check && eslint .",
-            "other": "tool --output src/gen.ts"
-        }}"#;
-        assert_eq!(
-            generated(manifest).expect("the manifest reads"),
-            ["apps/web/src/gen.ts", "apps/web/src/lib/api/contract.ts"]
-        );
-    }
-}
+mod tests;

@@ -43,7 +43,8 @@
   import { activationOf, Selection } from '../selection.svelte.ts';
 
   import { GalleryWindow } from './gallery-window.svelte.ts';
-  import { newCardDraft, whileHere } from '$lib/state/index.ts';
+  import { newCardDraft } from '$lib/state/card-drafts.ts';
+  import { whileHere } from '$lib/state/here.ts';
 
   let { board, view, cards, cardHref, onOpenCard }: ViewProps = $props();
 

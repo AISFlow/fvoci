@@ -17,7 +17,7 @@
   import { Input } from '$lib/ui/input/index.js';
   import { Label } from '$lib/ui/label/index.js';
 
-  import { isBackendError } from '$lib/state/index.ts';
+  import { isBackendError } from '$lib/state/backend.ts';
 
   import { problemOf } from './problems.ts';
 

@@ -11,7 +11,7 @@ import type { MenuAction } from '$lib/components/menu/actions.ts';
 import { m } from '$lib/i18n/paraglide/messages.js';
 import { saveBlob } from '$lib/save.ts';
 import type { Container } from '$lib/logic/wire.ts';
-import type { Workspace } from '$lib/state/index.ts';
+import type { Workspace } from '$lib/state/workspace.svelte.ts';
 import { exportContainerMarkdown } from '$lib/state/workspace-sync.ts';
 
 /** Saves an archive of the container, once it has all arrived. */

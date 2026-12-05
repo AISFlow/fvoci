@@ -10,7 +10,7 @@ import type { PropertyUser } from '$lib/components/properties/index.ts';
 import { orderingRelations } from '$lib/logic/gantt.ts';
 import type { Regional } from '$lib/logic/regional.ts';
 import type { Card, PropertyTemplate, PropertyType, PropertyValue } from '$lib/logic/wire.ts';
-import type { BoardStore } from '$lib/state/index.ts';
+import type { BoardStore } from '$lib/state/board.svelte.ts';
 
 /** How values are shown and edited for the reader. */
 export interface TableReader {

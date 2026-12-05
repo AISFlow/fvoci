@@ -15,7 +15,7 @@
   import { m } from '$lib/i18n/paraglide/messages.js';
   import type { CalendarDate } from '$lib/logic/dates.ts';
   import type { Streak } from '$lib/logic/diary-streak.ts';
-  import type { DiaryCalendar } from '$lib/state/index.ts';
+  import type { DiaryCalendar } from '$lib/state/diary-calendar.svelte.ts';
   import { Calendar, Day } from '$lib/ui/calendar/index.js';
 
   import { MOOD_FACES } from './moods.ts';

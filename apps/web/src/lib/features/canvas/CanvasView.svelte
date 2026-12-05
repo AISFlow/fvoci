@@ -32,7 +32,9 @@
     type Point,
   } from '$lib/logic/viewport.ts';
   import type { BoardView, Card } from '$lib/logic/wire.ts';
-  import { newCardDraft, whileHere, type BoardStore } from '$lib/state/index.ts';
+  import type { BoardStore } from '$lib/state/board.svelte.ts';
+  import { newCardDraft } from '$lib/state/card-drafts.ts';
+  import { whileHere } from '$lib/state/here.ts';
 
   import { CANVAS_ZOOM, CARD_HEIGHT, CARD_WIDTH } from './canvas.ts';
   import { CanvasState } from './canvas-state.svelte.ts';

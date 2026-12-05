@@ -26,7 +26,8 @@ import {
   type PropertyTemplate,
   type PropertyValue,
 } from '$lib/logic/wire.ts';
-import { whileHere, type BoardStore } from '$lib/state/index.ts';
+import type { BoardStore } from '$lib/state/board.svelte.ts';
+import { whileHere } from '$lib/state/here.ts';
 
 interface Context {
   board: BoardStore;

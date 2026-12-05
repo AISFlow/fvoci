@@ -22,7 +22,9 @@
 
   import EmailNotice from '$lib/features/account/EmailNotice.svelte';
   import Notice from '$lib/features/account/PasswordNotice.svelte';
-  import { isOwnSpace, setFirstPassword, type Account, type Workspace } from '$lib/state/index.ts';
+  import { setFirstPassword } from '$lib/state/account.ts';
+  import { isOwnSpace, type Account } from '$lib/state/backend.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
 
   import { signInOrganizations } from './sign-in-organizations.ts';
 

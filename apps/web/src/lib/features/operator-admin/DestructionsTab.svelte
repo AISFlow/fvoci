@@ -8,7 +8,7 @@
   import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
 
   import { m } from '$lib/i18n/paraglide/messages.js';
-  import type { PrivacyDestructionKind } from '$lib/state/index.ts';
+  import type { PrivacyDestructionKind } from '$lib/state/backend.ts';
   import type { OperatorAdminStore } from '$lib/state/operator-admin.svelte.ts';
   import { Badge } from '$lib/ui/badge/index.js';
   import { Button } from '$lib/ui/button/index.js';

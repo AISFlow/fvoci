@@ -4,7 +4,7 @@
  * the refusal's status and reason, never from the server's detail.
  */
 import { m } from '$lib/i18n/paraglide/messages.js';
-import { isBackendError, type LeavingOrganization } from '$lib/state/index.ts';
+import { isBackendError, type LeavingOrganization } from '$lib/state/backend.ts';
 
 export interface DeletionProblem {
   text: string;

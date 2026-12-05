@@ -13,6 +13,7 @@
  * for that content (`roomMax`); the stored width is kept for a wider window.
  * Along a pointer drag the widths are saved once, when it ends (`holdSaves`).
  */
+import { readStoredJson, writeStored } from '../device-storage.ts';
 
 export const PANE_WIDTHS_STORAGE_KEY = 'fvoci:pane-widths';
 
@@ -125,16 +126,8 @@ export function readStoredPaneWidths(raw: unknown, viewportWidth = 0): StoredPan
   };
 }
 
-function loadFromStorage(): StoredPaneWidths {
-  try {
-    if (typeof localStorage === 'undefined') return readStoredPaneWidths({});
-    const text = localStorage.getItem(PANE_WIDTHS_STORAGE_KEY);
-    if (!text) return readStoredPaneWidths({});
-    return readStoredPaneWidths(JSON.parse(text));
-  } catch {
-    return readStoredPaneWidths({});
-  }
-}
+const loadFromStorage = (): StoredPaneWidths =>
+  readStoredPaneWidths(readStoredJson(PANE_WIDTHS_STORAGE_KEY));
 
 export class PaneWidthsState {
   sidebarWidth = $state<number>(SIDEBAR_WIDTH.default);
@@ -271,13 +264,7 @@ export class PaneWidthsState {
     this.cardPreferredFrame = 'dialog';
     this.wideContent = false;
     this.#waiting = false;
-    try {
-      if (typeof localStorage !== 'undefined') {
-        localStorage.removeItem(PANE_WIDTHS_STORAGE_KEY);
-      }
-    } catch {
-      // Storage unavailable: in-memory defaults still apply.
-    }
+    writeStored(PANE_WIDTHS_STORAGE_KEY, null);
   }
 
   #save(): void {
@@ -295,13 +282,8 @@ export class PaneWidthsState {
       cardPreferredFrame: this.cardPreferredFrame,
       wideContent: this.wideContent,
     };
-    try {
-      if (typeof localStorage !== 'undefined') {
-        localStorage.setItem(PANE_WIDTHS_STORAGE_KEY, JSON.stringify(snapshot));
-      }
-    } catch {
-      // Storage full or restricted: in-memory state still applies for this visit.
-    }
+    // Storage full or restricted: the widths still apply for this visit.
+    writeStored(PANE_WIDTHS_STORAGE_KEY, JSON.stringify(snapshot));
   }
 }
 

@@ -7,7 +7,7 @@ import {
   UNIT_NOTE_CONTENT_MAX_CHARS,
   validateUnitNoteContent,
   type UnitNoteKind,
-} from '$lib/state/index.ts';
+} from '$lib/state/course-types.ts';
 
 export const KIND_BADGE_CLASS: Record<UnitNoteKind, string> = {
   question: 'bg-option-blue text-foreground border-border',

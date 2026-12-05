@@ -9,7 +9,9 @@
  * have the server refuse what is asked with it. Signing out, or a session
  * that is over, forgets them all at once (`forgetUnscoped`, `App`).
  */
-import type { Favorite, FavoriteKind, Workspace } from '$lib/state/index.ts';
+import { forgetStored, readStoredJson, writeStored } from '$lib/device-storage.ts';
+import type { Favorite, FavoriteKind } from '$lib/state/favorite-types.ts';
+import type { Workspace } from '$lib/state/workspace.svelte.ts';
 
 import type { Route } from './route-path.ts';
 
@@ -46,13 +48,8 @@ const keyOf = (userId: string, workspaceId: string): string => `${KEY}${userId}:
 
 /** What the reader opened last in the workspace on this browser, the latest first. */
 export function recentPlaces(userId: string, workspaceId: string): RecentPlace[] {
-  try {
-    const kept: unknown = JSON.parse(localStorage.getItem(keyOf(userId, workspaceId)) ?? '[]');
-    return Array.isArray(kept) ? kept.filter(isRecent).slice(0, RECENT_KEPT) : [];
-  } catch {
-    // No storage here, or nothing of ours in it: nothing was kept.
-    return [];
-  }
+  const kept = readStoredJson(keyOf(userId, workspaceId));
+  return Array.isArray(kept) ? kept.filter(isRecent).slice(0, RECENT_KEPT) : [];
 }
 
 /** Keeps the place as the latest opened; what is no place is not kept. */
@@ -60,22 +57,12 @@ export function rememberRecent(userId: string, workspaceId: string, place: Recen
   if (!isRecent(place)) return;
   const kept = recentPlaces(userId, workspaceId).filter((one) => one.id !== place.id);
   const latest = [{ id: place.id, kind: place.kind }, ...kept].slice(0, RECENT_KEPT);
-  try {
-    localStorage.setItem(keyOf(userId, workspaceId), JSON.stringify(latest));
-  } catch {
-    // Without storage the search starts without them.
-  }
+  writeStored(keyOf(userId, workspaceId), JSON.stringify(latest));
 }
 
 /** Forgets what every reader opened on this browser. */
 export function forgetRecentPlaces(): void {
-  try {
-    for (const key of Object.keys(localStorage)) {
-      if (key.startsWith(KEY)) localStorage.removeItem(key);
-    }
-  } catch {
-    // Without storage nothing was kept.
-  }
+  forgetStored((key) => key.startsWith(KEY));
 }
 
 /** The place the route opens, to keep: a board, wiki, course or trip, or its card, page or unit. A diary's is none. */

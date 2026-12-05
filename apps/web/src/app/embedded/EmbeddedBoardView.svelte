@@ -23,7 +23,9 @@
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { dateOfInstant } from '$lib/logic/dates.ts';
   import type { BoardView } from '$lib/logic/wire.ts';
-  import { embeddedBoards, type LinkedBlock, type Workspace } from '$lib/state/index.ts';
+  import { embeddedBoards } from '$lib/state/embedded-board.svelte.ts';
+  import type { LinkedBlock } from '$lib/state/references.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
 
   import type { RouteTarget } from '../route-path.ts';
   import type { Router } from '../router.svelte.ts';

@@ -37,17 +37,16 @@
   import { paneCovered } from '$lib/layout/over-pane.svelte.ts';
   import { reconsentStatusOf, type LegalPolicy } from '$lib/logic/legal-links.ts';
   import type { ContainerPlace } from '$lib/logic/urls.ts';
+  import { passwordChanged, recordReconsent } from '$lib/state/account.ts';
   import {
     isOwnSpace,
-    passwordChanged,
-    recordReconsent,
-    startOrganization,
     type Account,
     type LinkedIdentity,
     type PersonalPrivacy,
-    type Workspace,
     type WorkspaceInfo,
-  } from '$lib/state/index.ts';
+  } from '$lib/state/backend.ts';
+  import { startOrganization } from '$lib/state/workspace-entry.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
   import type { Organizations } from '$lib/state/organization.ts';
 
   import type { Administered } from './administered.svelte.ts';

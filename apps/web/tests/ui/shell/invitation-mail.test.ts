@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { afterEach, expect, it, vi } from 'vitest';
 import InviteEmail from '$lib/features/shell/InviteEmail.svelte';
-import { BackendError } from '$lib/state/index.ts';
+import { BackendError } from '$lib/state/backend.ts';
 
 afterEach(cleanup);
 

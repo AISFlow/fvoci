@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { eventsOf, ServerAssistant, ServerOrgAi } from '$lib/api/ai.ts';
 import { Http } from '$lib/api/http.ts';
-import { isBackendError } from '$lib/state/index.ts';
+import { isBackendError } from '$lib/state/backend.ts';
 
 import { setup } from './support.ts';
 

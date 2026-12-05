@@ -12,7 +12,7 @@
   import CalendarClockIcon from '@lucide/svelte/icons/calendar-clock';
 
   import { m } from '$lib/i18n/paraglide/messages.js';
-  import type { CourseStore } from '$lib/state/index.ts';
+  import type { CourseStore } from '$lib/state/course.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
 
   import { hasCourseScheduleSummary } from './course-schedule-labels.ts';

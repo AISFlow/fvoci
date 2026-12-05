@@ -27,7 +27,7 @@ import {
   type PropertyTemplate,
   type PropertyValue,
 } from '$lib/logic/wire.ts';
-import type { BoardStore } from '$lib/state/index.ts';
+import type { BoardStore } from '$lib/state/board.svelte.ts';
 
 import { mountDateChange, ReactiveGate } from './date-change-host.svelte.ts';
 

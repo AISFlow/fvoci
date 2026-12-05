@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { BackendError, TimeTracker, Workspace, timeTracker } from '$lib/state/index.ts';
+import { BackendError } from '$lib/state/backend.ts';
+import { TimeTracker, timeTracker } from '$lib/state/time.svelte.ts';
+import { Workspace } from '$lib/state/workspace.svelte.ts';
 import { MemoryBackend } from '$lib/state/memory/backend.ts';
 import { seedWorld } from '$lib/state/memory/seed.ts';
 import { closeOwnSpace } from '$lib/state/memory/spaces.ts';

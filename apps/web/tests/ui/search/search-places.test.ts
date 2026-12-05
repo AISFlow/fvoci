@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { searchPlaces, type PlaceWays } from '../../../src/app/search-places.ts';
 import type { SearchPlace } from '$lib/features/search/search-rows.ts';
-import type { Favorite } from '$lib/state/index.ts';
+import type { Favorite } from '$lib/state/favorite-types.ts';
 import { createTrip } from '$lib/state/trip.svelte.ts';
 
 import { loadTemplates, setup } from '../../state/support.ts';

@@ -14,6 +14,8 @@
  */
 import type { Token, Tokens } from 'marked';
 
+import { closedAfter, tagNamedAt, tagsIn } from '$lib/logic/markdown-html.ts';
+
 import type { CalloutTone } from './schema-rules.ts';
 
 /** The tone of each kind of alert. */
@@ -36,23 +38,32 @@ export function alertOf(quote: Tokens.Blockquote): { tone: CalloutTone; body: st
   return { tone, body: quote.text.slice(line[0].length) };
 }
 
-const OPEN = /<details(?:\s[^>]*)?>/gi;
-const CLOSE = /<\/details\s*>/gi;
 /**
- * A summary, from its tag to the end that no backslash of its own escapes:
- * what is written in it is its line's text, never a tag of a toggle.
+ * How deeper an HTML token takes the toggles it is in: its tags, not the text
+ * of a summary, which runs from its tag to the end no backslash of its own
+ * escapes and is its line's text, never a tag of a toggle.
  */
-const SUMMARY = /<summary(?:\s[^>]*)?>[\s\S]*?(?<=(?:^|[^\\])(?:\\\\)*)<\/summary\s*>/gi;
-const count = (text: string, pattern: RegExp): number => text.match(pattern)?.length ?? 0;
-/** How deeper an HTML token takes the toggles it is in: its tags, not the text of a summary. */
-const deepening = (raw: string): number => {
-  const tags = raw.replace(SUMMARY, '');
-  return count(tags, OPEN) - count(tags, CLOSE);
-};
+function deepening(raw: string): number {
+  let [depth, from, closes] = [0, 0, true];
+  for (const tag of tagsIn(raw)) {
+    if (tag.start < from) continue;
+    if (tag.name === 'details') depth += tag.closing ? -1 : 1;
+    else if (tag.name === 'summary' && !tag.closing && closes) {
+      // A summary with no end has its tags counted, and so has each after it: no search repeats.
+      const close = closedAfter(raw, tag.end, 'summary');
+      if (close) from = close.end;
+      else closes = false;
+    }
+  }
+  return depth;
+}
+
+/** Where a text starts past its leading white space. */
+const leading = (text: string): number => text.length - text.trimStart().length;
 
 /** Whether a token of HTML opens a toggle. */
 export const opensDetails = (token: Token): boolean =>
-  token.type === 'html' && /^\s*<details(?:\s[^>]*)?>/i.test(token.raw);
+  token.type === 'html' && tagNamedAt(token.raw, leading(token.raw), 'details') !== undefined;
 
 /**
  * The tokens a toggle that opens at `start` is written in, to the one that
@@ -77,12 +88,13 @@ export function detailsRun(
 
 /** A toggle's summary as written (Markdown of a line) and the Markdown of what it hides. */
 export function detailsParts(raw: string): { summary: string; body: string } {
-  let rest = raw.replace(/^\s*<details(?:\s[^>]*)?>/i, '');
-  const end = rest.search(/<\/details\s*>\s*$/i);
-  if (end >= 0) rest = rest.slice(0, end);
+  let rest = raw.slice(tagNamedAt(raw, leading(raw), 'details')?.end ?? 0);
+  const last = rest.trimEnd();
+  const end = last.lastIndexOf('<');
+  if (tagNamedAt(last, end, 'details', true)?.end === last.length) rest = rest.slice(0, end);
+  const summary = tagNamedAt(rest, leading(rest), 'summary');
   // A `</summary>` after a backslash of its own is text of the summary.
-  const summary =
-    /^\s*<summary(?:\s[^>]*)?>([\s\S]*?)(?<=(?:^|[^\\])(?:\\\\)*)<\/summary\s*>/i.exec(rest);
-  if (!summary) return { summary: '', body: rest };
-  return { summary: (summary[1] ?? '').trim(), body: rest.slice(summary[0].length) };
+  const close = summary && closedAfter(rest, summary.end, 'summary');
+  if (!summary || !close) return { summary: '', body: rest };
+  return { summary: rest.slice(summary.end, close.start).trim(), body: rest.slice(close.end) };
 }

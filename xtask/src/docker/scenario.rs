@@ -167,16 +167,7 @@ fn card_body(words: &str, file_id: Option<&str>) -> Value {
 
 /// Percent-encodes everything but ASCII letters and digits, for a query.
 fn encoded(words: &str) -> String {
-    words
-        .bytes()
-        .map(|byte| {
-            if byte.is_ascii_alphanumeric() {
-                char::from(byte).to_string()
-            } else {
-                format!("%{byte:02X}")
-            }
-        })
-        .collect()
+    percent_encoding::utf8_percent_encode(words, percent_encoding::NON_ALPHANUMERIC).to_string()
 }
 
 /// Goes from the first page to a search that finds the card.

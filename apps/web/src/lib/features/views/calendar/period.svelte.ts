@@ -18,6 +18,7 @@ import {
   weeksOfMonth,
   type Month,
 } from '$lib/logic/calendar.ts';
+import { readStored, writeStored } from '$lib/device-storage.ts';
 import { addDays, type CalendarDate } from '$lib/logic/dates.ts';
 import type { Weekday } from '$lib/logic/regional.ts';
 
@@ -37,22 +38,14 @@ class Scales {
   get(viewId: string): Scale {
     const known = this.#read[viewId];
     if (known) return known;
-    let stored: string | null = null;
-    try {
-      stored = localStorage.getItem(STORAGE_PREFIX + viewId);
-    } catch {
-      // Nothing remembered: a month.
-    }
+    // Nothing remembered: a month.
+    const stored = readStored(STORAGE_PREFIX + viewId);
     return stored && VALID_SCALES.has(stored) ? (stored as Scale) : 'month';
   }
 
   set(viewId: string, scale: Scale): void {
     this.#read[viewId] = scale;
-    try {
-      localStorage.setItem(STORAGE_PREFIX + viewId, scale);
-    } catch {
-      // Not remembered: it still holds for this visit.
-    }
+    writeStored(STORAGE_PREFIX + viewId, scale);
   }
 }
 

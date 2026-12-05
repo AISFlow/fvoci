@@ -41,7 +41,8 @@
   import { page } from '$lib/layout/room.svelte.ts';
   import type { Regional } from '$lib/logic/regional.ts';
   import type { ListedFile } from '$lib/state/file-versions.ts';
-  import { isOwnSpace, type Workspace } from '$lib/state/index.ts';
+  import { isOwnSpace } from '$lib/state/backend.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
 
   import { StudioDocument } from './studio-document.svelte.ts';
   import { keeps } from './studio-drafts.ts';

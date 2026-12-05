@@ -18,7 +18,8 @@
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { closeOnBack } from '$lib/layout/back.svelte.ts';
   import { nameWindow } from '$lib/layout/window-title.svelte.ts';
-  import { isOwnSpace, type Workspace } from '$lib/state/index.ts';
+  import { isOwnSpace } from '$lib/state/backend.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
   import { takeImportNote } from '$lib/state/trip-create.ts';
   import { TripStore } from '$lib/state/trip.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';

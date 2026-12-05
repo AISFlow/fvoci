@@ -1144,7 +1144,7 @@ async fn of_two_administrators_who_step_down_at_once_one_stays() {
 
     for round in 0..ROUNDS {
         for user_id in [&first_id, &second_id] {
-            test.make_admin_by_operator(user_id)
+            test.make_admin_by_operator(user_id, None)
                 .await
                 .expect("both are administrators before the round");
         }

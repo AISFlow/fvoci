@@ -8,13 +8,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { firstKanban } from '$lib/state/workspace-entry.ts';
-import {
-  BackendError,
-  confirmPassword,
-  passwordChanged,
-  setFirstPassword,
-  type Change,
-} from '$lib/state/index.ts';
+import { confirmPassword, passwordChanged, setFirstPassword } from '$lib/state/account.ts';
+import { BackendError, type Change } from '$lib/state/backend.ts';
 import type { MemoryBackend } from '$lib/state/memory/backend.ts';
 import { closeOwnSpace } from '$lib/state/memory/spaces.ts';
 

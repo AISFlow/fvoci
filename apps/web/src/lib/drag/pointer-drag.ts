@@ -105,15 +105,11 @@ function pointOf(event: PointerEvent): Point {
 /**
  * A short buzz, on devices that have one. Safari on iOS has no
  * `navigator.vibrate` at all, and a browser may refuse (before the page was
- * ever tapped, or by a setting of the device): neither is an error here.
+ * ever tapped, or by a setting of the device): it answers false, and the drag
+ * goes on without the buzz.
  */
 function buzz(duration: number): void {
-  if (duration <= 0 || !('vibrate' in navigator)) return;
-  try {
-    navigator.vibrate(duration);
-  } catch {
-    // Nothing to do: the drag goes on without the buzz.
-  }
+  if (duration > 0 && 'vibrate' in navigator) navigator.vibrate(duration);
 }
 
 /** Owns one root's press, its temporary listeners and its cancellation state. */
@@ -213,8 +209,9 @@ class PointerDragController {
     if (!this.#press) return;
     try {
       this.#root.setPointerCapture(this.#press.pointerId);
-    } catch {
-      // The pointer is already gone; its pointerup or pointercancel follows.
+    } catch (error) {
+      // The browser refuses a pointer already gone; its pointerup or pointercancel follows.
+      if (!(error instanceof DOMException)) throw error;
     }
   }
 

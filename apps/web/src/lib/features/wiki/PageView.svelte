@@ -26,7 +26,9 @@
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { paneWidths } from '$lib/layout/pane-widths.svelte.ts';
   import { randomEmoji } from '$lib/logic/random-emoji.ts';
-  import type { PageStore, WikiPage, WikiStore } from '$lib/state/index.ts';
+  import type { PageStore } from '$lib/state/page.svelte.ts';
+  import type { WikiPage } from '$lib/state/wiki-types.ts';
+  import type { WikiStore } from '$lib/state/wiki.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
 
   import PageViewers from './PageViewers.svelte';

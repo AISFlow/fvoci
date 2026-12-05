@@ -121,19 +121,24 @@ async function readZipEntries(
   return results;
 }
 
-/** Converts OOXML/OWPML paragraph XML into normalized newline-separated plain text. */
+/** The elements a line ends with: a paragraph and a table row at their end, a break where it is. */
+const LINE_ENDS = new Set(['w:p', 'w:tr', 'w:br', 'w:cr', 'hp:p', 'hp:tr', 'hp:linebreak']);
+
+/** The text of an OOXML/OWPML part, a line for each line that is not blank; none for a part that is no XML. */
 function xmlToLines(xml: string): string {
-  const withBreaks = xml
-    .replace(/<\/(?:w:p|w:tr|hp:p|hp:tr)>/gi, '\n')
-    .replace(/<(?:w:br|w:cr|hp:lineBreak)\b[^>]*\/?>/gi, '\n')
-    .replace(/<[^>]+>/g, '');
-  const decoded = withBreaks
-    .replaceAll('&lt;', '<')
-    .replaceAll('&gt;', '>')
-    .replaceAll('&quot;', '"')
-    .replaceAll('&apos;', "'")
-    .replaceAll('&amp;', '&');
-  return decoded
+  const part = new DOMParser().parseFromString(xml, 'application/xml');
+  if (part.querySelector('parsererror')) return '';
+  let text = '';
+  const read = (node: Node): void => {
+    for (const child of node.childNodes) {
+      if (child instanceof Element) {
+        read(child);
+        if (LINE_ENDS.has(child.tagName.toLowerCase())) text += '\n';
+      } else if (child instanceof Text) text += child.data;
+    }
+  };
+  read(part);
+  return text
     .split(/\r\n|\r|\n/)
     .map((line) => line.replace(/\s+/g, ' ').trim())
     .filter((line) => line.length > 0)

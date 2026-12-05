@@ -30,7 +30,7 @@
   import PickerSurface from '$lib/components/picker-surface/PickerSurface.svelte';
   import { m } from '$lib/i18n/paraglide/messages.js';
   import type { PropertyOption, PropertyTemplate } from '$lib/logic/wire.ts';
-  import type { BoardStore } from '$lib/state/index.ts';
+  import type { BoardStore } from '$lib/state/board.svelte.ts';
 
   import { changeOption, deleteOption } from './board-data.ts';
 

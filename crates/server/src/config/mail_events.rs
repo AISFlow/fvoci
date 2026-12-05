@@ -8,7 +8,6 @@ use std::fmt;
 
 use anyhow::bail;
 use serde::Deserialize;
-use serde_json::{Map, Value};
 
 use crate::auth::sealed::SecretKey;
 
@@ -21,7 +20,7 @@ pub(super) const ENV_KEYS: [(&str, super::EnvKind); 4] = [
 
 /// The keys whose values are secrets: a value of the wrong type is refused without the
 /// error repeating it.
-const SECRET_KEYS: [&str; 1] = ["mail_events_secret"];
+pub(super) const SECRET_KEYS: [&str; 1] = ["mail_events_secret"];
 
 /// The fewest characters of `mail_events_secret`: 32, as `openssl rand -hex 16` writes.
 pub const MIN_SECRET_CHARS: usize = 32;
@@ -198,18 +197,6 @@ impl MailEventSettings {
         }
         Ok(())
     }
-}
-
-/// Checks that the secret, if the file has it, is text: the error of a value of another
-/// type would repeat it.
-pub(super) fn check_secrets_are_text(keys: &Map<String, Value>) -> anyhow::Result<()> {
-    for key in SECRET_KEYS {
-        match keys.get(key) {
-            None | Some(Value::String(_)) => {}
-            Some(_) => bail!("{key} must be a string"),
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]

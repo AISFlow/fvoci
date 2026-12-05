@@ -35,7 +35,9 @@ import {
   wikiBarTools,
 } from '$lib/features/shell/container-bar-tools.svelte.ts';
 import TopBar from '$lib/features/shell/TopBar.svelte';
-import { CourseStore, UnitStore, Workspace } from '$lib/state/index.ts';
+import { CourseStore } from '$lib/state/course.svelte.ts';
+import { UnitStore } from '$lib/state/unit.svelte.ts';
+import { Workspace } from '$lib/state/workspace.svelte.ts';
 
 import { openFirstBoard, settle, setup } from '../../state/support.ts';
 

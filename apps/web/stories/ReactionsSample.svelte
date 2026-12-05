@@ -9,7 +9,8 @@
 
   import CardComments from '$lib/features/card/CardComments.svelte';
   import CommentReactions from '$lib/features/card/CommentReactions.svelte';
-  import type { BoardStore, CardStore } from '$lib/state/index.ts';
+  import type { BoardStore } from '$lib/state/board.svelte.ts';
+  import type { CardStore } from '$lib/state/card.svelte.ts';
   import { MemoryBackend } from '$lib/state/memory/backend.ts';
 
   import type { DocNode } from '$lib/editor/schema.ts';
@@ -66,6 +67,7 @@
       }
       await example.workspace.load();
       const opened = await example.workspace.openBoard('example-board');
+      if (!opened) return;
       board = opened;
       card = await opened.showCard(cardId);
     }

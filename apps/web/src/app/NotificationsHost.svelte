@@ -14,7 +14,9 @@
   import NotificationBell from '$lib/features/notifications/NotificationBell.svelte';
   import { shownTitle } from '$lib/features/shell/shown-title.ts';
   import { m } from '$lib/i18n/paraglide/messages.js';
-  import { isOwnSpace, organizationNames, type Workspace } from '$lib/state/index.ts';
+  import { isOwnSpace } from '$lib/state/backend.ts';
+  import { organizationNames } from '$lib/state/organization-names.svelte.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
   import { NotificationInbox } from '$lib/state/notification-inbox.svelte.ts';
   import type { Notification } from '$lib/state/notification-types.ts';
 

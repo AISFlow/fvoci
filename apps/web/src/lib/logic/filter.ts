@@ -1,6 +1,5 @@
 /** Deciding which cards a view's filter lets through. */
 import { cardUpdatedAt } from './card-time.ts';
-import { arraysEqual } from './arrays.ts';
 import { dateOfInstant, daysOf, type CalendarDate, type DateValue } from './dates.ts';
 import { diagnostics } from './diagnostics.ts';
 import { DONE_FILTER_ID, doneRuleOf, isCardDone } from './filter-done.ts';
@@ -45,15 +44,6 @@ export interface FilterContext {
   doneWhen?: DoneRule | null | undefined;
   /** The title of a card of the board; undefined for one that is not there (deleted). */
   cardTitle?: (cardId: string) => string | undefined;
-}
-
-/** Whether two clauses filter the same property in the same way. */
-export function areEqual(first: FilterClause, second: FilterClause): boolean {
-  return (
-    first.propertyId === second.propertyId &&
-    first.condition === second.condition &&
-    arraysEqual(first.values, second.values)
-  );
 }
 
 export function applyFilterGroup(

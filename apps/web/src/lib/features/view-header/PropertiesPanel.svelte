@@ -18,7 +18,8 @@
   import IconButton from '$lib/components/icon-button/IconButton.svelte';
   import { m } from '$lib/i18n/paraglide/messages.js';
   import type { BoardView, DoneRule } from '$lib/logic/wire.ts';
-  import { setBoardDoneRule, setBoardDueProperty, type BoardStore } from '$lib/state/index.ts';
+  import { setBoardDoneRule, setBoardDueProperty } from '$lib/state/board-rules.ts';
+  import type { BoardStore } from '$lib/state/board.svelte.ts';
   import { Switch } from '$lib/ui/switch/index.js';
 
   import { propertyToggles, withPropertyVisible, type PropertyToggle } from './view-fields.ts';

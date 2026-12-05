@@ -26,8 +26,8 @@
     hasControlChars,
     type CourseMeeting,
     type CourseMeetingPatch,
-    type CourseStore,
-  } from '$lib/state/index.ts';
+  } from '$lib/state/course-types.ts';
+  import type { CourseStore } from '$lib/state/course.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
   import * as Dialog from '$lib/ui/dialog/index.js';
   import { Input } from '$lib/ui/input/index.js';

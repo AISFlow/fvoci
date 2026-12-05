@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { routePath } from '../../../src/app/router.svelte.ts';
 import Sidebar from '$lib/features/shell/Sidebar.svelte';
 import type { ContainerPlace } from '$lib/logic/urls.ts';
-import type { Workspace } from '$lib/state/index.ts';
+import type { Workspace } from '$lib/state/workspace.svelte.ts';
 
 import { loadTemplates, setup } from '../../state/support.ts';
 

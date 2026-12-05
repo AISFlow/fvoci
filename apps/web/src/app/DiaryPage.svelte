@@ -51,14 +51,11 @@
   } from '$lib/logic/diary-days.ts';
   import { displayDay, displayYear } from '$lib/logic/format.ts';
   import { forTrashDays } from '$lib/logic/trash-days.ts';
-  import {
-    DiaryStore,
-    entryTrash,
-    whileHere,
-    type EntryStore,
-    type Trash,
-    type Workspace,
-  } from '$lib/state/index.ts';
+  import { DiaryStore } from '$lib/state/diary.svelte.ts';
+  import type { EntryStore } from '$lib/state/entry.svelte.ts';
+  import { whileHere } from '$lib/state/here.ts';
+  import { entryTrash, type Trash } from '$lib/state/trash.svelte.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
 
   import NotFound from './NotFound.svelte';

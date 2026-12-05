@@ -4,7 +4,7 @@
  * the member `errors` points at, never from the server's detail.
  */
 import { m } from '$lib/i18n/paraglide/messages.js';
-import { isBackendError } from '$lib/state/index.ts';
+import { isBackendError } from '$lib/state/backend.ts';
 
 /** The server's bounds of a password: characters at least, UTF-8 bytes at most. */
 export const PASSWORD_MIN_CHARACTERS = 8;

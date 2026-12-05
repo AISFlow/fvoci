@@ -9,7 +9,7 @@ import { browserTravelsTo, serverBackend } from './support.ts';
 import { cardOfBlock } from '$lib/api/convert.ts';
 import { Http, TIME_ZONE_HEADER } from '$lib/api/http.ts';
 import { browserTimeZone } from '$lib/regional.ts';
-import { isBackendError } from '$lib/state/index.ts';
+import { isBackendError } from '$lib/state/backend.ts';
 
 interface Sent {
   url: string;

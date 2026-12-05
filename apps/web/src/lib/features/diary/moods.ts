@@ -10,7 +10,7 @@ import FaceSlightlySmilingIcon from '@lucide/svelte/icons/face-slightly-smiling'
 import type { Component } from 'svelte';
 
 import { m } from '$lib/i18n/paraglide/messages.js';
-import type { Mood } from '$lib/state/index.ts';
+import type { Mood } from '$lib/state/diary-types.ts';
 
 export interface MoodFace {
   icon: Component<{ class?: string }>;

@@ -137,8 +137,9 @@ export class BoardRuntime {
       if (!this.isInactive() && store.visit === visit) {
         [store.permissions, store.permissionsRole] = [permissions, role];
       }
-    } catch {
-      // Handled on next load/refresh if access ended.
+    } catch (error) {
+      // A session or workspace that ended is left; a board no longer open is told on its next reading.
+      store.workspace.ends(error, true);
     }
   }
 

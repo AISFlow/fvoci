@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import TimeEntryForm from '$lib/features/time/TimeEntryForm.svelte';
 import type { CalendarDate } from '$lib/logic/dates.ts';
 import { fromDateTimeInput, toDateTimeInput } from '$lib/logic/time.ts';
-import type { CreateTimeEntryRequest, TimeEntry, TimeEntryPatch } from '$lib/state/index.ts';
+import type { CreateTimeEntryRequest, TimeEntry, TimeEntryPatch } from '$lib/state/time-types.ts';
 
 afterEach(() => {
   vi.useRealTimers();

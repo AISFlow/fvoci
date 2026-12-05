@@ -1,6 +1,6 @@
 import { flushSync } from 'svelte';
 
-import { DeviceToday } from '$lib/state/index.ts';
+import { DeviceToday } from '$lib/state/device-today.svelte.ts';
 
 export function mountDeviceTodayProbe(initialZone: string): {
   readonly seen: string[];

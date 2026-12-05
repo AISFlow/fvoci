@@ -16,7 +16,7 @@ import SignInPage from '$lib/features/account/SignInPage.svelte';
 import OrgPage from '$lib/features/organization/OrgPage.svelte';
 import { m } from '$lib/i18n/paraglide/messages.js';
 import { windowTitle } from '$lib/layout/window-title.svelte.ts';
-import { BackendError } from '$lib/state/index.ts';
+import { BackendError } from '$lib/state/backend.ts';
 import { OrgAdmin } from '$lib/state/org-admin.svelte.ts';
 import type { Organizations } from '$lib/state/organization.ts';
 

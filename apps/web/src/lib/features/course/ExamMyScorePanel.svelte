@@ -11,11 +11,8 @@
   import Trash2Icon from '@lucide/svelte/icons/trash-2';
 
   import { m } from '$lib/i18n/paraglide/messages.js';
-  import {
-    EXAM_SCORE_NOTE_MAX_CHARS,
-    type CourseExam,
-    type CourseStore,
-  } from '$lib/state/index.ts';
+  import { EXAM_SCORE_NOTE_MAX_CHARS, type CourseExam } from '$lib/state/course-types.ts';
+  import type { CourseStore } from '$lib/state/course.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
   import { Input } from '$lib/ui/input/index.js';
   import { Label } from '$lib/ui/label/index.js';

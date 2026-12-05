@@ -16,7 +16,7 @@
 
   import ConfirmDialog from '$lib/components/confirm/ConfirmDialog.svelte';
   import { m } from '$lib/i18n/paraglide/messages.js';
-  import type { OperatorUserSummary } from '$lib/state/index.ts';
+  import type { OperatorUserSummary } from '$lib/state/backend.ts';
   import type { OperatorAdminStore } from '$lib/state/operator-admin.svelte.ts';
   import { Badge } from '$lib/ui/badge/index.js';
   import { Button } from '$lib/ui/button/index.js';

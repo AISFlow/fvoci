@@ -7,7 +7,7 @@
 import { createContext, type Snippet } from 'svelte';
 
 import type { Container } from '$lib/logic/wire.ts';
-import type { Workspace } from '$lib/state/index.ts';
+import type { Workspace } from '$lib/state/workspace.svelte.ts';
 
 /** What the part is drawn for: the board an admin shares, in its workspace. */
 export interface BoardShareSection {

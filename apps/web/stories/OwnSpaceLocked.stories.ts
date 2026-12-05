@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/svelte';
 import { expect, fn, userEvent, waitFor } from 'storybook/test';
 import OwnSpaceLocked from '$lib/features/account/OwnSpaceLocked.svelte';
 import { m } from '$lib/i18n/paraglide/messages.js';
-import { BackendError } from '$lib/state/index.ts';
+import { BackendError } from '$lib/state/backend.ts';
 import { storyElement } from './interactions.ts';
 
 const meta = {

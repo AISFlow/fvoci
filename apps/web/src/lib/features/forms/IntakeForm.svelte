@@ -32,7 +32,7 @@
     type Answer,
   } from '$lib/logic/intake-form.ts';
   import type { FormSubmission, PublicForm } from '$lib/state/board-form-types.ts';
-  import { isBackendError } from '$lib/state/index.ts';
+  import { isBackendError } from '$lib/state/backend.ts';
   import { Button } from '$lib/ui/button/index.js';
   import { Input } from '$lib/ui/input/index.js';
   import { Textarea } from '$lib/ui/textarea/index.js';
@@ -114,8 +114,17 @@
     return found;
   }
 
-  /** The server's refusals, by pointer; what names no member is the failure of the whole. */
-  async function refused(error: unknown): Promise<void> {
+  /** Whether two answers are the same choice, text or choices. */
+  const sameAnswer = (one: Answer | undefined, other: Answer | undefined): boolean =>
+    typeof one === 'string' || typeof other === 'string' || !one || !other
+      ? one === other
+      : one.length === other.length && one.every((value, at) => value === other[at]);
+
+  /**
+   * The server's refusals, by pointer; what names no member is the failure of the
+   * whole. `sent` is what each question held when the refused answers were sent.
+   */
+  async function refused(error: unknown, sent: Record<string, Answer>): Promise<void> {
     if (!isBackendError(error)) {
       failure = m.intake_send_failed();
       return;
@@ -168,8 +177,9 @@
     const consentWent = read?.consentWent === true ? m.intake_consent_changed() : undefined;
     if (consentWent !== undefined) failure = `${consentWent} ${failure}`;
     // The choices that went are the answers the form read again dropped. Unread, they
-    // are those the server named that are as they were sent: one changed since is clear.
-    const went = read ? read.dropped : stale.filter((id) => Object.hasOwn(errors, pointerOf(id)));
+    // are those the server named that still hold what was sent: one changed since is
+    // clear, whatever was said meanwhile (a sending again replaces what is said wrong).
+    const went = read ? read.dropped : stale.filter((id) => sameAnswer(answers[id], sent[id]));
     if (went.length > 0) choicesWent(went, consentWent);
   }
 
@@ -230,9 +240,10 @@
       return;
     }
     sending = true;
+    const sent = $state.snapshot(answers);
     let refusal: { error: unknown } | undefined;
     try {
-      const sent = await send({
+      const received = await send({
         title: title.trim(),
         note,
         values: submittedValues(form.fields, answers),
@@ -243,7 +254,7 @@
           ? { consentDigest: agreedTo.digest }
           : {}),
       });
-      thanks = sent.thankYouMessage.trim() || m.intake_thanks();
+      thanks = received.thankYouMessage.trim() || m.intake_thanks();
     } catch (error) {
       refusal = { error };
     } finally {
@@ -252,7 +263,7 @@
       sending = false;
     }
     if (refusal === undefined) return;
-    await refused(refusal.error);
+    await refused(refusal.error, sent);
     await focusFirstError(root);
   }
 

@@ -10,7 +10,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import ConfirmEmailPage from '$lib/features/account/ConfirmEmailPage.svelte';
 import EmailChange from '$lib/features/account/EmailChange.svelte';
-import { BackendError, type Account, type EmailChange as Changes } from '$lib/state/index.ts';
+import { BackendError, type Account } from '$lib/state/backend.ts';
+import type { EmailChange as Changes } from '$lib/state/email-change.ts';
 import { firstKanban } from '$lib/state/workspace-entry.ts';
 
 import EmailChangeHost from '../../../src/app/EmailChangeHost.svelte';

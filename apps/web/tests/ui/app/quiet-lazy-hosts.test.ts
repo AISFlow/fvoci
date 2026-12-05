@@ -13,7 +13,7 @@ import { Router } from '../../../src/app/router.svelte.ts';
 import TopBarTools from '../../../src/app/TopBarTools.svelte';
 import WorkspaceShellHost from '../../../src/app/WorkspaceShellHost.svelte';
 import { m } from '$lib/i18n/paraglide/messages.js';
-import { isOwnSpace, type Account } from '$lib/state/index.ts';
+import { isOwnSpace, type Account } from '$lib/state/backend.ts';
 
 import { loadTemplates, openFirstBoard, setup } from '../../state/support.ts';
 

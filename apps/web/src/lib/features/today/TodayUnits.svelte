@@ -10,7 +10,8 @@
 
   import IconButton from '$lib/components/icon-button/IconButton.svelte';
   import { m } from '$lib/i18n/paraglide/messages.js';
-  import type { TodayHubStore, TodayUnitEntry } from '$lib/state/index.ts';
+  import type { TodayUnitEntry } from '$lib/state/backend.ts';
+  import type { TodayHubStore } from '$lib/state/today-hub.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
 
   interface Props {

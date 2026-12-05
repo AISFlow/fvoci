@@ -131,9 +131,10 @@ impl App {
     /// board's properties are now, and the digest of its consent text. The token, the
     /// form, its board and the policy of its organization are read in one snapshot
     /// ([`fvoci_store::Store::public_board_form`]): a new token or a change committed
-    /// meanwhile is all of what is read, or none of it. `None` while the server is
-    /// configured without public links, and for a token that opens no form that takes
-    /// cards.
+    /// meanwhile is all of what is read, or none of it. The organization read with it
+    /// goes on the request's span, as the form's other routes put it, and nowhere else.
+    /// `None` while the server is configured without public links, and for a token that
+    /// opens no form that takes cards.
     ///
     /// # Errors
     ///
@@ -145,7 +146,11 @@ impl App {
         if !self.config().allow_public_links {
             return Ok(None);
         }
-        Ok(self.store().public_board_form(token).await?)
+        let Some((org_id, form)) = self.store().public_board_form(token).await? else {
+            return Ok(None);
+        };
+        super::reach::note_org_id(&org_id);
+        Ok(Some(form))
     }
 
     /// What the card `card_id` of the board `board_id` was sent agreeing to through an

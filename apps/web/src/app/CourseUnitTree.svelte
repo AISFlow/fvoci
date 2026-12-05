@@ -13,7 +13,9 @@
   import type { TreeOpen } from '$lib/features/wiki/tree-open.svelte.ts';
   import { m } from '$lib/i18n/paraglide/messages.js';
   import type { PagePlace, TreeRules } from '$lib/logic/page-moves.ts';
-  import type { CourseStore, CourseUnit, PageDraft } from '$lib/state/index.ts';
+  import type { CourseUnit } from '$lib/state/course-types.ts';
+  import type { CourseStore } from '$lib/state/course.svelte.ts';
+  import type { PageDraft } from '$lib/state/wiki-types.ts';
   import { Button } from '$lib/ui/button/index.js';
 
   interface Props {

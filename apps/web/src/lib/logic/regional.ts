@@ -87,17 +87,18 @@ export function isTimeZone(name: string): boolean {
 
 /** The day weeks start on where `locale` is spoken; Monday when the runtime cannot say. */
 export function weekStartOf(locale: string): Weekday {
+  let tag: Intl.Locale & {
+    getWeekInfo?: () => { firstDay: number };
+    weekInfo?: { firstDay: number };
+  };
   try {
-    const tag = new Intl.Locale(locale) as Intl.Locale & {
-      getWeekInfo?: () => { firstDay: number };
-      weekInfo?: { firstDay: number };
-    };
-    const firstDay = tag.getWeekInfo?.().firstDay ?? tag.weekInfo?.firstDay;
-    if (firstDay !== undefined && firstDay >= 1 && firstDay <= 7) return firstDay as Weekday;
+    tag = new Intl.Locale(locale);
   } catch {
-    // Not a language tag: fall through to the default.
+    // Not a language tag.
+    return 1;
   }
-  return 1;
+  const firstDay = tag.getWeekInfo?.().firstDay ?? tag.weekInfo?.firstDay;
+  return firstDay !== undefined && firstDay >= 1 && firstDay <= 7 ? (firstDay as Weekday) : 1;
 }
 
 /** Whether `locale` writes times with a.m. and p.m. or from 0 to 23. */

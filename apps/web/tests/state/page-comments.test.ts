@@ -9,7 +9,9 @@ import { describe, expect, it } from 'vitest';
 
 import { pageVersions, VersionsReading } from '$lib/features/card/body-versions.svelte.ts';
 import type { MemberRole } from '$lib/logic/wire.ts';
-import { BackendError, WikiStore, Workspace, type Change } from '$lib/state/index.ts';
+import { BackendError, type Change } from '$lib/state/backend.ts';
+import { WikiStore } from '$lib/state/wiki.svelte.ts';
+import { Workspace } from '$lib/state/workspace.svelte.ts';
 
 import { settle, setup, text } from './support.ts';
 

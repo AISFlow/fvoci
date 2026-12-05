@@ -8,7 +8,8 @@
 import { createContext } from 'svelte';
 
 import { administers, isGuest, peopleOf } from '$lib/state/people.ts';
-import { isOwnSpace, type Workspace } from '$lib/state/index.ts';
+import { isOwnSpace } from '$lib/state/backend.ts';
+import type { Workspace } from '$lib/state/workspace.svelte.ts';
 
 export class PeopleOpener {
   /** The dialog of the people is open. */

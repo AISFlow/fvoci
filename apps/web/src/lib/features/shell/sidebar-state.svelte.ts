@@ -6,17 +6,12 @@
  * screen, not about the account. The drawer is not remembered; a page starts
  * with it closed.
  */
+import { readStored, writeStored } from '$lib/device-storage.ts';
 
 /** Where the device remembers whether the fixed sidebar is folded. */
 export const SIDEBAR_STORAGE_KEY = 'fvoci:sidebar';
 
-function remembered(): boolean {
-  try {
-    return localStorage.getItem(SIDEBAR_STORAGE_KEY) === 'collapsed';
-  } catch {
-    return false;
-  }
-}
+const remembered = (): boolean => readStored(SIDEBAR_STORAGE_KEY) === 'collapsed';
 
 export class SidebarState {
   /** The fixed sidebar is folded down to the strip. */
@@ -26,10 +21,6 @@ export class SidebarState {
 
   setCollapsed(collapsed: boolean): void {
     this.collapsed = collapsed;
-    try {
-      localStorage.setItem(SIDEBAR_STORAGE_KEY, collapsed ? 'collapsed' : 'open');
-    } catch {
-      // Not remembered: it still holds for this visit.
-    }
+    writeStored(SIDEBAR_STORAGE_KEY, collapsed ? 'collapsed' : 'open');
   }
 }

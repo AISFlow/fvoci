@@ -9,7 +9,7 @@ import type { DocNode } from '$lib/editor/schema.ts';
 import type { VersionsReading } from '$lib/features/card/body-versions.svelte.ts';
 import VersionCompare from '$lib/features/card/VersionCompare.svelte';
 import { VersionComparing } from '$lib/features/card/version-compare.svelte.ts';
-import type { BodyVersion } from '$lib/state/index.ts';
+import type { BodyVersion } from '$lib/state/body-versions.ts';
 
 import { doc, paragraph, text } from '../../support/body-docs.ts';
 

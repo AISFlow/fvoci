@@ -6,11 +6,10 @@
 use std::fmt;
 use std::time::Duration;
 
-use anyhow::{anyhow, bail};
+use anyhow::bail;
 use serde::Deserialize;
-use serde_json::{Map, Value};
 
-use super::mail::loopback_address;
+use super::outbound;
 
 pub(super) const ENV_KEYS: [(&str, super::EnvKind); 8] = [
     ("search_url", super::EnvKind::Text),
@@ -25,7 +24,7 @@ pub(super) const ENV_KEYS: [(&str, super::EnvKind); 8] = [
 
 /// The keys whose values are secrets: a value of the wrong type is refused without
 /// the error repeating it.
-const SECRET_KEYS: [&str; 2] = ["search_password", "search_api_key"];
+pub(super) const SECRET_KEYS: [&str; 2] = ["search_password", "search_api_key"];
 
 /// How long a search may take ([`SearchSettings::timeout`]).
 const SEARCH_TIMEOUT: Duration = Duration::from_secs(3);
@@ -122,7 +121,7 @@ impl Default for SearchSettings {
 impl fmt::Debug for SearchSettings {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("SearchSettings")
-            .field("search_url", &shown_url(&self.search_url))
+            .field("search_url", &outbound::shown_address(&self.search_url))
             .field("search_engine", &self.search_engine)
             .field("search_username", &self.search_username)
             .field("search_index", &self.search_index)
@@ -218,7 +217,7 @@ impl SearchSettings {
         }
         let ca_file =
             (!self.search_ca_file.trim().is_empty()).then(|| self.search_ca_file.trim().to_owned());
-        let (url, loopback) = self.url()?;
+        let (url, loopback) = outbound::checked_address("search_url", &self.search_url)?;
         let credentials = self.credentials(engine)?;
         if engine == SearchEngine::Meilisearch
             && credentials == SearchCredentials::None
@@ -237,32 +236,6 @@ impl SearchSettings {
             index: self.index()?,
             ca_file,
         }))
-    }
-
-    /// `search_url`, checked as `mail_api_endpoint` is: the requests carry the
-    /// server's credentials and what cards and pages say, so plain `http` goes to a loopback
-    /// address only, written as one. Returns it, and whether it is a loopback address.
-    fn url(&self) -> anyhow::Result<(String, bool)> {
-        let refused = || {
-            anyhow!(
-                "search_url must be https://host[:port] (http only to a loopback address \
-                 such as 127.0.0.1), without a path, a query or credentials"
-            )
-        };
-        let url = reqwest::Url::parse(&self.search_url).map_err(|_| refused())?;
-        let loopback = loopback_address(&url).is_some();
-        let plain_to_here = url.scheme() == "http" && loopback;
-        if !(url.scheme() == "https" || plain_to_here)
-            || url.path() != "/"
-            || url.query().is_some()
-            || url.fragment().is_some()
-            || !url.username().is_empty()
-            || url.password().is_some()
-            || url.host_str().is_none()
-        {
-            return Err(refused());
-        }
-        Ok((url.as_str().trim_end_matches('/').to_owned(), loopback))
     }
 
     fn credentials(&self, engine: SearchEngine) -> anyhow::Result<SearchCredentials> {
@@ -330,31 +303,10 @@ impl SearchSettings {
     }
 }
 
-/// `search_url` as `Debug` shows it: not at all if it carries credentials, which
-/// [`SearchSettings::server`] refuses only later.
-fn shown_url(url: &str) -> &str {
-    match reqwest::Url::parse(url) {
-        Ok(parsed) if !parsed.username().is_empty() || parsed.password().is_some() => "<hidden>",
-        _ if url.contains('@') => "<hidden>",
-        _ => url,
-    }
-}
-
-/// Checks that the secrets, if the file has them, are text: the error of a value of
-/// another type would repeat it.
-pub(super) fn check_secrets_are_text(keys: &Map<String, Value>) -> anyhow::Result<()> {
-    for key in SECRET_KEYS {
-        match keys.get(key) {
-            None | Some(Value::String(_)) => {}
-            Some(_) => bail!("{key} must be a string"),
-        }
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::{Map, Value};
 
     fn settings(url: &str) -> SearchSettings {
         SearchSettings {
@@ -650,7 +602,7 @@ mod tests {
     fn a_secret_of_another_type_is_refused_without_its_value() {
         let mut keys = Map::new();
         keys.insert("search_password".to_owned(), Value::from(12_345_678));
-        let error = check_secrets_are_text(&keys).expect_err("a number");
+        let error = outbound::check_secrets_are_text(&keys, &SECRET_KEYS).expect_err("a number");
         assert_eq!(error.to_string(), "search_password must be a string");
     }
 }

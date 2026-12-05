@@ -5,7 +5,7 @@
 -->
 <script lang="ts">
   import { m } from '$lib/i18n/paraglide/messages.js';
-  import type { CourseStore } from '$lib/state/index.ts';
+  import type { CourseStore } from '$lib/state/course.svelte.ts';
 
   interface Props {
     course: CourseStore;

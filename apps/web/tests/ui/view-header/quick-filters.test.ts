@@ -9,7 +9,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { quickFilters, quickFiltersKey } from '$lib/state/board-quick.svelte.ts';
-import type { BoardStore } from '$lib/state/index.ts';
+import type { BoardStore } from '$lib/state/board.svelte.ts';
 
 import { openFirstBoard, OWNER, setup, STATUS } from '../../state/support.ts';
 

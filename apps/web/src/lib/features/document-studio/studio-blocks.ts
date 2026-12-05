@@ -213,7 +213,8 @@ function segmentOf(xml: string, element: XmlElement): Segment | undefined | 'emp
   // reader skips) would be written over with the text: such a run is not edited.
   if (
     element.children.some((child) => child.type === 'element' || child.cdata) ||
-    /<!--|<\?/.test(raw)
+    raw.includes('<!--') ||
+    raw.includes('<?')
   ) {
     return undefined;
   }

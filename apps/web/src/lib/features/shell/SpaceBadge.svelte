@@ -15,7 +15,10 @@
   import IconButton from '$lib/components/icon-button/IconButton.svelte';
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { insets, pane } from '$lib/layout/room.svelte.ts';
-  import { isGuest, isOwnSpace, organizationNames, type Workspace } from '$lib/state/index.ts';
+  import { isOwnSpace } from '$lib/state/backend.ts';
+  import { organizationNames } from '$lib/state/organization-names.svelte.ts';
+  import { isGuest } from '$lib/state/people.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
   import * as Popover from '$lib/ui/popover/index.js';
 
   import { spaceName } from './space-names.ts';

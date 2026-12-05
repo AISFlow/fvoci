@@ -7,7 +7,7 @@
   import VerifyEmailPage from '$lib/features/account/VerifyEmailPage.svelte';
   import { getLocale } from '$lib/i18n/paraglide/runtime.js';
   import type { Confirmed } from '$lib/state/email-verification.ts';
-  import { isBackendError } from '$lib/state/index.ts';
+  import { isBackendError } from '$lib/state/backend.ts';
   import type { Router } from './router.svelte.ts';
 
   const SCOPE = 'verify-email';

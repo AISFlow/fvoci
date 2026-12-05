@@ -810,17 +810,6 @@ impl Collab {
         pids
     }
 
-    /// The process identifier of the worker currently holding `card_id`'s open document,
-    /// if any, for multi-worker isolation tests.
-    #[cfg(feature = "test-util")]
-    #[doc(hidden)]
-    pub async fn document_worker_pid(&self, app: &App, card_id: &str) -> Option<u32> {
-        let slot = self.existing_slot(app, card_id).await?;
-        let worker = slot.open.as_ref()?.worker;
-        drop(slot);
-        self.inner.workers[worker].pid().await
-    }
-
     /// How many of the first worker's processes ended, and its deaths in a row: for the
     /// tests of whom a death is put down to.
     #[cfg(feature = "test-util")]

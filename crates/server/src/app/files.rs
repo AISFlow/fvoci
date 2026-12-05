@@ -142,23 +142,12 @@ impl App {
             .collect())
     }
 
-    /// Stores an uploaded file for a board and returns the name it is stored under,
-    /// which is what blocks refer to it by.
-    ///
-    /// The stored name is a new secret followed by the lower-cased extension of
-    /// `filename` (`.jpeg` becomes `.jpg`). Nothing of the client's name ends up in a
-    /// path: it is kept in the record only.
-    ///
-    /// The place is marked as being written before anything is written there, and the
-    /// record takes the mark away in its transaction: a write or a record that fails,
-    /// or a server that stops in between, leaves a mark that is doomed and removed,
-    /// now or by the housekeeping, and no object that nothing names.
+    /// [`App::save_file_by`] where nobody is known to upload the file.
     ///
     /// # Errors
     ///
-    /// Returns a server error if the place cannot be marked, if the file cannot be
-    /// written within a day or its record cannot be written, and if the housekeeping
-    /// gave the write up meanwhile.
+    /// As [`App::save_file_by`].
+    #[cfg(any(test, feature = "test-util"))]
     pub async fn save_file(
         &self,
         reader: &mut (dyn AsyncRead + Send + Unpin),
@@ -187,12 +176,24 @@ impl App {
         Ok(())
     }
 
-    /// [`App::save_file`], with who uploads the file: who its first version is by.
-    /// Empty where nobody is known to.
+    /// Stores an uploaded file for a board and returns the name it is stored under,
+    /// which is what blocks refer to it by. `user_id` is who uploads it, who its first
+    /// version is by; empty where nobody is known to.
+    ///
+    /// The stored name is a new secret followed by the lower-cased extension of
+    /// `filename` (`.jpeg` becomes `.jpg`). Nothing of the client's name ends up in a
+    /// path: it is kept in the record only.
+    ///
+    /// The place is marked as being written before anything is written there, and the
+    /// record takes the mark away in its transaction: a write or a record that fails,
+    /// or a server that stops in between, leaves a mark that is doomed and removed,
+    /// now or by the housekeeping, and no object that nothing names.
     ///
     /// # Errors
     ///
-    /// As [`App::save_file`].
+    /// Returns a server error if the place cannot be marked, if the file cannot be
+    /// written within a day or its record cannot be written, and if the housekeeping
+    /// gave the write up meanwhile.
     pub async fn save_file_by(
         &self,
         reader: &mut (dyn AsyncRead + Send + Unpin),

@@ -9,7 +9,7 @@ import { containerActions, type SidebarMenus } from '$lib/features/shell/sidebar
 import { menuNamed, namedAs, shownTitle } from '$lib/features/shell/shown-title.ts';
 import type { Container, ContainerKind } from '$lib/logic/wire.ts';
 import type { ReaderStars } from '$lib/components/favorite-toggle/reader-stars.ts';
-import type { Category } from '$lib/state/index.ts';
+import type { Category } from '$lib/state/backend.ts';
 
 import { setup } from '../../state/support.ts';
 

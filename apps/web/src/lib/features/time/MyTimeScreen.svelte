@@ -28,15 +28,15 @@
     type TimePeriod,
   } from '$lib/logic/time.ts';
   import { regional as deviceRegional } from '$lib/regional.ts';
-  import {
-    DeviceToday,
-    isSignedOut,
-    type CreateTimeEntryRequest,
-    type TimeEntry,
-    type TimeEntryPatch,
-    type TimeEntrySummary,
-    type TimeTracker,
-  } from '$lib/state/index.ts';
+  import { isSignedOut } from '$lib/state/backend.ts';
+  import { DeviceToday } from '$lib/state/device-today.svelte.ts';
+  import type {
+    CreateTimeEntryRequest,
+    TimeEntry,
+    TimeEntryPatch,
+    TimeEntrySummary,
+  } from '$lib/state/time-types.ts';
+  import type { TimeTracker } from '$lib/state/time.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
 
   import TimeEntryDialog from './TimeEntryDialog.svelte';
@@ -74,6 +74,8 @@
   let summary = $state.raw<TimeEntrySummary>(EMPTY_SUMMARY);
   let status = $state<'loading' | 'ready' | 'failed'>('loading');
   let loadingMore = $state(false);
+  /** The last "Load more" failed: the rows loaded stay, and the button asks again. */
+  let moreFailed = $state(false);
   let pageIndex = $state(0);
 
   let dialogOpen = $state(false);
@@ -104,6 +106,7 @@
   ): Promise<void> {
     const seq = ++fetchSeq;
     status = 'loading';
+    moreFailed = false;
     try {
       const result = await tracker.listEntries({ from, to, kind, page: 0, perPage: PAGE_SIZE });
       if (seq !== fetchSeq) return;
@@ -133,6 +136,7 @@
   async function loadMore(): Promise<void> {
     if (status !== 'ready' || loadingMore || !hasMore) return;
     loadingMore = true;
+    moreFailed = false;
     const nextPage = pageIndex + 1;
     const seq = fetchSeq;
     try {
@@ -149,8 +153,8 @@
       entries = [...entries, ...added];
       summary = result.summary;
       pageIndex = nextPage;
-    } catch {
-      // Keep already-loaded rows visible; the user can retry Load more.
+    } catch (error) {
+      moreFailed = seq === fetchSeq && !isSignedOut(error);
     } finally {
       loadingMore = false;
     }
@@ -421,7 +425,10 @@
       </div>
 
       {#if hasMore}
-        <div class="flex justify-center pt-2">
+        <div class="flex flex-col items-center gap-2 pt-2">
+          {#if moreFailed}
+            <p class="text-sm text-muted-foreground" role="alert">{m.app_problem_load()}</p>
+          {/if}
           <Button
             variant="outline"
             size="sm"

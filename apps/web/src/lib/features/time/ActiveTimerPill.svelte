@@ -10,7 +10,7 @@
 
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { formatTimerClock } from '$lib/logic/time.ts';
-  import type { TimeEntry } from '$lib/state/index.ts';
+  import type { TimeEntry } from '$lib/state/time-types.ts';
 
   import { KIND_BADGE_CLASS, kindLabel, pillTargetLabel } from './time-labels.ts';
 

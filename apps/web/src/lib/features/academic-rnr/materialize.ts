@@ -16,7 +16,8 @@ import {
   stageOfLabel,
 } from '$lib/logic/rnr-schema.ts';
 import type { PropertyTemplate } from '$lib/logic/wire.ts';
-import type { BoardStore, CardDraft } from '$lib/state/index.ts';
+import type { CardDraft } from '$lib/state/backend.ts';
+import type { BoardStore } from '$lib/state/board.svelte.ts';
 import { ensureRnrProperties, materializeRnrCards, RNR_BATCH_LIMIT } from '$lib/state/rnr-board.ts';
 
 import { HEADINGS_EN, HEADINGS_KO, itemBody, type BodyHeadings } from './body.ts';

@@ -13,7 +13,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CanvasState } from '$lib/features/canvas/canvas-state.svelte.ts';
 import type { ServerBackend } from '$lib/api/backend.ts';
 import type { BlockPatch, BoardView } from '$lib/logic/wire.ts';
-import { isBackendError, type BoardStore } from '$lib/state/index.ts';
+import { isBackendError } from '$lib/state/backend.ts';
+import type { BoardStore } from '$lib/state/board.svelte.ts';
 import { applyViewPatch } from '$lib/state/patches.ts';
 
 import { serverBackend } from './support.ts';

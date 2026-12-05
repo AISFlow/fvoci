@@ -13,7 +13,8 @@ import { pageTree } from '$lib/logic/page-tree.ts';
 import { parseIsoDateDays } from '$lib/state/memory/archive.ts';
 import { MemoryBackend } from '$lib/state/memory/backend.ts';
 import { seedWorld } from '$lib/state/memory/seed.ts';
-import { BackendError, isOwnSpace, type CourseUnit } from '$lib/state/index.ts';
+import { BackendError, isOwnSpace } from '$lib/state/backend.ts';
+import type { CourseUnit } from '$lib/state/course-types.ts';
 
 import { SMALL, setup, text } from './support.ts';
 

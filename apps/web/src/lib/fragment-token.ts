@@ -6,43 +6,51 @@
  * or rejected.
  */
 
+import { readStoredJson, writeStored } from './device-storage.ts';
+
 const PREFIX = 'fvoci:token:';
 /** How long a kept token survives a reload in the same tab (30 minutes). */
 const KEPT_FOR = 30 * 60 * 1000;
-/** Fallback when `sessionStorage` is blocked by the browser in this tab. */
-const memoryFallback = new Map<string, { token: string; at: number }>();
+
+interface Kept {
+  token: string;
+  at: number;
+}
+
+/** Where a token is kept when `sessionStorage` is blocked by the browser in this tab. */
+const memoryFallback = new Map<string, Kept>();
+
+const keyOf = (scope: string): string => `${PREFIX}${scope}`;
+
+function keptOf(value: unknown): Kept | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const { token, at } = value as Record<string, unknown>;
+  return typeof token === 'string' && token !== '' && typeof at === 'number'
+    ? { token, at }
+    : undefined;
+}
 
 function readKept(scope: string, now: number): string {
-  try {
-    const raw = sessionStorage.getItem(`${PREFIX}${scope}`);
-    if (!raw) return '';
-    const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== 'object' || parsed === null) return '';
-    const { token, at } = parsed as Record<string, unknown>;
-    if (typeof token !== 'string' || token === '' || typeof at !== 'number') return '';
-    if (now - at < 0 || now - at >= KEPT_FOR) {
-      sessionStorage.removeItem(`${PREFIX}${scope}`);
-      return '';
-    }
-    return token;
-  } catch {
-    const entry = memoryFallback.get(scope);
-    if (!entry) return '';
-    if (now - entry.at < 0 || now - entry.at >= KEPT_FOR) {
-      memoryFallback.delete(scope);
-      return '';
-    }
-    return entry.token;
+  const kept = keptOf(readStoredJson(keyOf(scope), 'session')) ?? memoryFallback.get(scope);
+  if (!kept) return '';
+  if (now - kept.at < 0 || now - kept.at >= KEPT_FOR) {
+    forgetKept(scope);
+    return '';
   }
+  return kept.token;
 }
 
 function writeKept(scope: string, token: string, now: number): void {
-  try {
-    sessionStorage.setItem(`${PREFIX}${scope}`, JSON.stringify({ token, at: now }));
+  if (writeStored(keyOf(scope), JSON.stringify({ token, at: now }), 'session')) {
     memoryFallback.delete(scope);
-  } catch {
+  } else {
     memoryFallback.set(scope, { token, at: now });
   }
+}
+
+function forgetKept(scope: string): void {
+  memoryFallback.delete(scope);
+  writeStored(keyOf(scope), null, 'session');
 }
 
 function stripHash(): void {
@@ -73,12 +81,7 @@ export function readFragmentToken(scope: string, now: number = Date.now()): stri
 
 /** Clears the kept fragment token for `scope` and ensures no hash remains in the URL. */
 export function forgetFragmentToken(scope: string): void {
-  memoryFallback.delete(scope);
-  try {
-    sessionStorage.removeItem(`${PREFIX}${scope}`);
-  } catch {
-    // Nothing to clear.
-  }
+  forgetKept(scope);
   stripHash();
 }
 
@@ -103,17 +106,7 @@ export function takeInviteToken(
   return readKept(INVITE_SCOPE, now);
 }
 
-/** Reads the kept invitation token without mutating history or storage. */
-export function readInviteToken(now: number = Date.now()): string {
-  return readKept(INVITE_SCOPE, now);
-}
-
 /** Clears any kept invitation token once joined or refused as unavailable. */
 export function forgetInviteToken(): void {
-  memoryFallback.delete(INVITE_SCOPE);
-  try {
-    sessionStorage.removeItem(`${PREFIX}${INVITE_SCOPE}`);
-  } catch {
-    // Nothing to clear.
-  }
+  forgetKept(INVITE_SCOPE);
 }

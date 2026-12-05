@@ -210,19 +210,22 @@ export class QuickFilterChoices {
     }
   }
 
+  /** Keeps the chips of `key`; storage that does not take them leaves them on for the visit. */
   #keep(key: string, chosen: readonly QuickFilterId[]): void {
+    if (this.#stored(key, chosen)) this.#unkept.delete(key);
+    else this.#unkept.add(key);
+  }
+
+  /** Whether storage took the chips of `key` (none, full or blocked: not). */
+  #stored(key: string, chosen: readonly QuickFilterId[]): boolean {
     try {
       const storage = this.#storage();
-      if (storage) {
-        if (chosen.length === 0) storage.removeItem(key);
-        else storage.setItem(key, JSON.stringify(chosen));
-        this.#unkept.delete(key);
-        return;
-      }
+      if (chosen.length === 0) storage?.removeItem(key);
+      else storage?.setItem(key, JSON.stringify(chosen));
+      return storage !== undefined;
     } catch {
-      // Without storage the chips stay on for the visit.
+      return false;
     }
-    this.#unkept.add(key);
   }
 }
 

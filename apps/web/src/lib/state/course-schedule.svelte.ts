@@ -138,8 +138,9 @@ export class CourseScheduleState {
         return;
       }
       this.view = next;
-    } catch {
-      // Best-effort refresh; keep existing schedule view shown.
+    } catch (error) {
+      // A session or workspace that ended is left; else the schedule shown stays.
+      this.#host.workspace.ends(error, true);
     }
   }
 

@@ -8,9 +8,11 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { cardProperty, cardRecurredTo, cardRecurrence } from '$lib/logic/wire.ts';
-import { isBackendError, nextCardNotices, setCardsProperty } from '$lib/state/index.ts';
+import { isBackendError } from '$lib/state/backend.ts';
+import { setCardsProperty } from '$lib/state/board-bulk.ts';
+import { nextCardNotices } from '$lib/state/next-cards.svelte.ts';
 
-import { settle, setup, STATUS } from './support.ts';
+import { settle, setup, STATUS, boardOpened } from './support.ts';
 
 const DUE = 'due';
 const weekly = { every: 1, unit: 'week', anchor: 'due' } as const;
@@ -26,7 +28,7 @@ async function chores() {
     dueDatePropertyId: DUE,
   });
   await made.workspace.load();
-  const board = await made.workspace.openBoard(found.id);
+  const board = await boardOpened(made.workspace, found.id);
   const card = await board.createCard({
     title: 'Water',
     properties: { [STATUS]: 'todo', [DUE]: { from: '2099-01-15' } },

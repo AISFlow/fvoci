@@ -2,7 +2,7 @@
  * A workspace as the stack of transfers reads it (Transfers.svelte): its
  * transfers, and its info, which the page replaces, with the same id too.
  */
-import type { Workspace } from '$lib/state/index.ts';
+import type { Workspace } from '$lib/state/workspace.svelte.ts';
 import type { Transfers } from '$lib/state/transfers.svelte.ts';
 
 export class ShownWorkspace {

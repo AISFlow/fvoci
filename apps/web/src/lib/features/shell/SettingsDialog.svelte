@@ -60,13 +60,10 @@
     type WeekStartSetting,
   } from '$lib/logic/regional.ts';
   import { browserTimeZone } from '$lib/regional.ts';
-  import {
-    chooseTimeZone,
-    followsDeviceTimeZone,
-    isOwnSpace,
-    type ImportSummary,
-    type Workspace,
-  } from '$lib/state/index.ts';
+  import { isOwnSpace } from '$lib/state/backend.ts';
+  import type { ImportSummary } from '$lib/state/import-types.ts';
+  import { chooseTimeZone, followsDeviceTimeZone } from '$lib/state/time-zone-sync.svelte.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
   import * as Dialog from '$lib/ui/dialog/index.js';
   import { Switch } from '$lib/ui/switch/index.js';

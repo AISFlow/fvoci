@@ -10,7 +10,9 @@ import {
   registerContainerBarTools,
   wikiBarTools,
 } from '$lib/features/shell/container-bar-tools.svelte.ts';
-import { whileHere, type WikiStore, type Workspace } from '$lib/state/index.ts';
+import { whileHere } from '$lib/state/here.ts';
+import type { WikiStore } from '$lib/state/wiki.svelte.ts';
+import type { Workspace } from '$lib/state/workspace.svelte.ts';
 
 import type { Router } from './router.svelte.ts';
 

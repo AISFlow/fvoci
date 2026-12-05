@@ -3,7 +3,7 @@
  * (setting a parent card and attaching an existing card as a sub-card).
  */
 import { foldCase } from '$lib/logic/text.ts';
-import type { CardSummary } from '$lib/state/index.ts';
+import type { CardSummary } from '$lib/state/backend.ts';
 
 /** Maximum cards drawn at once inside a hierarchy picker list. */
 export const HIERARCHY_PICKER_LIMIT = 50;

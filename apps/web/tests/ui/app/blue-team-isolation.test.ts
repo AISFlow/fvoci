@@ -36,26 +36,20 @@ import {
   type ViewExportLoaders,
 } from '$lib/features/view-header/view-export.ts';
 import { keepsCopiesIn, noteCopyOut } from '$lib/state/copy-out.svelte.ts';
-import {
-  BackendError,
-  chooseTimeZone,
-  embeddedBoards,
-  followsDeviceTimeZone,
-  isOpen,
-  isOwnSpace,
-  newDiary,
-  noteMembership,
-  readerOf,
-  referenceTitles,
-  TodayHubStore,
-  UploadKept,
-  type Account,
-  type LinkedBlock,
-} from '$lib/state/index.ts';
+import { BackendError, isOwnSpace, type Account } from '$lib/state/backend.ts';
+import { newDiary } from '$lib/state/diary.svelte.ts';
+import { embeddedBoards } from '$lib/state/embedded-board.svelte.ts';
+import { noteMembership, readerOf } from '$lib/state/memberships.svelte.ts';
+import { referenceTitles } from '$lib/state/reference-titles.svelte.ts';
+import type { LinkedBlock } from '$lib/state/references.ts';
+import { chooseTimeZone, followsDeviceTimeZone } from '$lib/state/time-zone-sync.svelte.ts';
+import { TodayHubStore } from '$lib/state/today-hub.svelte.ts';
+import { UploadKept } from '$lib/state/transfers.svelte.ts';
+import { isOpen } from '$lib/state/workspace-entry.ts';
 import { safeOidcAuthorizationUrl } from '$lib/state/oidc.ts';
 
 import { doc, paragraph, text } from '../../support/body-docs.ts';
-import { loadTemplates, openFirstBoard, settle, setup } from '../../state/support.ts';
+import { loadTemplates, openFirstBoard, settle, setup, boardOpened } from '../../state/support.ts';
 
 Range.prototype.getClientRects = function getClientRects() {
   return [] as unknown as DOMRectList;
@@ -1168,7 +1162,7 @@ describe('PR #162 R2 probes P1-P9 and N4 lock/entry/prune mutation coverage', ()
       workspace.containers.find((c) => c.kind === 'board') ??
       (await workspace.createBoard({ title: 'Personal Board' }));
     if (!ownBoardMeta) throw new Error('missing personal board');
-    const ownBoard = await workspace.openBoard(ownBoardMeta.id);
+    const ownBoard = await boardOpened(workspace, ownBoardMeta.id);
     const ownCard =
       ownBoard.realCards[0] ??
       (await workspace.backend.createCard(ownBoard.boardId, { title: 'Own Card' }));
@@ -1219,7 +1213,7 @@ describe('PR #162 R2 probes P1-P9 and N4 lock/entry/prune mutation coverage', ()
       workspace.containers.find((c) => c.kind === 'board') ??
       (await workspace.createBoard({ title: 'Org Board' }));
     if (!sharedBoardMeta) throw new Error('missing org board');
-    const sharedBoard = await workspace.openBoard(sharedBoardMeta.id);
+    const sharedBoard = await boardOpened(workspace, sharedBoardMeta.id);
     const sharedCard =
       sharedBoard.realCards[0] ??
       (await workspace.backend.createCard(sharedBoard.boardId, { title: 'Org Card' }));
@@ -1306,7 +1300,7 @@ describe('PR #162 R2 probes P1-P9 and N4 lock/entry/prune mutation coverage', ()
     const afterLoadBoard = workspace.containers.find((c) => c.kind === 'board');
     if (!afterLoadBoard) throw new Error('missing board after reload');
     const heldLive = embeddedBoards(workspace).hold(afterLoadBoard.id);
-    const liveBoard = await workspace.openBoard(afterLoadBoard.id);
+    const liveBoard = await boardOpened(workspace, afterLoadBoard.id);
     const liveCard = liveBoard.realCards[0];
     if (liveCard) expect(await titles.seen(liveCard.id)).toBe(true);
 

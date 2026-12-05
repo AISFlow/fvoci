@@ -19,7 +19,9 @@ import TodayTabs from '$lib/features/today/TodayTabs.svelte';
 import MyTimeScreen from '$lib/features/time/MyTimeScreen.svelte';
 import type { CalendarDate } from '$lib/logic/dates.ts';
 import type { MonthDay } from '$lib/logic/diary-days.ts';
-import { CourseStore, DiaryStore, timeTracker } from '$lib/state/index.ts';
+import { CourseStore } from '$lib/state/course.svelte.ts';
+import { DiaryStore } from '$lib/state/diary.svelte.ts';
+import { timeTracker } from '$lib/state/time.svelte.ts';
 import { closeOwnSpace } from '$lib/state/memory/spaces.ts';
 
 import { setup } from '../state/support.ts';

@@ -302,7 +302,7 @@ async fn switching_on_switching_off_and_the_operators_release_are_recorded() {
     for _ in 0..2 {
         server
             .app
-            .release_sso_as_operator(&org_id)
+            .release_sso_as_operator(&org_id, None)
             .await
             .expect("released");
     }

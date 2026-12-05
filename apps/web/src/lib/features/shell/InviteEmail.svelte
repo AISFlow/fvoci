@@ -1,6 +1,7 @@
 <script lang="ts">
   import { m } from '$lib/i18n/paraglide/messages.js';
-  import { isBackendError, type InvitationMail } from '$lib/state/index.ts';
+  import { isBackendError } from '$lib/state/backend.ts';
+  import type { InvitationMail } from '$lib/state/people-types.ts';
   import { Button } from '$lib/ui/button/index.js';
   import { Label } from '$lib/ui/label/index.js';
 

@@ -5,9 +5,8 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { BackendError, changeName, type User } from '$lib/state/index.ts';
-
-import { takeUser } from '$lib/state/account.ts';
+import { changeName, takeUser } from '$lib/state/account.ts';
+import { BackendError, type User } from '$lib/state/backend.ts';
 
 import { serverBackend, settle, setup } from './support.ts';
 

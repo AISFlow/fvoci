@@ -16,7 +16,8 @@
   import { shortcutsDialogBodyChunk } from '$lib/features/shell/dialog-chunks.ts';
   import { shortcutsKeysLabel, shortcutsKeysNames } from '$lib/features/shell/shortcuts-keys.ts';
   import { m } from '$lib/i18n/paraglide/messages.js';
-  import type { Workspace, WorkspaceInfo } from '$lib/state/index.ts';
+  import type { WorkspaceInfo } from '$lib/state/backend.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
 
   import LazyView from './LazyView.svelte';
   import NotificationsHost from './NotificationsHost.svelte';

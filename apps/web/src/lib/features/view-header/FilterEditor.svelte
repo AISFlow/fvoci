@@ -19,7 +19,7 @@
     FilterGroup,
     FilterGroupOperation,
   } from '$lib/logic/wire.ts';
-  import type { BoardStore } from '$lib/state/index.ts';
+  import type { BoardStore } from '$lib/state/board.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
 
   import {

@@ -6,10 +6,9 @@
 import { describe, expect, it, test } from 'vitest';
 
 import { dateOfInstant } from '$lib/logic/dates.ts';
-import { displayDate, displayDateTime, inputDate } from '$lib/logic/format.ts';
-import { countCheckboxesInMarkdown, ensureProtocol } from '$lib/logic/text.ts';
+import { displayDate, displayDateTime } from '$lib/logic/format.ts';
+import { ensureProtocol } from '$lib/logic/text.ts';
 import { boardPath, buildUrl } from '$lib/logic/urls.ts';
-import { compareVersions } from '$lib/logic/versions.ts';
 import { createId } from '$lib/logic/wire.ts';
 
 import { at } from '../support/zones.ts';
@@ -46,20 +45,6 @@ describe('utils', () => {
     });
     test('should create 27 char random id', () => {
       expect(createId('none')).toMatch(/^7[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$/);
-    });
-  });
-
-  describe('countCheckboxesInMarkdown', () => {
-    test('should count checkboxes', () => {
-      const text = `
-                ## Header
-                - [x] one
-                - [ ] two
-                - [x] three
-            `.replace(/\n\s+/gm, '\n');
-      const checkboxes = countCheckboxesInMarkdown(text);
-      expect(checkboxes.total).toBe(3);
-      expect(checkboxes.checked).toBe(2);
     });
   });
 
@@ -113,18 +98,6 @@ describe('utils', () => {
     });
   });
 
-  describe('input date', () => {
-    const date = at(timeZone, currentYear, 7, 9);
-
-    it('should show mm/dd/yyyy for current year', () => {
-      expect(inputDate(date, { locale: 'en-us', timeZone })).toBe(`07/09/${currentYear}`);
-    });
-
-    it('should show dd/mm/yyyy for current year, es local', () => {
-      expect(inputDate(date, { locale: 'es-es', timeZone })).toBe(`09/07/${currentYear}`);
-    });
-  });
-
   describe('display date and time', () => {
     const reader = { locale: 'en-us', timeZone };
 
@@ -136,20 +109,6 @@ describe('utils', () => {
     it('should show month, day, year and time for previous year', () => {
       const date = at(timeZone, previousYear, 7, 9, 5, 35);
       expect(displayDateTime(date, reader)).toBe(`July 09, ${previousYear} at 5:35 AM`);
-    });
-  });
-
-  describe('compare versions', () => {
-    it('should return one if b > a', () => {
-      expect(compareVersions('0.9.4', '0.10.0')).toBe(1);
-    });
-
-    it('should return zero if a = b', () => {
-      expect(compareVersions('1.2.3', '1.2.3')).toBe(0);
-    });
-
-    it('should return minus one if b < a', () => {
-      expect(compareVersions('10.9.4', '10.9.2')).toBe(-1);
     });
   });
 

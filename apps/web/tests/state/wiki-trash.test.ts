@@ -9,7 +9,10 @@ import { describe, expect, it } from 'vitest';
 
 import type { DocNode } from '$lib/editor/schema.ts';
 import { pageRows, pageTree } from '$lib/logic/page-tree.ts';
-import { BackendError, pageTrash, WikiStore, type WikiPage } from '$lib/state/index.ts';
+import { BackendError } from '$lib/state/backend.ts';
+import { pageTrash } from '$lib/state/trash.svelte.ts';
+import type { WikiPage } from '$lib/state/wiki-types.ts';
+import { WikiStore } from '$lib/state/wiki.svelte.ts';
 
 import { settle, setup } from './support.ts';
 

@@ -145,8 +145,9 @@ export class CourseProgress {
       this.myProgress.clear();
       for (const row of rows) this.myProgress.set(row.unitId, row);
       this.#reconcileOwnSummary();
-    } catch {
-      // Best-effort refresh; existing rows remain shown.
+    } catch (error) {
+      // A session or workspace that ended is left; else the rows shown stay.
+      this.#host.workspace.ends(error, true);
     }
   }
 
@@ -160,8 +161,9 @@ export class CourseProgress {
         .progressSummary(this.#host.courseId, this.#host.workspace.info?.id);
       if (this.#host.isClosed() || reading !== this.#summaryReads) return;
       this.progressSummary = summary;
-    } catch {
-      // Summary refresh is best-effort; existing summary stays shown.
+    } catch (error) {
+      // A session or workspace that ended is left; else the summary shown stays.
+      this.#host.workspace.ends(error, true);
     }
   }
 

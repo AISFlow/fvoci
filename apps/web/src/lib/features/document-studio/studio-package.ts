@@ -10,6 +10,7 @@
  * checked to be of the format it was (`examine`) before it is handed on.
  */
 import { examine } from '$lib/file-viewer/formats.ts';
+import { escapeXml } from '$lib/logic/xml.ts';
 
 import {
   hangulBlocks,
@@ -19,14 +20,7 @@ import {
   type Block,
   type PackageFormat,
 } from './studio-blocks.ts';
-import {
-  attributeOf,
-  elementsOf,
-  elementsUnder,
-  escapeText,
-  readXml,
-  type XmlElement,
-} from './studio-xml.ts';
+import { attributeOf, elementsOf, elementsUnder, readXml, type XmlElement } from './studio-xml.ts';
 import { openArchive, readPart, rewriteArchive, type Archive } from './studio-zip.ts';
 
 export type { Block, PackageFormat };
@@ -198,7 +192,7 @@ export function blockSplices(block: Block, wanted: string, format: PackageFormat
   if (block.segments.length === 0) {
     if (!insertion || next === '') return [];
     const { at, replaces, before, after } = insertion;
-    splices.push({ start: at, end: at + replaces, insert: before + escapeText(next) + after });
+    splices.push({ start: at, end: at + replaces, insert: before + escapeXml(next) + after });
     return splices;
   }
   const { from, to, inserted } = changedRange(block.text, next);
@@ -217,7 +211,7 @@ export function blockSplices(block: Block, wanted: string, format: PackageFormat
     const keepTail = segment.text.slice(Math.max(0, Math.min(Math.max(to, a), b) - a));
     const text = keepHead + (anchor ? inserted : '') + keepTail;
     if (text === segment.text) continue;
-    splices.push({ start: segment.start, end: segment.end, insert: escapeText(text) });
+    splices.push({ start: segment.start, end: segment.end, insert: escapeXml(text) });
     if (format === 'docx' && !segment.preserved && /^\s|\s$|\s\s/.test(text)) {
       // One that says otherwise ("default") is written over: an element has an attribute once.
       const { start, end } = segment.space ?? { start: segment.tagEnd, end: segment.tagEnd };

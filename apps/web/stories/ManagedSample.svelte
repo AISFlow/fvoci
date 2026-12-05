@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import ManagedContainer from '../src/app/ManagedContainer.svelte';
   import { Router } from '../src/app/router.svelte.ts';
-  import { BackendError, type ContainerRole } from '$lib/state/index.ts';
+  import { BackendError, type ContainerRole } from '$lib/state/backend.ts';
   import { m } from '$lib/i18n/paraglide/messages.js';
 
   import { exampleWorkspace, loadWorkspace } from './workspace.ts';

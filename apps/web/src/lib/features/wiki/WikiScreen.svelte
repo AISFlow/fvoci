@@ -45,14 +45,10 @@
   import { pane } from '$lib/layout/room.svelte.ts';
   import type { PagePlace } from '$lib/logic/page-moves.ts';
   import { ancestorsOf, PAGE_TITLE_MAX } from '$lib/logic/page-tree.ts';
-  import {
-    whileHere,
-    type PageDraft,
-    type PageStore,
-    type WikiPage,
-    type WikiPageDetail,
-    type WikiStore,
-  } from '$lib/state/index.ts';
+  import { whileHere } from '$lib/state/here.ts';
+  import type { PageStore } from '$lib/state/page.svelte.ts';
+  import type { PageDraft, WikiPage, WikiPageDetail } from '$lib/state/wiki-types.ts';
+  import type { WikiStore } from '$lib/state/wiki.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
 
   import MovePageDialog from './MovePageDialog.svelte';

@@ -13,7 +13,8 @@
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { parseCalendarDate } from '$lib/logic/dates.ts';
   import { doneChoices } from '$lib/logic/done-rule.ts';
-  import type { TodayCardItem, TodayHubStore } from '$lib/state/index.ts';
+  import type { TodayCardItem } from '$lib/state/backend.ts';
+  import type { TodayHubStore } from '$lib/state/today-hub.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
 
   interface Props {

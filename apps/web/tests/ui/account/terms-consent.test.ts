@@ -15,7 +15,7 @@ import { setLocale } from '$lib/i18n/paraglide/runtime.js';
 import InvitePage from '$lib/features/account/InvitePage.svelte';
 import SignInPage from '$lib/features/account/SignInPage.svelte';
 import type { LegalLinks } from '$lib/logic/legal-links.ts';
-import { BackendError, type Registration } from '$lib/state/index.ts';
+import { BackendError, type Registration } from '$lib/state/backend.ts';
 
 afterEach(() => {
   cleanup();

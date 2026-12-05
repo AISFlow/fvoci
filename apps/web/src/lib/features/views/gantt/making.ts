@@ -9,7 +9,8 @@ import { newCardProperties } from '$lib/logic/calendar.ts';
 import { addDays, type CalendarDate } from '$lib/logic/dates.ts';
 import type { Axis } from '$lib/logic/gantt.ts';
 import type { BoardView, PropertyTemplate } from '$lib/logic/wire.ts';
-import { whileHere, type BoardStore } from '$lib/state/index.ts';
+import type { BoardStore } from '$lib/state/board.svelte.ts';
+import { whileHere } from '$lib/state/here.ts';
 
 export interface MakingSource {
   board: () => BoardStore;

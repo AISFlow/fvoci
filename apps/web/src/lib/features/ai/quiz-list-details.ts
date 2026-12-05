@@ -7,9 +7,10 @@
  * they lose the entry's indentation and stand after the question, which stays an entry
  * of its list (the next entry then starts a list of its own, numbered on from it).
  */
+import { opensDetailsLine } from '$lib/logic/markdown-html.ts';
+
 import {
   ATX_HEADING_OR_HR,
-  DETAILS_OPEN_LINE,
   isFenceCloser,
   lineHasActiveDetails,
   parseFenceOpener,
@@ -68,7 +69,7 @@ function startsBlock(line: string): boolean {
     parseFenceOpener(line) !== undefined ||
     ATX_HEADING_OR_HR.test(line) ||
     BLOCK_QUOTE.test(line) ||
-    DETAILS_OPEN_LINE.test(line)
+    opensDetailsLine(line)
   );
 }
 
@@ -156,7 +157,7 @@ export function hoistListDetails(lines: readonly string[]): Hoisted {
       emptyEntry = rest.trim() === '';
       continue;
     }
-    if (entries.length > 0 && !lazy && DETAILS_OPEN_LINE.test(own) && lineHasActiveDetails(own)) {
+    if (entries.length > 0 && !lazy && opensDetailsLine(own) && lineHasActiveDetails(own)) {
       out[out.length - 1] = line.trimStart();
       // Its lines keep what they have past the toggle's own indentation.
       hoisted = { at: base, strip: indent };

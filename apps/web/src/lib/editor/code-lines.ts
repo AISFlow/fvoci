@@ -14,6 +14,7 @@
  * watches it to draw them (`onCodeLinesChange`). Nothing here is of the
  * framework: what draws a body that is only shown reads it too.
  */
+import { readStored, writeStored } from '../device-storage.ts';
 
 /** The attribute of the root element that is there while the numbers are shown. */
 export const CODE_LINES_ATTRIBUTE = 'data-code-lines';
@@ -22,22 +23,12 @@ export const CODE_LINES_ATTRIBUTE = 'data-code-lines';
 export const CODE_LINES_STORAGE_KEY = 'fvoci:code-lines';
 
 /** The choice remembered on this device; off when there is none, or nothing can be read. */
-export function rememberedCodeLines(): boolean {
-  try {
-    return localStorage.getItem(CODE_LINES_STORAGE_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
+export const rememberedCodeLines = (): boolean => readStored(CODE_LINES_STORAGE_KEY) === '1';
 
 /** Shows or hides the numbers on the page, and remembers the choice on the device. */
 export function showCodeLines(shown: boolean, page: Document = document): void {
   page.documentElement.toggleAttribute(CODE_LINES_ATTRIBUTE, shown);
-  try {
-    localStorage.setItem(CODE_LINES_STORAGE_KEY, shown ? '1' : '0');
-  } catch {
-    // Not remembered: it still holds for this visit.
-  }
+  writeStored(CODE_LINES_STORAGE_KEY, shown ? '1' : '0');
 }
 
 /** How many lines a text has: one more than its line feeds. */

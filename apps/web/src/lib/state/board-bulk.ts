@@ -406,12 +406,3 @@ export async function setCardsProperty(
     nextCardNotices(store.workspace).say([...made.values()], step);
   }
 }
-
-/** Clears `propertyId` on the cards of `cardIds`, as one step of the history. */
-export function clearCardsProperty(
-  store: BoardStore,
-  cardIds: readonly string[],
-  propertyId: string,
-): Promise<void> {
-  return setCardsProperty(store, cardIds, propertyId, undefined);
-}

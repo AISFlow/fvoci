@@ -7,7 +7,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/sve
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import CalendarFeedSection from '$lib/features/account/CalendarFeedSection.svelte';
-import type { CalendarFeedStatus, IssuedCalendarFeed } from '$lib/state/index.ts';
+import type { CalendarFeedStatus, IssuedCalendarFeed } from '$lib/state/calendar-feed.ts';
 
 afterEach(cleanup);
 

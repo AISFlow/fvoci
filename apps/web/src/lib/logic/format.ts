@@ -115,16 +115,6 @@ export function displayCalendarDate(date: CalendarDate, context: DisplayContext)
   }).format(Date.UTC(year, Number(date.slice(5, 7)) - 1, Number(date.slice(8, 10))));
 }
 
-/** The short all-digits form a person types: `07/09/2026` in the United States. */
-export function inputDate(instant: number, context: DisplayContext): string {
-  if (!isValid(instant)) return '';
-  return dateFormatter(context.locale, context.timeZone, 'input-date', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(instant);
-}
-
 /** A moment on the reader's clock: `July 09 at 3:20 PM`, with the year in another year. */
 export function displayDateTime(instant: number, context: DisplayContext): string {
   if (!isValid(instant)) return '';

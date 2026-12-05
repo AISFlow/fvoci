@@ -18,7 +18,7 @@ import { m } from '$lib/i18n/paraglide/messages.js';
 import { displayProperty } from '$lib/logic/calendar.ts';
 import { isRnrBoard } from '$lib/logic/rnr-schema.ts';
 import type { BoardView, Card } from '$lib/logic/wire.ts';
-import type { BoardStore } from '$lib/state/index.ts';
+import type { BoardStore } from '$lib/state/board.svelte.ts';
 
 export interface ViewExportLoaders {
   csv?: () => Promise<{

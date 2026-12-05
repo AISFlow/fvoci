@@ -842,23 +842,15 @@ fn header_value(text: &str) -> HeaderValue {
 /// digits and `-`, `_`, `.`, `~`, which is what the `filename*` of RFC 8187 takes as it
 /// is and leaves a quoted `filename` nothing to end it with.
 fn percent_encoded(name: &str) -> String {
-    let mut escaped = String::with_capacity(name.len());
-    for &byte in name.as_bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
-            escaped.push(char::from(byte));
-        } else {
-            escaped.push('%');
-            escaped.push(hex_digit(byte >> 4));
-            escaped.push(hex_digit(byte & 0x0f));
-        }
-    }
-    escaped
+    percent_encoding::utf8_percent_encode(name, ATTR_CHAR).to_string()
 }
 
-/// The upper-case hexadecimal digit of a nibble.
-fn hex_digit(nibble: u8) -> char {
-    char::from_digit(u32::from(nibble), 16).map_or('0', |digit| digit.to_ascii_uppercase())
-}
+/// What RFC 8187's `attr-char` takes as it is: letters, digits and `-`, `_`, `.`, `~`.
+const ATTR_CHAR: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC
+    .remove(b'-')
+    .remove(b'_')
+    .remove(b'.')
+    .remove(b'~');
 
 #[cfg(test)]
 mod tests;

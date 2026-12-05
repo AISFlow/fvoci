@@ -18,7 +18,7 @@
 import { manualComparator } from '$lib/logic/sort.ts';
 import { type Point, type Viewport } from '$lib/logic/viewport.ts';
 import type { BoardView, Card } from '$lib/logic/wire.ts';
-import type { BoardStore } from '$lib/state/index.ts';
+import type { BoardStore } from '$lib/state/board.svelte.ts';
 
 import {
   layoutCards,

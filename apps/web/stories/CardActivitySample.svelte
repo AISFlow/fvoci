@@ -7,7 +7,7 @@
   import { untrack } from 'svelte';
 
   import CardActivity from '$lib/features/card/CardActivity.svelte';
-  import type { CardActivityLine } from '$lib/state/index.ts';
+  import type { CardActivityLine } from '$lib/state/activity-types.ts';
 
   import { STORY_NOW } from './fixtures.ts';
   import { exampleWorkspace, loadWorkspace } from './workspace.ts';

@@ -9,10 +9,8 @@
 
 use fvoci_model::{
     AI_MAX_ATTACHMENTS_BYTES, AI_MAX_CONTEXT_CHARS, AiAction, RefusalReason, Refusals,
+    attachment_name, first_chars,
 };
-
-/// Maximum UTF-8 bytes kept for one sanitized attachment display filename.
-const MAX_ATTACHMENT_NAME_BYTES: usize = 255;
 
 /// The names of the tags of one request: `document-`, `attachments-`, and `request-`
 /// with the same 16 hexadecimal digits, drawn from the operating system's random number
@@ -182,10 +180,10 @@ enum Held {
 
 /// The title and body cut to [`AI_MAX_CONTEXT_CHARS`] together, and whether the body was cut.
 fn cut_title_and_body<'a>(title: &'a str, text: &'a str) -> (&'a str, &'a str, Held) {
-    let title = cut(title, AI_MAX_CONTEXT_CHARS);
+    let title = first_chars(title, AI_MAX_CONTEXT_CHARS);
     let room = AI_MAX_CONTEXT_CHARS.saturating_sub(title.chars().count());
     let trimmed = text.trim();
-    let body = cut(trimmed, room);
+    let body = first_chars(trimmed, room);
     let held = if body.len() < trimmed.len() {
         Held::Cut
     } else {
@@ -319,7 +317,7 @@ fn format_attachments(attachments: &[Attachment<'_>]) -> (String, Held) {
         if trimmed.is_empty() {
             continue;
         }
-        let sanitized = sanitize_attachment_name(attachment.name);
+        let sanitized = attachment_name(attachment.name);
         let name = if sanitized.is_empty() {
             "attachment"
         } else {
@@ -333,7 +331,7 @@ fn format_attachments(attachments: &[Attachment<'_>]) -> (String, Held) {
             break;
         }
         let room_for_text = remaining - header.len();
-        let excerpt = truncate_utf8(trimmed, room_for_text).trim_end();
+        let excerpt = trimmed[..trimmed.floor_char_boundary(room_for_text)].trim_end();
         if excerpt.is_empty() {
             held = Held::Cut;
             break;
@@ -346,53 +344,6 @@ fn format_attachments(attachments: &[Attachment<'_>]) -> (String, Held) {
         }
     }
     (out, held)
-}
-
-/// Strips NUL and control characters from an attachment filename and bounds its UTF-8
-/// byte length so every `[filename]` header is single-line text.
-fn sanitize_attachment_name(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len().min(MAX_ATTACHMENT_NAME_BYTES));
-    let mut pending_space = false;
-    for ch in raw.chars() {
-        if ch == '\0' {
-            continue;
-        }
-        if ch.is_control() || ch.is_whitespace() {
-            if !out.is_empty() {
-                pending_space = true;
-            }
-            continue;
-        }
-        let sep_len = usize::from(pending_space);
-        if out.len() + sep_len + ch.len_utf8() > MAX_ATTACHMENT_NAME_BYTES {
-            break;
-        }
-        if pending_space {
-            out.push(' ');
-            pending_space = false;
-        }
-        out.push(ch);
-    }
-    out
-}
-
-/// The longest prefix of `text` whose UTF-8 byte length is at most `max_bytes`.
-fn truncate_utf8(text: &str, max_bytes: usize) -> &str {
-    if text.len() <= max_bytes {
-        return text;
-    }
-    let mut cut = max_bytes;
-    while cut > 0 && !text.is_char_boundary(cut) {
-        cut -= 1;
-    }
-    &text[..cut]
-}
-
-/// The first `most` characters of `text`.
-fn cut(text: &str, most: usize) -> &str {
-    text.char_indices()
-        .nth(most)
-        .map_or(text, |(end, _)| &text[..end])
 }
 
 #[cfg(test)]

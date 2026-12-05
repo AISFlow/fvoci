@@ -21,7 +21,9 @@
   import ActionMenu from '$lib/components/menu/ActionMenu.svelte';
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { shortcutKeys, shortcutLabel } from '$lib/keys.ts';
-  import { cardTrash, workspaceFavorites, type Trash, type Workspace } from '$lib/state/index.ts';
+  import { cardTrash, type Trash } from '$lib/state/trash.svelte.ts';
+  import { workspaceFavorites } from '$lib/state/workspace-favorites.svelte.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
 
   import BoardTitle from './BoardTitle.svelte';
   import { buildTopBarNarrowActions, containerBarToolsOf } from './container-bar-tools.svelte.ts';

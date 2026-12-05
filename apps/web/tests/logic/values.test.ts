@@ -4,7 +4,6 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { arrayMove, arraysEqual } from '$lib/logic/arrays.ts';
 import {
   addDays,
   calendarDate,
@@ -22,18 +21,10 @@ import {
   displayDateTime,
   humanFileSize,
   humanizeDuration,
-  inputDate,
   relativeTime,
   roundTo,
 } from '$lib/logic/format.ts';
-import {
-  countCheckboxesInMarkdown,
-  foldCase,
-  hashCode,
-  htmlDecode,
-  htmlEncode,
-  sanitizeFilename,
-} from '$lib/logic/text.ts';
+import { foldCase } from '$lib/logic/text.ts';
 import { fillPath, normalizeBasePath } from '$lib/logic/urls.ts';
 import { readDisplayName, userDisplayName } from '$lib/logic/users.ts';
 describe('calendar dates', () => {
@@ -152,7 +143,6 @@ describe('durations and sizes', () => {
     const reader = { locale: 'en', timeZone: 'UTC' };
     expect(displayDate(Number.NaN, reader)).toBe('');
     expect(displayDateTime(Number.NaN, reader)).toBe('');
-    expect(inputDate(Number.NaN, reader)).toBe('');
   });
 
   it('names a length of time', () => {
@@ -177,61 +167,15 @@ describe('durations and sizes', () => {
 });
 
 describe('text', () => {
-  it('removes every character a file name may not have (Q7)', () => {
-    expect(sanitizeFilename('a/b:c')).toBe('abc');
-    expect(sanitizeFilename('v1.2.3 notes')).toBe('v123 notes');
-    expect(sanitizeFilename('a/b\\c/d?e*f|g"h<i>j')).toBe('abcdefghij');
-    expect(sanitizeFilename('보드 제목')).toBe('보드 제목');
-  });
-
   it('folds case the same way for every reader', () => {
     expect(foldCase('HeLLo')).toBe('hello');
     expect(foldCase('ＡＢＣ')).toBe('abc');
     expect(foldCase('\u1112\u1161\u11ab')).toBe('한');
     expect(foldCase('TITLE')).toBe('title');
   });
-
-  it('encodes and decodes the characters that matter in HTML', () => {
-    expect(htmlEncode('<a href="x">&</a>')).toBe('&lt;a href=&quot;x&quot;&gt;&amp;&lt;/a&gt;');
-    expect(htmlDecode(htmlEncode('<a href="x">&</a>'))).toBe('<a href="x">&</a>');
-  });
-
-  it('hashes a text to a stable 32-bit number', () => {
-    expect(hashCode('')).toBe(0);
-    expect(hashCode('abc')).toBe(96354);
-    expect(hashCode('a longer text that overflows')).toBe(hashCode('a longer text that overflows'));
-  });
-
-  it('counts task list items of every list marker, but not inside code fences', () => {
-    const text = [
-      '* [x] star',
-      '1. [ ] numbered',
-      '  - [X] nested',
-      '- [] not a task',
-      '```',
-      '- [x] code',
-      '```',
-    ].join('\n');
-    expect(countCheckboxesInMarkdown(text)).toEqual({ total: 3, checked: 2 });
-    expect(countCheckboxesInMarkdown('')).toEqual({ total: 0, checked: 0 });
-  });
 });
 
 describe('small helpers', () => {
-  it('compares lists item by item', () => {
-    expect(arraysEqual(['a', 'b'], ['a', 'b'])).toBe(true);
-    expect(arraysEqual(['a', 'b'], ['b', 'a'])).toBe(false);
-    expect(arraysEqual(['a'], ['a', 'b'])).toBe(false);
-    expect(arraysEqual(undefined, [])).toBe(false);
-    expect(arraysEqual(null, null)).toBe(true);
-  });
-
-  it('moves an item within a list', () => {
-    const list = ['a', 'b', 'c', 'd'];
-    arrayMove(list, 0, 2);
-    expect(list).toEqual(['b', 'c', 'a', 'd']);
-  });
-
   it('fills route parameters and drops missing optional ones', () => {
     expect(fillPath('/board/:boardId/:viewId?/:cardId?', { boardId: 'b', viewId: 'v' })).toBe(
       '/board/b/v',

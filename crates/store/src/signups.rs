@@ -189,7 +189,8 @@ impl Store {
     }
 
     /// Confirms the registration `proof` names at `now` under `policy` in a single
-    /// transaction on fresh and already-bootstrapped instances.
+    /// transaction on fresh and already-bootstrapped instances, with `operator_audit`
+    /// (its `subject_user_id` bound to the account made), if given, in it too.
     ///
     /// # Errors
     ///
@@ -197,23 +198,6 @@ impl Store {
     /// [`FoundingPolicy::FirstOnly`] and the instance already has its first user, and
     /// otherwise the same errors as [`Store::confirm_signup`].
     pub async fn confirm_signup_with_policy(
-        &self,
-        signup: &Signup,
-        proof: Proof<'_>,
-        policy: FoundingPolicy,
-        now: i64,
-    ) -> Result<Option<Confirmed>, StoreError> {
-        self.confirm_signup_with_policy_and_audit(signup, proof, policy, now, None)
-            .await
-    }
-
-    /// As [`Store::confirm_signup_with_policy`], optionally recording `operator_audit`
-    /// (with `subject_user_id` bound to the created account ID) in the same transaction.
-    ///
-    /// # Errors
-    ///
-    /// As [`Store::confirm_signup_with_policy`].
-    pub async fn confirm_signup_with_policy_and_audit(
         &self,
         signup: &Signup,
         proof: Proof<'_>,
@@ -317,29 +301,14 @@ impl Store {
     /// organization: makes its account, under its identifier, with its own space and
     /// nothing besides, as [`Store::sign_up_alone`] does; and removes the
     /// registration. All of it happens or none. Of two confirmations at once, one
-    /// confirms and the other finds nothing.
+    /// confirms and the other finds nothing. `operator_audit`, if given, is recorded
+    /// (with `subject_user_id` bound to the created account ID) in the same transaction.
     ///
     /// # Errors
     ///
     /// As [`Store::sign_up_alone`], and the registration stays;
     /// [`StoreError::NotFound`] for a registration that starts something.
     pub async fn confirm_signup_alone(
-        &self,
-        signup: &Signup,
-        proof: Proof<'_>,
-        now: i64,
-    ) -> Result<Option<Confirmed>, StoreError> {
-        self.confirm_signup_alone_with_audit(signup, proof, now, None)
-            .await
-    }
-
-    /// As [`Store::confirm_signup_alone`], optionally recording `operator_audit` (with
-    /// `subject_user_id` bound to the created account ID) in the same transaction.
-    ///
-    /// # Errors
-    ///
-    /// As [`Store::confirm_signup_alone`].
-    pub async fn confirm_signup_alone_with_audit(
         &self,
         signup: &Signup,
         proof: Proof<'_>,

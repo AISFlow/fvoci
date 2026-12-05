@@ -17,7 +17,6 @@ use fvoci_model::{
     Block, BlockType, ContainerKind, MAX_CARD_BATCH, RefusalReason, Refusals, is_id,
 };
 
-use crate::Store;
 use crate::blocks::{self, OLDEST_FIRST};
 use crate::containers;
 use crate::db::{Id, Scope};
@@ -80,24 +79,6 @@ async fn find_board_view(
         .await?
         .filter(|b| b.container_id == board_id && b.block_type == BlockType::View)
         .ok_or_else(|| StoreError::not_found(format_args!("view ID={view_id}")))
-}
-
-impl Store {
-    /// Returns the blocks of `block_ids` that are on `board_id` now, in the order they
-    /// are named: one that is not there (deleted, never made, or of another board) is
-    /// left out, where [`Store::get_blocks_by_ids`] fails.
-    ///
-    /// # Errors
-    ///
-    /// Returns the database's error.
-    pub async fn get_blocks_on_board(
-        &self,
-        board_id: &str,
-        block_ids: &[String],
-    ) -> Result<Vec<Block>, StoreError> {
-        self.with_conn(async |scope| blocks_in_order(scope, board_id, block_ids).await)
-            .await
-    }
 }
 
 /// The blocks of `block_ids` on the board as they are now, in the order they are named:

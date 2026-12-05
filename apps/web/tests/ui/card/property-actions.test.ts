@@ -14,7 +14,7 @@ import {
 } from '$lib/features/card/property-actions.ts';
 import { planTypeChange } from '$lib/features/card/property-change.ts';
 import type { PropertyTemplate } from '$lib/logic/wire.ts';
-import { BackendError } from '$lib/state/index.ts';
+import { BackendError } from '$lib/state/backend.ts';
 
 import { OWNER, openFirstBoard, settle, STATUS } from '../../state/support.ts';
 

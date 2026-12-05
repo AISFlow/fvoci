@@ -2,7 +2,7 @@
 import { CardMaker } from '$lib/features/views/calendar/making.svelte.ts';
 import type { CalendarDate } from '$lib/logic/dates.ts';
 import type { BoardView, PropertyTemplate } from '$lib/logic/wire.ts';
-import type { BoardStore } from '$lib/state/index.ts';
+import type { BoardStore } from '$lib/state/board.svelte.ts';
 
 export function mountCardMaker(
   context: () => {

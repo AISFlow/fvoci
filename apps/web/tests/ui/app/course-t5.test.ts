@@ -9,7 +9,8 @@ import { routeOfPlace } from '../../../src/app/places.ts';
 import { referencePlaces } from '../../../src/app/reference-places.ts';
 import { Router } from '../../../src/app/router.svelte.ts';
 import SharedTreeReader from '../../../src/app/SharedTreeReader.svelte';
-import type { Backend, CourseUnit, CourseUnitDetail } from '$lib/state/index.ts';
+import type { Backend } from '$lib/state/backend.ts';
+import type { CourseUnit, CourseUnitDetail } from '$lib/state/course-types.ts';
 
 afterEach(cleanup);
 

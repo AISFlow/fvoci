@@ -1,6 +1,6 @@
 /**
  * Reactive state store for the `/admin` SaaS operator compliance console.
- * Kept out of `lib/state/index.ts` so non-admin users download zero bytes of it.
+ * Only the operator console imports it, so non-admin users download zero bytes of it.
  */
 import {
   isAdminRequired,

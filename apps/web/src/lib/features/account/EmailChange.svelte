@@ -13,7 +13,7 @@
 -->
 <script lang="ts">
   import { m } from '$lib/i18n/paraglide/messages.js';
-  import { isBackendError } from '$lib/state/index.ts';
+  import { isBackendError } from '$lib/state/backend.ts';
   import { Button } from '$lib/ui/button/index.js';
   import { Input } from '$lib/ui/input/index.js';
   import { Label } from '$lib/ui/label/index.js';

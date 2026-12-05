@@ -15,7 +15,7 @@ import ReconsentBanner from '$lib/features/account/ReconsentBanner.svelte';
 import { setLocale } from '$lib/i18n/paraglide/runtime.js';
 import type { LegalPolicy } from '$lib/logic/legal-links.ts';
 import { emptyName } from '$lib/logic/person-names.ts';
-import type { CollectionNotice, PersonalDataPackage, User } from '$lib/state/index.ts';
+import type { CollectionNotice, PersonalDataPackage, User } from '$lib/state/backend.ts';
 
 afterEach(() => {
   cleanup();

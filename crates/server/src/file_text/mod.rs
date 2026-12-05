@@ -221,18 +221,6 @@ pub(crate) async fn extract_file_text_async_with_status(
     tokio::task::spawn_blocking(move || extract_file_text_with_status(&bytes)).await
 }
 
-/// Runs [`extract_file_text`] on a blocking worker thread when `bytes` is a candidate
-/// document container, failing open to an empty string on any task error.
-pub async fn extract_file_text_async(bytes: Vec<u8>) -> String {
-    match extract_file_text_async_with_status(bytes).await {
-        Ok(extracted) => extracted.text,
-        Err(error) => {
-            tracing::warn!(%error, "attachment text extraction task failed; continuing without text");
-            String::new()
-        }
-    }
-}
-
 #[cfg(test)]
 mod document_tests;
 #[cfg(any(test, feature = "test-util"))]

@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { BackendError } from '$lib/state/index.ts';
+import { BackendError } from '$lib/state/backend.ts';
 import { MemoryBackend, memberOf } from '$lib/state/memory/backend.ts';
 import { World } from '$lib/state/memory/world.ts';
 import { createBoard, createBoardView, createCard, type Block } from '$lib/logic/wire.ts';

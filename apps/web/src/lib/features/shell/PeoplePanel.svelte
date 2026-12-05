@@ -18,14 +18,14 @@
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { displayDate } from '$lib/logic/format.ts';
   import { userDisplayName } from '$lib/logic/users.ts';
-  import {
-    isBackendError,
-    type Invitation,
-    type People,
-    type Workspace,
-    type WorkspaceMember,
-    type WorkspaceRole,
-  } from '$lib/state/index.ts';
+  import { isBackendError } from '$lib/state/backend.ts';
+  import type {
+    Invitation,
+    People,
+    WorkspaceMember,
+    WorkspaceRole,
+  } from '$lib/state/people-types.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
   import { Switch } from '$lib/ui/switch/index.js';
 

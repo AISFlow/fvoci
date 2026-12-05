@@ -2,7 +2,7 @@
  * Maps a personal `TimeEntry`'s target snapshot to an app route and navigates
  * there safely (card, course unit, board, course, or `/me/time` when targetless).
  */
-import type { TimeEntry } from '$lib/state/index.ts';
+import type { TimeEntry } from '$lib/state/time-types.ts';
 
 import { goToPlace, routeOfPlace, type Place } from './places.ts';
 import { placeRoute, type Router } from './router.svelte.ts';

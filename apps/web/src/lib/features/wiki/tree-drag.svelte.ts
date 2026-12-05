@@ -13,7 +13,7 @@ import { DRAG_SETTINGS } from '$lib/drag/settings.ts';
 import type { Point } from '$lib/logic/drop-target.ts';
 import { allowsUnder, type PagePlace, type TreeRules } from '$lib/logic/page-moves.ts';
 import { comparePlaces, withDescendants, type PageRow } from '$lib/logic/page-tree.ts';
-import type { TreeItem } from '$lib/state/index.ts';
+import type { TreeItem } from '$lib/state/tree-source.ts';
 
 /** How long a folded row is held over before it unfolds, in milliseconds. */
 const UNFOLD_AFTER = 700;

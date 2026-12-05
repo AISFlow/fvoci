@@ -13,7 +13,8 @@ import * as Y from 'yjs';
 
 import { dateOfUtc, type CalendarDate } from '$lib/logic/dates.ts';
 import { monthDayOf, parseMonthDay, type MonthDay } from '$lib/logic/diary-days.ts';
-import { BackendError, DiaryStore, firstDiary, type Change } from '$lib/state/index.ts';
+import { BackendError, type Change } from '$lib/state/backend.ts';
+import { DiaryStore, firstDiary } from '$lib/state/diary.svelte.ts';
 import type { MemoryBackend } from '$lib/state/memory/backend.ts';
 import { DIARIES_PER_SPACE } from '$lib/state/memory/diaries.ts';
 import { FIELD } from '$lib/state/memory/rooms.ts';

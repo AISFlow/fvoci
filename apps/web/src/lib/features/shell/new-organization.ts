@@ -4,7 +4,7 @@
  * names the number (`limit`), and nothing here counts or knows it.
  */
 import { m } from '$lib/i18n/paraglide/messages.js';
-import { isBackendError } from '$lib/state/index.ts';
+import { isBackendError } from '$lib/state/backend.ts';
 
 /** The words for the refusal, and whether they are about the name typed. */
 export interface NewOrganizationProblem {

@@ -5,7 +5,7 @@
 -->
 <script lang="ts">
   import Avatar from '$lib/components/avatar/Avatar.svelte';
-  import type { PresenceSource } from '$lib/state/index.ts';
+  import type { PresenceSource } from '$lib/state/tree-source.ts';
 
   import { nameOf, viewersLabel, viewersOf } from './page-viewers.ts';
 

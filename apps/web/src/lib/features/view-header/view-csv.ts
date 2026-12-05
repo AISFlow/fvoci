@@ -20,7 +20,8 @@ import {
   type PropertyType,
 } from '$lib/logic/wire.ts';
 import { fileName, saveBlob } from '$lib/save.ts';
-import type { BoardStore } from '$lib/state/index.ts';
+import type { BoardStore } from '$lib/state/board.svelte.ts';
+import { isBackendError } from '$lib/state/problems.ts';
 
 import { viewTitle } from './texts.ts';
 
@@ -73,8 +74,11 @@ async function fileNames(
       try {
         const { name } = await board.workspace.backend.fileDetails(board.boardId, fileId);
         names.set(fileId, name);
-      } catch {
-        // Gone, or not to be read: named by its identifier.
+      } catch (error) {
+        // Gone, or not to be read: named by its identifier. Another failure is told as well.
+        if (!isBackendError(error) || (error.status !== 403 && error.status !== 404)) {
+          board.workspace.report('load', error);
+        }
       }
     });
     await Promise.all(asked);

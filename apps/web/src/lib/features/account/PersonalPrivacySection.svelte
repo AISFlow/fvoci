@@ -14,7 +14,7 @@
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { dateOfInstant } from '$lib/logic/dates.ts';
   import { fileName, saveBlob } from '$lib/save.ts';
-  import type { CollectionNotice, PersonalDataPackage, User } from '$lib/state/index.ts';
+  import type { CollectionNotice, PersonalDataPackage, User } from '$lib/state/backend.ts';
   import { Button } from '$lib/ui/button/index.js';
 
   import CollectionSources from './CollectionSources.svelte';

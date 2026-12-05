@@ -7,11 +7,11 @@
  * underlined. On A4. The package is stored without compression with
  * `mimetype` first, as OCF requires (`zip-store.ts`).
  */
+import { escapeXml, utf8, XML_DECLARATION } from '$lib/logic/xml.ts';
 import { storedZip } from '$lib/logic/zip-store.ts';
 
 import { CHAR, FILL, headerXml, INK, OWPML_NAMESPACES, PARA } from './hwpx-head.ts';
 import type { Callout, Report, ReportTable } from './model.ts';
-import { escapeXml, utf8, XML_DECLARATION } from './xml.ts';
 
 /** The table's width: A4's text width (30 mm margins) less the table's outer margins. */
 const TABLE_WIDTH = 41954;

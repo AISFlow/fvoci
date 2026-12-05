@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { cardProperty } from '$lib/logic/wire.ts';
-import { newCardDraft } from '$lib/state/index.ts';
+import { newCardDraft } from '$lib/state/card-drafts.ts';
 import type { SeedTemplate } from '$lib/state/memory/seed-templates.ts';
 
 import { OWNER, SMALL, STATUS, openFirstBoard, setup, text } from './support.ts';

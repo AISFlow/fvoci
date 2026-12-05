@@ -5,9 +5,9 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 
-import { BackendError, CARD_BATCH_LIMIT, setCardsProperty } from '$lib/state/index.ts';
-import { clearCardsProperty } from '$lib/state/board-bulk.ts';
-import type { Backend, BoardStore } from '$lib/state/index.ts';
+import { BackendError, CARD_BATCH_LIMIT, type Backend } from '$lib/state/backend.ts';
+import { setCardsProperty } from '$lib/state/board-bulk.ts';
+import type { BoardStore } from '$lib/state/board.svelte.ts';
 
 import { OWNER, openFirstBoard, settle, STATUS } from './support.ts';
 
@@ -267,7 +267,7 @@ describe('setting one value on many cards', () => {
 
   it('clears a value on all, and gives the cards that had none no value again', async () => {
     const { board, backend, workspace, c1, c3 } = await opened();
-    await clearCardsProperty(board, [c1, c3], OWNER);
+    await setCardsProperty(board, [c1, c3], OWNER, undefined);
     expect(board.card(c1)?.fields.properties).not.toHaveProperty(OWNER);
     expect(board.card(c3)?.fields.properties).not.toHaveProperty(OWNER);
     await setCardsProperty(board, [c1, c3], OWNER, backend.userId);

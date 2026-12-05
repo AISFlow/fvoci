@@ -4,6 +4,7 @@
  * and for the visit alone where there is none (blocked, a private window).
  * A page that is not open is folded: a new wiki's tree shows its top.
  */
+import { readStoredJson, writeStored } from '$lib/device-storage.ts';
 import { SvelteSet } from 'svelte/reactivity';
 
 const KEY = 'fvoci:wiki-open:';
@@ -20,21 +21,13 @@ export class TreeOpen {
 
   #read(): string[] {
     if (this.#key === undefined) return [];
-    try {
-      const kept: unknown = JSON.parse(localStorage.getItem(this.#key) ?? '[]');
-      return Array.isArray(kept) ? kept.filter((id) => typeof id === 'string') : [];
-    } catch {
-      return [];
-    }
+    const kept = readStoredJson(this.#key);
+    return Array.isArray(kept) ? kept.filter((id) => typeof id === 'string') : [];
   }
 
   #keep(): void {
-    if (this.#key === undefined) return;
-    try {
-      localStorage.setItem(this.#key, JSON.stringify([...this.#open]));
-    } catch {
-      // Without storage the tree stays as it is for the visit.
-    }
+    // Without storage the tree stays as it is for the visit.
+    if (this.#key !== undefined) writeStored(this.#key, JSON.stringify([...this.#open]));
   }
 
   has(pageId: string): boolean {

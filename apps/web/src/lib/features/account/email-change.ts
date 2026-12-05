@@ -4,7 +4,7 @@
  * and the member `errors` points at, never from the server's detail.
  */
 import { m } from '$lib/i18n/paraglide/messages.js';
-import { isBackendError } from '$lib/state/index.ts';
+import { isBackendError } from '$lib/state/backend.ts';
 
 export interface EmailChangeProblem {
   text: string;

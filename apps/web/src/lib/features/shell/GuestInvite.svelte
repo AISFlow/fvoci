@@ -16,13 +16,10 @@
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { displayDate } from '$lib/logic/format.ts';
   import type { ContainerKind } from '$lib/logic/wire.ts';
-  import {
-    isBackendError,
-    type GuestContainerRole,
-    type Invitation,
-    type PeopleAccess,
-    type Workspace,
-  } from '$lib/state/index.ts';
+  import { isBackendError } from '$lib/state/backend.ts';
+  import type { GuestContainerRole, Invitation } from '$lib/state/people-types.ts';
+  import type { PeopleAccess } from '$lib/state/people.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
   import FoldHeading from '$lib/components/fold/FoldHeading.svelte';
   import { Fold } from '$lib/components/fold/fold.svelte.ts';

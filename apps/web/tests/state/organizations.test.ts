@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Http } from '$lib/api/http.ts';
 import { ServerOrganizations } from '$lib/api/organizations.ts';
 import { OrgAdmin, refusalOf } from '$lib/state/org-admin.svelte.ts';
-import { BackendError } from '$lib/state/index.ts';
+import { BackendError } from '$lib/state/backend.ts';
 
 interface Sent {
   url: string;

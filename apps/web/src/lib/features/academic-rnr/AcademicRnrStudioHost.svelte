@@ -12,7 +12,7 @@
 
 <script lang="ts">
   import LazyDialog from '$lib/components/lazy-dialog/LazyDialog.svelte';
-  import type { BoardStore } from '$lib/state/index.ts';
+  import type { BoardStore } from '$lib/state/board.svelte.ts';
 
   interface Props {
     open: boolean;

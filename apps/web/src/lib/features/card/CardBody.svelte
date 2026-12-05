@@ -44,7 +44,8 @@
   import { searchedNames } from '$lib/logic/person-names.ts';
   import type { BodyReferences } from '$lib/editor/body-editor.ts';
   import type { BoardViewHost } from '$lib/editor/board-view-read.ts';
-  import type { BoardStore, CardStore } from '$lib/state/index.ts';
+  import type { BoardStore } from '$lib/state/board.svelte.ts';
+  import type { CardStore } from '$lib/state/card.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
 
   import {

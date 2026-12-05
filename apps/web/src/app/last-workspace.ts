@@ -6,6 +6,7 @@
  * Only the identifier is kept. Whether it is still theirs is the backend's
  * say (`Workspace.load` enters it only when it is among their workspaces).
  */
+import { forgetStored, readStored, writeStored } from '$lib/device-storage.ts';
 import { forgetCommentDrafts } from '$lib/features/card/comment-drafts.ts';
 import { QUICK_FILTERS_KEY, quickFilters } from '$lib/state/board-quick.svelte.ts';
 import { forgetCopyOut } from '$lib/state/copy-out.svelte.ts';
@@ -32,21 +33,13 @@ const STUDIO_DRAFTS = `${STUDIO_KEYS}draft:`;
 
 const KEY = 'fvoci:last-workspace:';
 
+/** None without storage: the first workspace then. */
 export function lastWorkspace(userId: string): string | undefined {
-  try {
-    return localStorage.getItem(`${KEY}${userId}`) ?? undefined;
-  } catch {
-    // No storage here (blocked, or a private window): the first workspace then.
-    return undefined;
-  }
+  return readStored(`${KEY}${userId}`) ?? undefined;
 }
 
 export function rememberWorkspace(userId: string, workspaceId: string): void {
-  try {
-    localStorage.setItem(`${KEY}${userId}`, workspaceId);
-  } catch {
-    // Without storage the choice lasts for the visit.
-  }
+  writeStored(`${KEY}${userId}`, workspaceId);
 }
 
 const PLACE_KEY = 'fvoci:last-place:';
@@ -61,20 +54,11 @@ export const TODAY_PLACE = 'today';
  * (`WorkspacePane.svelte`).
  */
 export function lastPlace(userId: string, workspaceId: string): string | undefined {
-  try {
-    return localStorage.getItem(`${PLACE_KEY}${userId}:${workspaceId}`) ?? undefined;
-  } catch {
-    // No storage here: the first of the sidebar then.
-    return undefined;
-  }
+  return readStored(`${PLACE_KEY}${userId}:${workspaceId}`) ?? undefined;
 }
 
 export function rememberPlace(userId: string, workspaceId: string, boardId: string): void {
-  try {
-    localStorage.setItem(`${PLACE_KEY}${userId}:${workspaceId}`, boardId);
-  } catch {
-    // Without storage the place lasts for the visit.
-  }
+  writeStored(`${PLACE_KEY}${userId}:${workspaceId}`, boardId);
 }
 
 /**
@@ -89,23 +73,14 @@ export function forgetUnscoped(): void {
   forgetCommentDrafts();
   forgetCopyOut();
   forgetWriteToday();
-  try {
-    for (const key of Object.keys(localStorage)) {
-      if (
-        key.startsWith('fvoci.calendar.scale.') ||
-        key.startsWith(QUICK_FILTERS_KEY) ||
-        (key.startsWith(STUDIO_KEYS) && !key.startsWith(STUDIO_DRAFTS))
-      ) {
-        localStorage.removeItem(key);
-      }
-    }
-    // The document studio's open tabs.
-    for (const key of Object.keys(sessionStorage)) {
-      if (key.startsWith(STUDIO_KEYS)) sessionStorage.removeItem(key);
-    }
-  } catch {
-    // Without storage nothing was kept.
-  }
+  forgetStored(
+    (key) =>
+      key.startsWith('fvoci.calendar.scale.') ||
+      key.startsWith(QUICK_FILTERS_KEY) ||
+      (key.startsWith(STUDIO_KEYS) && !key.startsWith(STUDIO_DRAFTS)),
+  );
+  // The document studio's open tabs.
+  forgetStored((key) => key.startsWith(STUDIO_KEYS), 'session');
 }
 
 /**
@@ -114,36 +89,21 @@ export function forgetUnscoped(): void {
  */
 export function forgetStudioDrafts(keep?: string): void {
   const own = keep ? `${STUDIO_DRAFTS}${keep}:` : undefined;
-  try {
-    for (const key of Object.keys(localStorage)) {
-      if (key.startsWith(STUDIO_DRAFTS) && !(own && key.startsWith(own))) {
-        localStorage.removeItem(key);
-      }
-    }
-  } catch {
-    // Without storage nothing was kept.
-  }
+  forgetStored((key) => key.startsWith(STUDIO_DRAFTS) && !(own && key.startsWith(own)));
 }
 
 /** Forgets every account-scoped identifier kept on this browser for `userId` (on account deletion). */
 export function forgetUser(userId: string): void {
   if (!userId) return;
   forgetRecentPlaces();
-  try {
-    for (const key of Object.keys(localStorage)) {
-      if (
-        key === `${KEY}${userId}` ||
-        key.startsWith(`${PLACE_KEY}${userId}:`) ||
-        key.startsWith(`fvoci:wiki-open:${userId}:`) ||
-        key.startsWith(`fvoci:course-open:${userId}:`) ||
-        key.startsWith(`${QUICK_FILTERS_KEY}${userId}:`) ||
-        key.startsWith(`${STUDIO_DRAFTS}${userId}:`) ||
-        key.startsWith('fvoci.calendar.scale.')
-      ) {
-        localStorage.removeItem(key);
-      }
-    }
-  } catch {
-    // Without storage nothing was kept.
-  }
+  forgetStored(
+    (key) =>
+      key === `${KEY}${userId}` ||
+      key.startsWith(`${PLACE_KEY}${userId}:`) ||
+      key.startsWith(`fvoci:wiki-open:${userId}:`) ||
+      key.startsWith(`fvoci:course-open:${userId}:`) ||
+      key.startsWith(`${QUICK_FILTERS_KEY}${userId}:`) ||
+      key.startsWith(`${STUDIO_DRAFTS}${userId}:`) ||
+      key.startsWith('fvoci.calendar.scale.'),
+  );
 }

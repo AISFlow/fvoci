@@ -29,7 +29,10 @@
   import IconButton from '$lib/components/icon-button/IconButton.svelte';
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { humanFileSize } from '$lib/logic/format.ts';
-  import type { Attachment, BoardStore, CardStore, Transfer } from '$lib/state/index.ts';
+  import type { Attachment } from '$lib/state/backend.ts';
+  import type { BoardStore } from '$lib/state/board.svelte.ts';
+  import type { CardStore } from '$lib/state/card.svelte.ts';
+  import type { Transfer } from '$lib/state/transfers.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
 
   import { saveBlob } from '$lib/save.ts';

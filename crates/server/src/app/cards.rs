@@ -249,6 +249,9 @@ impl App {
 /// the database, may still hold such a field. Instead of failing the entire card list,
 /// malformed fields are dropped ([`Block::drop_malformed_fields`]) and a warning is logged.
 pub(super) fn card_from_stored_block(block: &Block, now: i64) -> Result<Card, CardError> {
+    if block.is_well_formed() {
+        return Card::from_block(block, now);
+    }
     let mut readable = block.clone();
     let malformed = readable.drop_malformed_fields();
     if !malformed.is_empty() {
@@ -267,6 +270,50 @@ mod tests {
     use serde_json::Value;
 
     use super::*;
+
+    /// The time [`card_from_stored_block`] takes over a board of 1,000 well-formed cards
+    /// of five properties each: the median of 31 rounds.
+    #[test]
+    #[ignore = "a measurement: run alone with --ignored --nocapture"]
+    fn reading_a_board_of_cards_as_cards_costs_little() {
+        const CARDS: usize = 1000;
+        const ROUNDS: usize = 31;
+        let blocks: Vec<Block> = (0..CARDS)
+            .map(|at| {
+                let mut block = Block {
+                    id: format!("019a0000-0000-7000-8000-{at:012}"),
+                    container_id: "019a0000-0000-7000-8000-00000000b0a2".to_owned(),
+                    block_type: fvoci_model::BlockType::Card,
+                    title: format!("Card {at} of the board"),
+                    created_at: 1,
+                    updated_at: 1,
+                    ..Block::default()
+                };
+                let properties = serde_json::json!({
+                    "status": "todo", "owner": "019a0000-0000-7000-8000-000000000001",
+                    "due": "2026-12-05", "tags": ["a", "b"], "points": "3",
+                });
+                block.fields.insert("properties".to_owned(), properties);
+                block
+                    .fields
+                    .insert("icon".to_owned(), serde_json::json!("x"));
+                block
+            })
+            .collect();
+        let mut took = Vec::with_capacity(ROUNDS);
+        for _ in 0..ROUNDS {
+            let started = std::time::Instant::now();
+            for block in &blocks {
+                std::hint::black_box(card_from_stored_block(block, 5).expect("a card"));
+            }
+            took.push(started.elapsed());
+        }
+        took.sort();
+        println!(
+            "CARDS_FROM_BLOCKS {CARDS} cards: median {:.3} ms over {ROUNDS} rounds",
+            took[ROUNDS / 2].as_secs_f64() * 1e3
+        );
+    }
 
     /// The API and the store refuse to write such a block, so this is the one place
     /// that can still show what reading one does.

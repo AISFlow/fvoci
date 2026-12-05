@@ -5,7 +5,7 @@
   import { m } from '$lib/i18n/paraglide/messages.js';
   import type { PasswordConfirmHandle } from '$lib/logic/password-policy.ts';
   import { nameWindow } from '$lib/layout/window-title.svelte.ts';
-  import { isBackendError } from '$lib/state/index.ts';
+  import { isBackendError } from '$lib/state/backend.ts';
   import SubmitButton from '$lib/components/submit-button/SubmitButton.svelte';
   import { formProblemsOf } from './problems.ts';
 

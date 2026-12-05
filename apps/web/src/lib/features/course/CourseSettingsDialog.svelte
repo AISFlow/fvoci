@@ -11,7 +11,7 @@
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { randomEmoji } from '$lib/logic/random-emoji.ts';
   import type { Container } from '$lib/logic/wire.ts';
-  import type { CourseLooks } from '$lib/state/index.ts';
+  import type { CourseLooks } from '$lib/state/course.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
   import * as Dialog from '$lib/ui/dialog/index.js';
   import { Input } from '$lib/ui/input/index.js';

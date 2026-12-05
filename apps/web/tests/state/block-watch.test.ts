@@ -1,7 +1,8 @@
 /** Whether the reader watches a card (`BlockWatch`), on the backend in memory. */
 import { describe, expect, it, vi } from 'vitest';
 
-import { BackendError, BlockWatch } from '$lib/state/index.ts';
+import { BackendError } from '$lib/state/backend.ts';
+import { BlockWatch } from '$lib/state/block-watch.svelte.ts';
 
 import { openFirstBoard, settle } from './support.ts';
 

@@ -8,7 +8,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { KeepOutcome } from '$lib/features/card/body-versions.svelte.ts';
 import CardBody from '$lib/features/card/CardBody.svelte';
-import { BoardStore, CardStore, Workspace } from '$lib/state/index.ts';
+import { BoardStore } from '$lib/state/board.svelte.ts';
+import { CardStore } from '$lib/state/card.svelte.ts';
+import { Workspace } from '$lib/state/workspace.svelte.ts';
 import { MemoryBackend } from '$lib/state/memory/backend.ts';
 import { seedWorld } from '$lib/state/memory/seed.ts';
 

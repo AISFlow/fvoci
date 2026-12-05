@@ -9,7 +9,8 @@ import {
   savePackage,
   type StudioPackage,
 } from '$lib/features/document-studio/studio-package.ts';
-import { decodeText, escapeText, readXml } from '$lib/features/document-studio/studio-xml.ts';
+import { decodeText, readXml } from '$lib/features/document-studio/studio-xml.ts';
+import { escapeXml } from '$lib/logic/xml.ts';
 import { openArchive, readPart } from '$lib/features/document-studio/studio-zip.ts';
 import { storedZip } from '$lib/logic/zip-store.ts';
 
@@ -44,7 +45,7 @@ describe('studio-xml', () => {
     expect(readXml('<x><y></x>')).toBeUndefined();
     // An attribute written twice is no XML.
     expect(readXml('<x a="1" a="2"/>')).toBeUndefined();
-    expect(escapeText('a<b&c>')).toBe('a&lt;b&amp;c&gt;');
+    expect(escapeXml('a<b&c>')).toBe('a&lt;b&amp;c&gt;');
   });
 });
 

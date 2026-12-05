@@ -18,7 +18,8 @@
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { examAverage, examScoreCount, FEWEST_PUBLISHED_SCORES } from '$lib/logic/exam-results.ts';
   import { displayDate } from '$lib/logic/format.ts';
-  import type { CourseExam, CourseStore } from '$lib/state/index.ts';
+  import type { CourseExam } from '$lib/state/course-types.ts';
+  import type { CourseStore } from '$lib/state/course.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
 
   import { formatScore } from './course-meeting-labels.ts';

@@ -410,7 +410,7 @@ async fn a_change_of_what_signing_in_takes_raises_the_revision() {
         .expect("stored")
         .expect("as read");
     let released = test
-        .release_sso_by_operator()
+        .release_sso_by_operator(None)
         .await
         .expect("asked")
         .expect("it was enforced");

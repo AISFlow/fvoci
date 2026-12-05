@@ -18,7 +18,8 @@ import {
   type PropertyTemplate,
   type PropertyValue,
 } from '$lib/logic/wire.ts';
-import type { BoardStore, CardSummary } from '$lib/state/index.ts';
+import type { CardSummary } from '$lib/state/backend.ts';
+import type { BoardStore } from '$lib/state/board.svelte.ts';
 
 export interface ParentHint {
   number?: number;
@@ -80,12 +81,6 @@ export function badgesOf(card: Card): Pick<CardSummary, 'hasBody' | 'tasksTotal'
     tasksTotal: summary.tasksTotal ?? 0,
     tasksDone: summary.tasksDone ?? 0,
   };
-}
-
-/** The value a card has for the property a board is grouped by, as the board store reads it. */
-export function columnValue(card: Card, groupBy: string): string {
-  const value = card.fields.properties[groupBy];
-  return typeof value === 'string' ? value : '';
 }
 
 /**

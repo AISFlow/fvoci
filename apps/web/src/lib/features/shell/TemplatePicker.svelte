@@ -17,7 +17,8 @@
   import { closeOnBack } from '$lib/layout/back.svelte.ts';
   import { page } from '$lib/layout/room.svelte.ts';
   import type { Container, ContainerVisibility } from '$lib/logic/wire.ts';
-  import { newKinds, type ContainerDraft, type NewKind, type Workspace } from '$lib/state/index.ts';
+  import { newKinds, type ContainerDraft, type NewKind } from '$lib/state/new-container.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
   import * as Dialog from '$lib/ui/dialog/index.js';
   import { Input } from '$lib/ui/input/index.js';
 

@@ -35,11 +35,7 @@ pub(super) fn user_agent(headers: &HeaderMap) -> String {
     else {
         return String::new();
     };
-    let mut end = value.len().min(USER_AGENT_MAX_BYTES);
-    while !value.is_char_boundary(end) {
-        end -= 1;
-    }
-    value[..end].to_owned()
+    value[..value.floor_char_boundary(USER_AGENT_MAX_BYTES)].to_owned()
 }
 
 /// The routes that need a session, or none of their own doing.

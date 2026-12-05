@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { SharedBackend } from '$lib/api/shared-backend.ts';
 import type { DocNode } from '$lib/editor/schema.ts';
-import { isBackendError } from '$lib/state/index.ts';
+import { isBackendError } from '$lib/state/backend.ts';
 import { REFERENCES_AT_ONCE } from '$lib/state/references.ts';
 
 import { serverBackend, setup } from './support.ts';

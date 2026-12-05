@@ -10,7 +10,8 @@ import {
   moveToEnd,
 } from '$lib/features/shell/sidebar-logic.ts';
 import { createBoard, type Container } from '$lib/logic/wire.ts';
-import type { Category, SidebarCategory } from '$lib/state/index.ts';
+import type { Category } from '$lib/state/backend.ts';
+import type { SidebarCategory } from '$lib/state/order.ts';
 
 function board(id: string, title: string): Container {
   return { ...createBoard(), id, title };

@@ -14,7 +14,8 @@
   import MapPinIcon from '@lucide/svelte/icons/map-pin';
 
   import { m } from '$lib/i18n/paraglide/messages.js';
-  import { MOODS, NOTE_MAX_CHARS, type EntryStore } from '$lib/state/index.ts';
+  import { MOODS, NOTE_MAX_CHARS } from '$lib/state/diary-types.ts';
+  import type { EntryStore } from '$lib/state/entry.svelte.ts';
   import { Input } from '$lib/ui/input/index.js';
 
   import { MOOD_FACES } from './moods.ts';

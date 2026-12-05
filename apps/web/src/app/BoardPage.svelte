@@ -39,14 +39,12 @@
   import { pane } from '$lib/layout/room.svelte.ts';
   import { nameWindow } from '$lib/layout/window-title.svelte.ts';
   import { propertiesThatMeetFilterGroup } from '$lib/logic/filter.ts';
-  import {
-    boardPresence,
-    newCardMaker,
-    referenceTitles,
-    newCardDraft,
-    whileHere,
-    type Workspace,
-  } from '$lib/state/index.ts';
+  import { boardPresence } from '$lib/state/board-presence.svelte.ts';
+  import { newCardDraft } from '$lib/state/card-drafts.ts';
+  import { whileHere } from '$lib/state/here.ts';
+  import { newCardMaker } from '$lib/state/new-card.ts';
+  import { referenceTitles } from '$lib/state/reference-titles.svelte.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
 
   import LazyView from './LazyView.svelte';
   import { referencePlaces } from './reference-places.ts';

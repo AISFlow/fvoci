@@ -13,8 +13,11 @@ import {
   deletionProblemOf,
   waitsNoMore,
 } from '$lib/features/account/account-deletion.ts';
-import { refusedMember } from '$lib/state/backend.ts';
-import { BackendError, type AccountDeletion as Standing } from '$lib/state/index.ts';
+import {
+  refusedMember,
+  BackendError,
+  type AccountDeletion as Standing,
+} from '$lib/state/backend.ts';
 
 afterEach(cleanup);
 

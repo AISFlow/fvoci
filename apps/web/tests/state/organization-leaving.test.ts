@@ -9,12 +9,8 @@ import {
   leavableOrganizations,
   leaveProblemOf,
 } from '$lib/features/account/organization-leaving.ts';
-import {
-  BackendError,
-  leaveOrganization,
-  type Backend,
-  type WorkspaceInfo,
-} from '$lib/state/index.ts';
+import { BackendError, type Backend, type WorkspaceInfo } from '$lib/state/backend.ts';
+import { leaveOrganization } from '$lib/state/workspace-entry.ts';
 
 const own: WorkspaceInfo = { id: 'own', title: '', kind: 'personal', role: 'admin', orgId: 'me' };
 const design: WorkspaceInfo = {

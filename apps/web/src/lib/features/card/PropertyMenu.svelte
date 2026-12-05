@@ -32,7 +32,7 @@
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { SELECTABLE_PROPERTY_TYPES } from '$lib/logic/properties.ts';
   import type { PropertyTemplate, PropertyType } from '$lib/logic/wire.ts';
-  import type { BoardStore } from '$lib/state/index.ts';
+  import type { BoardStore } from '$lib/state/board.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
   import { Input } from '$lib/ui/input/index.js';
 

@@ -19,7 +19,6 @@ import {
   formatDateValue,
   formatFilterDate,
   idKindOfBlockType,
-  normalizeBlock,
   parseDateValue,
   parseFilterDate,
   plainPropertyValue,
@@ -211,12 +210,6 @@ describe('blocks', () => {
   it('reads the file of an attachment under its older name too', () => {
     const old = createAttachmentBlock({ ...createBlock(), fields: { attachmentId: 'file-1' } });
     expect(old.fields).toEqual({ fileId: 'file-1' });
-  });
-
-  it('gives a block of a known type the members of that type', () => {
-    const view = normalizeBlock({ ...createBlock(), type: 'view' });
-    expect(view.fields.viewType).toBe('board');
-    expect(view.fields.filter).toEqual({ operation: 'and', filters: [] });
   });
 
   it('names the kind of identifier for a block type', () => {

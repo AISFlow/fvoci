@@ -15,7 +15,7 @@ import SettingChoice from '$lib/features/shell/SettingChoice.svelte';
 import SettingsDialog from '$lib/features/shell/SettingsDialog.svelte';
 import Sidebar from '$lib/features/shell/Sidebar.svelte';
 import type { ContainerPlace } from '$lib/logic/urls.ts';
-import type { ImportSummary } from '$lib/state/index.ts';
+import type { ImportSummary } from '$lib/state/import-types.ts';
 
 import { loadTemplates, settle, setup } from '../../state/support.ts';
 

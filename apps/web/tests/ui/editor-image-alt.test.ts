@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import BodyEditor from '$lib/editor/BodyEditor.svelte';
 import BodyView from '$lib/editor/BodyView.svelte';
 import { setFileSource, type FileSource } from '$lib/editor/files.ts';
-import { MAX_IMAGE_ALT, setImageAlt } from '$lib/editor/image-alt.ts';
+import { MAX_IMAGE_ALT, setImageAltAt } from '$lib/editor/image-alt.ts';
 import { toStoredDoc, type DocNode } from '$lib/editor/schema.ts';
 import type { BodyDoc, BodyDocHears } from '$lib/state/backend.ts';
 
@@ -313,7 +313,7 @@ describe('editing an image alt description in the body editor', () => {
   it('truncates astral characters without leaving lone surrogates and resets describing when selection leaves the image', async () => {
     const editor = await selectFirstImage(doc(image('pic'), paragraph(text('Paragraph'))));
     // `'🎨'` is a surrogate pair across indices 999..1000 when preceded by 999 BMP chars.
-    setImageAlt(editor, `${'a'.repeat(MAX_IMAGE_ALT - 1)}🎨`);
+    setImageAltAt(editor, 0, 'pic', `${'a'.repeat(MAX_IMAGE_ALT - 1)}🎨`);
     const saved = editor.state.doc.nodeAt(0)?.attrs.alt as string;
     expect(saved).toBe('a'.repeat(MAX_IMAGE_ALT - 1));
 

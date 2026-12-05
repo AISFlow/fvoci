@@ -13,12 +13,10 @@
   import SsoRequired from '$lib/features/account/SsoRequired.svelte';
   import ActiveTimerPill from '$lib/features/time/ActiveTimerPill.svelte';
   import { m } from '$lib/i18n/paraglide/messages.js';
-  import {
-    confirmPassword,
-    timeTracker,
-    type Workspace,
-    type WorkspaceInfo,
-  } from '$lib/state/index.ts';
+  import { confirmPassword } from '$lib/state/account.ts';
+  import type { WorkspaceInfo } from '$lib/state/backend.ts';
+  import { timeTracker } from '$lib/state/time.svelte.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
   import * as Dialog from '$lib/ui/dialog/index.js';
 
   import type { Router } from './router.svelte.ts';

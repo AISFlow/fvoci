@@ -7,16 +7,15 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { isGone } from '$lib/logic/users.ts';
+import { confirmPassword, recordReconsent } from '$lib/state/account.ts';
 import {
   BackendError,
-  confirmPassword,
   isBackendError,
-  recordReconsent,
-  Workspace,
   type OperatorAuditPage,
   type OperatorOverview,
   type OperatorUserSearchResponse,
-} from '$lib/state/index.ts';
+} from '$lib/state/backend.ts';
+import { Workspace } from '$lib/state/workspace.svelte.ts';
 import { MemoryBackend } from '$lib/state/memory/backend.ts';
 import { ensureSeedComplianceLogs, MemoryOperatorAdmin } from '$lib/state/memory/operator.ts';
 import { buildPersonalDataPackage } from '$lib/state/memory/privacy.ts';

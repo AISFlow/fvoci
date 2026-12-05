@@ -63,6 +63,13 @@ ctrlc = { version = "3", features = ["termination"] }
 prometheus = { version = "0.14", default-features = false, features = ["process"] }
 # Pure-Rust CommonMark + GFM pull parser, for Trello and Notion imports. License: MIT.
 pulldown-cmark = { version = "0.13", default-features = false }
+# Percent-encoding of URL parts and `application/x-www-form-urlencoded`, both in the tree
+# already (`url`). License: MIT OR Apache-2.0.
+form_urlencoded = "1"
+percent-encoding = "2"
+# The one escaper of markup (HTML, XML) the server writes, in the tree already
+# (`calamine`). License: MIT.
+quick-xml = { version = "0.41", default-features = false }
 object_store = { version = "0.14", default-features = false, features = ["aws"] }
 rcgen = "0.14"
 reqwest = { version = "0.13", default-features = false, features = ["form", "json", "multipart", "rustls"] }

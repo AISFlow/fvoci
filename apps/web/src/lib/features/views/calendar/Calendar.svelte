@@ -23,7 +23,7 @@
   import { addDays, dateOfInstant, type CalendarDate, type DateValue } from '$lib/logic/dates.ts';
   import type { Days } from '$lib/logic/dependencies.ts';
   import type { Card } from '$lib/logic/wire.ts';
-  import { registerNewCard } from '$lib/state/index.ts';
+  import { registerNewCard } from '$lib/state/new-card.ts';
 
   import type { ViewProps } from '../props.ts';
 

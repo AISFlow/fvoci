@@ -4,7 +4,7 @@
  */
 import { m } from '$lib/i18n/paraglide/messages.js';
 import { humanFileSize } from '$lib/logic/format.ts';
-import type { Transfer, UploadFailure } from '$lib/state/index.ts';
+import type { Transfer, UploadFailure } from '$lib/state/transfers.svelte.ts';
 
 const nameOf = (transfer: Transfer): string => transfer.name || m['Sidebar.untitled-board']();
 

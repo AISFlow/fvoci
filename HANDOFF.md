@@ -202,7 +202,7 @@ Use one of the two ready-to-paste coordinator kickoff prompts below (plus its ma
 ```text
 This codebase is yours: what it's for and how it's built are your call, and you'll keep building on it.
 
-You are cold-starting as the fvoci coordinator session in Mode A (Pre-Launch Wave Resume, Wave 22x+). First read `HANDOFF.md`, `docs/handoff.md`, `apps/web/docs/handoff.md`, and `AGENTS.md`, then verify the repository is on clean `origin/main` (PostgreSQL 18 `0001_baseline.sql` with 88 tables, 68 `org_wall` RLS policies, 21 triggers, 184 indexes; OpenAPI 306 paths / 409 operations; 25 Svelte 5 feature modules; zero length exceptions).
+You are cold-starting as the fvoci coordinator session in Mode A (Pre-Launch Wave Resume, Wave 22x+). First read `HANDOFF.md`, `docs/handoff.md`, `apps/web/docs/handoff.md`, and `AGENTS.md`, then verify the repository is on clean `origin/main` (PostgreSQL 18 `0001_baseline.sql` with 89 tables, 68 `org_wall` RLS policies, 22 triggers, 184 indexes; OpenAPI 306 paths / 409 operations; 25 Svelte 5 feature modules; zero length exceptions).
 
 Operating rules to preserve strictly:
 1. Worktrees & Git Hygiene: Spawn every implementation lane in its own conflict-isolated ORCA worktree off `origin/main` (never commit directly to `main`, never force-push or amend/rebase pushed commits, omit co-author trailers, and keep every `orca-ide` command suffixed with `< /dev/null`). Open every worker prompt with the exact ownership line and instruct workers to read `.agents/skills/` before editing Rust, store, or Svelte files.
@@ -210,10 +210,12 @@ Operating rules to preserve strictly:
 3. Verification & Reactive Monitoring: Run `cargo xtask check` (9/9, zero exceptions), isolated-port PostgreSQL 18 `cargo xtask test`, and `pnpm --filter web run check`, `pnpm --filter web run test`, `pnpm --filter web run build` + `env -u DISPLAY -u WAYLAND_DISPLAY` Playwright checks. Keep reactive background monitoring armed (`watch-events.sh < /dev/null`) instead of polling.
 4. 3-Way PR Gate & Immediate Cleanup: Before merging any PR to `origin/main`, require (a) a context-isolated R1 Blue-Team review in a fresh `review-<slug>` worktree against its own PostgreSQL 18 container, (b) `@codex review` and `CodeRabbit` triage (log non-blocking design opinions as issues rather than stalling merges beyond two review rounds), and (c) GitHub Actions `ci-done == SUCCESS`. Immediately release dispatches and remove merged feature and `review-<slug>` worktrees, branches, and test Docker containers.
 
-Top 3 highest-leverage deferred backlog candidates for Wave 22 (propose the wave split and confirm priorities before dispatching):
-- 22A — PIPA Art. 20 & Art. 20-2 Compliance Automation: expose third-party collection source metadata (`direct` / `oidc` / `invitation`) in `GET /api/v1/users/me/export` and Account Settings, add Art. 20 source & processing-stop notices to invitation emails (`ko`/`en`), and implement an opt-in annual privacy usage/provision notice mail job (`FVOCI_ANNUAL_PRIVACY_NOTICE` + `user_privacy_notice_log`).
-- 22B — Outbound Mail Bounce & Complaint Webhooks: add provider webhook ingestion and suppression handling for Amazon SES (SNS), OCI Email Delivery, and Cloudflare Email alongside live `mail_smoke` verification hooks.
-- 22C — Public Intake Forms & Board Snapshot Hardening: add optional consent-text digest/version verification on `POST /forms/{token}/submit`, automatic dropdown option refresh in `IntakeForm.svelte` when board select options change mid-fill, `FOR SHARE` organization policy locking during intake, and `ETag`/`304` + large-organization user paging on `GET /api/v1/w/{workspaceId}/boards/{boardId}/snapshot`.
+Wave 23 as it stands (confirm priorities before dispatching):
+- In flight: 23-1A (slop diet and measured runtime optimization, Rust and PostgreSQL 18) and 23-1B (the same for `apps/web/`).
+- 23A — Board automations: rules on a board that act when a card changes (status, assignee, due date), run in the card's transaction behind `org_wall`.
+- 23B — Organization webhooks: signed per-organization outbound webhooks of board and card events, with delivery history and retries.
+- 23C — Durable PostgreSQL mail outbox: move the in-memory mail queue into a table drained under the server lock, so a restart loses no mail; with it Docker log rotation, the JSON log default in compose, the client-address setting and the mail area's hand-written hex encoders.
+- Diet & Perf sweep every three waves: 26-1, then 29-1.
 ```
 
 **Matching `/goal` Spec (Mode A):**

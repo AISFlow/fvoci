@@ -7,7 +7,8 @@
  */
 import type { DocNode } from '$lib/editor/schema.ts';
 import { getLocale } from '$lib/i18n/paraglide/runtime.js';
-import { referenceTitles, type BoardStore } from '$lib/state/index.ts';
+import type { BoardStore } from '$lib/state/board.svelte.ts';
+import { referenceTitles } from '$lib/state/reference-titles.svelte.ts';
 import { readingOrder, readRnrBodies, RNR_READ_LIMIT, withPage } from '$lib/state/rnr-board.ts';
 import { mentionedIn } from '$lib/state/user-names.ts';
 

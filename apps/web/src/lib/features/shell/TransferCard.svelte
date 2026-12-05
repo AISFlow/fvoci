@@ -11,7 +11,7 @@
 
   import IconButton from '$lib/components/icon-button/IconButton.svelte';
   import { m } from '$lib/i18n/paraglide/messages.js';
-  import type { Transfer } from '$lib/state/index.ts';
+  import type { Transfer } from '$lib/state/transfers.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
 
   import TransferAsk from './TransferAsk.svelte';

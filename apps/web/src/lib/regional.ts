@@ -56,10 +56,6 @@ export function setRegionalSettings(next: RegionalSettings): void {
   settings = next;
 }
 
-export function regionalSettings(): RegionalSettings {
-  return settings;
-}
-
 /** The values to pass on, for a reader who reads the app in `locale`. */
 export function regional(locale: string): Regional {
   return resolveRegional(settings, locale, browserTimeZone());

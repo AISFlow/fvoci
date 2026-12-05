@@ -6,7 +6,7 @@
   import NotebookPenIcon from '@lucide/svelte/icons/notebook-pen';
 
   import { m } from '$lib/i18n/paraglide/messages.js';
-  import type { TodayDiary } from '$lib/state/index.ts';
+  import type { TodayDiary } from '$lib/state/today-hub.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
 
   interface Props {

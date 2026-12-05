@@ -107,9 +107,11 @@ export function reread<T extends Versioned>(
 ): T[] {
   const wasRead = new Set(read.map((item) => item.id));
   const wasShown = new Set(before);
+  const shownById = new Map<string, T>();
+  for (const item of shown) if (!shownById.has(item.id)) shownById.set(item.id, item);
   const next: T[] = [];
   for (const item of read) {
-    const current = shown.find((other) => other.id === item.id);
+    const current = shownById.get(item.id);
     if (!current && wasShown.has(item.id)) continue;
     if (!hold(item)) next.push(current ?? item);
     else next.push(current && current.updatedAt > item.updatedAt ? current : item);

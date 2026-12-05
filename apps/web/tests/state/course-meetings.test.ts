@@ -26,7 +26,9 @@ import {
   splitInstantToInputs,
 } from '$lib/features/course/course-meeting-labels.ts';
 import { isGone } from '$lib/logic/users.ts';
-import { BackendError, CourseStore, READ_ONLY_PERMISSIONS, Workspace } from '$lib/state/index.ts';
+import { BackendError, READ_ONLY_PERMISSIONS } from '$lib/state/backend.ts';
+import { CourseStore } from '$lib/state/course.svelte.ts';
+import { Workspace } from '$lib/state/workspace.svelte.ts';
 import { noteUpcomingMeeting } from '$lib/state/memory/notifications.ts';
 import { eraseUser } from '$lib/state/memory/users.ts';
 

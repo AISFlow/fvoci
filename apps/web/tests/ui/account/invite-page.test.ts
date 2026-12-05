@@ -17,7 +17,7 @@ import {
   type InvitationPreview,
   type LoginOptions,
   type NewAccount,
-} from '$lib/state/index.ts';
+} from '$lib/state/backend.ts';
 
 afterEach(cleanup);
 

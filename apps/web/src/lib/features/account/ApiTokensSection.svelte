@@ -17,7 +17,7 @@
   import CopyButton from '$lib/components/copy-button/CopyButton.svelte';
   import { getLocale } from '$lib/i18n/paraglide/runtime.js';
   import { m } from '$lib/i18n/paraglide/messages.js';
-  import type { ApiToken, IssuedApiToken, NewApiToken } from '$lib/state/index.ts';
+  import type { ApiToken, IssuedApiToken, NewApiToken } from '$lib/state/api-tokens.ts';
   import { Button } from '$lib/ui/button/index.js';
 
   import ApiTokenForm from './ApiTokenForm.svelte';

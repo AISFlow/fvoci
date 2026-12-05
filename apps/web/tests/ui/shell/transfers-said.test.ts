@@ -9,7 +9,7 @@ import { flushSync, tick } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import Transfers from '$lib/features/shell/Transfers.svelte';
-import type { Workspace } from '$lib/state/index.ts';
+import type { Workspace } from '$lib/state/workspace.svelte.ts';
 import { Transfers as TransferList, UploadKept } from '$lib/state/transfers.svelte.ts';
 
 import { ShownWorkspace } from './shown-workspace.svelte.ts';

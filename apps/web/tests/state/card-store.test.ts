@@ -5,7 +5,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 
-import { BackendError } from '$lib/state/index.ts';
+import { BackendError } from '$lib/state/backend.ts';
 import { bodyOf, FIELD, roomsOf } from '$lib/state/memory/rooms.ts';
 
 import { openFirstBoard, settle, text } from './support.ts';

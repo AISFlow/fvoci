@@ -434,10 +434,7 @@ fn push_ics_line(out: &mut String, line: &str) {
             out.push_str("\r\n");
             break;
         }
-        let mut split = limit;
-        while split > 0 && !rest.is_char_boundary(split) {
-            split -= 1;
-        }
+        let mut split = rest.floor_char_boundary(limit);
         if split == 0 {
             split = rest.chars().next().map_or(0, char::len_utf8);
         }

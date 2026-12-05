@@ -6,6 +6,7 @@
  * Only a path of this site is kept and taken, and only for a while: a
  * sign-in that never came back does not send a later visit somewhere old.
  */
+import { readStoredJson, writeStored } from '$lib/device-storage.ts';
 import { buildUrl } from '$lib/logic/urls.ts';
 
 import { parseRoute, type Router } from './router.svelte.ts';
@@ -20,27 +21,19 @@ function isOwnPath(path: unknown): path is string {
   return typeof path === 'string' && /^\/(?![/\\])/.test(path) && !path.includes('\\');
 }
 
+/** Keeps the path for the tab; without storage the reader comes back to the root. */
 export function keepReturn(path: string, now: number = Date.now()): void {
-  if (!isOwnPath(path)) return;
-  try {
-    sessionStorage.setItem(KEY, JSON.stringify({ path, at: now }));
-  } catch {
-    // Without storage the reader comes back to the root.
-  }
+  if (isOwnPath(path)) writeStored(KEY, JSON.stringify({ path, at: now }), 'session');
 }
 
 /** The path kept, once: it is forgotten as it is read. */
 export function takeReturn(now: number = Date.now()): string | undefined {
-  try {
-    const kept: unknown = JSON.parse(sessionStorage.getItem(KEY) ?? 'null');
-    sessionStorage.removeItem(KEY);
-    if (typeof kept !== 'object' || kept === null) return undefined;
-    const { path, at } = kept as Record<string, unknown>;
-    if (!isOwnPath(path) || typeof at !== 'number') return undefined;
-    return now - at >= 0 && now - at < KEPT_FOR ? path : undefined;
-  } catch {
-    return undefined;
-  }
+  const kept = readStoredJson(KEY, 'session');
+  writeStored(KEY, null, 'session');
+  if (typeof kept !== 'object' || kept === null) return undefined;
+  const { path, at } = kept as Record<string, unknown>;
+  if (!isOwnPath(path) || typeof at !== 'number') return undefined;
+  return now - at >= 0 && now - at < KEPT_FOR ? path : undefined;
 }
 
 /**

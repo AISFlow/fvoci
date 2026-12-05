@@ -29,7 +29,8 @@
     shortcutLabel,
   } from '$lib/keys.ts';
   import { m } from '$lib/i18n/paraglide/messages.js';
-  import type { BoardStore, CardStore } from '$lib/state/index.ts';
+  import type { BoardStore } from '$lib/state/board.svelte.ts';
+  import type { CardStore } from '$lib/state/card.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
 
   import { autosize } from '$lib/components/autosize.ts';

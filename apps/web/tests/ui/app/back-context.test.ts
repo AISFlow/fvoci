@@ -14,7 +14,7 @@ import DiaryPage from '../../../src/app/DiaryPage.svelte';
 import { Router, workspaceIdOf } from '../../../src/app/router.svelte.ts';
 import WikiPage from '../../../src/app/WikiPage.svelte';
 import CardDialog from '$lib/features/card/CardDialog.svelte';
-import { BackendError, type WorkspaceInfo } from '$lib/state/index.ts';
+import { BackendError, type WorkspaceInfo } from '$lib/state/backend.ts';
 
 import { openFirstBoard, setup, text } from '../../state/support.ts';
 import { mountFollowAddress } from './follow-address-host.svelte.ts';

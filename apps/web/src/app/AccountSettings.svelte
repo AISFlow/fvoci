@@ -22,17 +22,17 @@
   import OrganizationLeaving from '$lib/features/account/OrganizationLeaving.svelte';
   import { leavableOrganizations } from '$lib/features/account/organization-leaving.ts';
   import PersonalPrivacySection from '$lib/features/account/PersonalPrivacySection.svelte';
+  import type { NewApiToken } from '$lib/state/api-tokens.ts';
   import {
     isBackendError,
     isOwnSpace,
-    leaveOrganization,
     type Account,
     type LinkedIdentity,
-    type NewApiToken,
     type PersonalPrivacy,
     type UserOrganization,
-    type Workspace,
-  } from '$lib/state/index.ts';
+  } from '$lib/state/backend.ts';
+  import { leaveOrganization } from '$lib/state/workspace-entry.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
 
   import EmailChangeHost from './EmailChangeHost.svelte';
   import type { Router } from './router.svelte.ts';

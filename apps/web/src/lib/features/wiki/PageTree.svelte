@@ -24,7 +24,8 @@
   import { fingerPointer } from '$lib/layout/room.svelte.ts';
   import { stepped, type MoveStep, type PagePlace, type TreeRules } from '$lib/logic/page-moves.ts';
   import { pageRows, type PageRow } from '$lib/logic/page-tree.ts';
-  import type { PageDraft, TreeItem, TreeSource } from '$lib/state/index.ts';
+  import type { TreeItem, TreeSource } from '$lib/state/tree-source.ts';
+  import type { PageDraft } from '$lib/state/wiki-types.ts';
 
   import { viewersOf } from './page-viewers.ts';
   import PageViewers from './PageViewers.svelte';

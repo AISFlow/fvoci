@@ -5,7 +5,8 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 
-import { BackendError, referenceTitles } from '$lib/state/index.ts';
+import { BackendError } from '$lib/state/backend.ts';
+import { referenceTitles } from '$lib/state/reference-titles.svelte.ts';
 
 import { openFirstBoard, settle } from './support.ts';
 

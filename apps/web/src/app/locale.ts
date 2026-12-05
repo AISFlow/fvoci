@@ -10,6 +10,7 @@
  * Changing the language reloads the page too: every text on screen is a
  * message, and a reload is the simple way to have all of them again.
  */
+import { readStored, writeStored } from '$lib/device-storage.ts';
 import { AUTO_LANGUAGE } from '$lib/logic/language.ts';
 import { getLocale, locales, setLocale } from '$lib/i18n/paraglide/runtime.js';
 
@@ -41,22 +42,14 @@ export function localeOfSetting(setting: string): Locale {
   return (setting === AUTO_LANGUAGE ? undefined : matchLocale(setting)) ?? browserLocale();
 }
 
-function remembered(): string {
-  try {
-    return localStorage.getItem(STORAGE_KEY) ?? AUTO_LANGUAGE;
-  } catch {
-    return AUTO_LANGUAGE;
-  }
-}
+const remembered = (): string => readStored(STORAGE_KEY) ?? AUTO_LANGUAGE;
 
-/** Keeps the setting on the device: `auto` is no copy at all. */
+/**
+ * Keeps the setting on the device: `auto` is no copy at all. Not kept, the page
+ * starts in the browser's language and follows the account.
+ */
 function remember(setting: string): void {
-  try {
-    if (setting === AUTO_LANGUAGE) localStorage.removeItem(STORAGE_KEY);
-    else localStorage.setItem(STORAGE_KEY, setting);
-  } catch {
-    // Not kept: the page starts in the browser's language and follows the account.
-  }
+  writeStored(STORAGE_KEY, setting === AUTO_LANGUAGE ? null : setting);
 }
 
 /** Settles the language for this visit and tells the document. Call before anything is drawn. */

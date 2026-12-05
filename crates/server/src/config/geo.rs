@@ -6,11 +6,10 @@
 use std::fmt;
 use std::time::Duration;
 
-use anyhow::{anyhow, bail};
+use anyhow::anyhow;
 use serde::Deserialize;
-use serde_json::{Map, Value};
 
-use super::mail::loopback_address;
+use super::outbound;
 
 pub(super) const ENV_KEYS: [(&str, super::EnvKind); 6] = [
     ("google_maps_api_key", super::EnvKind::Text),
@@ -21,7 +20,7 @@ pub(super) const ENV_KEYS: [(&str, super::EnvKind); 6] = [
     ("geo_requests_per_org_hour", super::EnvKind::Number),
 ];
 
-const SECRET_KEYS: [&str; 1] = ["google_maps_api_key"];
+pub(super) const SECRET_KEYS: [&str; 1] = ["google_maps_api_key"];
 
 /// Default Google Places API (New) base URL.
 pub const DEFAULT_GOOGLE_PLACES_API_URL: &str = "https://places.googleapis.com";
@@ -81,15 +80,15 @@ impl fmt::Debug for GeoSettings {
             )
             .field(
                 "google_places_api_url",
-                &shown_url(&self.google_places_api_url),
+                &outbound::shown_address(&self.google_places_api_url),
             )
             .field(
                 "google_routes_api_url",
-                &shown_url(&self.google_routes_api_url),
+                &outbound::shown_address(&self.google_routes_api_url),
             )
             .field(
                 "google_static_maps_api_url",
-                &shown_url(&self.google_static_maps_api_url),
+                &outbound::shown_address(&self.google_static_maps_api_url),
             )
             .field(
                 "geo_requests_per_user_hour",
@@ -163,12 +162,21 @@ impl GeoSettings {
             })?)
         };
         Ok(GeoService {
-            places_url: check_endpoint("google_places_api_url", &self.google_places_api_url)?,
-            routes_url: check_endpoint("google_routes_api_url", &self.google_routes_api_url)?,
-            static_maps_url: check_endpoint(
+            places_url: outbound::checked_address(
+                "google_places_api_url",
+                self.google_places_api_url.trim(),
+            )?
+            .0,
+            routes_url: outbound::checked_address(
+                "google_routes_api_url",
+                self.google_routes_api_url.trim(),
+            )?
+            .0,
+            static_maps_url: outbound::checked_address(
                 "google_static_maps_api_url",
-                &self.google_static_maps_api_url,
-            )?,
+                self.google_static_maps_api_url.trim(),
+            )?
+            .0,
             operator_key,
             per_user_hour: (self.geo_requests_per_user_hour > 0)
                 .then_some(self.geo_requests_per_user_hour),
@@ -178,47 +186,6 @@ impl GeoSettings {
             connect_timeout: CONNECT_TIMEOUT.min(self.timeout),
         })
     }
-}
-
-fn check_endpoint(key: &'static str, raw: &str) -> anyhow::Result<String> {
-    let refused = || {
-        anyhow!(
-            "{key} must be https://host[:port] (http only to a loopback address such as \
-             127.0.0.1), without a path, query, or credentials"
-        )
-    };
-    let url = reqwest::Url::parse(raw.trim()).map_err(|_| refused())?;
-    let plain_loopback = url.scheme() == "http" && loopback_address(&url).is_some();
-    if !(url.scheme() == "https" || plain_loopback)
-        || url.path() != "/"
-        || url.query().is_some()
-        || url.fragment().is_some()
-        || !url.username().is_empty()
-        || url.password().is_some()
-        || url.host_str().is_none()
-    {
-        return Err(refused());
-    }
-    Ok(url.as_str().trim_end_matches('/').to_owned())
-}
-
-fn shown_url(url: &str) -> &str {
-    match reqwest::Url::parse(url) {
-        Ok(parsed) if !parsed.username().is_empty() || parsed.password().is_some() => "<hidden>",
-        _ if url.contains('@') => "<hidden>",
-        _ => url,
-    }
-}
-
-/// Ensures secret keys in raw JSON config are strings before deserializing.
-pub(super) fn check_secrets_are_text(keys: &Map<String, Value>) -> anyhow::Result<()> {
-    for key in SECRET_KEYS {
-        match keys.get(key) {
-            None | Some(Value::String(_)) => {}
-            Some(_) => bail!("{key} must be a string"),
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]

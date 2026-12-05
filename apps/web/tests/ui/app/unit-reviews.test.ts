@@ -14,13 +14,10 @@ import UnitProgressControls from '$lib/features/course/UnitProgressControls.svel
 import UnitReviewsPanel from '$lib/features/course/UnitReviewsPanel.svelte';
 import { UnitOpenings } from '$lib/features/course/unit-openings.svelte.ts';
 import { addDays, dateOfInstant } from '$lib/logic/dates.ts';
-import {
-  courseReviews,
-  CourseStore,
-  todayReviews,
-  Workspace,
-  type TodayReviewItem,
-} from '$lib/state/index.ts';
+import type { TodayReviewItem } from '$lib/state/course-types.ts';
+import { CourseStore } from '$lib/state/course.svelte.ts';
+import { courseReviews, todayReviews } from '$lib/state/unit-reviews.svelte.ts';
+import { Workspace } from '$lib/state/workspace.svelte.ts';
 import { noteReviewDue } from '$lib/state/memory/notifications.ts';
 
 import { setup } from '../../state/support.ts';

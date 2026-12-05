@@ -7,7 +7,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { pageRows } from '$lib/logic/page-tree.ts';
 import { deriveImportedTitle, parseMemoryDocument } from '$lib/state/memory/wiki-doc-import.ts';
-import { BackendError, WikiStore, Workspace, isBackendError } from '$lib/state/index.ts';
+import { BackendError, isBackendError } from '$lib/state/backend.ts';
+import { WikiStore } from '$lib/state/wiki.svelte.ts';
+import { Workspace } from '$lib/state/workspace.svelte.ts';
 
 import { serverBackend, setup } from './support.ts';
 

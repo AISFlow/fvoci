@@ -7,13 +7,13 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { BackendError } from '$lib/state/backend.ts';
 import {
-  BackendError,
   boardsToShow,
   embeddedBoards,
   RELEASE_AFTER_MS,
   viewsOfBoard,
-} from '$lib/state/index.ts';
+} from '$lib/state/embedded-board.svelte.ts';
 
 import { loadTemplates, openFirstBoard, settle, setup } from './support.ts';
 

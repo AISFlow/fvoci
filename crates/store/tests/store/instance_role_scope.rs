@@ -21,7 +21,7 @@ const PAGING: Paging = Paging {
 async fn an_instance_role_change_through_another_organization_leaves_it_alone() {
     let test = common::setup().await;
     let admin = common::user(&test, "instance-admin").await;
-    test.make_admin_by_operator(&admin)
+    test.make_admin_by_operator(&admin, None)
         .await
         .expect("an administrator of the instance");
     let user = common::user(&test, "member-elsewhere").await;

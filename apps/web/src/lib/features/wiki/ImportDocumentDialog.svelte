@@ -8,12 +8,10 @@
 
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { PAGE_TITLE_MAX, pageRows } from '$lib/logic/page-tree.ts';
-  import {
-    isBackendError,
-    whileHere,
-    type WikiPageDetail,
-    type WikiStore,
-  } from '$lib/state/index.ts';
+  import { isBackendError } from '$lib/state/backend.ts';
+  import { whileHere } from '$lib/state/here.ts';
+  import type { WikiPageDetail } from '$lib/state/wiki-types.ts';
+  import type { WikiStore } from '$lib/state/wiki.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
   import * as Dialog from '$lib/ui/dialog/index.js';
   import { Input } from '$lib/ui/input/index.js';

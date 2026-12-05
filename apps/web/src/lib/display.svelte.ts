@@ -15,8 +15,8 @@
  */
 import { MediaQuery } from 'svelte/reactivity';
 
+import { readStoredJson, writeStored } from './device-storage.ts';
 import {
-  DEFAULT_DISPLAY_SETTINGS,
   readDisplaySettings,
   resolveDisplay,
   THEME_COLORS,
@@ -28,14 +28,9 @@ import { applyTheme } from './theme.svelte.ts';
 /** Where the device remembers the settings. index.html reads the same key. */
 export const DISPLAY_STORAGE_KEY = 'fvoci:display';
 
-function remembered(): DisplaySettings {
-  try {
-    return readDisplaySettings(JSON.parse(localStorage.getItem(DISPLAY_STORAGE_KEY) ?? '{}'));
-  } catch {
-    // No storage, or something else's text under the key: start from the defaults.
-    return DEFAULT_DISPLAY_SETTINGS;
-  }
-}
+/** No storage, or something else's text under the key: the defaults. */
+const remembered = (): DisplaySettings =>
+  readDisplaySettings(readStoredJson(DISPLAY_STORAGE_KEY) ?? {});
 
 class DisplayState {
   settings = $state<DisplaySettings>(remembered());
@@ -56,11 +51,8 @@ export const display = new DisplayState();
 /** Replaces the settings: called when the reader's account settings arrive or change. */
 export function setDisplaySettings(next: DisplaySettings): void {
   display.settings = next;
-  try {
-    localStorage.setItem(DISPLAY_STORAGE_KEY, JSON.stringify(next));
-  } catch {
-    // Remembering is a convenience; the settings still apply for this visit.
-  }
+  // Remembering is a convenience; not remembered, the settings still apply for this visit.
+  writeStored(DISPLAY_STORAGE_KEY, JSON.stringify(next));
 }
 
 function apply(resolved: Display, settings: DisplaySettings): void {

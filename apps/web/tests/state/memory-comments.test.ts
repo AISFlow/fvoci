@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { BackendError, type ContainerRole } from '$lib/state/index.ts';
+import { BackendError, type ContainerRole } from '$lib/state/backend.ts';
 import { COMMENT_VERSIONS_KEPT } from '$lib/state/memory/comments.ts';
 import type { MemoryBackend } from '$lib/state/memory/backend.ts';
 import type { World } from '$lib/state/memory/world.ts';

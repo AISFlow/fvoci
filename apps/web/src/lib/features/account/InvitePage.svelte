@@ -38,7 +38,7 @@
     type InvitationPreview,
     type LoginOptions,
     type NewAccount,
-  } from '$lib/state/index.ts';
+  } from '$lib/state/backend.ts';
   import { Button } from '$lib/ui/button/index.js';
   import SubmitButton from '$lib/components/submit-button/SubmitButton.svelte';
   import type { WaitingAccount } from '$lib/state/email-verification.ts';

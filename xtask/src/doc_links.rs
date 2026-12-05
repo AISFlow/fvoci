@@ -7,11 +7,11 @@
 //! `upstream.json` lists, by their hash, under the `upstream/` beside it, as
 //! `vendor/rhwp-studio/import.mjs` writes them), the guard reads the paths to a Markdown
 //! document written in backticks or as the target of a Markdown link, and refuses one
-//! that names no file. A copy's pointers are the other repository's. A path in backticks is read as one of the
-//! repository's when its first directory is one of the repository's own, or of the
-//! package the file is in (the nearest directory above it with a `package.json` or a
-//! `Cargo.toml`); it is found from the root, from that package or from the file's
-//! directory. A link's target is found from the file's directory, as Markdown reads it.
+//! that names no file. A copy's pointers are the other repository's. A path in
+//! backticks is read as one of the repository's when its first directory is one of the
+//! repository's own, or of the package the file is in (the nearest directory above it
+//! with a `package.json` or a `Cargo.toml`); it is found from the root, from that
+//! package or from the file's directory. A link's target is found from the file's directory, as Markdown reads it.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -187,6 +187,7 @@ fn link_targets(line: &str) -> Vec<&str> {
 mod tests {
     use super::*;
     use crate::files::testing::{scratch, write};
+    use crate::guard::assert_places;
 
     #[test]
     fn a_pointer_to_a_missing_document_is_refused() {
@@ -209,12 +210,12 @@ mod tests {
             .iter()
             .map(ToString::to_string)
             .collect();
-        assert_eq!(
-            found,
-            [
-                "apps/web/docs/a.md:2: ^docs/notes.md^ is no file".replace('^', "`"),
-                "apps/web/docs/a.md:3: the link to ../docs/gone.md leads to no file".to_owned(),
-            ]
+        assert_places(
+            &found,
+            &[
+                ("apps/web/docs/a.md:2", "docs/notes.md"),
+                ("apps/web/docs/a.md:3", "../docs/gone.md"),
+            ],
         );
     }
 

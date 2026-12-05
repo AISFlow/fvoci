@@ -9,7 +9,7 @@ import { tick } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import SignInPage from '$lib/features/account/SignInPage.svelte';
-import { BackendError, type LoginOrganization } from '$lib/state/index.ts';
+import { BackendError, type LoginOrganization } from '$lib/state/backend.ts';
 
 afterEach(() => {
   cleanup();

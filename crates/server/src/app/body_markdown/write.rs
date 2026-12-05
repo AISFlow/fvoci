@@ -162,10 +162,15 @@ fn reference_of(letter: char) -> Option<&'static str> {
 
 /// `text` with each letter of [`MARKUP`] written as its character reference.
 fn as_references(text: &str) -> String {
+    quick_xml::escape::partial_escape(text).into_owned()
+}
+
+/// `text` with each letter `escape` gives a replacement for written as it.
+fn escaped(text: &str, escape: impl Fn(char) -> Option<&'static str>) -> String {
     let mut out = String::with_capacity(text.len());
     for letter in text.chars() {
-        match reference_of(letter) {
-            Some(reference) => out.push_str(reference),
+        match escape(letter) {
+            Some(replacement) => out.push_str(replacement),
             None => out.push(letter),
         }
     }
@@ -511,10 +516,12 @@ impl Writer<'_> {
                 if href.contains(['<', '>', ' ']) {
                     self.complex(path, ComplexBlockReason::MarkupInSummary);
                 }
-                let target = href
-                    .replace(' ', "%20")
-                    .replace('<', "%3C")
-                    .replace('>', "%3E");
+                let target = escaped(href, |letter| match letter {
+                    ' ' => Some("%20"),
+                    '<' => Some("%3C"),
+                    '>' => Some("%3E"),
+                    _ => None,
+                });
                 format!("]({})", as_references(&destination(&target)))
             }
             _ => mark.closing(),
@@ -774,16 +781,21 @@ impl Mark {
 /// A link's target as Markdown reads it back: in `<…>` where it has a space.
 fn destination(href: &str) -> String {
     if href.contains(' ') {
-        format!("<{}>", href.replace('<', "\\<").replace('>', "\\>"))
+        let bracket = |letter| match letter {
+            '<' => Some("\\<"),
+            '>' => Some("\\>"),
+            _ => None,
+        };
+        format!("<{}>", escaped(href, bracket))
     } else {
-        let mut out = String::with_capacity(href.len());
-        for letter in href.chars() {
-            if matches!(letter, '(' | ')' | '\\' | '<' | '>') {
-                out.push('\\');
-            }
-            out.push(letter);
-        }
-        out
+        escaped(href, |letter| match letter {
+            '(' => Some("\\("),
+            ')' => Some("\\)"),
+            '\\' => Some("\\\\"),
+            '<' => Some("\\<"),
+            '>' => Some("\\>"),
+            _ => None,
+        })
     }
 }
 

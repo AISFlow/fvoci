@@ -10,8 +10,7 @@ import * as Y from 'yjs';
 
 import { SharedBackend } from '$lib/api/shared-backend.ts';
 import { cardVersions, VersionsReading } from '$lib/features/card/body-versions.svelte.ts';
-import type { BodyDoc, BodyDocHears } from '$lib/state/backend.ts';
-import { BackendError } from '$lib/state/index.ts';
+import { type BodyDoc, type BodyDocHears, BackendError } from '$lib/state/backend.ts';
 import { VERSION_EVERY, VERSIONS_KEPT } from '$lib/state/memory/body-versions.ts';
 import { bodyOf, FIELD, roomsOf } from '$lib/state/memory/rooms.ts';
 

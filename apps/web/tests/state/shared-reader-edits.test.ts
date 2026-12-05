@@ -9,7 +9,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { SHARED_PLACE, SharedBackend } from '$lib/api/shared-backend.ts';
 import type { MemberRole } from '$lib/logic/container-members.ts';
-import { Workspace } from '$lib/state/index.ts';
+import { Workspace } from '$lib/state/workspace.svelte.ts';
+
+import { boardOpened } from './support.ts';
 
 /** The board the link names, as the server gives it to a reader by the link. */
 const boardOf = (visibility: 'open' | 'private', minimumRole: MemberRole) => ({
@@ -54,7 +56,7 @@ describe('a reader by the public link', () => {
         locale: () => 'en',
       });
       await workspace.load(SHARED_PLACE);
-      const board = await workspace.openBoard('b1');
+      const board = await boardOpened(workspace, 'b1');
       expect(board.board?.visibility).toBe(visibility);
       expect([board.joinsOnWrite, board.canEdit, board.canComment]).toEqual([false, false, false]);
     },

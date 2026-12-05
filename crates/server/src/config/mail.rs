@@ -6,10 +6,10 @@ use std::fmt;
 use std::net::IpAddr;
 use std::path::PathBuf;
 
-use anyhow::{anyhow, bail};
+use anyhow::bail;
 use serde::{Deserialize, Deserializer};
-use serde_json::{Map, Value};
 
+use super::outbound;
 use super::smtp::SmtpSettings;
 
 pub(super) const ENV_KEYS: [(&str, super::EnvKind); 14] = [
@@ -31,7 +31,7 @@ pub(super) const ENV_KEYS: [(&str, super::EnvKind); 14] = [
 
 /// The keys whose values are secrets: a value of the wrong type is refused without
 /// the error repeating it.
-const SECRET_KEYS: [&str; 2] = ["cloudflare_api_token", "ses_secret_access_key"];
+pub(super) const SECRET_KEYS: [&str; 2] = ["cloudflare_api_token", "ses_secret_access_key"];
 
 /// The way mail leaves the server; a value that is none of these is refused when the
 /// configuration is read.
@@ -448,25 +448,7 @@ impl MailSettings {
         if self.mail_api_endpoint.is_empty() {
             return Ok(default);
         }
-        let refused = || {
-            anyhow!(
-                "mail_api_endpoint must be https://host[:port] (http only to a loopback \
-                 address such as 127.0.0.1), without a path, a query or credentials"
-            )
-        };
-        let url = reqwest::Url::parse(&self.mail_api_endpoint).map_err(|_| refused())?;
-        let plain_to_here = url.scheme() == "http" && loopback_address(&url).is_some();
-        if !(url.scheme() == "https" || plain_to_here)
-            || url.path() != "/"
-            || url.query().is_some()
-            || url.fragment().is_some()
-            || !url.username().is_empty()
-            || url.password().is_some()
-            || url.host_str().is_none()
-        {
-            return Err(refused());
-        }
-        Ok(url.as_str().trim_end_matches('/').to_owned())
+        Ok(outbound::checked_address("mail_api_endpoint", &self.mail_api_endpoint)?.0)
     }
 }
 
@@ -565,21 +547,9 @@ pub fn is_loopback_url(url: &reqwest::Url) -> bool {
     }
 }
 
-/// Checks that the secrets, if the file has them, are text: the error of a value of
-/// another type would repeat it.
-pub(super) fn check_secrets_are_text(keys: &Map<String, Value>) -> anyhow::Result<()> {
-    for key in SECRET_KEYS {
-        match keys.get(key) {
-            None | Some(Value::String(_)) => {}
-            Some(_) => bail!("{key} must be a string"),
-        }
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     use super::*;
     use crate::config::Configuration;

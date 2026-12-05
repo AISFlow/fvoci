@@ -22,7 +22,7 @@
   import type { Days } from '$lib/logic/dependencies.ts';
   import { barBox, DAY_WIDTH, xOfDay, zoomOf, type Axis } from '$lib/logic/gantt.ts';
   import type { GanttZoom } from '$lib/logic/view-members.ts';
-  import { registerNewCard } from '$lib/state/index.ts';
+  import { registerNewCard } from '$lib/state/new-card.ts';
 
   import { MinuteClock } from '../calendar/clock.svelte.ts';
   import DayPicker from '../calendar/DayPicker.svelte';

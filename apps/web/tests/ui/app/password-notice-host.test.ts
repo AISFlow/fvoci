@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { closeOwnSpace } from '$lib/state/memory/spaces.ts';
 import { firstKanban } from '$lib/state/workspace-entry.ts';
-import { BackendError, type Account } from '$lib/state/index.ts';
+import { BackendError, type Account } from '$lib/state/backend.ts';
 
 import PasswordNoticeHost from '../../../src/app/PasswordNoticeHost.svelte';
 import { setup, settle } from '../../state/support.ts';

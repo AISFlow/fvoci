@@ -9,14 +9,11 @@ import { afterEach, describe, expect, it } from 'vitest';
 import OperatorAdminPage from '$lib/features/operator-admin/OperatorAdminPage.svelte';
 import { setLocale } from '$lib/i18n/paraglide/runtime.js';
 import { releaseOverlayEntries } from '$lib/layout/back.svelte.ts';
-import {
-  BackendError,
-  type MailSuppressionLookup,
-  type OperatorAdminApi,
-} from '$lib/state/index.ts';
+import type { MailSuppressionLookup, OperatorAdminApi } from '$lib/state/compliance-types.ts';
 import { ensureSeedComplianceLogs, MemoryOperatorAdmin } from '$lib/state/memory/operator.ts';
 import { loadTemplates, seedWorld } from '$lib/state/memory/seed.ts';
 import { OperatorAdminStore } from '$lib/state/operator-admin.svelte.ts';
+import { BackendError } from '$lib/state/problems.ts';
 
 const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 25));
 

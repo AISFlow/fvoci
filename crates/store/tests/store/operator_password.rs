@@ -84,7 +84,7 @@ async fn the_operators_password_acts_are_recorded_in_each_organization_of_the_pe
         .await
         .expect("set");
     let linked = test
-        .create_password_reset_by_operator(&user, "pat's link", 100)
+        .create_password_reset_by_operator(&user, "pat's link", 100, None)
         .await
         .expect("asked");
     let not_found = test.reset_user_password("nobody-at-all", "hash").await;
@@ -93,11 +93,11 @@ async fn the_operators_password_acts_are_recorded_in_each_organization_of_the_pe
         .await
         .expect("set");
     let in_none = test
-        .create_password_reset_by_operator(&nobodys, "nobody's link", 100)
+        .create_password_reset_by_operator(&nobodys, "nobody's link", 100, None)
         .await
         .expect("asked");
     let refused = test
-        .create_password_reset_by_operator(&passwordless, "no link", 100)
+        .create_password_reset_by_operator(&passwordless, "no link", 100, None)
         .await
         .expect("asked");
 

@@ -1,7 +1,8 @@
 /** The names of the reader's organizations, read for the organizations their workspaces are in. */
 import { describe, expect, it, vi } from 'vitest';
 
-import { OrganizationNames, type WorkspaceInfo } from '$lib/state/index.ts';
+import type { WorkspaceInfo } from '$lib/state/backend.ts';
+import { OrganizationNames } from '$lib/state/organization-names.svelte.ts';
 
 const inOrg = (id: string, orgId: string): WorkspaceInfo => ({ id, orgId, title: id });
 

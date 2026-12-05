@@ -11,8 +11,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import ShareDialog from '$lib/features/shell/ShareDialog.svelte';
 import { firstKanban } from '$lib/state/workspace-entry.ts';
-import { providePeople, type People, type Shareable } from '$lib/state/index.ts';
-import type { WorkspaceMember } from '$lib/state/people-types.ts';
+import type { Shareable } from '$lib/state/member-writes.ts';
+import type { People, WorkspaceMember } from '$lib/state/people-types.ts';
+import { providePeople } from '$lib/state/people.ts';
 import type { Teams } from '$lib/state/team-types.ts';
 
 import { setup } from '../../state/support.ts';

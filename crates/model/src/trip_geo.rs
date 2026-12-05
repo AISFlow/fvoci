@@ -4,7 +4,6 @@
 mod parser;
 
 use std::collections::BTreeMap;
-use std::fmt::Write as _;
 
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
@@ -550,18 +549,20 @@ fn stop_maps_waypoint(stop: &TripStop) -> Option<String> {
 }
 
 fn encode_query_component(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len());
-    for byte in raw.bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~' | b',') {
-            out.push(char::from(byte));
-        } else if byte == b' ' {
-            out.push('+');
-        } else {
-            let _ = write!(out, "%{byte:02X}");
-        }
-    }
-    out
+    percent_encoding::utf8_percent_encode(raw, QUERY_COMPONENT)
+        .to_string()
+        .replace(' ', "+")
 }
+
+/// What a query component keeps as it is: letters, digits, `-`, `_`, `.`, `~`, `,`, and
+/// the space, which it writes as `+`.
+const QUERY_COMPONENT: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC
+    .remove(b'-')
+    .remove(b'_')
+    .remove(b'.')
+    .remove(b'~')
+    .remove(b',')
+    .remove(b' ');
 
 /// Computes atomic ripple-shift updates for all stops on `day_date` starting at `from_stop_id`.
 ///

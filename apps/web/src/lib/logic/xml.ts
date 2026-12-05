@@ -1,4 +1,10 @@
-/** Text in XML: the five escapes, and nothing XML 1.0 forbids (control characters, lone surrogates). */
+/**
+ * Text written into the XML parts of the files the app makes or edits (Word,
+ * Hangul): the five escapes, and nothing XML 1.0 forbids (the control
+ * characters below U+0020 but tab, line feed and return, lone surrogates,
+ * U+FFFE/U+FFFF). DEL and the C1 controls (U+007F–U+009F) it allows: a NEL
+ * in a title stays.
+ */
 
 const ESCAPES: Record<string, string> = {
   '&': '&amp;',
@@ -8,7 +14,7 @@ const ESCAPES: Record<string, string> = {
   "'": '&apos;',
 };
 
-/** Whether XML 1.0 allows the code point in text. */
+/** Whether a part may hold the code point in text: none below U+0020 but tab, line feed and return. */
 function allowed(code: number): boolean {
   if (code === 0x9 || code === 0xa || code === 0xd) return true;
   if (code < 0x20) return false;
@@ -16,6 +22,7 @@ function allowed(code: number): boolean {
   return code !== 0xfffe && code !== 0xffff;
 }
 
+/** `text` as it reads inside an element or an attribute's quotes; what XML cannot hold is left out. */
 export function escapeXml(text: string): string {
   let out = '';
   // By code point: a lone surrogate comes as one of its own and is dropped.

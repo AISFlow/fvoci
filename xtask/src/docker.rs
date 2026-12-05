@@ -37,6 +37,7 @@ use std::time::Instant;
 use anyhow::{Context as _, Result, bail, ensure};
 
 use crate::steps::{self, Captured, capture, say};
+use crate::times::hexadecimal as hex;
 
 pub(crate) use images::print_push_plan;
 
@@ -697,16 +698,6 @@ fn random<const N: usize>() -> Result<[u8; N]> {
         .and_then(|mut source| source.read_exact(&mut bytes))
         .context("reading /dev/urandom")?;
     Ok(bytes)
-}
-
-fn hex(bytes: &[u8]) -> String {
-    use std::fmt::Write as _;
-
-    bytes.iter().fold(String::new(), |mut text, byte| {
-        // Writing to a String does not fail.
-        let _ = write!(text, "{byte:02x}");
-        text
-    })
 }
 
 /// Standard base64 with padding, as `FVOCI_SECRET_KEY` is written.

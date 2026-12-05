@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ServerBackend } from '$lib/api/backend.ts';
 import { workspacesOf } from '$lib/api/convert.ts';
-import { BackendError, isSignedOut, ssoOrgOf, type WorkspaceInfo } from '$lib/state/index.ts';
+import { BackendError, isSignedOut, ssoOrgOf, type WorkspaceInfo } from '$lib/state/backend.ts';
 import { firstChoiceOf } from '$lib/state/workspace-entry.ts';
 
 import { setup, type Setup } from './support.ts';

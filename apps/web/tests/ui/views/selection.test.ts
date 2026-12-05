@@ -3,7 +3,7 @@ import { SvelteSet } from 'svelte/reactivity';
 import { describe, expect, it } from 'vitest';
 
 import { Selection, toggled, withRange } from '$lib/features/views/selection.svelte.ts';
-import { CARD_BATCH_LIMIT } from '$lib/state/index.ts';
+import { CARD_BATCH_LIMIT } from '$lib/state/backend.ts';
 
 const ORDER = ['a', 'b', 'c', 'd'];
 

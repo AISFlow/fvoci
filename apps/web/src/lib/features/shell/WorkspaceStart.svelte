@@ -14,7 +14,7 @@
 
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { nameWindow } from '$lib/layout/window-title.svelte.ts';
-  import type { NewKind } from '$lib/state/index.ts';
+  import type { NewKind } from '$lib/state/new-container.ts';
   import { Button } from '$lib/ui/button/index.js';
 
   interface Props {

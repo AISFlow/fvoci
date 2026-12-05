@@ -19,7 +19,7 @@ import {
   type PropertyType,
   type PropertyValue,
 } from '$lib/logic/wire.ts';
-import type { BoardStore } from '$lib/state/index.ts';
+import type { BoardStore } from '$lib/state/board.svelte.ts';
 
 import {
   newOption,

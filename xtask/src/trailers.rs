@@ -97,6 +97,7 @@ fn git(root: &Path, arguments: &[&str]) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::guard::assert_places;
 
     /// What a probe that passes finds.
     const NONE: [Place; 0] = [];
@@ -125,12 +126,12 @@ mod tests {
             ),
         ]));
         let shown: Vec<String> = found.iter().map(ToString::to_string).collect();
-        assert_eq!(
-            shown,
-            [
-                "commit abc1234: \"feat: a\" carries a Co-Authored-By trailer",
-                "commit def5678: \"fix: b\" carries a Co-Authored-By trailer",
-            ]
+        assert_places(
+            &shown,
+            &[
+                ("commit abc1234", "Co-Authored-By"),
+                ("commit def5678", "Co-Authored-By"),
+            ],
         );
     }
 

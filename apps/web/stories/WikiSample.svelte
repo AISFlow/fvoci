@@ -17,7 +17,8 @@
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { paneCovered } from '$lib/layout/over-pane.svelte.ts';
   import { firstPage } from '$lib/logic/page-tree.ts';
-  import { WikiStore, type PageStore } from '$lib/state/index.ts';
+  import type { PageStore } from '$lib/state/page.svelte.ts';
+  import { WikiStore } from '$lib/state/wiki.svelte.ts';
   import { MemoryBackend } from '$lib/state/memory/backend.ts';
 
   import { exampleWorkspace } from './workspace.ts';

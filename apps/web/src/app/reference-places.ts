@@ -6,7 +6,8 @@
  * reads one board, and nothing else has an address there.
  */
 import { referenceAt } from '$lib/logic/reference-address.ts';
-import type { LinkedBlock, ReferencePlaces } from '$lib/state/index.ts';
+import type { ReferencePlaces } from '$lib/state/reference-titles.svelte.ts';
+import type { LinkedBlock } from '$lib/state/references.ts';
 
 import {
   ANY_VIEW,

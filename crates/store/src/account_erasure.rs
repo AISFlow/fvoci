@@ -35,8 +35,7 @@ mod personal;
 pub use initiator::ErasureInitiator;
 
 use fvoci_model::{
-    AuditAction, ContainerMember, ContainerRole, OrgRole, OrganizationName,
-    PrivacyDestructionChannel, PrivacyDestructionKind, WorkspaceRole,
+    AuditAction, ContainerMember, ContainerRole, OrgRole, OrganizationName, WorkspaceRole,
 };
 
 use crate::account_deletion::{self, DeletionStanding, Held};
@@ -178,6 +177,7 @@ impl Store {
     /// # Errors
     ///
     /// Returns [`StoreError::Database`] if a statement fails; nothing is changed then.
+    #[cfg(any(test, feature = "test-util"))]
     pub async fn begin_account_erasure(
         &self,
         user_id: &str,
@@ -392,6 +392,7 @@ impl Store {
     /// # Errors
     ///
     /// Returns [`StoreError::Database`] if a statement fails; nothing is changed then.
+    #[cfg(any(test, feature = "test-util"))]
     pub async fn finish_account_erasure(
         &self,
         user_id: &str,
@@ -401,8 +402,8 @@ impl Store {
             user_id,
             now,
             ErasureAudit {
-                kind: PrivacyDestructionKind::AccountErasedGrace,
-                actor_channel: PrivacyDestructionChannel::Housekeeping,
+                kind: fvoci_model::PrivacyDestructionKind::AccountErasedGrace,
+                actor_channel: fvoci_model::PrivacyDestructionChannel::Housekeeping,
                 actor_user_id: None,
                 personal_space_destroyed: true,
             },

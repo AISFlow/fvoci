@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import CourseExamDialog from '$lib/features/course/CourseExamDialog.svelte';
 import CourseMeetingDialog from '$lib/features/course/CourseMeetingDialog.svelte';
-import { CourseStore } from '$lib/state/index.ts';
+import { CourseStore } from '$lib/state/course.svelte.ts';
 
 import { setup } from '../state/support.ts';
 

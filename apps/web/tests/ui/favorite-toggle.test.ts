@@ -7,7 +7,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import FavoriteToggle from '$lib/components/favorite-toggle/FavoriteToggle.svelte';
-import { workspaceFavorites } from '$lib/state/index.ts';
+import { workspaceFavorites } from '$lib/state/workspace-favorites.svelte.ts';
 
 import { openFirstBoard } from '../state/support.ts';
 

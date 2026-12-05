@@ -9,7 +9,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import OrgPage from '$lib/features/organization/OrgPage.svelte';
-import { BackendError } from '$lib/state/index.ts';
+import { BackendError } from '$lib/state/backend.ts';
 import { OrgAdmin } from '$lib/state/org-admin.svelte.ts';
 import type { OidcProvider } from '$lib/state/oidc.ts';
 import type { Organization, Organizations, OrgMember } from '$lib/state/organization.ts';

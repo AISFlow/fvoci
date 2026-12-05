@@ -7,16 +7,16 @@ import { describe, expect, it } from 'vitest';
 
 import { operatorErrorMessage } from '$lib/features/operator-admin/operator-export.ts';
 import { m } from '$lib/i18n/paraglide/messages.js';
-import {
-  BackendError,
-  type MailSuppression,
-  type MailSuppressionLookup,
-  type MailSuppressionPage,
-  type OperatorAdminApi,
-} from '$lib/state/index.ts';
+import type {
+  MailSuppression,
+  MailSuppressionLookup,
+  MailSuppressionPage,
+  OperatorAdminApi,
+} from '$lib/state/compliance-types.ts';
 import { ensureSeedComplianceLogs, MemoryOperatorAdmin } from '$lib/state/memory/operator.ts';
 import { loadTemplates, seedWorld } from '$lib/state/memory/seed.ts';
 import { OperatorAdminStore } from '$lib/state/operator-admin.svelte.ts';
+import { BackendError } from '$lib/state/problems.ts';
 
 function deferred<T>() {
   let resolve!: (value: T) => void;

@@ -11,7 +11,6 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ffi::OsStr;
-use std::fmt::Write as _;
 use std::path::Path;
 use std::process::Command;
 
@@ -210,13 +209,7 @@ pub(crate) fn prepare_part(tests: &[String], part: Part) -> PreparedSlice {
         hasher.update(name.as_bytes());
         hasher.update(b"\n");
     }
-    let list_sha256 = hasher
-        .finalize()
-        .iter()
-        .fold(String::with_capacity(64), |mut hex, byte| {
-            let _ = write!(hex, "{byte:02x}");
-            hex
-        });
+    let list_sha256 = crate::times::hexadecimal(&hasher.finalize());
     if sorted.is_empty() {
         return PreparedSlice {
             filter: Vec::new(),

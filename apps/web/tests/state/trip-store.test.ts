@@ -26,7 +26,7 @@ function stubBackend(
 }
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { isBackendError, type Backend } from '$lib/state/index.ts';
+import { isBackendError, type Backend } from '$lib/state/backend.ts';
 import { MemoryBackend } from '$lib/state/memory/backend.ts';
 import { seedWorld } from '$lib/state/memory/seed.ts';
 import { ownSpaceOf } from '$lib/state/memory/spaces.ts';

@@ -126,7 +126,8 @@ pub(crate) async fn add_member(th: &TestServer, member: &ContainerMember) -> Con
 /// `th.Server.App().GetMembersForBoard(boardID)`
 pub(crate) async fn members_of(th: &TestServer, board_id: &str) -> Vec<ContainerMember> {
     th.app
-        .members_for_container(board_id)
+        .store()
+        .get_members_for_container(board_id)
         .await
         .expect("the members are read")
 }

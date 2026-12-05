@@ -20,7 +20,9 @@
   import type { MenuAction } from '$lib/components/menu/actions.ts';
   import { markdownActions } from '$lib/components/markdown/markdown-actions.ts';
   import { m } from '$lib/i18n/paraglide/messages.js';
-  import { workspaceFavorites, type CourseStore, type CourseUnit } from '$lib/state/index.ts';
+  import type { CourseUnit } from '$lib/state/course-types.ts';
+  import type { CourseStore } from '$lib/state/course.svelte.ts';
+  import { workspaceFavorites } from '$lib/state/workspace-favorites.svelte.ts';
   import { markdownReader } from '$lib/state/markdown-types.ts';
 
   import type { UnitOpenings } from './unit-openings.svelte.ts';

@@ -287,8 +287,9 @@ class RoomClient implements BodyDoc {
   #apply(doc: Y.Doc, update: Uint8Array): void {
     try {
       Y.applyUpdate(doc, update, this);
-    } catch {
-      // Nothing of it was taken in.
+    } catch (error) {
+      // Nothing of it was taken in; the page goes on, and says so.
+      console.error(error);
     }
   }
 

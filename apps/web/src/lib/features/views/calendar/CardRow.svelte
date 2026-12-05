@@ -21,7 +21,7 @@
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { daysBetween, type CalendarDate } from '$lib/logic/dates.ts';
   import type { Card, PropertyTemplate } from '$lib/logic/wire.ts';
-  import type { BoardStore } from '$lib/state/index.ts';
+  import type { BoardStore } from '$lib/state/board.svelte.ts';
 
   import CardMenu from './CardMenu.svelte';
   import type { Placed } from './placed.ts';

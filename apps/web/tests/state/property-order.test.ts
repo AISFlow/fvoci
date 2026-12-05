@@ -3,9 +3,10 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { movedProperty, withPropertyOrder } from '$lib/logic/property-order.ts';
 import { createBoard } from '$lib/logic/wire.ts';
-import { BackendError, Workspace } from '$lib/state/index.ts';
+import { BackendError } from '$lib/state/backend.ts';
+import { Workspace } from '$lib/state/workspace.svelte.ts';
 
-import { openFirstBoard, OWNER, serverBackend, settle, STATUS } from './support.ts';
+import { openFirstBoard, OWNER, serverBackend, settle, STATUS, boardOpened } from './support.ts';
 
 const ids = (board: { cardProperties: { id: string }[] } | undefined): string[] =>
   board?.cardProperties.map((template) => template.id) ?? [];
@@ -143,7 +144,7 @@ describe('an open board', () => {
     );
     const elsewhere = new Workspace({ backend: made.other, locale: () => 'en' });
     await elsewhere.load();
-    const theirs = await elsewhere.openBoard(made.board.boardId);
+    const theirs = await boardOpened(elsewhere, made.board.boardId);
     await theirs.moveProperty(OWNER, -1);
     await settle();
     expect(ids(made.board.board)).toEqual([OWNER, STATUS]);

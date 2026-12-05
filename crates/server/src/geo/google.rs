@@ -259,16 +259,15 @@ impl GoogleMaps {
 }
 
 fn percent_encode_query(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    for byte in input.bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
-            out.push(char::from(byte));
-        } else {
-            let _ = write!(out, "%{byte:02X}");
-        }
-    }
-    out
+    percent_encoding::utf8_percent_encode(input, UNRESERVED).to_string()
 }
+
+/// What a query of RFC 3986 takes as it is: letters, digits and `-`, `_`, `.`, `~`.
+const UNRESERVED: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC
+    .remove(b'-')
+    .remove(b'_')
+    .remove(b'.')
+    .remove(b'~');
 
 async fn read_bounded(
     mut response: reqwest::Response,

@@ -8,7 +8,7 @@
  */
 import type { ContainerKind } from '$lib/logic/wire.ts';
 import type { SearchHit } from '$lib/state/content-search.ts';
-import type { FavoriteKind } from '$lib/state/index.ts';
+import type { FavoriteKind } from '$lib/state/favorite-types.ts';
 
 /** In the order they are listed. */
 export const PLACE_SECTIONS = ['favorites', 'recent', 'jumps', 'more'] as const;

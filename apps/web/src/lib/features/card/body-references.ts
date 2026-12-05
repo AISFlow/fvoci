@@ -7,12 +7,10 @@
 import { cardNumberText } from '$lib/logic/card-numbers.ts';
 import type { BodyReferences } from '$lib/editor/body-editor.ts';
 import { m } from '$lib/i18n/paraglide/messages.js';
-import {
-  referenceTitles,
-  type BoardStore,
-  type LinkedBlock,
-  type Workspace,
-} from '$lib/state/index.ts';
+import type { BoardStore } from '$lib/state/board.svelte.ts';
+import { referenceTitles } from '$lib/state/reference-titles.svelte.ts';
+import type { LinkedBlock } from '$lib/state/references.ts';
+import type { Workspace } from '$lib/state/workspace.svelte.ts';
 
 /** Where the bodies are: a board, whose cards `[[` offers before anything is typed, or a wiki. */
 export type BodiesPlace = BoardStore | { workspace: Workspace };

@@ -8,7 +8,7 @@
   import { m } from '$lib/i18n/paraglide/messages.js';
   import type { CalendarDate } from '$lib/logic/dates.ts';
   import type { Axis, BarBox } from '$lib/logic/gantt.ts';
-  import type { BoardStore } from '$lib/state/index.ts';
+  import type { BoardStore } from '$lib/state/board.svelte.ts';
 
   import CardMenu from '../calendar/CardMenu.svelte';
 

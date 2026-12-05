@@ -19,7 +19,7 @@
 
   import IconButton from '$lib/components/icon-button/IconButton.svelte';
   import { m } from '$lib/i18n/paraglide/messages.js';
-  import type { BoardStore } from '$lib/state/index.ts';
+  import type { BoardStore } from '$lib/state/board.svelte.ts';
   import * as Dialog from '$lib/ui/dialog/index.js';
   import * as Tabs from '$lib/ui/tabs/index.js';
 

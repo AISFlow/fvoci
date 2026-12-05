@@ -9,7 +9,10 @@
   import { m } from '$lib/i18n/paraglide/messages.js';
   import type { Container } from '$lib/logic/wire.ts';
   import { forTrashDays } from '$lib/logic/trash-days.ts';
-  import type { Category, PeopleAccess, Trash, Workspace } from '$lib/state/index.ts';
+  import type { Category } from '$lib/state/backend.ts';
+  import type { PeopleAccess } from '$lib/state/people.ts';
+  import type { Trash } from '$lib/state/trash.svelte.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
 
   import {
     categoryNameDialogChunk,

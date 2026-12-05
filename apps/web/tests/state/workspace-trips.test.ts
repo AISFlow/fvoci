@@ -8,7 +8,9 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { BackendError, openToJoinOf, readerOf, type Backend } from '$lib/state/index.ts';
+import { BackendError, type Backend } from '$lib/state/backend.ts';
+import { readerOf } from '$lib/state/memberships.svelte.ts';
+import { openToJoinOf } from '$lib/state/order.ts';
 import { createTrip } from '$lib/state/trip.svelte.ts';
 import { modulesOf } from '$lib/state/workspace-entry.ts';
 

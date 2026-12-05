@@ -69,10 +69,3 @@ export function setImageAltAt(editor: Editor, pos: number, fileId: string, value
   editor.view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, pos)));
   return true;
 }
-
-/** Sets or clears `alt` on the currently selected image node. */
-export function setImageAlt(editor: Editor, value: string): boolean {
-  const selected = selectedImageOf(editor);
-  if (!selected) return false;
-  return setImageAltAt(editor, selected.pos, selected.fileId, value);
-}

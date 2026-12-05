@@ -5,7 +5,8 @@ import { loadTemplates, seedWorld, type SeedTemplate } from '$lib/state/memory/s
 import { ServerBackend } from '$lib/api/backend.ts';
 import { MemoryBackend } from '$lib/state/memory/backend.ts';
 import type { World } from '$lib/state/memory/world.ts';
-import { Workspace, type BoardStore } from '$lib/state/index.ts';
+import type { BoardStore } from '$lib/state/board.svelte.ts';
+import { Workspace } from '$lib/state/workspace.svelte.ts';
 import { resetDeviceTimeZoneForTests } from '$lib/state/device-time-zone.svelte.ts';
 import type { DocNode } from '$lib/editor/schema.ts';
 
@@ -111,6 +112,13 @@ export function setup(
   return { world, backend, other: backend.as(otherId), workspace };
 }
 
+/** The board `workspace` opens when nothing else is asked of it meanwhile. */
+export async function boardOpened(workspace: Workspace, boardId: string): Promise<BoardStore> {
+  const board = await workspace.openBoard(boardId);
+  if (!board) throw new Error(`board ${boardId} was asked for and did not open`);
+  return board;
+}
+
 /** The workspace loaded and its first board open. */
 export async function openFirstBoard(
   made: Setup = setup(),
@@ -118,7 +126,7 @@ export async function openFirstBoard(
   await made.workspace.load();
   const first = made.workspace.sidebar.flatMap((entry) => entry.containers)[0];
   if (!first) throw new Error('the seed has no board');
-  const board = await made.workspace.openBoard(first.id);
+  const board = await boardOpened(made.workspace, first.id);
   return { ...made, board };
 }
 

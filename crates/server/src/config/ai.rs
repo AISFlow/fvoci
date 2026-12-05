@@ -11,9 +11,8 @@ use std::time::Duration;
 use anyhow::{anyhow, bail};
 use fvoci_model::{DEFAULT_AI_MODEL, is_ai_model_name};
 use serde::Deserialize;
-use serde_json::{Map, Value};
 
-use super::mail::loopback_address;
+use super::outbound;
 
 pub(super) const ENV_KEYS: [(&str, super::EnvKind); 5] = [
     ("anthropic_api_key", super::EnvKind::Text),
@@ -25,7 +24,7 @@ pub(super) const ENV_KEYS: [(&str, super::EnvKind); 5] = [
 
 /// The keys whose values are secrets: a value of the wrong type is refused without
 /// the error repeating it.
-const SECRET_KEYS: [&str; 1] = ["anthropic_api_key"];
+pub(super) const SECRET_KEYS: [&str; 1] = ["anthropic_api_key"];
 
 /// The Anthropic API's own address.
 pub const DEFAULT_ANTHROPIC_API_URL: &str = "https://api.anthropic.com";
@@ -99,7 +98,10 @@ impl fmt::Debug for AiSettings {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("AiSettings")
             .field("has_anthropic_api_key", &!self.anthropic_api_key.is_empty())
-            .field("anthropic_api_url", &shown_url(&self.anthropic_api_url))
+            .field(
+                "anthropic_api_url",
+                &outbound::shown_address(&self.anthropic_api_url),
+            )
             .field("anthropic_default_model", &self.anthropic_default_model)
             .field("ai_requests_per_user_hour", &self.ai_requests_per_user_hour)
             .field("ai_requests_per_org_hour", &self.ai_requests_per_org_hour)
@@ -187,7 +189,7 @@ impl AiSettings {
         };
         let idle_timeout = self.idle_timeout.min(self.timeout);
         Ok(AiService {
-            url: self.url()?,
+            url: outbound::checked_address("anthropic_api_url", self.anthropic_api_url.trim())?.0,
             operator_key,
             default_model,
             per_user_hour: (self.ai_requests_per_user_hour > 0)
@@ -204,58 +206,12 @@ impl AiSettings {
             connect_timeout: CONNECT_TIMEOUT,
         })
     }
-
-    /// `anthropic_api_url`, checked as `search_url` is: the requests carry an API key
-    /// and what cards and pages say, so plain `http` goes to a loopback address only,
-    /// written as one.
-    fn url(&self) -> anyhow::Result<String> {
-        let refused = || {
-            anyhow!(
-                "anthropic_api_url must be https://host[:port] (http only to a loopback \
-                 address such as 127.0.0.1), without a path, a query or credentials"
-            )
-        };
-        let url = reqwest::Url::parse(self.anthropic_api_url.trim()).map_err(|_| refused())?;
-        let plain_to_here = url.scheme() == "http" && loopback_address(&url).is_some();
-        if !(url.scheme() == "https" || plain_to_here)
-            || url.path() != "/"
-            || url.query().is_some()
-            || url.fragment().is_some()
-            || !url.username().is_empty()
-            || url.password().is_some()
-            || url.host_str().is_none()
-        {
-            return Err(refused());
-        }
-        Ok(url.as_str().trim_end_matches('/').to_owned())
-    }
-}
-
-/// `anthropic_api_url` as `Debug` shows it: not at all if it carries credentials,
-/// which [`AiSettings::service`] refuses only later.
-fn shown_url(url: &str) -> &str {
-    match reqwest::Url::parse(url) {
-        Ok(parsed) if !parsed.username().is_empty() || parsed.password().is_some() => "<hidden>",
-        _ if url.contains('@') => "<hidden>",
-        _ => url,
-    }
-}
-
-/// Checks that the secrets, if the file has them, are text: the error of a value of
-/// another type would repeat it.
-pub(super) fn check_secrets_are_text(keys: &Map<String, Value>) -> anyhow::Result<()> {
-    for key in SECRET_KEYS {
-        match keys.get(key) {
-            None | Some(Value::String(_)) => {}
-            Some(_) => bail!("{key} must be a string"),
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::{Map, Value};
 
     fn settings(url: &str) -> AiSettings {
         AiSettings {
@@ -413,7 +369,7 @@ mod tests {
     fn a_secret_of_another_type_is_refused_without_its_value() {
         let mut keys = Map::new();
         keys.insert("anthropic_api_key".to_owned(), Value::from(12_345_678));
-        let error = check_secrets_are_text(&keys).expect_err("a number");
+        let error = outbound::check_secrets_are_text(&keys, &SECRET_KEYS).expect_err("a number");
         assert_eq!(error.to_string(), "anthropic_api_key must be a string");
     }
 }

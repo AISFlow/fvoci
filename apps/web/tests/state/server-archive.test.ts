@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { serverBackend } from './support.ts';
 import { dispositionName } from '$lib/api/download.ts';
-import { isBackendError } from '$lib/state/index.ts';
+import { isBackendError } from '$lib/state/backend.ts';
 
 afterEach(() => {
   vi.unstubAllGlobals();

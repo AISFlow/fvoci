@@ -10,7 +10,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import CourseProgressBar from '$lib/features/course/CourseProgressBar.svelte';
 import UnitProgressControls from '$lib/features/course/UnitProgressControls.svelte';
 import ShareDialog from '$lib/features/shell/ShareDialog.svelte';
-import { CourseStore, UNIT_PROGRESS_POSITION_MAX_CHARS, Workspace } from '$lib/state/index.ts';
+import { UNIT_PROGRESS_POSITION_MAX_CHARS } from '$lib/state/course-types.ts';
+import { CourseStore } from '$lib/state/course.svelte.ts';
+import { Workspace } from '$lib/state/workspace.svelte.ts';
 
 import { setup } from '../../state/support.ts';
 

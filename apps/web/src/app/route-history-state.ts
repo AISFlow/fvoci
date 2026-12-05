@@ -310,9 +310,9 @@ export function buildRouteHistoryState(
 }
 
 /**
- * Replaces only `history.state` on the current entry, swallowing browser rate-limit
- * errors (e.g. WebKit `SecurityError` at 100 calls / 30 s) so state stamps never
- * throw out of input handlers or queued history drains.
+ * Replaces only `history.state` on the current entry. A browser that limits the calls
+ * (WebKit: `SecurityError` past 100 in 30 s) refuses it: the entry keeps its state, and
+ * the refusal does not throw out of input handlers or queued history drains.
  */
 export function safePatchCurrentHistoryState(patch: Record<string, unknown>): void {
   const merged = { ...stateObject(history.state), ...patch };
@@ -322,7 +322,7 @@ export function safePatchCurrentHistoryState(patch: Record<string, unknown>): vo
   const cleaned = Object.keys(next).length > 0 ? next : null;
   try {
     history.replaceState(cleaned, '', `${location.pathname}${location.search}${location.hash}`);
-  } catch {
-    // State-only stamp: never throw out of input handlers or queued drains if throttled.
+  } catch (error) {
+    if (!(error instanceof DOMException && error.name === 'SecurityError')) throw error;
   }
 }

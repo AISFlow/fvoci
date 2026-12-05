@@ -5,9 +5,11 @@
  */
 import { describe, expect, it, vi, type MockInstance } from 'vitest';
 
-import { BackendError, whileHere, Workspace, type WorkspaceInfo } from '$lib/state/index.ts';
+import { BackendError, type WorkspaceInfo } from '$lib/state/backend.ts';
+import { whileHere } from '$lib/state/here.ts';
+import { Workspace } from '$lib/state/workspace.svelte.ts';
 
-import { settle, setup, SMALL, type Setup } from './support.ts';
+import { settle, setup, SMALL, type Setup, boardOpened } from './support.ts';
 
 const OTHER: WorkspaceInfo = { id: 'other-workspace', title: 'Other' };
 
@@ -138,7 +140,7 @@ describe('entering another workspace', () => {
     expect(entered).toHaveBeenLastCalledWith(first.id);
     const board = workspace.sidebar.flatMap((entry) => entry.containers)[0];
     if (!board) throw new Error('no board');
-    const store = await workspace.openBoard(board.id);
+    const store = await boardOpened(workspace, board.id);
     await workspace.hideContainer(board.id);
     expect(workspace.canUndo).toBe(true);
 
@@ -166,7 +168,7 @@ describe('entering another workspace', () => {
     await workspace.load();
     const board = workspace.sidebar.flatMap((entry) => entry.containers)[0];
     if (!board) throw new Error('no board');
-    const store = await workspace.openBoard(board.id);
+    const store = await boardOpened(workspace, board.id);
     const card = store.cards[0];
     if (!card) throw new Error('no card');
     backend.latency = 20;
@@ -267,7 +269,7 @@ describe('a board of another workspace', () => {
     const stored = world.containers.get(board.id);
     if (!stored) throw new Error('not in the world');
     world.containers.set(board.id, { ...stored, workspaceId: OTHER.id });
-    const store = await workspace.openBoard(board.id);
+    const store = await boardOpened(workspace, board.id);
     expect(store.missing).toBe(true);
     expect(store.board).toBeUndefined();
     expect(store.cards).toEqual([]);
@@ -357,7 +359,7 @@ describe('an answer that would take the reader somewhere', () => {
     await workspace.load();
     const [one, two] = workspace.sidebar.flatMap((entry) => entry.containers);
     if (!one || !two) throw new Error('the seed has fewer than two boards');
-    const store = await workspace.openBoard(one.id);
+    const store = await boardOpened(workspace, one.id);
     backend.latency = 20;
     const making = whileHere(store, () => store.createCard({}));
     await workspace.openBoard(two.id);
@@ -369,7 +371,7 @@ describe('an answer that would take the reader somewhere', () => {
     await workspace.load();
     const [one] = workspace.sidebar.flatMap((entry) => entry.containers);
     if (!one) throw new Error('the seed has no board');
-    const store = await workspace.openBoard(one.id);
+    const store = await boardOpened(workspace, one.id);
     const card = await whileHere(store, () => store.createCard({ title: 'Kept' }));
     expect(card?.title).toBe('Kept');
   });

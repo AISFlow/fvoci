@@ -24,9 +24,9 @@
     UNIT_AMOUNT_MAX,
     UNIT_AMOUNT_MIN,
     type AmountUnit,
-    type CourseStore,
     type CourseUnit,
-  } from '$lib/state/index.ts';
+  } from '$lib/state/course-types.ts';
+  import type { CourseStore } from '$lib/state/course.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
   import { Input } from '$lib/ui/input/index.js';
 

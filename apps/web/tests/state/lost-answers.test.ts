@@ -5,7 +5,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 
-import { BackendError, type Backend } from '$lib/state/index.ts';
+import { BackendError, type Backend } from '$lib/state/backend.ts';
 
 import { openFirstBoard } from './support.ts';
 

@@ -1,7 +1,7 @@
 <!-- The table over a board store, the way the board page holds it: the view and its cards follow the store. -->
 <script lang="ts">
   import Table from '$lib/features/views/table/Table.svelte';
-  import type { BoardStore } from '$lib/state/index.ts';
+  import type { BoardStore } from '$lib/state/board.svelte.ts';
 
   interface Props {
     board: BoardStore;

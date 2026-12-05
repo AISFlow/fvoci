@@ -5,7 +5,7 @@
   the drawer has closed and given its entry of the history back.
 -->
 <script module lang="ts">
-  import type { Workspace } from '$lib/state/index.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
 
   /** What the shell lends the page beside it. */
   export interface PaneTools {
@@ -28,14 +28,14 @@
   import PaneResizer from '$lib/layout/PaneResizer.svelte';
   import { paneCovered, shellCovered } from '$lib/layout/over-pane.svelte.ts';
   import { page, pane } from '$lib/layout/room.svelte.ts';
+  import type { Favorite } from '$lib/state/favorite-types.ts';
+  import { whileHere } from '$lib/state/here.ts';
   import {
     createFromTemplate,
-    isGuest,
-    whileHere,
     type ContainerDraft,
-    type Favorite,
     type NewKind,
-  } from '$lib/state/index.ts';
+  } from '$lib/state/new-container.ts';
+  import { isGuest } from '$lib/state/people.ts';
   import type { AuditRecord } from '$lib/state/organization.ts';
 
   import { devReadout } from './dev.svelte.ts';

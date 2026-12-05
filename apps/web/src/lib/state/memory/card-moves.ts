@@ -18,10 +18,11 @@ import type {
   CardPatch,
   CardRevertInput,
   CardRevertOutput,
+  CardSummary,
 } from '../backend.ts';
 import { applyCardPatch } from '../patches.ts';
 
-import { blockInBoard, withLastComment } from './block-ops.ts';
+import { blockInBoard, withLastComments } from './block-ops.ts';
 import { batchDeleteMemoryCards, requireBoardEditor } from './board-authority.ts';
 import { noteCardChanged } from './card-activity.ts';
 import { placeAfter, placeCards } from './card-places.ts';
@@ -80,9 +81,14 @@ export function moveMemoryViewCards(
   if (moved.length + companions.length > 0) {
     tellBlocks(ctx.world, boardId, [...moved, ...companions, ...made]);
   }
-  const summary = (card: StoredCard) => withLastComment(ctx.world, summaryOf(card));
-  return { cards: moved.map(summary), companionCards: companions.map(summary) };
+  return { cards: summariesOf(ctx, moved), companionCards: summariesOf(ctx, companions) };
 }
+
+const summariesOf = (ctx: MemoryContainerContext, cards: readonly StoredCard[]): CardSummary[] =>
+  withLastComments(
+    ctx.world,
+    cards.map((card) => summaryOf(card)),
+  );
 
 /**
  * Refuses a `readAt` of a card the move does not name (400), and, where the move gives
@@ -262,7 +268,7 @@ export function revertMemoryCards(
     });
   tellBlocks(ctx.world, boardId, [...cards, ...made]);
   return {
-    cards: cards.map((card) => withLastComment(ctx.world, summaryOf(card))),
+    cards: summariesOf(ctx, cards),
     deletedNextIds,
     tasksNotRestored,
   };

@@ -13,14 +13,11 @@ import { calendarDate } from '$lib/logic/dates.ts';
 import type { Recurrence } from '$lib/logic/recurrence.ts';
 import { cardProperty } from '$lib/logic/wire.ts';
 import { reckoningOf, storedAsAdvance } from '$lib/state/card-advances.ts';
-import {
-  BackendError,
-  setCardsProperty,
-  type BoardStore,
-  type CardPatch,
-} from '$lib/state/index.ts';
+import { BackendError, type CardPatch } from '$lib/state/backend.ts';
+import { setCardsProperty } from '$lib/state/board-bulk.ts';
+import type { BoardStore } from '$lib/state/board.svelte.ts';
 
-import { settle, setup, STATUS } from './support.ts';
+import { settle, setup, STATUS, boardOpened } from './support.ts';
 
 const DUE = 'due';
 const NOTE = 'note';
@@ -42,7 +39,7 @@ async function chores() {
     dueDatePropertyId: DUE,
   });
   await made.workspace.load();
-  const board = await made.workspace.openBoard(found.id);
+  const board = await boardOpened(made.workspace, found.id);
   const read = (cardId: string) => made.backend.card(found.id, cardId);
   return { ...made, board, read };
 }

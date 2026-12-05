@@ -6,12 +6,8 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { newOrganizationProblemOf } from '$lib/features/shell/new-organization.ts';
-import {
-  BackendError,
-  startOrganization,
-  type Backend,
-  type WorkspaceInfo,
-} from '$lib/state/index.ts';
+import { BackendError, type Backend, type WorkspaceInfo } from '$lib/state/backend.ts';
+import { startOrganization } from '$lib/state/workspace-entry.ts';
 
 const own: WorkspaceInfo = { id: 'own', title: '', kind: 'personal', role: 'admin' };
 const made: WorkspaceInfo = {

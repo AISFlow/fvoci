@@ -11,7 +11,9 @@
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { parseCalendarDate } from '$lib/logic/dates.ts';
   import { displayDayWithYear } from '$lib/logic/format.ts';
-  import type { DeletedItem, Trash, Workspace } from '$lib/state/index.ts';
+  import type { DeletedItem } from '$lib/state/backend.ts';
+  import type { Trash } from '$lib/state/trash.svelte.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
 
   interface Props {
     open: boolean;

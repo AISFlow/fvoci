@@ -40,12 +40,8 @@
   import SubmitButton from '$lib/components/submit-button/SubmitButton.svelte';
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { nameWindow } from '$lib/layout/window-title.svelte.ts';
-  import {
-    isBackendError,
-    type LoginOptions,
-    type Registered,
-    type Registration,
-  } from '$lib/state/index.ts';
+  import type { Registered } from '$lib/state/account-types.ts';
+  import { isBackendError, type LoginOptions, type Registration } from '$lib/state/backend.ts';
   import type { WaitingAccount } from '$lib/state/email-verification.ts';
   import type { LegalLinks as Links } from '$lib/logic/legal-links.ts';
   import type { PasswordConfirmHandle } from '$lib/logic/password-policy.ts';

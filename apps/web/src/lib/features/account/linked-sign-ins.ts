@@ -4,7 +4,7 @@
  * knows their single sign-on by.
  */
 import { m } from '$lib/i18n/paraglide/messages.js';
-import { isBackendError } from '$lib/state/index.ts';
+import { isBackendError } from '$lib/state/backend.ts';
 
 /** The words for a refusal of connecting or disconnecting, by its status and reason. */
 export function linkProblemOf(error: unknown): { text: string; password: boolean } {

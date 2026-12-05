@@ -118,7 +118,8 @@ impl Store {
     /// it was made like; its board there and its workspace inviting guests, for a
     /// guest's link) and its maker be `inviter` still (`None` for one who may no
     /// longer invite). A confirmation by the server's operator of a link for members
-    /// is recorded in the organization as theirs. All of it happens or none.
+    /// is recorded in the organization as theirs, with `operator_audit` (about the
+    /// account it makes) if given. All of it happens or none.
     ///
     /// # Errors
     ///
@@ -126,23 +127,6 @@ impl Store {
     /// name, [`StoreError::NoOrganization`] if the handle names none, and
     /// [`StoreError::Database`] if a statement fails.
     pub async fn confirm_invited_signup(
-        &self,
-        signup: &Signup,
-        proof: Proof<'_>,
-        inviter: Option<Inviter<'_>>,
-        now: i64,
-    ) -> Result<InvitedConfirmation, StoreError> {
-        self.confirm_invited_signup_with_audit(signup, proof, inviter, now, None)
-            .await
-    }
-
-    /// As [`Store::confirm_invited_signup`], optionally recording `operator_audit` (with
-    /// `subject_user_id` bound to the created account ID) in the same transaction.
-    ///
-    /// # Errors
-    ///
-    /// As [`Store::confirm_invited_signup`].
-    pub async fn confirm_invited_signup_with_audit(
         &self,
         signup: &Signup,
         proof: Proof<'_>,

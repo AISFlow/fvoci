@@ -3,7 +3,7 @@
  * from (`CollectionSources.svelte`), and the address the yearly privacy notice
  * links to, which opens them at their privacy part.
  */
-import type { CollectionSource } from '$lib/state/index.ts';
+import type { CollectionSource } from '$lib/state/backend.ts';
 
 /**
  * The query of the address the yearly privacy notice links to (`/?settings=privacy`,

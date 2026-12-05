@@ -7,13 +7,9 @@
 -->
 <script lang="ts">
   import { m } from '$lib/i18n/paraglide/messages.js';
-  import {
-    courseReviewIntervals,
-    courseReviews,
-    type CourseStore,
-    type ScheduleUnitReview,
-    type UnitCompletePlace,
-  } from '$lib/state/index.ts';
+  import { courseReviewIntervals, type ScheduleUnitReview } from '$lib/state/course-types.ts';
+  import type { CourseStore, UnitCompletePlace } from '$lib/state/course.svelte.ts';
+  import { courseReviews } from '$lib/state/unit-reviews.svelte.ts';
 
   import ReviewIntervalPicker from './ReviewIntervalPicker.svelte';
 

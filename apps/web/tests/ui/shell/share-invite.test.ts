@@ -10,7 +10,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { overlayDepth } from '$lib/layout/back.svelte.ts';
 import { firstKanban } from '$lib/state/workspace-entry.ts';
-import { providePeople, type People, type Shareable } from '$lib/state/index.ts';
+import type { Shareable } from '$lib/state/member-writes.ts';
+import type { People } from '$lib/state/people-types.ts';
+import { providePeople } from '$lib/state/people.ts';
 
 import { setup } from '../../state/support.ts';
 import ShareInviteHarness from './ShareInviteHarness.svelte';

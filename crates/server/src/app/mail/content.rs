@@ -398,12 +398,12 @@ pub(super) fn one_line(name: &str, longest: usize) -> String {
     format!("{}…", kept.trim_end())
 }
 
+/// `text` as HTML text or a quoted attribute's value: `& < > "` written as quick-xml
+/// writes them, and `'` as `&#39;` where it writes `&apos;`, which HTML 4 lacks and mail
+/// readers that render as it did (Outlook's Word engine) show as written. Every `&` it
+/// writes starts an escape, so only its own `&apos;` is rewritten.
 pub(super) fn escape(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-        .replace('\'', "&#39;")
+    quick_xml::escape::escape(text).replace("&apos;", "&#39;")
 }
 
 #[cfg(test)]
@@ -859,9 +859,11 @@ mod tests {
     #[test]
     fn the_names_in_an_invitation_are_escaped_for_markup_in_the_html_and_not_in_the_text() {
         const MARKUP: &str = "<b>R&D</b> \"co\" 'op'";
+        // An apostrophe is `&#39;`, which HTML 4 readers know, and never `&apos;`.
+        const IRISH: &str = "O'Brien &apos; Co";
         let invited = Invited {
             inviter: MARKUP,
-            organization: MARKUP,
+            organization: IRISH,
             place: Some(Place {
                 kind: ContainerKind::Wiki,
                 title: MARKUP,
@@ -875,14 +877,19 @@ mod tests {
                 &invited,
             );
             assert!(!content.html.contains("<b>"), "{}", content.html);
-            assert!(
-                content
-                    .html
-                    .contains("&lt;b&gt;R&amp;D&lt;/b&gt; &quot;co&quot; &#39;op&#39;"),
-                "{}",
-                content.html
-            );
+            for escaped in [
+                "&lt;b&gt;R&amp;D&lt;/b&gt; &quot;co&quot; &#39;op&#39;",
+                "O&#39;Brien &amp;apos; Co",
+            ] {
+                assert!(
+                    content.html.contains(escaped),
+                    "{escaped}: {}",
+                    content.html
+                );
+            }
+            assert!(!content.html.contains("&apos;"), "{}", content.html);
             assert!(content.plain.contains(MARKUP), "{}", content.plain);
+            assert!(content.plain.contains(IRISH), "{}", content.plain);
         }
     }
 

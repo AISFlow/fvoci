@@ -5,7 +5,8 @@
 <script lang="ts">
   import TargetTimerButton from '$lib/features/time/TargetTimerButton.svelte';
   import type { TimeEntryKind } from '$lib/logic/time.ts';
-  import { timeTracker, type Workspace } from '$lib/state/index.ts';
+  import { timeTracker } from '$lib/state/time.svelte.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
 
   interface Props {
     workspace: Workspace;

@@ -16,7 +16,7 @@ use crate::web_sources::{self, WebSource};
 
 pub(crate) const GUARD: Guard = Guard {
     name: "errors caught and dropped",
-    switch: Switch::Off,
+    switch: Switch::On,
     fix: "handle the error (show it, retry, or return a value the caller tells apart from \
           success) or let it propagate; a comment is no handling",
 };
@@ -115,6 +115,7 @@ fn closing(masked: &str, open: usize, opens: u8, closes: u8) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::guard::assert_places;
 
     /// What a probe that passes finds.
     const NONE: [String; 0] = [];
@@ -146,9 +147,9 @@ mod tests {
                 "{places:?}"
             );
         }
-        assert_eq!(
-            found("try {} catch {\n  // x\n}\n")[0],
-            "apps/web/src/a.ts:1: an error is caught and dropped"
+        assert_places(
+            &found("try {} catch {\n  // x\n}\n"),
+            &[("apps/web/src/a.ts:1", "caught and dropped")],
         );
     }
 

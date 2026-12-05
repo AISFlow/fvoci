@@ -9,8 +9,7 @@ import NewPasswordFields from '$lib/components/password/NewPasswordFields.svelte
 import PasswordChange from '$lib/features/shell/PasswordChange.svelte';
 import { passwordProblemOf } from '$lib/features/shell/password-change.ts';
 import { setLocale } from '$lib/i18n/paraglide/runtime.js';
-import { refusedMember } from '$lib/state/backend.ts';
-import { BackendError } from '$lib/state/index.ts';
+import { refusedMember, BackendError } from '$lib/state/backend.ts';
 
 afterEach(() => {
   cleanup();

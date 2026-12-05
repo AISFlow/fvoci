@@ -148,11 +148,11 @@ export class ServerRequests extends AccountRequests implements TrashReads {
   constructor(http: Http) {
     super(http);
     this.#http = http;
-    this.#lookups = new UserLookups((workspaceId, json) =>
+    this.#lookups = new UserLookups((workspaceId, json, signal) =>
       http.request<Schemas['User'][]>(
         underWorkspace('/users'),
         { workspaceId },
-        { method: 'POST', json },
+        { method: 'POST', json, signal },
       ),
     );
     this.people = new ServerPeople(http);

@@ -19,7 +19,8 @@ import {
 import { MAX_NODES, type DocNode } from '$lib/editor/schema.ts';
 import { dateOfUtc } from '$lib/logic/dates.ts';
 import { monthDayOf } from '$lib/logic/diary-days.ts';
-import { BackendError, DiaryStore, firstDiary } from '$lib/state/index.ts';
+import { BackendError } from '$lib/state/backend.ts';
+import { DiaryStore, firstDiary } from '$lib/state/diary.svelte.ts';
 import type { MemoryBackend } from '$lib/state/memory/backend.ts';
 import { BY_HAND_FLOOR } from '$lib/state/memory/body-versions.ts';
 import { FIELD } from '$lib/state/memory/rooms.ts';

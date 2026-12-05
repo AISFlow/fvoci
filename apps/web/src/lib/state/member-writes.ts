@@ -85,13 +85,10 @@ export class MemberWrites {
       }
       of.workspace.report('save', error);
       const told = this.told;
-      try {
-        const members = await of.workspace.backend.members(of.containerId);
-        // Members told meanwhile are newer than this reading.
-        if (told === this.told) of.members = members;
-      } catch {
-        // The next message, or the next reading, brings them.
-      }
+      // Unread now, they come with the next message or the next reading.
+      const members = await of.workspace.backend.members(of.containerId).catch(() => undefined);
+      // Members told meanwhile are newer than this reading.
+      if (members && told === this.told) of.members = members;
     }
   }
 }

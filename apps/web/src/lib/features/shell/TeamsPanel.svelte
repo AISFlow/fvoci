@@ -7,12 +7,9 @@
   import { nameOfWorkspace } from '$lib/components/workspace-name.ts';
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { administers } from '$lib/state/people.ts';
-  import {
-    isBackendError,
-    type People,
-    type Workspace,
-    type WorkspaceMember,
-  } from '$lib/state/index.ts';
+  import { isBackendError } from '$lib/state/backend.ts';
+  import type { People, WorkspaceMember } from '$lib/state/people-types.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
   import type { Team, Teams } from '$lib/state/team-types.ts';
   import { Button } from '$lib/ui/button/index.js';
   import FoldHeading from '$lib/components/fold/FoldHeading.svelte';

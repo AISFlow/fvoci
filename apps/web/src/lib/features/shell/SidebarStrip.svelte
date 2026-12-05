@@ -21,7 +21,8 @@
   import IconButton from '$lib/components/icon-button/IconButton.svelte';
   import { m } from '$lib/i18n/paraglide/messages.js';
   import type { ContainerPlace } from '$lib/logic/urls.ts';
-  import { isGuest, type Workspace } from '$lib/state/index.ts';
+  import { isGuest } from '$lib/state/people.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
 
   import { namedAs, shownTitle } from './shown-title.ts';
   import ContainerIcon from './ContainerIcon.svelte';

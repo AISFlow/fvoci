@@ -19,7 +19,7 @@
   import ActionMenu from '$lib/components/menu/ActionMenu.svelte';
   import type { MenuAction } from '$lib/components/menu/actions.ts';
   import { m } from '$lib/i18n/paraglide/messages.js';
-  import { isOwnSpace, type WorkspaceInfo } from '$lib/state/index.ts';
+  import { isOwnSpace, type WorkspaceInfo } from '$lib/state/backend.ts';
 
   import { newOrganizationDialogChunk } from './dialog-chunks.ts';
   import { spaceLines, spaceName, type OrgName, type SpaceLine } from './space-names.ts';

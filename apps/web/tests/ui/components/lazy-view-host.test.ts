@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import BoardViewHost from '../../../src/app/embedded/BoardViewHost.svelte';
 import { Router } from '../../../src/app/router.svelte.ts';
 import * as chunkReload from '$lib/chunk-reload.svelte.ts';
-import { embeddedBoards } from '$lib/state/index.ts';
+import { embeddedBoards } from '$lib/state/embedded-board.svelte.ts';
 
 import { openFirstBoard } from '../../state/support.ts';
 import LazySampleView from './LazySampleView.svelte';

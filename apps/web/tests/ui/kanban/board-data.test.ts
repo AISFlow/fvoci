@@ -9,7 +9,6 @@ import {
   addGroup,
   badgesOf,
   changeOption,
-  columnValue,
   deleteOption,
   propertiesForColumn,
 } from '$lib/features/views/kanban/board-data.ts';
@@ -101,13 +100,5 @@ describe('what a card says for its face and its column', () => {
     if (!alpha) throw new Error('no card');
     expect(badgesOf(alpha)).toEqual({ hasBody: true, tasksTotal: 0, tasksDone: 0 });
     expect(badgesOf(createCard())).toEqual({ hasBody: false, tasksTotal: 0, tasksDone: 0 });
-  });
-
-  it('reads the column of a card as the store does: one identifier, or none', () => {
-    const card = createCard();
-    card.fields.properties = { status: 'todo', tags: ['a', 'b'] };
-    expect(columnValue(card, 'status')).toBe('todo');
-    expect(columnValue(card, 'tags')).toBe('');
-    expect(columnValue(card, 'missing')).toBe('');
   });
 });

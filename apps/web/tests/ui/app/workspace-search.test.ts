@@ -15,7 +15,7 @@ import { Router } from '../../../src/app/router.svelte.ts';
 import { TYPING_PAUSE } from '$lib/features/search/search-session.svelte.ts';
 import type { Container } from '$lib/logic/wire.ts';
 import type { SearchHit } from '$lib/state/content-search.ts';
-import type { Workspace } from '$lib/state/index.ts';
+import type { Workspace } from '$lib/state/workspace.svelte.ts';
 
 import { loadTemplates, openFirstBoard, setup } from '../../state/support.ts';
 

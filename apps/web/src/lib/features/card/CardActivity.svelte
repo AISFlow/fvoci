@@ -16,12 +16,9 @@
 
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { displayDateTime, relativeTime, type DisplayContext } from '$lib/logic/format.ts';
-  import {
-    ACTIVITY_PAGE,
-    type BoardStore,
-    type CardActivityLine,
-    type CardSummary,
-  } from '$lib/state/index.ts';
+  import { ACTIVITY_PAGE, type CardActivityLine } from '$lib/state/activity-types.ts';
+  import type { CardSummary } from '$lib/state/backend.ts';
+  import type { BoardStore } from '$lib/state/board.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
 
   import { activityText } from './activity-text.ts';

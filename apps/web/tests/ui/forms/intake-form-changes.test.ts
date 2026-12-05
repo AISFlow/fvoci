@@ -17,7 +17,7 @@ import type {
   PublicFormField,
   PublicForms,
 } from '$lib/state/board-form-types.ts';
-import { BackendError } from '$lib/state/index.ts';
+import { BackendError } from '$lib/state/backend.ts';
 
 afterEach(() => {
   cleanup();
@@ -380,6 +380,33 @@ describe('a form whose choices changed', () => {
     expect(screen.getByText(/The choices of Tags changed/)).toBeInTheDocument();
     expect(screen.queryByText(/The choices of Kind/)).toBeNull();
     expect(kind).not.toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('names, when it cannot be read again, a refused choice as sent though sent again meanwhile', async () => {
+    let failToRead: (error: unknown) => void = () => undefined;
+    const failing = new Promise<PublicForm>((_resolve, reject) => {
+      failToRead = reject;
+    });
+    const read = vi.fn<PublicForms['read']>().mockResolvedValueOnce(FORM).mockReturnValue(failing);
+    const submit = vi
+      .fn<(sent: FormSubmission) => Promise<unknown>>()
+      .mockRejectedValue(refusedChoices('kind'));
+    opened(read, submit);
+    await filledIn();
+    await fireEvent.click(screen.getByTestId('intake-submit'));
+    const kind = screen.getByLabelText('Kind');
+    await waitFor(() => {
+      expect(kind).toHaveAttribute('aria-invalid', 'true');
+    });
+    // Sent again without a title while the form is read again: only the title is said wrong.
+    await fireEvent.input(screen.getByTestId('intake-title'), { target: { value: '' } });
+    await fireEvent.click(screen.getByTestId('intake-submit'));
+    expect(kind).not.toHaveAttribute('aria-invalid', 'true');
+    failToRead(new BackendError(503, {}));
+    await readAgain();
+    expect(screen.getByText(/The choices of Kind changed/)).toBeInTheDocument();
+    expect(kind).toHaveAttribute('aria-invalid', 'true');
+    expect(submit).toHaveBeenCalledTimes(1);
   });
 });
 

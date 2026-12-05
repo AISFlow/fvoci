@@ -365,8 +365,9 @@ export async function readRnrBodies(
       try {
         const detail = await board.workspace.backend.card(board.boardId, id);
         bodies.set(id, detail.body);
-      } catch {
-        // Left out: unread, and the letter says so.
+      } catch (error) {
+        // Left out: unread, and the letter says so. A session or workspace that ended stops the reading.
+        if (board.workspace.ends(error, true)) queue.length = 0;
       }
     }
   };

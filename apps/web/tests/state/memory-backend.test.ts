@@ -5,7 +5,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { DocNode } from '$lib/editor/schema.ts';
-import { BackendError, isConflict, type Change } from '$lib/state/index.ts';
+import { BackendError, isConflict, type Change } from '$lib/state/backend.ts';
 import { LIMITS } from '$lib/state/memory/backend.ts';
 
 import { loadTemplates, settle, setup, STATUS, text } from './support.ts';

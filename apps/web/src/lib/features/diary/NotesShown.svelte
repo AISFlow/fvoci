@@ -7,7 +7,7 @@
   import MapPinIcon from '@lucide/svelte/icons/map-pin';
 
   import { m } from '$lib/i18n/paraglide/messages.js';
-  import type { DayNotes } from '$lib/state/index.ts';
+  import type { DayNotes } from '$lib/state/diary-types.ts';
 
   import { MOOD_FACES } from './moods.ts';
 

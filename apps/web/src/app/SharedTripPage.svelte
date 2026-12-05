@@ -11,7 +11,7 @@
   import { shownOf, type TripShown, type TripTabName } from '$lib/features/trip/trip-format.ts';
   import TripScreen from '$lib/features/trip/TripScreen.svelte';
   import { m } from '$lib/i18n/paraglide/messages.js';
-  import { isBackendError, type Backend } from '$lib/state/index.ts';
+  import { isBackendError, type Backend } from '$lib/state/backend.ts';
   import { Button } from '$lib/ui/button/index.js';
 
   import NotFound from './NotFound.svelte';

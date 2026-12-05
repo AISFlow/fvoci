@@ -27,7 +27,9 @@
   import { pane } from '$lib/layout/room.svelte.ts';
   import { moveItems, type ListOrder } from '$lib/logic/drop-target.ts';
   import type { BoardGroup } from '$lib/logic/group.ts';
-  import { newCardDraft, whileHere, type CardDrop } from '$lib/state/index.ts';
+  import type { CardDrop } from '$lib/state/board.svelte.ts';
+  import { newCardDraft } from '$lib/state/card-drafts.ts';
+  import { whileHere } from '$lib/state/here.ts';
 
   import BulkBar from '../BulkBar.svelte';
   import { BULK_ROOM } from '../bulk-bar.ts';

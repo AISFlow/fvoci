@@ -18,7 +18,7 @@
   import { pane } from '$lib/layout/room.svelte.ts';
   import { nameWindow } from '$lib/layout/window-title.svelte.ts';
   import { firstPage, firstUnit, pageRows, pageTree } from '$lib/logic/page-tree.ts';
-  import { isBackendError, type Backend } from '$lib/state/index.ts';
+  import { isBackendError, type Backend } from '$lib/state/backend.ts';
   import { Button } from '$lib/ui/button/index.js';
 
   import NotFound from './NotFound.svelte';

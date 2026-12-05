@@ -15,7 +15,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { addDays, dateOfUtc, type CalendarDate } from '$lib/logic/dates.ts';
 import { monthDayOf } from '$lib/logic/diary-days.ts';
-import { BackendError, DiaryStore, firstDiary } from '$lib/state/index.ts';
+import { BackendError } from '$lib/state/backend.ts';
+import { DiaryStore, firstDiary } from '$lib/state/diary.svelte.ts';
 import type { MemoryBackend } from '$lib/state/memory/backend.ts';
 // Loaded before a room is opened, as the page has it by then (`memory-diaries.test.ts` too).
 import '$lib/state/memory/rooms.ts';

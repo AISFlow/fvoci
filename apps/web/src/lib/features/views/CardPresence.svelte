@@ -1,7 +1,8 @@
 <script lang="ts">
   import Avatar from '$lib/components/avatar/Avatar.svelte';
   import { m } from '$lib/i18n/paraglide/messages.js';
-  import { boardPresence, type BoardStore } from '$lib/state/index.ts';
+  import { boardPresence } from '$lib/state/board-presence.svelte.ts';
+  import type { BoardStore } from '$lib/state/board.svelte.ts';
 
   let {
     board,

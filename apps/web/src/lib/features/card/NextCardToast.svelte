@@ -11,7 +11,8 @@
   import XIcon from '@lucide/svelte/icons/x';
 
   import { m } from '$lib/i18n/paraglide/messages.js';
-  import { nextCardNotices, type Workspace } from '$lib/state/index.ts';
+  import { nextCardNotices } from '$lib/state/next-cards.svelte.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
 
   interface Props {

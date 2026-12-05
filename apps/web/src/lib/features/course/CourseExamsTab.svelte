@@ -19,7 +19,8 @@
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { parseCalendarDate } from '$lib/logic/dates.ts';
   import { displayCalendarDate } from '$lib/logic/format.ts';
-  import type { CourseExam, CourseStore } from '$lib/state/index.ts';
+  import type { CourseExam } from '$lib/state/course-types.ts';
+  import type { CourseStore } from '$lib/state/course.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
 
   import CourseExamDialog from './CourseExamDialog.svelte';

@@ -4,13 +4,13 @@
  */
 import { m } from '$lib/i18n/paraglide/messages.js';
 import type { ScheduleWindowIssue } from '$lib/logic/course-schedule.ts';
+import type { BackendError } from '$lib/state/backend.ts';
 import {
   MAX_SCHEDULE_SPAN_DAYS,
   type AmountUnit,
-  type BackendError,
-  type CourseStore,
   type StudyWeekdayKey,
-} from '$lib/state/index.ts';
+} from '$lib/state/course-types.ts';
+import type { CourseStore } from '$lib/state/course.svelte.ts';
 
 /** True when `CourseSchedulePanel` renders a summary or controls for `course`. */
 export function hasCourseScheduleSummary(course: CourseStore): boolean {

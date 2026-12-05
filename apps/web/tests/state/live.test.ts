@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LiveChanges, type LiveReads } from '$lib/api/live.ts';
-import { BackendError, type Change } from '$lib/state/index.ts';
+import { BackendError, type Change } from '$lib/state/backend.ts';
 
 class FakeSocket extends EventTarget {
   static made: FakeSocket[] = [];

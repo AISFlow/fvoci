@@ -142,7 +142,7 @@ describe('the studio writes a document Word wrote', () => {
       const xml = new TextDecoder().decode(
         after.find((entry) => entry.name === 'word/document.xml')?.data,
       );
-      expect(xml).toContain('고친 본문 &lt;표&gt; &amp; "끝" 다음');
+      expect(xml).toContain('고친 본문 &lt;표&gt; &amp; &quot;끝&quot; 다음');
       expect(xml).not.toContain('\u000B');
 
       const again = await openPackage(saved);

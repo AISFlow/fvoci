@@ -212,8 +212,9 @@ export async function onboardOf(workspace: {
   }
   try {
     workspace.receiveContainer(await workspace.backend.container(boardId));
-  } catch {
-    // It is made; the server's message, or the next reading, shows it.
+  } catch (error) {
+    // It is made; the server's message, or the next reading, shows it. Why it was not read is told.
+    workspace.report('load', error);
   }
   return boardId;
 }

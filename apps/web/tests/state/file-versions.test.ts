@@ -12,7 +12,7 @@ import { SharedBackend } from '$lib/api/shared-backend.ts';
 import { attachmentVersions, versionRefusal } from '$lib/features/card/file-versions.ts';
 import { VersionsList, type VersionsSource } from '$lib/file-viewer/versions.svelte.ts';
 import { FILE_VERSION_STALE } from '$lib/state/file-versions.ts';
-import { BackendError, type Backend } from '$lib/state/index.ts';
+import { BackendError, type Backend } from '$lib/state/backend.ts';
 import { LIMITS } from '$lib/state/memory/shapes.ts';
 
 import { openFirstBoard, serverBackend, setup } from './support.ts';

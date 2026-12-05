@@ -13,7 +13,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { csvFileName } from '$lib/features/view-header/view-csv.ts';
 import type { FilterGroup } from '$lib/logic/wire.ts';
-import { BackendError, type BoardStore, type Workspace } from '$lib/state/index.ts';
+import { BackendError } from '$lib/state/backend.ts';
+import type { BoardStore } from '$lib/state/board.svelte.ts';
+import type { Workspace } from '$lib/state/workspace.svelte.ts';
 import type { MemoryBackend } from '$lib/state/memory/backend.ts';
 import type { SeedTemplate } from '$lib/state/memory/seed.ts';
 

@@ -20,13 +20,11 @@
   import UnitReviewsPanel from '$lib/features/course/UnitReviewsPanel.svelte';
   import type { UnitOpenings } from '$lib/features/course/unit-openings.svelte.ts';
   import { m } from '$lib/i18n/paraglide/messages.js';
-  import {
-    courseReviews,
-    embeddedBoards,
-    type CourseStore,
-    type UnitStore,
-    type Workspace,
-  } from '$lib/state/index.ts';
+  import type { CourseStore } from '$lib/state/course.svelte.ts';
+  import { embeddedBoards } from '$lib/state/embedded-board.svelte.ts';
+  import { courseReviews } from '$lib/state/unit-reviews.svelte.ts';
+  import type { UnitStore } from '$lib/state/unit.svelte.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
 
   interface Props {

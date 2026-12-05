@@ -1,12 +1,12 @@
 /** A story-only People implementation; the application memory backend has no People service. */
 import { emptyName } from '$lib/logic/person-names.ts';
-import {
-  BackendError,
-  type People,
-  type Invitation,
-  type WorkspaceMember,
-  type WorkspaceRole,
-} from '$lib/state/index.ts';
+import { BackendError } from '$lib/state/backend.ts';
+import type {
+  People,
+  Invitation,
+  WorkspaceMember,
+  WorkspaceRole,
+} from '$lib/state/people-types.ts';
 
 import { STORY_NOW } from './fixtures.ts';
 

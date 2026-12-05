@@ -3,6 +3,7 @@
  * `quiz-list-details.ts`: fences, indented code, code spans and `<summary>` spans,
  * and the `<details>` tags outside them.
  */
+import { isEscaped, tagNamedAt, tagsIn } from '$lib/logic/markdown-html.ts';
 
 export interface Fence {
   ch: string;
@@ -13,11 +14,7 @@ export type LineSegment = { kind: 'text' | 'code' | 'summary'; text: string };
 
 const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
-export const DETAILS_OPEN_LINE = /^ {0,3}<details(?:\s[^>]*)?>/i;
-const DETAILS_OPEN_ANY = /<details(?:\s[^>]*)?>/gi;
 export const ATX_HEADING_OR_HR = /^ {0,3}(?:#{1,6}(?:[ \t]+.*|[ \t]*)|(?:[-*_][ \t]*){3,})$/;
-const SUMMARY_OPEN_AT = /^<summary(?:\s[^>]*)?>/i;
-export const SUMMARY_CLOSE_AT = /^<\/summary\s*>/i;
 
 /** CommonMark §2.2 / §4.4: non-blank line indented by at least 4 columns (tabs expand to 4). */
 export function hasCodeIndent(line: string): boolean {
@@ -33,16 +30,14 @@ export function hasCodeIndent(line: string): boolean {
 }
 
 export function lineHasActiveDetails(line: string): boolean {
-  if (!/<details\b/i.test(line)) return false;
-  for (const seg of tokenizeLine(line)) {
-    if (seg.kind !== 'text') continue;
-    DETAILS_OPEN_ANY.lastIndex = 0;
-    let match: RegExpExecArray | null;
-    while ((match = DETAILS_OPEN_ANY.exec(seg.text)) !== null) {
-      if (!isEscaped(seg.text, match.index)) return true;
-    }
-  }
-  return false;
+  if (!line.toLowerCase().includes('<details')) return false;
+  return tokenizeLine(line).some(
+    (seg) =>
+      seg.kind === 'text' &&
+      [...tagsIn(seg.text)].some(
+        (tag) => tag.name === 'details' && !tag.closing && !isEscaped(seg.text, tag.start),
+      ),
+  );
 }
 
 export function parseFenceOpener(line: string): Fence | undefined {
@@ -63,12 +58,6 @@ export function isFenceCloser(line: string, fence: Fence): boolean {
   return marker.startsWith(fence.ch) && marker.length >= fence.len;
 }
 
-export function isEscaped(text: string, index: number): boolean {
-  let slashes = 0;
-  for (let i = index - 1; i >= 0 && text[i] === '\\'; i -= 1) slashes += 1;
-  return slashes % 2 === 1;
-}
-
 function findCodeSpanEnd(text: string, start: number): number {
   let tickLen = 0;
   while (text[start + tickLen] === '`') tickLen += 1;
@@ -86,11 +75,19 @@ function findCodeSpanEnd(text: string, start: number): number {
   return -1;
 }
 
-function findSummaryEnd(text: string, start: number): number {
-  const open = SUMMARY_OPEN_AT.exec(text.slice(start));
+/**
+ * Where a summary that opens at `start` ends, past its `</summary>`; -1 for none. A
+ * search goes the same way from each place it passes, so `fruitless` keeps the places
+ * one found no end from, and a later search stops at them: a line costs what it holds,
+ * however many of its summaries never end.
+ */
+function findSummaryEnd(text: string, start: number, fruitless: Set<number>): number {
+  const open = tagNamedAt(text, start, 'summary');
   if (!open) return -1;
-  let pos = start + open[0].length;
-  while (pos < text.length) {
+  const passed: number[] = [];
+  let pos = open.end;
+  while (pos < text.length && !fruitless.has(pos)) {
+    passed.push(pos);
     if (text[pos] === '`' && !isEscaped(text, pos)) {
       const codeEnd = findCodeSpanEnd(text, pos);
       if (codeEnd !== -1) {
@@ -101,16 +98,18 @@ function findSummaryEnd(text: string, start: number): number {
       continue;
     }
     if (text[pos] === '<' && !isEscaped(text, pos)) {
-      const close = SUMMARY_CLOSE_AT.exec(text.slice(pos));
-      if (close) return pos + close[0].length;
+      const close = tagNamedAt(text, pos, 'summary', true);
+      if (close) return close.end;
     }
     pos += 1;
   }
+  for (const place of passed) fruitless.add(place);
   return -1;
 }
 
 export function tokenizeLine(line: string): LineSegment[] {
   const segments: LineSegment[] = [];
+  const fruitless = new Set<number>();
   let plainStart = 0;
   let i = 0;
 
@@ -132,7 +131,7 @@ export function tokenizeLine(line: string): LineSegment[] {
       continue;
     }
     if (line[i] === '<' && !isEscaped(line, i)) {
-      const summaryEnd = findSummaryEnd(line, i);
+      const summaryEnd = findSummaryEnd(line, i, fruitless);
       if (summaryEnd !== -1) {
         flushPlain(i);
         segments.push({ kind: 'summary', text: line.slice(i, summaryEnd) });

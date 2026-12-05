@@ -22,7 +22,9 @@
   import { closeOnBack } from '$lib/layout/back.svelte.ts';
   import { displayDateTime, relativeTime } from '$lib/logic/format.ts';
   import { trashDaysLeft } from '$lib/logic/trash-days.ts';
-  import type { DeletedItem, Trash, Workspace } from '$lib/state/index.ts';
+  import type { DeletedItem } from '$lib/state/backend.ts';
+  import type { Trash } from '$lib/state/trash.svelte.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
   import * as Dialog from '$lib/ui/dialog/index.js';
 

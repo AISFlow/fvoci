@@ -14,6 +14,8 @@ import { bodyExtensions } from '$lib/editor/extensions.ts';
 import { toStoredDoc, type DocNode } from '$lib/editor/schema.ts';
 import { normalizeQuizMarkdown } from '$lib/features/ai/quiz-markdown.ts';
 
+import { growthOverLinear } from '../support/growth.ts';
+
 const editors: Editor[] = [];
 
 afterEach(() => {
@@ -283,4 +285,26 @@ describe('flat quizzes, as before', () => {
     expect(normalizeQuizMarkdown(quiz)).toBe(quiz);
     expect(appended(quiz).map((node) => node.type)).toEqual(['paragraph', 'codeBlock']);
   });
+});
+
+describe('the tags of toggles in a quiz, as CommonMark reads a tag', () => {
+  it('leaves a line with no tag of a toggle as it is written', () => {
+    expect(normalizeQuizMarkdown('<detailsx>- \n<details>')).toBe('<detailsx>- \n\n<details>');
+  });
+
+  it('reads 100 KB of tags that never end, and of summaries never closed, in linear time', () => {
+    // Every input is read 5 times long and 80 times short: seconds on a slow or busy machine.
+    for (const [make, count] of [
+      [(n: number) => `<details>\n${'<a x="'.repeat(n)}`, 20_000],
+      [(n: number) => `<details>\n${'<a b '.repeat(n)}`, 20_000],
+      [(n: number) => `<details>\n${'<summary>'.repeat(n)}`, 11_200],
+      [(n: number) => `<details>\n${'<summary>'.repeat(n)}\`</summary>\``, 11_200],
+    ] as const) {
+      const quiz = make(count);
+      expect(normalizeQuizMarkdown(quiz).startsWith('<details>\n')).toBe(true);
+      expect(growthOverLinear(make, count, normalizeQuizMarkdown), quiz.slice(10, 22)).toBeLessThan(
+        4,
+      );
+    }
+  }, 30_000);
 });

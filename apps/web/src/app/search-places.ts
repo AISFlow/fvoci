@@ -15,7 +15,9 @@ import { favoriteTitle, namedAs, shownTitle } from '$lib/features/shell/shown-ti
 import { m } from '$lib/i18n/paraglide/messages.js';
 import { favoriteJumps, moreJumps, searchJumps } from '$lib/logic/search-jumps.ts';
 import type { Container } from '$lib/logic/wire.ts';
-import type { Favorite, SidebarCategory, WorkspaceInfo } from '$lib/state/index.ts';
+import type { WorkspaceInfo } from '$lib/state/backend.ts';
+import type { Favorite } from '$lib/state/favorite-types.ts';
+import type { SidebarCategory } from '$lib/state/order.ts';
 
 /** What of the workspace the places are found in. */
 export interface PlaceWorkspace {

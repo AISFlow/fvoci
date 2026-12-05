@@ -16,7 +16,8 @@ import type { MenuAction } from '$lib/components/menu/actions.ts';
 import { m } from '$lib/i18n/paraglide/messages.js';
 import type { MoveStep, TreeRules } from '$lib/logic/page-moves.ts';
 import type { PageRow } from '$lib/logic/page-tree.ts';
-import type { PageDraft, TreeItem } from '$lib/state/index.ts';
+import type { TreeItem } from '$lib/state/tree-source.ts';
+import type { PageDraft } from '$lib/state/wiki-types.ts';
 
 /** Wordings for `PageTree`: defaults to wiki pages, overridden for courses. */
 export interface TreeLabels {

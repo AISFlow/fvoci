@@ -8,7 +8,7 @@ import { m } from '$lib/i18n/paraglide/messages.js';
 import type { DisplayContext } from '$lib/logic/format.ts';
 import { propertyBehavior } from '$lib/logic/properties.ts';
 import type { Card, PropertyTemplate, PropertyValue } from '$lib/logic/wire.ts';
-import type { CardActivityLine } from '$lib/state/index.ts';
+import type { CardActivityLine } from '$lib/state/activity-types.ts';
 
 export interface ActivityReading {
   /** The card the lines are of: the kinds that read the card itself read it. */

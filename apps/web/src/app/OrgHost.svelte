@@ -5,7 +5,8 @@
 <script lang="ts">
   import SsoRequired from '$lib/features/account/SsoRequired.svelte';
   import OrgPage from '$lib/features/organization/OrgPage.svelte';
-  import type { Workspace, WorkspaceInfo } from '$lib/state/index.ts';
+  import type { WorkspaceInfo } from '$lib/state/backend.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
   import { OrgAdmin } from '$lib/state/org-admin.svelte.ts';
   import { organizationNames } from '$lib/state/organization-names.svelte.ts';
   import type { Organizations } from '$lib/state/organization.ts';

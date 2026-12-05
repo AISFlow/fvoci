@@ -27,7 +27,8 @@ import {
   type PropertyTemplate,
   type PropertyValue,
 } from '$lib/logic/wire.ts';
-import { newCardDraft, type BoardStore } from '$lib/state/index.ts';
+import type { BoardStore } from '$lib/state/board.svelte.ts';
+import { newCardDraft } from '$lib/state/card-drafts.ts';
 
 import { activationOf, Selection } from '../selection.svelte.ts';
 

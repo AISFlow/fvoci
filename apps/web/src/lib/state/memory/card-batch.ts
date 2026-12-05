@@ -17,7 +17,7 @@ import {
 import type { CardSummary } from '../backend.ts';
 import { applyCardPatch } from '../patches.ts';
 
-import { blockInBoard, withLastComment } from './block-ops.ts';
+import { blockInBoard, withLastComments } from './block-ops.ts';
 import { keptAround } from './body-versions.ts';
 import { noteCardChanged } from './card-activity.ts';
 import { makeNextCard, settleCardChange } from './card-recurrence.ts';
@@ -78,5 +78,8 @@ export function batchPatchMemoryCards(
   }
   const changed = settled.map(({ card }) => card);
   tellBlocks(ctx.world, boardId, [...changed, ...made]);
-  return changed.map((card) => withLastComment(ctx.world, summaryOf(card)));
+  return withLastComments(
+    ctx.world,
+    changed.map((card) => summaryOf(card)),
+  );
 }

@@ -10,7 +10,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { addDays, type CalendarDate } from '$lib/logic/dates.ts';
 import { doneChoices, doneValue } from '$lib/logic/done-rule.ts';
 import type { DoneRule, PropertyTemplate } from '$lib/logic/wire.ts';
-import { BackendError, TodayHubStore } from '$lib/state/index.ts';
+import { BackendError } from '$lib/state/backend.ts';
+import { TodayHubStore } from '$lib/state/today-hub.svelte.ts';
 
 import { openFirstBoard } from './support.ts';
 

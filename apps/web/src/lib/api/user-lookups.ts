@@ -4,14 +4,16 @@
  * is asked for in parts. A few requests are under way at once ([`LOOKUPS_AT_ONCE`]),
  * for every asking together, and the rest wait their turn: a board that names
  * thousands of people the snapshot did not tell of asks for them in turns, not in one
- * burst.
+ * burst. A request that has no answer after [`LOOKUP_TIMEOUT_MS`] is given up and its
+ * turn handed on, so that one stalled lookup does not hold back every later one; it fails
+ * as a request without an answer does, and its people are asked for again next time.
  *
  * A board's snapshot that told of everyone it names says, too, whom of them its reader
  * does not see (`leaveUnasked`): the asking that follows it in the same task, the
  * reading of the board learning whom it names, leaves them out, as the server would.
  * The task over, they are asked for as anyone else: what the snapshot said is not kept.
  */
-import type { User } from '../state/backend.ts';
+import { BackendError, type User } from '../state/backend.ts';
 
 import { userOf, type Schemas } from './convert.ts';
 
@@ -21,8 +23,18 @@ export const USERS_AT_ONCE = 200;
 /** How many requests for people are under way at once, at most. */
 export const LOOKUPS_AT_ONCE = 3;
 
-/** Asks the server for the people of `workspaceId` among `ids` (at most [`USERS_AT_ONCE`]). */
-export type SendLookup = (workspaceId: string, ids: string[]) => Promise<Schemas['User'][]>;
+/** How long a request for people may go without an answer before it is given up. */
+export const LOOKUP_TIMEOUT_MS = 30_000;
+
+/**
+ * Asks the server for the people of `workspaceId` among `ids` (at most [`USERS_AT_ONCE`]),
+ * until `signal` gives the request up.
+ */
+export type SendLookup = (
+  workspaceId: string,
+  ids: string[],
+  signal: AbortSignal,
+) => Promise<Schemas['User'][]>;
 
 export class UserLookups {
   readonly #send: SendLookup;
@@ -65,18 +77,31 @@ export class UserLookups {
       parts.push(ids.slice(at, at + USERS_AT_ONCE));
     }
     const found = await Promise.all(
-      parts.map((part) => this.#inTurn(() => this.#send(workspaceId, part))),
+      parts.map((part) => this.#inTurn((signal) => this.#send(workspaceId, part, signal))),
     );
     return found.flat().map(userOf);
   }
 
-  /** Runs `work` once fewer than [`LOOKUPS_AT_ONCE`] requests are under way. */
-  async #inTurn<T>(work: () => Promise<T>): Promise<T> {
+  /**
+   * Runs `work` once fewer than [`LOOKUPS_AT_ONCE`] requests are under way, for
+   * [`LOOKUP_TIMEOUT_MS`] at most: then its signal gives it up and it fails, whether
+   * or not the request heeds the signal.
+   */
+  async #inTurn<T>(work: (signal: AbortSignal) => Promise<T>): Promise<T> {
     if (this.#running < LOOKUPS_AT_ONCE) this.#running += 1;
     else await new Promise<void>((go) => this.#waiting.push(go));
+    const giveUp = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<never>((_, fail) => {
+      timer = setTimeout(() => {
+        giveUp.abort();
+        fail(new BackendError(0, { detail: 'POST /users: no answer' }));
+      }, LOOKUP_TIMEOUT_MS);
+    });
     try {
-      return await work();
+      return await Promise.race([work(giveUp.signal), late]);
     } finally {
+      clearTimeout(timer);
       // The turn goes to the oldest waiting, if any; else it is free.
       const next = this.#waiting.shift();
       if (next) next();

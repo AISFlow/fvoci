@@ -20,7 +20,7 @@
   import type { CalendarDate } from '$lib/logic/dates.ts';
   import { displayDay, displayDayLong } from '$lib/logic/format.ts';
   import type { PropertyTemplate } from '$lib/logic/wire.ts';
-  import type { BoardStore } from '$lib/state/index.ts';
+  import type { BoardStore } from '$lib/state/board.svelte.ts';
 
   import CardRow from './CardRow.svelte';
   import type { Placed } from './placed.ts';

@@ -10,10 +10,10 @@
  * The package is stored without compression (`zip-store.ts`), which every
  * OPC reader opens.
  */
+import { escapeXml, utf8, XML_DECLARATION } from '$lib/logic/xml.ts';
 import { storedZip } from '$lib/logic/zip-store.ts';
 
 import type { Callout, Report, ReportTable } from './model.ts';
-import { escapeXml, utf8, XML_DECLARATION } from './xml.ts';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';

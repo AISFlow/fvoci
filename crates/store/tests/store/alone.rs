@@ -649,13 +649,13 @@ async fn a_registration_that_starts_nothing_waits_and_is_confirmed_as_one() {
         "{as_founding:?}"
     );
     let as_alone = store
-        .confirm_signup_alone(&named, Proof::Operator("names"), now)
+        .confirm_signup_alone(&named, Proof::Operator("names"), now, None)
         .await;
     assert!(
         matches!(as_alone, Err(StoreError::NotFound(_))),
         "{as_alone:?}"
     );
-    let early = store.confirm_signup_alone(&read, proof, now).await;
+    let early = store.confirm_signup_alone(&read, proof, now, None).await;
     assert!(matches!(early, Err(StoreError::NoFirstUser)), "{early:?}");
     assert!(
         store.signup_of(proof, now).await.expect("read").is_some(),
@@ -669,7 +669,7 @@ async fn a_registration_that_starts_nothing_waits_and_is_confirmed_as_one() {
         .expect("the registration was there");
     assert_eq!(first.start, Started::Organization);
     let confirmed = store
-        .confirm_signup_alone(&read, proof, now)
+        .confirm_signup_alone(&read, proof, now, None)
         .await
         .expect("confirmed")
         .expect("the registration was there");
@@ -688,7 +688,7 @@ async fn a_registration_that_starts_nothing_waits_and_is_confirmed_as_one() {
             WorkspaceRole::Admin
         )]
     );
-    let again = store.confirm_signup_alone(&read, proof, now).await;
+    let again = store.confirm_signup_alone(&read, proof, now, None).await;
     assert_eq!(again.expect("asked"), None, "once");
 
     // On a server of one organization the registrations of their own go once it has

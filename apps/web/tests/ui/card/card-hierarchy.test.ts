@@ -19,7 +19,8 @@ import { GanttChart } from '$lib/features/views/gantt/chart.svelte.ts';
 import type { CalendarDate } from '$lib/logic/dates.ts';
 import type { Regional } from '$lib/logic/regional.ts';
 import { createCard, type Card, type PropertyTemplate } from '$lib/logic/wire.ts';
-import { BackendError, type BoardStore, type CardSummary } from '$lib/state/index.ts';
+import { BackendError, type CardSummary } from '$lib/state/backend.ts';
+import type { BoardStore } from '$lib/state/board.svelte.ts';
 import type { SeedTemplate } from '$lib/state/memory/seed.ts';
 
 import { openFirstBoard, setup, settle } from '../../state/support.ts';

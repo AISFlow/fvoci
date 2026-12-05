@@ -7,13 +7,18 @@
  * toggle of its own (`quiz-list-details.ts`).
  */
 
+import {
+  closesDetailsLine,
+  isEscaped,
+  opensDetailsLine,
+  tagNamedAt,
+  tagsIn,
+} from '$lib/logic/markdown-html.ts';
+
 import { hoistListDetails } from './quiz-list-details.ts';
 import {
   ATX_HEADING_OR_HR,
-  DETAILS_OPEN_LINE,
-  SUMMARY_CLOSE_AT,
   hasCodeIndent,
-  isEscaped,
   isFenceCloser,
   lineHasActiveDetails,
   parseFenceOpener,
@@ -26,9 +31,20 @@ interface OutLine {
   fenced: boolean;
 }
 
-const DETAILS_CLOSE_LINE = /^ {0,3}<\/details\s*>$/i;
-const SUMMARY_CLOSE_END = /(?<=(?:^|[^\\])(?:\\\\)*)<\/summary\s*>[ \t]*$/i;
-const INLINE_TAG = /<details(?:\s[^>]*)?>|<\/details\s*>|<\/summary\s*>/gi;
+/** Whether a line ends with a `</summary>` that no backslash of its own escapes, spaces and tabs after it. */
+function endsSummary(line: string): boolean {
+  let end = line.length;
+  while (line[end - 1] === ' ' || line[end - 1] === '\t') end -= 1;
+  const start = line.lastIndexOf('<', end - 1);
+  return !isEscaped(line, start) && tagNamedAt(line, start, 'summary', true)?.end === end;
+}
+
+/** Whether a line holds a toggle's tags at all: those the reading of it splits around. */
+function holdsToggleTag(line: string): boolean {
+  const lower = line.toLowerCase();
+  if (!lower.includes('details') && !lower.includes('summary')) return false;
+  return [...tagsIn(line)].some((tag) => tag.name === 'details' || tag.name === 'summary');
+}
 
 function trimBlankLines(text: string): string {
   let start = 0;
@@ -141,7 +157,7 @@ function unwrapOuterFence(text: string): string {
 }
 
 function splitInlineDetailsTags(line: string): string[] {
-  if (!/<\/?(?:details|summary)\b/i.test(line)) return [line];
+  if (!holdsToggleTag(line)) return [line];
   const segments = tokenizeLine(line);
   const lines: string[] = [];
   let current = '';
@@ -171,28 +187,28 @@ function splitInlineDetailsTags(line: string): string[] {
       continue;
     }
 
-    INLINE_TAG.lastIndex = 0;
     let cursor = 0;
-    let match: RegExpExecArray | null;
-    while ((match = INLINE_TAG.exec(seg.text)) !== null) {
-      if (isEscaped(seg.text, match.index)) continue;
-      let before = seg.text.slice(cursor, match.index);
+    for (const tag of tagsIn(seg.text)) {
+      // A toggle's tags, and a summary's end: no other tag splits the line.
+      const splits = tag.name === 'details' || (tag.name === 'summary' && tag.closing);
+      if (!splits || isEscaped(seg.text, tag.start)) continue;
+      let before = seg.text.slice(cursor, tag.start);
       if (trimLeading) before = before.replace(/^[ \t]+/, '');
       current += before;
 
-      const tag = match[0];
-      if (SUMMARY_CLOSE_AT.test(tag)) {
-        current += tag;
+      const written = seg.text.slice(tag.start, tag.end);
+      if (tag.name === 'summary') {
+        current += written;
         flushCurrent();
         ensureBlank();
       } else {
         flushCurrent();
         ensureBlank();
-        lines.push(tag);
-        if (DETAILS_CLOSE_LINE.test(tag)) ensureBlank();
+        lines.push(written);
+        if (tag.closing) ensureBlank();
       }
       trimLeading = true;
-      cursor = match.index + tag.length;
+      cursor = tag.end;
     }
 
     let tail = seg.text.slice(cursor);
@@ -248,12 +264,12 @@ function appendNormalizedDetailsLine(out: OutLine[], rawLine: string): boolean {
       continue;
     }
     const prev = out.at(-1);
-    const isDetailsBoundary = DETAILS_OPEN_LINE.test(part) || DETAILS_CLOSE_LINE.test(part);
+    const isDetailsBoundary = opensDetailsLine(part) || closesDetailsLine(part);
     if (isDetailsBoundary && prev !== undefined && prev.text.trim() !== '') {
       out.push({ text: '', fenced: false });
     }
     out.push({ text: part, fenced: false });
-    if (SUMMARY_CLOSE_END.test(part) || DETAILS_CLOSE_LINE.test(part)) {
+    if (endsSummary(part) || closesDetailsLine(part)) {
       out.push({ text: '', fenced: false });
       inParagraph = false;
     } else {
@@ -270,7 +286,7 @@ function appendNormalizedDetailsLine(out: OutLine[], rawLine: string): boolean {
  */
 export function normalizeQuizMarkdown(raw: string): string {
   const cleaned = unwrapOuterFence(trimBlankLines(raw.replace(/\r\n?/g, '\n')));
-  if (!/<details(?:\s[^>]*)?>/i.test(cleaned)) return cleaned;
+  if (![...tagsIn(cleaned)].some((tag) => tag.name === 'details' && !tag.closing)) return cleaned;
 
   const { lines, code } = hoistListDetails(cleaned.split('\n'));
   const out: OutLine[] = [];

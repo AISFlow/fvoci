@@ -9,7 +9,8 @@
  * own, so the app the server serves does not carry the one in memory.
  */
 import { getLocale } from '$lib/i18n/paraglide/runtime.js';
-import type { Account, Backend, OperatorAdminApi, People } from '$lib/state/index.ts';
+import type { Account, Backend, OperatorAdminApi } from '$lib/state/backend.ts';
+import type { People } from '$lib/state/people-types.ts';
 import type { EmailChange } from '$lib/state/email-change.ts';
 import type { EmailVerification, WaitingAccount } from '$lib/state/email-verification.ts';
 import type { PasswordRecovery } from '$lib/state/password-recovery.ts';
@@ -17,6 +18,7 @@ import type { PublicForms } from '$lib/state/board-form-types.ts';
 import type { Organizations } from '$lib/state/organization.ts';
 
 import { readBasePath } from './router.svelte.ts';
+import { readStoredJson, writeStored } from '$lib/device-storage.ts';
 import { display } from '$lib/display.svelte.ts';
 import { DEFAULT_ACCOUNT_SETTINGS } from '$lib/logic/account-settings.ts';
 import { readDisplaySettings } from '$lib/logic/display.ts';
@@ -68,8 +70,8 @@ const SETTINGS_KEY = 'fvoci:memory-settings';
  * the settings are kept on the device and given back to the new world.
  */
 async function keepSettings(backend: Backend): Promise<void> {
+  const saved = readStoredJson(SETTINGS_KEY);
   try {
-    const saved: unknown = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? 'null');
     // Only the settings this version knows, each read as it would be from
     // the server: a name it no longer has (one saved by an older version) is
     // left out, not refused with all the others.
@@ -80,16 +82,13 @@ async function keepSettings(backend: Backend): Promise<void> {
         ...readLanguageSettings(saved),
         ...readNotifySettings(saved),
       });
-  } catch {
-    // Nothing kept, or something the backend refuses now: the defaults then.
+  } catch (error) {
+    // Refused now: the defaults for the visit. What is kept stays until a setting changes.
+    console.error(error);
   }
+  // Without storage the settings last for the visit.
   backend.watchSelf((change) => {
-    if (change.kind !== 'settings') return;
-    try {
-      localStorage.setItem(SETTINGS_KEY, JSON.stringify(change.settings));
-    } catch {
-      // Without storage the settings last for the visit.
-    }
+    if (change.kind === 'settings') writeStored(SETTINGS_KEY, JSON.stringify(change.settings));
   });
 }
 
@@ -107,23 +106,21 @@ async function keepScreenState(
   backend: Backend,
   current: () => Record<string, string> | undefined,
 ): Promise<void> {
+  const saved = readStoredJson(SCREEN_STATE_KEY);
   try {
-    const saved: unknown = JSON.parse(localStorage.getItem(SCREEN_STATE_KEY) ?? 'null');
     if (saved !== null && typeof saved === 'object') {
       const entries = Object.entries(saved).filter(
         (entry): entry is [string, string] => typeof entry[1] === 'string',
       );
       await backend.patchScreenState(Object.fromEntries(entries));
     }
-  } catch {
-    // Nothing kept, or something the backend refuses now: none then.
+  } catch (error) {
+    // Refused now: none for the visit. What is kept stays until the page goes.
+    console.error(error);
   }
+  // Without storage the state lasts for the visit.
   addEventListener('pagehide', () => {
-    try {
-      localStorage.setItem(SCREEN_STATE_KEY, JSON.stringify(current() ?? {}));
-    } catch {
-      // Without storage the state lasts for the visit.
-    }
+    writeStored(SCREEN_STATE_KEY, JSON.stringify(current() ?? {}));
   });
 }
 

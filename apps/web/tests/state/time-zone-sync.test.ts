@@ -7,14 +7,14 @@ import { flushSync } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { browserTimeZone } from '$lib/regional.ts';
+import { BackendError } from '$lib/state/backend.ts';
 import {
-  BackendError,
   chooseTimeZone,
   followsDeviceTimeZone,
   syncDeviceTimeZone,
-  Workspace,
-} from '$lib/state/index.ts';
-import { FOLLOWS_DEVICE } from '$lib/state/time-zone-sync.svelte.ts';
+  FOLLOWS_DEVICE,
+} from '$lib/state/time-zone-sync.svelte.ts';
+import { Workspace } from '$lib/state/workspace.svelte.ts';
 
 import { shownFollowingDeviceTimeZone } from './shown-with.svelte.ts';
 import { browserTravelsTo, setup } from './support.ts';

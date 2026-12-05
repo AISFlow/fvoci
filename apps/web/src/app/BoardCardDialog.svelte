@@ -12,7 +12,9 @@
   import CardDialog from '$lib/features/card/CardDialog.svelte';
   import type { BoardView } from '$lib/logic/wire.ts';
   import { offersAssistant } from '$lib/state/assistant.ts';
-  import type { BoardStore, CardStore, Workspace } from '$lib/state/index.ts';
+  import type { BoardStore } from '$lib/state/board.svelte.ts';
+  import type { CardStore } from '$lib/state/card.svelte.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
 
   import { BodyStudios } from './body-studios.ts';
   import BodyStudiosHost from './BodyStudiosHost.svelte';

@@ -5,7 +5,7 @@
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { closeOnBack } from '$lib/layout/back.svelte.ts';
   import { provideDialogFocus } from '$lib/layout/dialog-focus.svelte.ts';
-  import type { OperatorUserSummary } from '$lib/state/index.ts';
+  import type { OperatorUserSummary } from '$lib/state/backend.ts';
   import { Button } from '$lib/ui/button/index.js';
   import * as Dialog from '$lib/ui/dialog/index.js';
   import { Input } from '$lib/ui/input/index.js';

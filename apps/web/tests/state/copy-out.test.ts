@@ -4,13 +4,13 @@
  */
 import { describe, expect, it } from 'vitest';
 
+import type { WorkspaceInfo } from '$lib/state/backend.ts';
 import {
   copyPlaces,
   forgetCopyRefusal,
   keepsCopiesIn,
   noteCopyOut,
-  type WorkspaceInfo,
-} from '$lib/state/index.ts';
+} from '$lib/state/copy-out.svelte.ts';
 
 const place = (id: string, more: Partial<WorkspaceInfo> = {}): WorkspaceInfo => ({
   id,

@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { attachmentVersions } from '$lib/features/card/file-versions.ts';
 import { FILE_BEING_EDITED } from '$lib/state/file-versions.ts';
-import { BackendError } from '$lib/state/index.ts';
+import { BackendError } from '$lib/state/backend.ts';
 import { LIMITS } from '$lib/state/memory/shapes.ts';
 
 import { openFirstBoard, serverBackend, setup } from './support.ts';

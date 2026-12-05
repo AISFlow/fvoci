@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import UnitLessonFooter from '$lib/features/course/UnitLessonFooter.svelte';
 import UnitProgressControls from '$lib/features/course/UnitProgressControls.svelte';
-import { CourseStore } from '$lib/state/index.ts';
+import { CourseStore } from '$lib/state/course.svelte.ts';
 
 import { setup } from '../state/support.ts';
 

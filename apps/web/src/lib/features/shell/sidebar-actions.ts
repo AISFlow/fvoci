@@ -21,7 +21,9 @@ import type { ReaderStars } from '$lib/components/favorite-toggle/reader-stars.t
 import type { MenuAction } from '$lib/components/menu/actions.ts';
 import { m } from '$lib/i18n/paraglide/messages.js';
 import type { Container } from '$lib/logic/wire.ts';
-import { copyPlaces, type Category, type Workspace } from '$lib/state/index.ts';
+import type { Category } from '$lib/state/backend.ts';
+import { copyPlaces } from '$lib/state/copy-out.svelte.ts';
+import type { Workspace } from '$lib/state/workspace.svelte.ts';
 
 import { exportActions } from './container-export.ts';
 import { categoryOrderAfterStep, moveToEnd } from './sidebar-logic.ts';

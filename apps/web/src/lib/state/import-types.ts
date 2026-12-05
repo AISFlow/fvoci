@@ -65,8 +65,3 @@ export interface ImportOptions extends UploadOptions {
   /** Source format; defaults to `'fvoci'` when omitted. */
   format?: ImportFormat;
 }
-
-/** Empty `ImportCounts` baseline. */
-export function emptyImportCounts(): ImportCounts {
-  return { boards: 0, wikis: 0, courses: 0, cards: 0, pages: 0, units: 0, comments: 0, files: 0 };
-}

@@ -7,12 +7,9 @@
 
   import OperatorAdminPage from '$lib/features/operator-admin/OperatorAdminPage.svelte';
   import { m } from '$lib/i18n/paraglide/messages.js';
-  import {
-    confirmPassword,
-    isSignedOut,
-    type OperatorAdminApi,
-    type Workspace,
-  } from '$lib/state/index.ts';
+  import { confirmPassword } from '$lib/state/account.ts';
+  import { isSignedOut, type OperatorAdminApi } from '$lib/state/backend.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
   import { OperatorAdminStore } from '$lib/state/operator-admin.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
 

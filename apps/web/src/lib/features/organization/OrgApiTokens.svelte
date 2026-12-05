@@ -12,7 +12,7 @@
   import ConfirmDialog from '$lib/components/confirm/ConfirmDialog.svelte';
   import { getLocale } from '$lib/i18n/paraglide/runtime.js';
   import { m } from '$lib/i18n/paraglide/messages.js';
-  import type { MemberApiToken } from '$lib/state/index.ts';
+  import type { MemberApiToken } from '$lib/state/api-tokens.ts';
   import { Button } from '$lib/ui/button/index.js';
 
   interface Props {

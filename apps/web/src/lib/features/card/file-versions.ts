@@ -13,12 +13,9 @@
 import type { FileVersion, VersionsSource } from '$lib/file-viewer/versions.svelte.ts';
 import { versionRefusal } from '$lib/state/file-refusal.ts';
 import { FILE_BEING_EDITED } from '$lib/state/file-versions.ts';
-import {
-  isBackendError,
-  type Attachment,
-  type BoardStore,
-  type CardStore,
-} from '$lib/state/index.ts';
+import { isBackendError, type Attachment } from '$lib/state/backend.ts';
+import type { BoardStore } from '$lib/state/board.svelte.ts';
+import type { CardStore } from '$lib/state/card.svelte.ts';
 
 export { versionRefusal };
 

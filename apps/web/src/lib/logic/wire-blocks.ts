@@ -3,7 +3,6 @@
  * normalizers, re-exported through `wire.ts`.
  */
 import { encodeBase32 } from './base32.ts';
-import { diagnostics } from './diagnostics.ts';
 import { readRecurrence, type Recurrence } from './recurrence.ts';
 import type { RelationLink } from './relations.ts';
 import { optionalViewFields, type OptionalViewFields } from './view-members.ts';
@@ -75,7 +74,6 @@ export const BLOCK_TYPES = [
   'unknown',
 ] as const;
 
-export type ContentBlockType = (typeof CONTENT_BLOCK_TYPES)[number];
 export type BlockType = (typeof BLOCK_TYPES)[number];
 
 export interface Block {
@@ -214,9 +212,6 @@ export function setCardProperty(card: Card, propertyId: string, value: PropertyV
   card.fields.properties[propertyId] = value;
 }
 export const isCardTemplate = (card: Card): boolean => Boolean(card.fields.isTemplate);
-export function cardContentOrder(card: Card): ContentOrder {
-  return card.fields.contentOrder;
-}
 export function cardIcon(card: Card): string {
   return card.fields.icon ?? '';
 }
@@ -382,10 +377,6 @@ export const createDividerBlock = (source?: Block): DividerBlock => createTyped(
 export const createCheckboxBlock = (source?: Block): CheckboxBlock =>
   createTyped('checkbox', source);
 
-export function createHeadingBlock(level: 1 | 2 | 3, source?: Block): HeadingBlock {
-  return createTyped(`h${level}`, source);
-}
-
 export function createImageBlock(source?: Block): ImageBlock {
   return {
     ...createTyped('image', source),
@@ -402,54 +393,6 @@ export function createAttachmentBlock(source?: Block): AttachmentBlock {
         (fields.attachmentId as string | undefined) || (fields.fileId as string | undefined) || '',
     },
   };
-}
-
-export function blockFileId(block: ImageBlock | AttachmentBlock): string {
-  return block.fields.fileId;
-}
-
-export function normalizeBlock(block: Block): Block {
-  switch (block.type) {
-    case 'view':
-      return createBoardView(block);
-    case 'card':
-      return createCard(block);
-    case 'text':
-      return createTextBlock(block);
-    case 'h1':
-      return createHeadingBlock(1, block);
-    case 'h2':
-      return createHeadingBlock(2, block);
-    case 'h3':
-      return createHeadingBlock(3, block);
-    case 'image':
-      return createImageBlock(block);
-    case 'divider':
-      return createDividerBlock(block);
-    case 'comment':
-      return createCommentBlock(block);
-    case 'checkbox':
-      return createCheckboxBlock(block);
-    case 'attachment':
-      return createAttachmentBlock(block);
-    default:
-      diagnostics.report(`cannot normalize a block of unknown type: ${block.type}`);
-      return createBlock(block);
-  }
-}
-
-export function normalizeBlocks(blocks: readonly Block[]): Block[] {
-  return blocks.map(normalizeBlock);
-}
-
-export function remapBlockReferences(block: Block, idMap: Readonly<Record<string, string>>): void {
-  const mapped = (id: string): string => idMap[id] ?? id;
-  if (block.type === 'card') {
-    const card = block as Card;
-    card.fields.contentOrder = card.fields.contentOrder.map((entry) =>
-      Array.isArray(entry) ? entry.map(mapped) : mapped(entry),
-    );
-  }
 }
 
 /**

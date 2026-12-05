@@ -12,10 +12,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { storedPositions } from '$lib/features/canvas/canvas.ts';
 import { CanvasState } from '$lib/features/canvas/canvas-state.svelte.ts';
 import type { BoardView } from '$lib/logic/wire.ts';
-import { BackendError, isBackendError, Workspace, type BoardStore } from '$lib/state/index.ts';
+import { BackendError, isBackendError } from '$lib/state/backend.ts';
+import type { BoardStore } from '$lib/state/board.svelte.ts';
+import { Workspace } from '$lib/state/workspace.svelte.ts';
 import type { MemoryBackend } from '$lib/state/memory/backend.ts';
 
-import { openFirstBoard, settle } from './support.ts';
+import { openFirstBoard, settle, boardOpened } from './support.ts';
 
 /** The canvas of the view `viewId` of `board`, as CanvasView makes it. */
 function canvasOf(board: BoardStore, viewId: string): CanvasState {
@@ -73,7 +75,7 @@ describe('cards moved on a canvas by two editors at once', () => {
     const theirWorkspace = new Workspace({ backend: mine.other, locale: () => 'en' });
     try {
       await theirWorkspace.load();
-      const theirBoard = await theirWorkspace.openBoard(boardId);
+      const theirBoard = await boardOpened(theirWorkspace, boardId);
       await settle();
       expect(theirBoard.view(plane.id)).toBeDefined();
 

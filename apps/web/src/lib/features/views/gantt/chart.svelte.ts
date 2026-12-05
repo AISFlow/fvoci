@@ -37,7 +37,7 @@ import {
 } from '$lib/logic/gantt.ts';
 import type { GanttZoom } from '$lib/logic/view-members.ts';
 import type { BoardView, Card, PropertyColor, PropertyTemplate } from '$lib/logic/wire.ts';
-import type { BoardStore } from '$lib/state/index.ts';
+import type { BoardStore } from '$lib/state/board.svelte.ts';
 
 import { Placed } from '../calendar/placed.ts';
 

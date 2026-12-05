@@ -14,15 +14,9 @@ import {
   tokenProblemOf,
   tokenWorkspaces,
 } from '$lib/features/account/api-tokens.ts';
-import { refusedMember } from '$lib/state/backend.ts';
+import { refusedMember, BackendError, type WorkspaceInfo } from '$lib/state/backend.ts';
 import { isSignedOut } from '$lib/state/problems.ts';
-import {
-  BackendError,
-  type ApiToken,
-  type IssuedApiToken,
-  type NewApiToken,
-  type WorkspaceInfo,
-} from '$lib/state/index.ts';
+import type { ApiToken, IssuedApiToken, NewApiToken } from '$lib/state/api-tokens.ts';
 
 afterEach(cleanup);
 

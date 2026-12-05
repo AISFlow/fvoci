@@ -5,7 +5,7 @@
 -->
 <script lang="ts">
   import ViewHeader from '$lib/features/view-header/ViewHeader.svelte';
-  import type { BoardStore } from '$lib/state/index.ts';
+  import type { BoardStore } from '$lib/state/board.svelte.ts';
 
   interface Props {
     board: BoardStore;

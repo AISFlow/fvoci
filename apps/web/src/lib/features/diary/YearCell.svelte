@@ -26,7 +26,8 @@
   import type { CalendarDate } from '$lib/logic/dates.ts';
   import { writable, yearOf } from '$lib/logic/diary-days.ts';
   import { displayDayWithYear, displayWeekday, displayYear } from '$lib/logic/format.ts';
-  import type { DiaryStore, EntryStore } from '$lib/state/index.ts';
+  import type { DiaryStore } from '$lib/state/diary.svelte.ts';
+  import type { EntryStore } from '$lib/state/entry.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
 
   import DayNotes from './DayNotes.svelte';

@@ -20,7 +20,8 @@
   import { overlayPresentation } from '$lib/layout/presentation.ts';
   import { page } from '$lib/layout/room.svelte.ts';
   import { ancestorsOf, eligibleParentsFor } from '$lib/logic/card-hierarchy.ts';
-  import type { BoardStore, CardSummary } from '$lib/state/index.ts';
+  import type { CardSummary } from '$lib/state/backend.ts';
+  import type { BoardStore } from '$lib/state/board.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
 
   import {

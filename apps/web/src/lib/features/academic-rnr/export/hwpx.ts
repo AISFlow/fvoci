@@ -12,11 +12,11 @@
  * do not grow a row to its text. The package is stored without compression,
  * `mimetype` first, as OCF requires.
  */
+import { escapeXml, utf8, XML_DECLARATION } from '$lib/logic/xml.ts';
 import { storedZip } from '$lib/logic/zip-store.ts';
 
 import { CHAR, FILL, headerXml, INK, OWPML_NAMESPACES, PARA } from './hwpx-header.ts';
 import { manuscriptLine, paragraphsOf, type Letter, type LetterItem } from './letter.ts';
-import { escapeXml, utf8, XML_DECLARATION } from './xml.ts';
 
 /** A4's text width with 30 mm margins, less the table's outer margins. */
 const COLUMNS = [16_500, 18_454, 7_000] as const;

@@ -10,17 +10,21 @@ import { BackendError, type DownloadedFile, type DownloadOptions } from '../stat
 
 import { errorOf, type ApiPath, type Http } from './http.ts';
 
-/** The NFC-normalized file name of a `Content-Disposition`, or undefined. */
+/** `text` percent-decoded; undefined when it is not percent-encoded after all. */
+function percentDecoded(text: string): string | undefined {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return undefined;
+  }
+}
+
+/** The NFC-normalized file name of a `Content-Disposition` (the plain name when the encoded one is no such thing), or undefined. */
 export function dispositionName(header: string | null): string | undefined {
   if (!header) return undefined;
   const encoded = /filename\*\s*=\s*UTF-8''([^;]+)/i.exec(header)?.[1];
-  if (encoded) {
-    try {
-      return decodeURIComponent(encoded.trim()).normalize('NFC');
-    } catch {
-      // Not percent-encoded after all: the plain name, if there is one.
-    }
-  }
+  const decoded = encoded && percentDecoded(encoded.trim());
+  if (decoded) return decoded.normalize('NFC');
   const plain = /filename\s*=\s*("([^"]*)"|[^;]+)/i.exec(header);
   const name = (plain?.[2] ?? plain?.[1])?.trim();
   return name ? name.normalize('NFC') : undefined;

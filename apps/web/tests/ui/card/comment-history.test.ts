@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BodyReferences } from '$lib/editor/body-editor.ts';
 import type { DocNode } from '$lib/editor/schema.ts';
 import CommentHistory from '$lib/features/card/CommentHistory.svelte';
-import type { CommentVersion } from '$lib/state/index.ts';
+import type { CommentVersion } from '$lib/state/backend.ts';
 
 import { doc, paragraph, text } from '../../support/body-docs.ts';
 

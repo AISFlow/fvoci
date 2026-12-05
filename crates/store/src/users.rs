@@ -261,22 +261,14 @@ impl Store {
     /// Makes the user an administrator of the instance on the operator's word, as
     /// [`Store::set_user_admin`] does but asked by no administrator: for the
     /// administration socket, the way back in when no administrator can sign in. The
-    /// change is recorded as the server operator's.
+    /// change is recorded as the server operator's, and `operator_audit`, if given, is
+    /// committed into `operator_audit_log` in the same transaction when
+    /// [`AdminChange::Done`] is returned.
     ///
     /// # Errors
     ///
     /// Returns [`StoreError::Database`] if a statement fails.
-    pub async fn make_admin_by_operator(&self, user_id: &str) -> Result<AdminChange, StoreError> {
-        self.make_admin_by_operator_with_audit(user_id, None).await
-    }
-
-    /// As [`Store::make_admin_by_operator`], optionally committing `operator_audit` into
-    /// `operator_audit_log` in the same transaction when [`AdminChange::Done`] is returned.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`StoreError::Database`] if a statement fails.
-    pub async fn make_admin_by_operator_with_audit(
+    pub async fn make_admin_by_operator(
         &self,
         user_id: &str,
         operator_audit: Option<&NewOperatorAudit<'_>>,

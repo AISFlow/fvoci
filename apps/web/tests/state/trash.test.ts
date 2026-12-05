@@ -6,7 +6,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createBoardView } from '$lib/logic/wire.ts';
-import { BackendError, containerTrash, cardTrash, type Change } from '$lib/state/index.ts';
+import { BackendError, type Change } from '$lib/state/backend.ts';
+import { containerTrash, cardTrash } from '$lib/state/trash.svelte.ts';
 
 import { openFirstBoard, serverBackend, settle, setup } from './support.ts';
 

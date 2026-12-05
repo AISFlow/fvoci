@@ -13,7 +13,7 @@
 
   import { scopeLabel } from '$lib/components/api-token/words.ts';
   import { m } from '$lib/i18n/paraglide/messages.js';
-  import type { ApiTokenScope, IssuedApiToken, NewApiToken } from '$lib/state/index.ts';
+  import type { ApiTokenScope, IssuedApiToken, NewApiToken } from '$lib/state/api-tokens.ts';
   import { Button } from '$lib/ui/button/index.js';
   import { Checkbox } from '$lib/ui/checkbox/index.js';
   import { Input } from '$lib/ui/input/index.js';

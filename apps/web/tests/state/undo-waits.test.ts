@@ -8,7 +8,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { createBoardView } from '$lib/logic/wire.ts';
-import { BackendError } from '$lib/state/index.ts';
+import { BackendError } from '$lib/state/backend.ts';
 import type { MemoryBackend } from '$lib/state/memory/backend.ts';
 
 import { openFirstBoard, settle, STATUS } from './support.ts';

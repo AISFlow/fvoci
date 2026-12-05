@@ -75,29 +75,14 @@ impl Store {
     /// organization the user is a member of ([`AuditAction::PasswordResetLinkMade`]),
     /// one record each, with neither the link nor its token, and not which
     /// organization asked. Says whether it stored one: nothing is stored or recorded for
-    /// an account that is not in use or has no password.
+    /// an account that is not in use or has no password. `operator_audit`, if given, is
+    /// committed in the same transaction when a reset credential is stored.
     ///
     /// # Errors
     ///
     /// Returns [`StoreError::Database`] if a statement fails; nothing is stored then.
-    pub async fn create_password_reset_by_operator(
-        &self,
-        user_id: &str,
-        digest: &str,
-        now: i64,
-    ) -> Result<bool, StoreError> {
-        self.create_password_reset_by_operator_with_audit(user_id, digest, now, None)
-            .await
-    }
-
-    /// As [`Store::create_password_reset_by_operator`], optionally committing
-    /// `operator_audit` in the same transaction when a reset credential is stored.
-    ///
-    /// # Errors
-    ///
-    /// As [`Store::create_password_reset_by_operator`].
     #[expect(clippy::disallowed_methods, reason = "password reset spans user orgs")]
-    pub async fn create_password_reset_by_operator_with_audit(
+    pub async fn create_password_reset_by_operator(
         &self,
         user_id: &str,
         digest: &str,

@@ -18,7 +18,7 @@
   import { m } from '$lib/i18n/paraglide/messages.js';
   import type { BodyDiff } from '$lib/logic/body-diff.ts';
   import { displayDateTime, type DisplayContext } from '$lib/logic/format.ts';
-  import type { CommentVersion } from '$lib/state/index.ts';
+  import type { CommentVersion } from '$lib/state/backend.ts';
 
   interface Props {
     /** Reads what a comment said before, with its writers known by name. */

@@ -19,17 +19,15 @@
   import { nameOfWorkspace } from '$lib/components/workspace-name.ts';
   import { m } from '$lib/i18n/paraglide/messages.js';
   import type { Container } from '$lib/logic/wire.ts';
+  import { isBackendError, isOwnSpace, type WorkspaceInfo } from '$lib/state/backend.ts';
   import {
     copyOutPlace,
     copyPlaces,
     forgetCopyRefusal,
-    isBackendError,
-    isOwnSpace,
     keepsCopiesIn,
     noteCopyOut,
-    type Workspace,
-    type WorkspaceInfo,
-  } from '$lib/state/index.ts';
+  } from '$lib/state/copy-out.svelte.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
   import * as Dialog from '$lib/ui/dialog/index.js';
 

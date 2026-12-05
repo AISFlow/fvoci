@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CloseGuard } from '$lib/components/close-guard/close-guard.svelte.ts';
 import PeopleDialog from '$lib/features/shell/PeopleDialog.svelte';
 import SettingsDialog from '$lib/features/shell/SettingsDialog.svelte';
-import type { Invitation, People } from '$lib/state/index.ts';
+import type { Invitation, People } from '$lib/state/people-types.ts';
 
 import { loadTemplates, setup } from '../../state/support.ts';
 

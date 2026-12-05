@@ -48,7 +48,6 @@ export interface WorkspaceGraph {
 
 /** The server's default and greatest number of nodes. */
 export const GRAPH_DEFAULT_LIMIT = 250;
-export const GRAPH_MAX_LIMIT = 500;
 
 /** What of the graph is asked for: every kind where none is named. */
 export interface GraphQuery {

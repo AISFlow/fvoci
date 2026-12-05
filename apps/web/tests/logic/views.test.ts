@@ -4,7 +4,6 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 
-import { mergeBlocks } from '$lib/logic/block-tree.ts';
 import { CSV_BOM, csvCell, csvText, tableRows } from '$lib/logic/csv.ts';
 import { calendarDate } from '$lib/logic/dates.ts';
 import { diagnostics } from '$lib/logic/diagnostics.ts';
@@ -21,7 +20,6 @@ import {
 } from '$lib/logic/properties.ts';
 import { searchFilterCards } from '$lib/logic/search.ts';
 import {
-  createBlock,
   createCard,
   setCardProperty,
   type Card,
@@ -484,26 +482,6 @@ describe('CSV rows', () => {
     };
     const rows = tableRows([], [awkward], { ...view, shownProperties: ['c'] }, 'Name', context);
     expect(csvText(rows)).toBe(`${CSV_BOM}"Name","Cost, ""total"" #1"\r\n`);
-  });
-});
-
-describe('merging updated blocks', () => {
-  it('replaces updated blocks, appends new ones and drops deleted ones', () => {
-    const block = (id: string, title: string, deletedAt?: number) => ({
-      ...createBlock(),
-      id,
-      title,
-      ...(deletedAt === undefined ? {} : { deletedAt }),
-    });
-    const merged = mergeBlocks(
-      [block('a', 'old a'), block('b', 'old b'), block('c', 'old c')],
-      [block('b', 'new b'), block('c', 'gone', 5), block('d', 'new d')],
-    );
-    expect(merged.map((item) => `${item.id}:${item.title}`)).toEqual([
-      'a:old a',
-      'b:new b',
-      'd:new d',
-    ]);
   });
 });
 

@@ -4,7 +4,7 @@
  */
 import { m } from '$lib/i18n/paraglide/messages.js';
 import { durationParts, type TimeEntryKind } from '$lib/logic/time.ts';
-import type { TimeEntry } from '$lib/state/index.ts';
+import type { TimeEntry } from '$lib/state/time-types.ts';
 
 /** Localized display label for a `TimeEntryKind`. */
 export function kindLabel(kind: TimeEntryKind): string {

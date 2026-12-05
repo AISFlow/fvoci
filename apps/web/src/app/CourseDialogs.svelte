@@ -15,7 +15,10 @@
   import type { PagePlace, TreeRules } from '$lib/logic/page-moves.ts';
   import { withDescendants } from '$lib/logic/page-tree.ts';
   import { forTrashDays } from '$lib/logic/trash-days.ts';
-  import type { CourseLooks, CourseStore, CourseUnit, Trash, Workspace } from '$lib/state/index.ts';
+  import type { CourseUnit } from '$lib/state/course-types.ts';
+  import type { CourseLooks, CourseStore } from '$lib/state/course.svelte.ts';
+  import type { Trash } from '$lib/state/trash.svelte.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
 
   import type { Router } from './router.svelte.ts';
 

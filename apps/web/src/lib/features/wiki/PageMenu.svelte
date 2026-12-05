@@ -15,7 +15,8 @@
   import type { MenuAction } from '$lib/components/menu/actions.ts';
   import { markdownActions } from '$lib/components/markdown/markdown-actions.ts';
   import { m } from '$lib/i18n/paraglide/messages.js';
-  import type { WikiPage, Workspace } from '$lib/state/index.ts';
+  import type { WikiPage } from '$lib/state/wiki-types.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
   import { markdownReader } from '$lib/state/markdown-types.ts';
 
   interface Props {

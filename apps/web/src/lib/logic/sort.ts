@@ -17,7 +17,6 @@ import {
   plainPropertyValue,
   relationCardIds,
   TITLE_COLUMN_ID,
-  type BoardView,
   type Card,
   type PropertyTemplate,
   type SortOption,
@@ -40,11 +39,6 @@ function titleComparator(collator: Intl.Collator): Comparator {
     }
     return collator.compare(first.title, second.title) || createdOrder(first, second);
   };
-}
-
-/** By title in the alphabetical order of `locale`; cards without a title go last; equal titles oldest first. */
-export function titleOrCreatedOrder(first: Card, second: Card, locale: string): number {
-  return titleComparator(new Intl.Collator(locale))(first, second);
 }
 
 /** Strings by code unit, as the server compares orders by byte: they are ASCII. */
@@ -207,12 +201,4 @@ export function cardComparator(context: SortContext): Comparator {
     }
     return byTitle(first, second);
   };
-}
-
-/** Views by title, ignoring an emoji at the start of the title. */
-export function sortBoardViewsAlphabetically(views: readonly BoardView[]): BoardView[] {
-  return views
-    .map((view) => ({ view, title: view.title.replace(/^\p{Emoji}*\s*/u, '') }))
-    .sort((first, second) => first.title.localeCompare(second.title))
-    .map(({ view }) => view);
 }

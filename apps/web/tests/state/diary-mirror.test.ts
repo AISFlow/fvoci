@@ -10,7 +10,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { dateOfUtc } from '$lib/logic/dates.ts';
 import { monthDayOf } from '$lib/logic/diary-days.ts';
-import { BackendError, DiaryStore, firstDiary, type Change } from '$lib/state/index.ts';
+import { BackendError, type Change } from '$lib/state/backend.ts';
+import { DiaryStore, firstDiary } from '$lib/state/diary.svelte.ts';
 import type { MemoryBackend } from '$lib/state/memory/backend.ts';
 import { DIARIES_PER_SPACE, ENTRIES_PER_DIARY } from '$lib/state/memory/diaries.ts';
 import { checkDiariesComing } from '$lib/state/memory/diary-places.ts';

@@ -5,8 +5,6 @@
 //! decided here is which algorithms and which key may sign one, and what of its claims
 //! must hold besides (`iss`, `aud`, `azp`, `exp`, `nbf`, `nonce`).
 
-use std::fmt::Write as _;
-
 use fvoci_model::MAXIMUM_EMAIL_BYTES;
 use jsonwebtoken::jwk::{AlgorithmParameters, Jwk, PublicKeyUse};
 use jsonwebtoken::{Algorithm, DecodingKey, Validation};
@@ -193,20 +191,7 @@ fn takes_basic(discovery: &Discovery) -> bool {
 /// `application/x-www-form-urlencoded` of one value: what the user and the password of
 /// HTTP Basic are made of first (RFC 6749 2.3.1).
 fn form_encode(text: &str) -> String {
-    let mut encoded = String::with_capacity(text.len());
-    for byte in text.bytes() {
-        match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'*' => {
-                encoded.push(char::from(byte));
-            }
-            b' ' => encoded.push('+'),
-            other => {
-                // Writing to a `String` cannot fail.
-                let _ = write!(encoded, "%{other:02X}");
-            }
-        }
-    }
-    encoded
+    form_urlencoded::byte_serialize(text.as_bytes()).collect()
 }
 
 /// The set of keys of a provider, as read. Keys this server cannot read are left out

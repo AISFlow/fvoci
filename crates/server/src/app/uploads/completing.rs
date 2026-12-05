@@ -6,9 +6,9 @@ use std::path::Path;
 use fvoci_model::{Upload, UploadPart, UploadPurpose};
 use tokio::fs;
 
+use super::super::App;
 use super::super::doomed::Doomed;
 use super::super::files::FilePlace;
-use super::super::{App, Imported};
 use super::{closed, join_parts, part_error, parts_reader, remove_dir_quietly};
 use crate::auth::now_millis;
 use crate::auth::secret::new_secret;
@@ -153,31 +153,17 @@ impl App {
         self.save_upload(&mut reader, upload).await
     }
 
-    /// Imports the archive of an upload into its workspace, as its user, and throws the
-    /// upload away: checks that every part is there, joins them into one file on the
-    /// local disk, and imports from that. The caller has checked again that the user may
-    /// import into the workspace. Returns what the import left out.
+    /// Imports the archive of an upload as `format` (`fvoci`, `trello`, or `notion`)
+    /// into its workspace, as its user, and throws the upload away: checks that every
+    /// part is there, joins them into one file on the local disk, and imports from that.
+    /// The caller has checked again that the user may import into the workspace.
     ///
     /// # Errors
     ///
     /// Returns a bad request for an upload of a file, or one that misses parts (left as
     /// it is); a conflict if it is being completed or thrown away already; and the
-    /// errors of the import, with the upload thrown away.
-    pub async fn import_upload(&self, upload: &Upload) -> Result<Imported, AppError> {
-        let summary = self
-            .import_upload_with_format(upload, super::super::ImportFormat::Fvoci)
-            .await?;
-        Ok(Imported {
-            members_left_out: summary.members_left_out,
-        })
-    }
-
-    /// Imports an upload in parts as `format` (`fvoci`, `trello`, or `notion`) into its
-    /// workspace as its user, throwing the upload away once all parts are present.
-    ///
-    /// # Errors
-    ///
-    /// Returns the errors of [`App::import_upload`] and [`App::import_external_archive`].
+    /// errors of the import (as [`App::import_external_archive`]), with the upload
+    /// thrown away.
     pub async fn import_upload_with_format(
         &self,
         upload: &Upload,

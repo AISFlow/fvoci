@@ -13,7 +13,7 @@
     MAX_REVIEW_INTERVAL_DAYS,
     MIN_REVIEW_INTERVAL_DAYS,
     type ScheduleUnitReview,
-  } from '$lib/state/index.ts';
+  } from '$lib/state/course-types.ts';
   import { Button } from '$lib/ui/button/index.js';
   import { Input } from '$lib/ui/input/index.js';
 

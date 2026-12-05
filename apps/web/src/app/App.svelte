@@ -26,16 +26,16 @@
   import { fileSourceOf } from '$lib/state/file-source.ts';
   import {
     isBackendError,
-    isOpen,
     isSignedOut,
-    providePeople,
-    Workspace,
     type AcceptedInvitation,
     type Account,
     type NewAccount,
     type OperatorAdminApi,
     type Registration,
-  } from '$lib/state/index.ts';
+  } from '$lib/state/backend.ts';
+  import { providePeople } from '$lib/state/people.ts';
+  import { isOpen } from '$lib/state/workspace-entry.ts';
+  import { Workspace } from '$lib/state/workspace.svelte.ts';
   import type { Organizations } from '$lib/state/organization.ts';
   import { safeOidcAuthorizationUrl } from '$lib/state/oidc.ts';
   import { Button } from '$lib/ui/button/index.js';

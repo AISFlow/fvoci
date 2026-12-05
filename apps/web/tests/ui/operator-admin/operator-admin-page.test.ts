@@ -13,7 +13,7 @@ import OperatorAdminPage from '$lib/features/operator-admin/OperatorAdminPage.sv
 import OperatorStepUpGate from '$lib/features/operator-admin/OperatorStepUpGate.svelte';
 import { setLocale } from '$lib/i18n/paraglide/runtime.js';
 import { releaseOverlayEntries } from '$lib/layout/back.svelte.ts';
-import { BackendError, type PersonalDataPackage } from '$lib/state/index.ts';
+import { BackendError, type PersonalDataPackage } from '$lib/state/backend.ts';
 import { MemoryBackend } from '$lib/state/memory/backend.ts';
 import { ensureSeedComplianceLogs, MemoryOperatorAdmin } from '$lib/state/memory/operator.ts';
 import { loadTemplates, seedWorld } from '$lib/state/memory/seed.ts';

@@ -79,6 +79,7 @@ mod spreadsheet_import;
 mod subscription;
 mod table_grid;
 mod team;
+mod text_cut;
 mod time_entry;
 mod today;
 mod trip;
@@ -368,6 +369,7 @@ pub use table_grid::{
     CellFit, Reach, RowFit, TABLE_MAX_COLUMNS, TABLE_MAX_ROWS, TableGrid, TableTooLarge,
 };
 pub use team::{Team, TeamMember, TeamName, team_name, team_name_key};
+pub use text_cut::{MAX_ATTACHMENT_NAME_BYTES, attachment_name, ellipsized, first_chars};
 pub use time_entry::{
     ActiveTimeEntry, CreateTimeEntryRequest, MAX_TIME_MILLIS, ParseTimeEntryKindError,
     ParseTimeTargetKindError, StartTimeEntryRequest, StartedTimeEntry, TIME_ENTRY_NOTE_MAX_CHARS,

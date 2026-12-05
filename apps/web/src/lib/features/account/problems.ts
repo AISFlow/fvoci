@@ -6,7 +6,7 @@
  * refusal is one line above the button.
  */
 import { m } from '$lib/i18n/paraglide/messages.js';
-import { isBackendError, type InvalidInput } from '$lib/state/index.ts';
+import { isBackendError, type InvalidInput } from '$lib/state/backend.ts';
 
 /** A field of the forms: what is typed to sign in, to start an organization, to make an account. */
 export type AccountField = 'login' | 'organizationName' | 'displayName' | 'email' | 'password';

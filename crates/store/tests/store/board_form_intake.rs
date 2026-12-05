@@ -36,6 +36,30 @@ fn consenting(kind: &str) -> FormSubmission {
 }
 
 #[tokio::test]
+async fn the_address_of_a_form_is_read_with_the_organization_it_sends_cards_to() {
+    let test = common::setup().await;
+    let admin = common::user(&test, "admin").await;
+    let board_id = board(&test, &admin).await;
+    test.create_board_form(&form(&board_id, &admin, &token('o')))
+        .await
+        .expect("the form is made");
+    let opened = test
+        .open_board_form(&token('o'))
+        .await
+        .expect("read")
+        .expect("the address opens the form");
+    let (org_id, _) = test
+        .public_board_form(&token('o'))
+        .await
+        .expect("read")
+        .expect("the address reads the form");
+    assert_eq!(org_id, opened.org_id, "the organization a card is sent to");
+    let none = test.public_board_form(&token('x')).await.expect("read");
+    assert!(none.is_none(), "another token reads nothing");
+    test.teardown().await;
+}
+
+#[tokio::test]
 async fn a_submission_is_checked_against_the_form_and_policy_as_they_are_when_it_is_stored() {
     let test = common::setup().await;
     let admin = common::user(&test, "admin").await;
@@ -101,26 +125,21 @@ async fn a_submission_is_checked_against_the_form_and_policy_as_they_are_when_it
     test.teardown().await;
 }
 
-/// Each column of the line of what a card was sent agreeing to, with another value.
-fn rewrites() -> [(&'static str, String); 4] {
+/// Each column of the line of what a card was sent agreeing to, set to another value.
+fn rewrites() -> [String; 4] {
     [
-        ("consent_text", "'Other words'".to_owned()),
-        (
-            "consent_digest",
-            format!("'{}'", consent_digest("Other words")),
-        ),
-        ("accepted_at", "now()".to_owned()),
-        ("card_id", format!("'{}'", new_id())),
+        "consent_text = 'Other words'".to_owned(),
+        format!("consent_digest = '{}'", consent_digest("Other words")),
+        "accepted_at = now()".to_owned(),
+        format!("card_id = '{}'", new_id()),
     ]
 }
 
-/// Each of `rewrites` of the line of what the card `card_id` was sent agreeing to:
-/// refused, by the trigger that keeps the line as it was stored.
-async fn refuses(test: &TestStore, card_id: &str, rewrites: &[(&str, String)]) {
-    for (column, value) in rewrites {
-        let rewrite = format!(
-            "UPDATE board_form_consents SET {column} = {value} WHERE card_id = '{card_id}'"
-        );
+/// Each of `rewrites` (what follows `SET`) of the line of what the card `card_id` was
+/// sent agreeing to: refused, by the trigger that keeps the line as it was stored.
+async fn refuses(test: &TestStore, card_id: &str, rewrites: &[String]) {
+    for set in rewrites {
+        let rewrite = format!("UPDATE board_form_consents SET {set} WHERE card_id = '{card_id}'");
         let error = test
             .execute_unchecked(&rewrite)
             .await
@@ -128,7 +147,7 @@ async fn refuses(test: &TestStore, card_id: &str, rewrites: &[(&str, String)]) {
             .to_string();
         assert!(
             error.contains("what a card was sent agreeing to is not changed"),
-            "{column}: {error}"
+            "{set}: {error}"
         );
     }
 }
@@ -210,13 +229,17 @@ async fn a_card_keeps_the_words_it_was_sent_agreeing_to_and_other_words_are_refu
         Some("I agree".to_owned()),
         "the words agreed to stay what they were"
     );
-    let other_form = ("form_id", format!("'{}'", new_id()));
-    // Emptied while the form is there: only the form's deletion empties it.
-    let no_form = ("form_id", "NULL".to_owned());
+    // Emptied while the form is there, alone or with the words: only the form's
+    // deletion empties it.
+    let while_the_form_is_there = [
+        format!("form_id = '{}'", new_id()),
+        "form_id = NULL".to_owned(),
+        "consent_text = 'Other words', form_id = NULL".to_owned(),
+    ];
     refuses(
         &test,
         &card.id,
-        &[rewrites().as_slice(), &[other_form, no_form]].concat(),
+        &[rewrites().as_slice(), &while_the_form_is_there].concat(),
     )
     .await;
 

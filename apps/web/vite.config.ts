@@ -164,7 +164,7 @@ export default defineConfig(({ command }) => ({
               // Merge tiny zero-import leaf modules (<150 B minified) so their combined chunk
               // shrinks under gzip as well as brotli/zstd (`fvoci:precompress` checks all three).
               name: 'leaf-constants',
-              test: /src[\\/](?:lib[\\/](?:state[\\/](?:file-versions|diary-types|course-types)|editor[\\/]body-editor)|viewer-frame[\\/]yield-thread)\.ts$/,
+              test: /src[\\/](?:lib[\\/](?:state[\\/](?:file-versions|diary-types|course-types|presence)|editor[\\/]body-editor)|viewer-frame[\\/]yield-thread)\.ts$/,
               minShareCount: 2,
               includeDependenciesRecursively: false,
             },

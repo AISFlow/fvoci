@@ -23,7 +23,9 @@
     type PersonName,
   } from '$lib/logic/person-names.ts';
   import { holdClose } from '$lib/components/close-guard/close-guard.svelte.ts';
-  import { changeName, isBackendError, type Workspace } from '$lib/state/index.ts';
+  import { changeName } from '$lib/state/account.ts';
+  import { isBackendError } from '$lib/state/backend.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
   import { Input } from '$lib/ui/input/index.js';
   import { Label } from '$lib/ui/label/index.js';

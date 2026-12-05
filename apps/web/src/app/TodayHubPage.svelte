@@ -28,22 +28,21 @@
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { nameWindow } from '$lib/layout/window-title.svelte.ts';
   import { displayDateTime } from '$lib/logic/format.ts';
+  import { confirmPassword } from '$lib/state/account.ts';
   import {
-    confirmPassword,
-    isOpen,
     isOwnSpace,
-    organizationNames,
-    TodayHubStore,
     type TodayCardItem,
-    type TodayDiary,
     type TodayMeetingItem,
     type TodayTripCancelWarning,
     type TodayTripItem,
     type TodayReviewEntry,
     type TodayUnitEntry,
     type TodayWorkspaceMeta,
-    type Workspace,
-  } from '$lib/state/index.ts';
+  } from '$lib/state/backend.ts';
+  import { organizationNames } from '$lib/state/organization-names.svelte.ts';
+  import { TodayHubStore, type TodayDiary } from '$lib/state/today-hub.svelte.ts';
+  import { isOpen } from '$lib/state/workspace-entry.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
   import * as Dialog from '$lib/ui/dialog/index.js';
 

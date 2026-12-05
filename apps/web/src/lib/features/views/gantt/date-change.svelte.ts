@@ -25,7 +25,7 @@ import {
   type PropertyValue,
   type StoredDateValue,
 } from '$lib/logic/wire.ts';
-import type { BoardStore } from '$lib/state/index.ts';
+import type { BoardStore } from '$lib/state/board.svelte.ts';
 
 export interface GanttDateChangeSource {
   board: () => BoardStore;

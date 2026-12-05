@@ -400,7 +400,6 @@ function cellText(
  * sheet of nothing else is passed over as one with no cells is.
  */
 function hasSomething(rows: readonly { cells: readonly string[] }[]): boolean {
-  // eslint-disable-next-line no-control-regex
   const nothing = /^[\p{Cc}\p{White_Space}\uFEFF]*$/u;
   return rows.some((row) => row.cells.some((cell) => !nothing.test(cell)));
 }

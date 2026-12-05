@@ -558,9 +558,7 @@ impl App {
             json!({}),
             now_millis(),
         );
-        let result = self
-            .release_sso_as_operator_with_audit(org_id, Some(&audit))
-            .await;
+        let result = self.release_sso_as_operator(org_id, Some(&audit)).await;
         if let Err(error) = result {
             self.write_web_audit(
                 ctx,

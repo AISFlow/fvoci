@@ -7,13 +7,13 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { manualComparator } from '$lib/logic/sort.ts';
 import { cardPlace, type Card } from '$lib/logic/wire.ts';
-import { BackendError, duplicateView } from '$lib/state/index.ts';
-import { refusedMember, type ChangeListener } from '$lib/state/backend.ts';
+import { BackendError, refusedMember, type ChangeListener } from '$lib/state/backend.ts';
+import { duplicateView } from '$lib/state/view-moves.ts';
 import { droppedCardOrder, placeAmongAll } from '$lib/state/card-order.ts';
 import { sidebarOf } from '$lib/state/order.ts';
 import { reread } from '$lib/state/write.ts';
 
-import { loadTemplates, openFirstBoard, settle, setup, STATUS } from './support.ts';
+import { loadTemplates, openFirstBoard, settle, setup, STATUS, boardOpened } from './support.ts';
 
 const refused = (): BackendError => new BackendError(403, { detail: 'no' });
 
@@ -131,7 +131,7 @@ describe('the workspace', () => {
     await workspace.load();
     const first = workspace.sidebar.flatMap((entry) => entry.containers)[0];
     if (!first) throw new Error('the seed has no board');
-    const board = await workspace.openBoard(first.id);
+    const board = await boardOpened(workspace, first.id);
     const stopBoard = vi.spyOn(board, 'close');
 
     workspace.report('save', new BackendError(401, { detail: 'session over' }));
@@ -270,7 +270,7 @@ describe('making and deleting boards', () => {
     const status = made?.cardProperties.find((template) => template.type === 'select');
     expect(views[0]?.fields.groupBy).toBe(status?.id);
     expect(views[0]?.fields.visibleGroups.at(-1)).toBe('');
-    const board = await workspace.openBoard(made?.id ?? '');
+    const board = await boardOpened(workspace, made?.id ?? '');
     expect(board.role).toBe('admin');
   });
 
@@ -292,7 +292,7 @@ describe('making and deleting boards', () => {
     const gone = first?.containers[1];
     if (!first || !gone) throw new Error('unexpected seed');
     const place = first.containers.map((board) => board.id);
-    const open = await workspace.openBoard(gone.id);
+    const open = await boardOpened(workspace, gone.id);
     await workspace.deleteContainer(gone.id);
     await settle();
     expect(open.missing).toBe(true);
@@ -331,7 +331,7 @@ describe('a board', () => {
   it('marks a board that is not there as missing, not as a failure to tell about', async () => {
     const { workspace } = setup();
     await workspace.load();
-    const board = await workspace.openBoard('nope');
+    const board = await boardOpened(workspace, 'nope');
     expect(board.missing).toBe(true);
     expect(workspace.problems).toHaveLength(0);
   });
@@ -340,7 +340,7 @@ describe('a board', () => {
     const made = setup(await loadTemplates());
     await made.workspace.load();
     const readOnly = made.workspace.containers.find((board) => board.title === 'Study notes');
-    const board = await made.workspace.openBoard(readOnly?.id ?? '');
+    const board = await boardOpened(made.workspace, readOnly?.id ?? '');
     expect(board.role).toBe('viewer');
     expect(board.canEdit).toBe(false);
     expect(board.canComment).toBe(false);
@@ -718,7 +718,7 @@ describe('an open board the reader is no member of', () => {
       (made.world.members.get(first.id) ?? []).filter((member) => member.userId !== readerId),
     );
 
-    const board = await made.workspace.openBoard(first.id);
+    const board = await boardOpened(made.workspace, first.id);
     expect(board.status).toBe('ready');
     expect(board.joinable).toBe(true);
     expect(board.joinsOnWrite).toBe(true);
@@ -757,7 +757,7 @@ describe('an open board the reader is no member of', () => {
       first.id,
       (made.world.members.get(first.id) ?? []).filter((member) => member.userId !== readerId),
     );
-    const board = await made.workspace.openBoard(first.id);
+    const board = await boardOpened(made.workspace, first.id);
     expect([board.joinable, board.joinsOnWrite, board.canEdit]).toEqual([true, false, false]);
     expect(await board.join()).toBe(true);
     expect([board.joinable, board.role]).toEqual([false, 'viewer']);
@@ -777,7 +777,7 @@ describe('an open board the reader is no member of', () => {
     const stored = made.world.containers.get(first.id);
     if (!stored) throw new Error('no stored board');
     made.world.containers.set(first.id, { ...stored, visibility: 'open' });
-    const board = await made.workspace.openBoard(first.id);
+    const board = await boardOpened(made.workspace, first.id);
     expect(board.status).toBe('ready');
     expect(board.joinable).toBe(false);
 
@@ -814,13 +814,13 @@ describe('an open board the reader is no member of', () => {
       first.id,
       (made.world.members.get(first.id) ?? []).filter((member) => member.userId !== readerId),
     );
-    const board = await made.workspace.openBoard(first.id);
+    const board = await boardOpened(made.workspace, first.id);
     expect(board.joinable).toBe(true);
     made.backend.failNext('joinContainer', new BackendError(404));
     expect(await board.join()).toBe(false);
     expect(board).toMatchObject({ missing: true, joining: false });
 
-    const again = await made.workspace.openBoard(first.id);
+    const again = await boardOpened(made.workspace, first.id);
     const load = vi.spyOn(again, 'load');
     made.backend.latency = 5;
     const joining = again.join();
@@ -835,7 +835,7 @@ describe('an open board the reader is no member of', () => {
     const first = made.workspace.sidebar.flatMap((entry) => entry.containers)[0];
     if (!first) throw new Error('the seed has no board');
     made.backend.failNext('views', new BackendError(403));
-    const board = await made.workspace.openBoard(first.id);
+    const board = await boardOpened(made.workspace, first.id);
     expect(board.joinable).toBe(false);
     expect(board.status).toBe('failed');
     expect(made.workspace.problems.at(-1)).toMatchObject({ action: 'load' });

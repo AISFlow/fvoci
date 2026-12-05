@@ -9,7 +9,7 @@
  * - `unsaved`: what was written waits for the room (the connection dropped,
  *   or the reader is not in the room now); it is sent once let in again.
  */
-import type { CardStore } from '$lib/state/index.ts';
+import type { CardStore } from '$lib/state/card.svelte.ts';
 
 export type SaveState = 'idle' | 'saving' | 'saved' | 'unsaved';
 

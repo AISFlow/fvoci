@@ -4,7 +4,7 @@
  * row of the tree, which a screen reader says in place of what is inside it.
  */
 import { m } from '$lib/i18n/paraglide/messages.js';
-import type { PresenceSource } from '$lib/state/index.ts';
+import type { PresenceSource } from '$lib/state/tree-source.ts';
 
 /** The identifiers of the people other than the reader on the page, as the presence has them. */
 export function viewersOf(source: PresenceSource, pageId: string): string[] {

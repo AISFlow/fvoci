@@ -127,7 +127,7 @@ interface Reading {
 
 /** The paragraphs of `xml`, a line each. */
 export function paragraphsOf(xml: string, reading: Reading): string[] {
-  if (/<!DOCTYPE/i.test(xml)) return [];
+  if (xml.toUpperCase().includes('<!DOCTYPE')) return [];
   const out: string[] = [];
   const open: { text: string; mark: string }[] = [];
   let inText = 0;

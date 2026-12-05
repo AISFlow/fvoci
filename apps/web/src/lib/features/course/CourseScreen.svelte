@@ -22,7 +22,8 @@
   import { clampWidth, paneWidths, roomMax, TREE_WIDTH } from '$lib/layout/pane-widths.svelte.ts';
   import PaneResizer from '$lib/layout/PaneResizer.svelte';
   import { pane } from '$lib/layout/room.svelte.ts';
-  import type { CourseStore, UnitStore } from '$lib/state/index.ts';
+  import type { CourseStore } from '$lib/state/course.svelte.ts';
+  import type { UnitStore } from '$lib/state/unit.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
 
   import CourseHeader from './CourseHeader.svelte';

@@ -32,14 +32,11 @@
   import { Sortable } from '$lib/drag/sortable.svelte.ts';
   import { m } from '$lib/i18n/paraglide/messages.js';
   import type { Container } from '$lib/logic/wire.ts';
-  import {
-    openToJoinOf,
-    readerOf,
-    type Category,
-    type SidebarCategory,
-    type Workspace,
-    workspaceFavorites,
-  } from '$lib/state/index.ts';
+  import type { Category } from '$lib/state/backend.ts';
+  import { readerOf } from '$lib/state/memberships.svelte.ts';
+  import { openToJoinOf, type SidebarCategory } from '$lib/state/order.ts';
+  import { workspaceFavorites } from '$lib/state/workspace-favorites.svelte.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
 
   import { shownTitle } from './shown-title.ts';
   import ContainerIcon from './ContainerIcon.svelte';

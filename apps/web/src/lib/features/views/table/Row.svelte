@@ -24,7 +24,7 @@
   import { tick } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import CardPresence from '../CardPresence.svelte';
-  import type { BoardStore } from '$lib/state/index.ts';
+  import type { BoardStore } from '$lib/state/board.svelte.ts';
 
   import CardNumber from '$lib/components/card-number/CardNumber.svelte';
   import ActionMenu from '$lib/components/menu/ActionMenu.svelte';

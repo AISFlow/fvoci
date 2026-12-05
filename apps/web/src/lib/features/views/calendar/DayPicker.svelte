@@ -40,7 +40,7 @@
     type Card,
     type PropertyTemplate,
   } from '$lib/logic/wire.ts';
-  import type { BoardStore } from '$lib/state/index.ts';
+  import type { BoardStore } from '$lib/state/board.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
   import { Calendar, Day as CalendarDay } from '$lib/ui/calendar/index.js';
   import * as Popover from '$lib/ui/popover/index.js';

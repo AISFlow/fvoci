@@ -63,6 +63,17 @@ export function withLastComment<T extends CardSummary>(world: World, card: T): T
   return { ...card, lastCommentAt: lastCommentAt(world.childrenOf(card.id)) };
 }
 
+/** `withLastComment` for many cards: one pass over the world's blocks, not one for each card. */
+export function withLastComments<T extends CardSummary>(world: World, cards: readonly T[]): T[] {
+  const last = new Map<string, number>();
+  for (const block of world.blocks.values()) {
+    if (block.type === 'comment') {
+      last.set(block.parentId, Math.max(last.get(block.parentId) ?? 0, block.createdAt));
+    }
+  }
+  return cards.map((card) => ({ ...card, lastCommentAt: last.get(card.id) ?? 0 }));
+}
+
 export function createMemoryView(
   ctx: MemoryContainerContext,
   boardId: string,
@@ -263,7 +274,10 @@ export function listMemoryViews(ctx: MemoryContainerContext, boardId: string): B
 export function listMemoryCards(ctx: MemoryContainerContext, boardId: string): CardSummary[] {
   memberRole(ctx.world, ctx.userId, boardId);
   const cards = ctx.world.blocksOf(boardId).filter((b) => b.type === 'card');
-  return scramble(cards).map((c) => withLastComment(ctx.world, summaryOf(c as StoredCard)));
+  return withLastComments(
+    ctx.world,
+    scramble(cards).map((c) => summaryOf(c as StoredCard)),
+  );
 }
 
 export function listMemoryCardPreviews(

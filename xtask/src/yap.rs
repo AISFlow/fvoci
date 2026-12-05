@@ -108,14 +108,16 @@ pub(crate) fn narrates(first_line: &str) -> bool {
 }
 
 /// The comment blocks of a Rust source that narrate an edit: lines that are a comment
-/// alone, outside the code for tests and outside a literal, the first of each block.
+/// alone (`//`, or the opening line of a `/* … */`), outside the code for tests and
+/// outside a literal, the first of each block.
 pub(crate) fn rust_places(source: &Source) -> Vec<Place> {
     let in_literals = lines_in_literals(&source.text);
     let mut places = Vec::new();
     let mut previous_was_comment = false;
     for (index, line) in source.text.lines().enumerate() {
         let number = index + 1;
-        let is_comment = line.trim_start().starts_with("//")
+        let is_comment = (line.trim_start().starts_with("//")
+            || line.trim_start().starts_with("/*"))
             && !in_literals.iter().any(|lines| lines.contains(&number));
         if is_comment && !previous_was_comment && !source.is_test_line(number) && narrates(line) {
             places.push(place(&source.file, number, line));
@@ -189,6 +191,7 @@ fn place(file: &str, line: usize, text: &str) -> Place {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::guard::assert_places;
 
     /// What a probe that passes finds.
     const NONE: [String; 0] = [];
@@ -253,12 +256,7 @@ mod tests {
             "fn a() {\n    // Added this to make the borrow end.\n    // now uses the known one\n}\n\
              #[cfg(test)]\nmod tests {\n    // Added this for the probe.\n}\n",
         );
-        assert_eq!(
-            found,
-            [
-                "crates/x/src/a.rs:2: a comment narrates an edit: // Added this to make the borrow end."
-            ]
-        );
+        assert_places(&found, &[("crates/x/src/a.rs:2", "// Added this")]);
     }
 
     #[test]
@@ -272,10 +270,14 @@ mod tests {
             "// Now we read the row first\n",
             "const AFTER: &str = \"x\";\n",
         );
-        assert_eq!(
-            rust(text),
-            ["crates/x/src/a.rs:14: a comment narrates an edit: // Now we read the row first"]
-        );
+        assert_places(&rust(text), &[("crates/x/src/a.rs:14", "// Now we read")]);
+    }
+
+    #[test]
+    fn a_rust_block_comment_is_read_by_its_first_line() {
+        let text = "fn a() {}\n/* Now we read the row first,\n   then the rest. */\n\
+                    const B: &str = \"/* Added in a string */\";\n/* Why: the row is locked. */\n";
+        assert_places(&rust(text), &[("crates/x/src/a.rs:2", "/* Now we read")]);
     }
 
     #[test]

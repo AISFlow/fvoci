@@ -13,7 +13,6 @@ import {
   type WorkspaceInfo,
 } from './backend.ts';
 import type { BoardStore } from './board.svelte.ts';
-import { peekEmbeddedBoards } from './embedded-board.svelte.ts';
 import { peekReferenceTitles } from './reference-titles.svelte.ts';
 import type { SidebarWrites } from './sidebar-writes.ts';
 import { WorkspaceCaches, type AccessLossEffects, type CacheLimits } from './workspace-caches.ts';
@@ -29,7 +28,7 @@ import {
 import type { Workspace } from './workspace.svelte.ts';
 
 function dropWorkspaceAccess(store: Workspace, workspaceId: string): void {
-  peekEmbeddedBoards(store)?.evictWorkspace(workspaceId);
+  store.embeddedBoards?.evictWorkspace(workspaceId);
   peekReferenceTitles(store)?.evictWorkspace(workspaceId);
   store.transfers.dismissWorkspace(workspaceId);
 }
@@ -67,7 +66,7 @@ function readBootstrapRetention(backend: Workspace['backend']) {
 function buildAccessLossEffects(store: Workspace): AccessLossEffects {
   return {
     clear() {
-      peekEmbeddedBoards(store)?.clear();
+      store.embeddedBoards?.clear();
       peekReferenceTitles(store)?.close();
     },
     dropWorkspace(workspaceId: string) {
@@ -84,17 +83,17 @@ function buildAccessLossEffects(store: Workspace): AccessLossEffects {
       }
     },
     evictContainer(containerId: string) {
-      peekEmbeddedBoards(store)?.evictContainer(containerId);
+      store.embeddedBoards?.evictContainer(containerId);
       peekReferenceTitles(store)?.evictContainer(containerId);
     },
     pruneWorkspaces(workspaces: readonly WorkspaceInfo[]) {
-      peekEmbeddedBoards(store)?.pruneWorkspaces(workspaces);
+      store.embeddedBoards?.pruneWorkspaces(workspaces);
       peekReferenceTitles(store)?.pruneWorkspaces(workspaces);
       const allowed = new Set(workspaces.filter(entry.isOpen).map((one) => one.id));
       store.transfers.pruneWorkspaces(allowed);
     },
     pruneContainers(workspaceId: string, allowed: ReadonlySet<string>) {
-      peekEmbeddedBoards(store)?.pruneContainers(workspaceId, allowed);
+      store.embeddedBoards?.pruneContainers(workspaceId, allowed);
       peekReferenceTitles(store)?.pruneContainers(workspaceId, allowed);
     },
   };
@@ -117,6 +116,8 @@ export class WorkspaceSession {
   #enteringWorkspaceId: string | undefined;
   #pendingResync = false;
   #cacheableVisit = false;
+  /** Turned by each board asked for, the board closed, and the containers dropped. */
+  #boardTurn = 0;
 
   readonly clearCacheable = (): void => {
     this.#cacheableVisit = false;
@@ -311,12 +312,13 @@ export class WorkspaceSession {
   }
 
   #dropActiveContainers(): void {
+    this.#boardTurn += 1;
     const store = this.#store;
     const active = store.activeContainer;
     store.activeContainer = undefined;
     if (active && active !== store.board) active.close();
     this.caches.dropBoard(store);
-    peekEmbeddedBoards(store)?.clear();
+    store.embeddedBoards?.clear();
   }
 
   #over(status: 'signedOut' | 'leaving'): void {
@@ -378,7 +380,17 @@ export class WorkspaceSession {
     return over !== undefined;
   }
 
+  /** A board asked for (`Workspace.openBoard`): its turn. */
+  askBoard(): number {
+    this.#boardTurn += 1;
+    return this.#boardTurn;
+  }
+  /** Whether the board asked for at `turn` is still the one wanted: nothing turned since. */
+  stillAsked(turn: number): boolean {
+    return turn === this.#boardTurn;
+  }
   closeBoard(): void {
+    this.#boardTurn += 1;
     const store = this.#store;
     const wasBoard = store.board;
     this.caches.parkBoard(store);

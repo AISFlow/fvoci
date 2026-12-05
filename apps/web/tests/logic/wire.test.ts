@@ -6,10 +6,8 @@
  * This file tests wire.ts and is, with the fixtures, the only test file that
  * may reach into the `fields` of a block.
  */
-import { describe, expect, it, test } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-import { areEqual } from '$lib/logic/filter.ts';
-import { sortBoardViewsAlphabetically } from '$lib/logic/sort.ts';
 import {
   createBlock,
   createBoard,
@@ -19,12 +17,7 @@ import {
   type PropertyTemplate,
 } from '$lib/logic/wire.ts';
 
-import {
-  createTestBoard,
-  createTestBoardView,
-  createTestCard,
-  createTestText,
-} from './support/factory.ts';
+import { createTestBoard, createTestCard, createTestText } from './support/factory.ts';
 
 describe('block tests', () => {
   const board = createTestBoard();
@@ -354,82 +347,4 @@ describe('filterClause tests', () => {
       values: [],
     });
   });
-
-  it('test filter clauses are equal', () => {
-    const clause = createFilterClause({
-      propertyId: 'myPropertyId',
-      condition: 'contains',
-      values: ['abc', 'def'],
-    });
-    const newClause = createFilterClause(clause);
-    const testEqual = areEqual(clause, newClause);
-    expect(testEqual).toBeTruthy();
-  });
-
-  it('test filter clauses are Not equal property ID', () => {
-    const clause = createFilterClause({
-      propertyId: 'myPropertyId',
-      condition: 'contains',
-      values: ['abc', 'def'],
-    });
-    const newClause = createFilterClause(clause);
-    newClause.propertyId = 'DifferentID';
-    const testEqual = areEqual(clause, newClause);
-    expect(testEqual).toBeFalsy();
-  });
-  it('test filter clauses are Not equal condition', () => {
-    const clause = createFilterClause({
-      propertyId: 'myPropertyId',
-      condition: 'contains',
-      values: ['abc', 'def'],
-    });
-    const newClause = createFilterClause(clause);
-    newClause.condition = 'notContains';
-    const testEqual = areEqual(clause, newClause);
-    expect(testEqual).toBeFalsy();
-  });
-  it('test filter clauses are Not equal values', () => {
-    const clause = createFilterClause({
-      propertyId: 'myPropertyId',
-      condition: 'contains',
-      values: ['abc', 'def'],
-    });
-    const newClause = createFilterClause(clause);
-    newClause.values = ['abc, def'];
-    const testEqual = areEqual(clause, newClause);
-    expect(testEqual).toBeFalsy();
-  });
-});
-
-test('boardView: sort with ASCII', () => {
-  const view1 = createTestBoardView();
-  view1.title = 'Maybe';
-  const view2 = createTestBoardView();
-  view2.title = 'Active';
-
-  const views = [view1, view2];
-  const sorted = sortBoardViewsAlphabetically(views);
-  expect(sorted).toEqual([view2, view1]);
-});
-
-test('boardView: sort with leading emoji', () => {
-  const view1 = createTestBoardView();
-  view1.title = '🤔 Maybe';
-  const view2 = createTestBoardView();
-  view2.title = '🚀 Active';
-
-  const views = [view1, view2];
-  const sorted = sortBoardViewsAlphabetically(views);
-  expect(sorted).toEqual([view2, view1]);
-});
-
-test('boardView: sort with non-latin characters', () => {
-  const view1 = createTestBoardView();
-  view1.title = 'zebra';
-  const view2 = createTestBoardView();
-  view2.title = 'ñu';
-
-  const views = [view1, view2];
-  const sorted = sortBoardViewsAlphabetically(views);
-  expect(sorted).toEqual([view2, view1]);
 });

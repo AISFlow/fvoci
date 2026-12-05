@@ -14,7 +14,7 @@
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { nameWindow } from '$lib/layout/window-title.svelte.ts';
   import type { FormSubmission, PublicForm, PublicForms } from '$lib/state/board-form-types.ts';
-  import { isBackendError } from '$lib/state/index.ts';
+  import { isBackendError } from '$lib/state/backend.ts';
   import { Button } from '$lib/ui/button/index.js';
 
   import IntakeForm from './IntakeForm.svelte';

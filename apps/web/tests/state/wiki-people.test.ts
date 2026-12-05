@@ -8,7 +8,9 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { BackendError, WikiStore, Workspace } from '$lib/state/index.ts';
+import { BackendError } from '$lib/state/backend.ts';
+import { WikiStore } from '$lib/state/wiki.svelte.ts';
+import { Workspace } from '$lib/state/workspace.svelte.ts';
 import { acceptedRoute } from '../../src/app/accepted-route.ts';
 
 import { settle, setup } from './support.ts';

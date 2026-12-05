@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { spaceLines, spaceName } from '$lib/features/shell/space-names.ts';
-import type { WorkspaceInfo } from '$lib/state/index.ts';
+import type { WorkspaceInfo } from '$lib/state/backend.ts';
 
 const own: WorkspaceInfo = { id: 'own', kind: 'personal', title: '' };
 const solo: WorkspaceInfo = { id: 'solo', orgId: 'o1', kind: 'shared', title: 'General' };

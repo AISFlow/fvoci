@@ -18,8 +18,6 @@ const BATCH: usize = 300;
 /// Maximum cumulative extracted attachment text bytes appended to one search document.
 /// Filenames (`[name]`) are always appended even after the body budget is exhausted.
 const MAX_DOC_ATTACHMENT_TEXT_BYTES: usize = 1024 * 1024;
-/// Maximum UTF-8 bytes kept for one sanitized attachment display name.
-const MAX_ATTACHMENT_NAME_BYTES: usize = 255;
 
 /// The byte span of one active attachment's `[filename]` and extracted text inside
 /// [`SearchDocument::text`].
@@ -270,9 +268,9 @@ fn append_one_attachment(
     raw_name: &str,
     raw_text: &str,
 ) {
-    let name = sanitize_attachment_name(raw_name);
+    let name = fvoci_model::attachment_name(raw_name);
     let trimmed = raw_text.trim();
-    let excerpt = truncate_utf8(trimmed, *remaining_text).trim_end();
+    let excerpt = trimmed[..trimmed.floor_char_boundary(*remaining_text)].trim_end();
     if name.is_empty() && excerpt.is_empty() {
         return;
     }
@@ -303,45 +301,6 @@ fn append_one_attachment(
         content_start,
         end,
     });
-}
-
-/// Strips NUL and control characters from an attachment filename and bounds its UTF-8
-/// byte length so every indexed `[filename]` is clean single-line text.
-fn sanitize_attachment_name(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len().min(MAX_ATTACHMENT_NAME_BYTES));
-    let mut pending_space = false;
-    for ch in raw.chars() {
-        if ch == '\0' {
-            continue;
-        }
-        if ch.is_control() || ch.is_whitespace() {
-            if !out.is_empty() {
-                pending_space = true;
-            }
-            continue;
-        }
-        let sep_len = usize::from(pending_space);
-        if out.len() + sep_len + ch.len_utf8() > MAX_ATTACHMENT_NAME_BYTES {
-            break;
-        }
-        if pending_space {
-            out.push(' ');
-            pending_space = false;
-        }
-        out.push(ch);
-    }
-    out
-}
-
-fn truncate_utf8(text: &str, max_bytes: usize) -> &str {
-    if text.len() <= max_bytes {
-        return text;
-    }
-    let mut cut = max_bytes;
-    while cut > 0 && !text.is_char_boundary(cut) {
-        cut -= 1;
-    }
-    &text[..cut]
 }
 
 impl FromRow for SearchDocument {

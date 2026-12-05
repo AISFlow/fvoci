@@ -1,7 +1,9 @@
 /** The reader's stars in the workspace (`WorkspaceFavorites`), on the backend in memory. */
 import { describe, expect, it, vi } from 'vitest';
 
-import { BackendError, MAX_FAVORITES, workspaceFavorites } from '$lib/state/index.ts';
+import { BackendError } from '$lib/state/backend.ts';
+import { MAX_FAVORITES } from '$lib/state/favorite-types.ts';
+import { workspaceFavorites } from '$lib/state/workspace-favorites.svelte.ts';
 
 import { openFirstBoard, settle } from './support.ts';
 

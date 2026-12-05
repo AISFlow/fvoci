@@ -14,11 +14,11 @@
   import { saveBlob } from '$lib/save.ts';
   import {
     IMPORT_FORMATS,
-    isGuest,
     type ImportFormat,
     type ImportSummary,
-    type Workspace,
-  } from '$lib/state/index.ts';
+  } from '$lib/state/import-types.ts';
+  import { isGuest } from '$lib/state/people.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
 
   import SettingChoice from './SettingChoice.svelte';

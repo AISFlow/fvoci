@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import Gallery from '$lib/features/views/gallery/Gallery.svelte';
 import type { BoardView } from '$lib/logic/wire.ts';
-import type { BoardStore } from '$lib/state/index.ts';
+import type { BoardStore } from '$lib/state/board.svelte.ts';
 
 import { openFirstBoard, STATUS } from '../../state/support.ts';
 

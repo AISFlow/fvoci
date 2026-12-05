@@ -29,19 +29,14 @@
   import { shortcutKeys, shortcutLabel } from '$lib/keys.ts';
   import type { ContainerPlace } from '$lib/logic/urls.ts';
   import type { Container, ContainerKind } from '$lib/logic/wire.ts';
-  import {
-    containerTrash,
-    firstDiary,
-    isGuest,
-    isOwnSpace,
-    organizationNames,
-    peopleOf,
-    whileHere,
-    type Category,
-    type Trash,
-    type Workspace,
-    workspaceFavorites,
-  } from '$lib/state/index.ts';
+  import { isOwnSpace, type Category } from '$lib/state/backend.ts';
+  import { firstDiary } from '$lib/state/diary.svelte.ts';
+  import { whileHere } from '$lib/state/here.ts';
+  import { organizationNames } from '$lib/state/organization-names.svelte.ts';
+  import { isGuest, peopleOf } from '$lib/state/people.ts';
+  import { containerTrash, type Trash } from '$lib/state/trash.svelte.ts';
+  import { workspaceFavorites } from '$lib/state/workspace-favorites.svelte.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
 
   import { openContainerOf } from './open-container.ts';
   import type { SidebarAsked } from './sidebar-actions.ts';

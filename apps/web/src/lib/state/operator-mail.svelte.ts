@@ -2,8 +2,7 @@
  * Reactive state of the `/admin` tab of the suppression list of outgoing mail: the
  * pages of the list, the latest lookup of an address, and the operator's suppressions
  * and lifts. It belongs to the `OperatorAdminStore`, which handles step-up, sign-out
- * and a missing admin role for it. Like that store, it stays out of
- * `lib/state/index.ts`.
+ * and a missing admin role for it. Like that store, only the operator console imports it.
  */
 import type { MailSuppression, MailSuppressionLookup, OperatorAdminApi } from './backend.ts';
 

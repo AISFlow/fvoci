@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import FormApp from '$lib/features/forms/FormApp.svelte';
 import type { FormSubmission, PublicForm, PublicForms } from '$lib/state/board-form-types.ts';
-import { BackendError } from '$lib/state/index.ts';
+import { BackendError } from '$lib/state/backend.ts';
 
 import { parseRoute, routePath } from '../../../src/app/route-path.ts';
 

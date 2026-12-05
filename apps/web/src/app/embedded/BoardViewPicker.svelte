@@ -13,7 +13,8 @@
   import { closeOnBack } from '$lib/layout/back.svelte.ts';
   import { page } from '$lib/layout/room.svelte.ts';
   import type { BoardView, Container } from '$lib/logic/wire.ts';
-  import { boardsToShow, viewsOfBoard, type Workspace } from '$lib/state/index.ts';
+  import { boardsToShow, viewsOfBoard } from '$lib/state/embedded-board.svelte.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
   import * as Dialog from '$lib/ui/dialog/index.js';
 
   import { kindName } from './embedded-view.ts';

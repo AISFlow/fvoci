@@ -1,4 +1,4 @@
-import type { Workspace } from '$lib/state/index.ts';
+import type { Workspace } from '$lib/state/workspace.svelte.ts';
 
 import type { Route } from './router.svelte.ts';
 

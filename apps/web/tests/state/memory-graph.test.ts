@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { DocNode } from '$lib/editor/schema.ts';
 import { createBoardView } from '$lib/logic/wire.ts';
-import { isBackendError } from '$lib/state/index.ts';
+import { isBackendError } from '$lib/state/backend.ts';
 import { ownSpaceOf } from '$lib/state/memory/spaces.ts';
 
 import { setup } from './support.ts';

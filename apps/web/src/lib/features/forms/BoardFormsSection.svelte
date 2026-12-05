@@ -21,7 +21,7 @@
   import { m } from '$lib/i18n/paraglide/messages.js';
   import type { Container } from '$lib/logic/wire.ts';
   import type { BoardForm, BoardForms, BoardFormSettings } from '$lib/state/board-form-types.ts';
-  import type { Workspace } from '$lib/state/index.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
   import { closeOnBack } from '$lib/layout/back.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
   import { Switch } from '$lib/ui/switch/index.js';

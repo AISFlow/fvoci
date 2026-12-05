@@ -29,7 +29,7 @@
   import { m } from '$lib/i18n/paraglide/messages.js';
   import type { BoardGroup } from '$lib/logic/group.ts';
   import type { Card, PropertyTemplate } from '$lib/logic/wire.ts';
-  import type { BoardStore } from '$lib/state/index.ts';
+  import type { BoardStore } from '$lib/state/board.svelte.ts';
   import { Input } from '$lib/ui/input/index.js';
 
   import { badgesOf, changeOption, type FaceContext } from './board-data.ts';

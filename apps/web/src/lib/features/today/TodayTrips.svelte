@@ -7,7 +7,7 @@
 -->
 <script lang="ts">
   import { m } from '$lib/i18n/paraglide/messages.js';
-  import type { TodayTripCancelWarning, TodayTripItem } from '$lib/state/index.ts';
+  import type { TodayTripCancelWarning, TodayTripItem } from '$lib/state/backend.ts';
 
   interface Props {
     trips: readonly TodayTripItem[];

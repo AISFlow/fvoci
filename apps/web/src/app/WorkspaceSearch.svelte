@@ -49,14 +49,12 @@
   import { overlayOpen } from '$lib/layout/back.svelte.ts';
   import { Opener } from '$lib/focus.ts';
   import type { Container } from '$lib/logic/wire.ts';
-  import {
-    isGuest,
-    isOpen,
-    isOwnSpace,
-    workspaceFavorites,
-    type Favorite,
-    type Workspace,
-  } from '$lib/state/index.ts';
+  import { isOwnSpace } from '$lib/state/backend.ts';
+  import type { Favorite } from '$lib/state/favorite-types.ts';
+  import { isGuest } from '$lib/state/people.ts';
+  import { isOpen } from '$lib/state/workspace-entry.ts';
+  import { workspaceFavorites } from '$lib/state/workspace-favorites.svelte.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
   import type { SearchHit } from '$lib/state/content-search.ts';
 
   import { focusThePlace, goToPlace, placeOfFavorite, routeOfPlace, type Place } from './places.ts';

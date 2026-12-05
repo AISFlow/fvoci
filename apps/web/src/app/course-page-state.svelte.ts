@@ -5,15 +5,12 @@
 import type { TreeOpen } from '$lib/features/wiki/tree-open.svelte.ts';
 import type { PagePlace } from '$lib/logic/page-moves.ts';
 import { ancestorsOf, firstUnit } from '$lib/logic/page-tree.ts';
-import {
-  unitTrash,
-  whileHere,
-  type CourseStore,
-  type CourseUnit,
-  type PageDraft,
-  type Trash,
-  type Workspace,
-} from '$lib/state/index.ts';
+import type { CourseUnit } from '$lib/state/course-types.ts';
+import type { CourseStore } from '$lib/state/course.svelte.ts';
+import { whileHere } from '$lib/state/here.ts';
+import { unitTrash, type Trash } from '$lib/state/trash.svelte.ts';
+import type { PageDraft } from '$lib/state/wiki-types.ts';
+import type { Workspace } from '$lib/state/workspace.svelte.ts';
 
 import type { Router } from './router.svelte.ts';
 

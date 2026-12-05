@@ -21,7 +21,8 @@
   import { nameWindow } from '$lib/layout/window-title.svelte.ts';
   import type { ContainerKind } from '$lib/logic/wire.ts';
   import { fileSourceOf } from '$lib/state/file-source.ts';
-  import { isBackendError, Workspace, type Backend } from '$lib/state/index.ts';
+  import { isBackendError, type Backend } from '$lib/state/backend.ts';
+  import { Workspace } from '$lib/state/workspace.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
 
   import { startShared } from './backend.ts';

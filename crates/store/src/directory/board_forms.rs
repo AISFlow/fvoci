@@ -53,7 +53,8 @@ impl Store {
     /// its board, read in one snapshot (`REPEATABLE READ READ ONLY`). A new token and a
     /// change of the form or its board committed meanwhile are all of what is read, or
     /// none: the address never reads a form as it is under one token and its board as
-    /// it is under the next. `None` for a token that opens no form that takes cards.
+    /// it is under the next. With it, the organization it is of, from the same read.
+    /// `None` for a token that opens no form that takes cards.
     ///
     /// # Errors
     ///
@@ -66,7 +67,7 @@ impl Store {
     pub async fn public_board_form(
         &self,
         token: &str,
-    ) -> Result<Option<PublicBoardForm>, StoreError> {
+    ) -> Result<Option<(String, PublicBoardForm)>, StoreError> {
         if token.is_empty() {
             return Ok(None);
         }
@@ -79,7 +80,8 @@ impl Store {
                 let form = find_form(scope, &opened.container_id, &opened.form_id).await?;
                 let board = containers::find_container(scope, &opened.container_id).await?;
                 Ok(form.zip(board).map(|(form, board)| {
-                    PublicBoardForm::of(&form.settings, &board.card_properties)
+                    let public = PublicBoardForm::of(&form.settings, &board.card_properties);
+                    (opened.org_id, public)
                 }))
             })
             .await

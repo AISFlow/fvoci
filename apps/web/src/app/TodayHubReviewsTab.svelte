@@ -8,7 +8,9 @@
   import { untrack } from 'svelte';
 
   import TodayReviewsView from '$lib/features/course/TodayReviewsView.svelte';
-  import { todayReviews, type TodayReviewItem, type Workspace } from '$lib/state/index.ts';
+  import type { TodayReviewItem } from '$lib/state/course-types.ts';
+  import { todayReviews } from '$lib/state/unit-reviews.svelte.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
 
   import type { Router } from './router.svelte.ts';
 

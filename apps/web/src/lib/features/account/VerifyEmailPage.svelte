@@ -9,7 +9,7 @@
 <script lang="ts">
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { nameWindow } from '$lib/layout/window-title.svelte.ts';
-  import { isBackendError } from '$lib/state/index.ts';
+  import { isBackendError } from '$lib/state/backend.ts';
   import type { Confirmed } from '$lib/state/email-verification.ts';
   import SubmitButton from '$lib/components/submit-button/SubmitButton.svelte';
   import { Button } from '$lib/ui/button/index.js';

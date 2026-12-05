@@ -26,9 +26,12 @@ import Kanban from '$lib/features/views/kanban/Kanban.svelte';
 import Table from '$lib/features/views/table/Table.svelte';
 import PageView from '$lib/features/wiki/PageView.svelte';
 import type { ContainerPlace } from '$lib/logic/urls.ts';
-import { boardPresence, WikiStore, Workspace, type PageStore } from '$lib/state/index.ts';
+import { boardPresence } from '$lib/state/board-presence.svelte.ts';
+import type { PageStore } from '$lib/state/page.svelte.ts';
+import { WikiStore } from '$lib/state/wiki.svelte.ts';
+import { Workspace } from '$lib/state/workspace.svelte.ts';
 
-import { openFirstBoard, settle, setup, SMALL } from '../state/support.ts';
+import { openFirstBoard, settle, setup, SMALL, boardOpened } from '../state/support.ts';
 
 vi.mock('$lib/editor/diagram.ts', () => ({
   drawDiagram: () => Promise.resolve({ ok: false, reason: 'failed' }),
@@ -359,7 +362,7 @@ describe('heading hierarchy across Wiki, CardDialog, NotFound, and InvitePage', 
     });
     try {
       await viewerWorkspace.load();
-      const viewerBoard = await viewerWorkspace.openBoard(board.boardId);
+      const viewerBoard = await boardOpened(viewerWorkspace, board.boardId);
       expect(viewerBoard.canEdit).toBe(false);
       render(CardDialog, {
         props: {

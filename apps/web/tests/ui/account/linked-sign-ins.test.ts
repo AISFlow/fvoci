@@ -10,7 +10,7 @@ import LinkedSignIns from '$lib/features/account/LinkedSignIns.svelte';
 import SignInNotice from '$lib/features/account/SignInNotice.svelte';
 import SsoRequired from '$lib/features/account/SsoRequired.svelte';
 import { m } from '$lib/i18n/paraglide/messages.js';
-import { BackendError, type LinkedIdentity } from '$lib/state/index.ts';
+import { BackendError, type LinkedIdentity } from '$lib/state/backend.ts';
 
 afterEach(() => {
   cleanup();

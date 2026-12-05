@@ -8,7 +8,7 @@ import { flushSync } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import WatchToggle from '$lib/features/card/WatchToggle.svelte';
-import { BackendError } from '$lib/state/index.ts';
+import { BackendError } from '$lib/state/backend.ts';
 
 import { openFirstBoard, settle } from '../../state/support.ts';
 

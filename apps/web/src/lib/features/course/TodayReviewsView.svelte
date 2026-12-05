@@ -17,8 +17,8 @@
     suggestedNextIntervalDays,
     type ScheduleUnitReview,
     type TodayReviewItem,
-    type TodayReviewsStore,
-  } from '$lib/state/index.ts';
+  } from '$lib/state/course-types.ts';
+  import type { TodayReviewsStore } from '$lib/state/unit-reviews.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
 
   import ReviewIntervalPicker from './ReviewIntervalPicker.svelte';

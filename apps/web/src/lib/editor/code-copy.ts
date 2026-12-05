@@ -77,14 +77,12 @@ export interface CopyOptions {
 /** Writes the text with the clipboard's interface, or with the browser's copy of the selection. */
 async function write(page: Document, text: string, select: () => void): Promise<boolean> {
   const clipboard = page.defaultView?.navigator.clipboard;
-  if (clipboard) {
-    try {
-      await clipboard.writeText(text);
-      return true;
-    } catch {
-      // Refused (no secure origin, no permission): the selection is the other way.
-    }
-  }
+  // Refused (no secure origin, no permission): the selection is the other way.
+  const written = await clipboard?.writeText(text).then(
+    () => true,
+    () => false,
+  );
+  if (written) return true;
   select();
   try {
     // eslint-disable-next-line @typescript-eslint/no-deprecated -- the one way left where the clipboard's interface is not given

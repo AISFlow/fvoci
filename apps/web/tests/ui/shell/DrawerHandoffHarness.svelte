@@ -7,7 +7,7 @@
   import { createRawSnippet } from 'svelte';
 
   import AppShell from '$lib/features/shell/AppShell.svelte';
-  import type { Workspace } from '$lib/state/index.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
 
   let { workspace }: { workspace: Workspace } = $props();
   const children = createRawSnippet(() => ({

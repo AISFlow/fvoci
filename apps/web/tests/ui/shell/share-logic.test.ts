@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { roleOf } from '$lib/state/board-parts.ts';
-import type { ContainerRole } from '$lib/state/index.ts';
+import type { ContainerRole } from '$lib/state/backend.ts';
 
 import { roleOfMember } from '$lib/features/shell/share-logic.ts';
 

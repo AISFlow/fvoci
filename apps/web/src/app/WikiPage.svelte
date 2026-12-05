@@ -54,18 +54,14 @@
   import { holdSaveKey } from '$lib/editor/save-key.ts';
   import { firstPage, withDescendants } from '$lib/logic/page-tree.ts';
   import { forTrashDays } from '$lib/logic/trash-days.ts';
-  import {
-    embeddedBoards,
-    pageTrash,
-    referenceTitles,
-    WikiStore,
-    type PageStore,
-    type Trash,
-    type WikiLooks,
-    type WikiPage,
-    type Workspace,
-    workspaceFavorites,
-  } from '$lib/state/index.ts';
+  import { embeddedBoards } from '$lib/state/embedded-board.svelte.ts';
+  import type { PageStore } from '$lib/state/page.svelte.ts';
+  import { referenceTitles } from '$lib/state/reference-titles.svelte.ts';
+  import { pageTrash, type Trash } from '$lib/state/trash.svelte.ts';
+  import type { WikiPage } from '$lib/state/wiki-types.ts';
+  import { WikiStore, type WikiLooks } from '$lib/state/wiki.svelte.ts';
+  import { workspaceFavorites } from '$lib/state/workspace-favorites.svelte.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
 
   import { offersAssistant } from '$lib/state/assistant.ts';
   import { Button } from '$lib/ui/button/index.js';

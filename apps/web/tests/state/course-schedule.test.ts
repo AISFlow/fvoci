@@ -23,18 +23,18 @@ import {
   validateScheduleWindow,
 } from '$lib/logic/course-schedule.ts';
 import { parseCalendarDate, type CalendarDate } from '$lib/logic/dates.ts';
+import { BackendError } from '$lib/state/backend.ts';
 import {
-  BackendError,
-  CourseStore,
-  LearningTodayStore,
   STUDY_DAYS_ALL,
   STUDY_DAYS_FRIDAY,
   STUDY_DAYS_MONDAY,
   STUDY_DAYS_SATURDAY,
   STUDY_DAYS_SUNDAY,
   STUDY_DAYS_WEEKDAYS,
-  Workspace,
-} from '$lib/state/index.ts';
+} from '$lib/state/course-types.ts';
+import { CourseStore } from '$lib/state/course.svelte.ts';
+import { LearningTodayStore } from '$lib/state/learning-today.svelte.ts';
+import { Workspace } from '$lib/state/workspace.svelte.ts';
 
 import { settle, setup } from './support.ts';
 

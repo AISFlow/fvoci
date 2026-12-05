@@ -40,7 +40,8 @@
   import IconButton from '$lib/components/icon-button/IconButton.svelte';
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { inField } from '$lib/keys.ts';
-  import type { Transfer, Workspace } from '$lib/state/index.ts';
+  import type { Transfer } from '$lib/state/transfers.svelte.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
 
   import TransferAsk from './TransferAsk.svelte';

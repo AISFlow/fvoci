@@ -13,7 +13,9 @@
   import { Sortable } from '$lib/drag/sortable.svelte.ts';
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { favoriteOrderAfter } from '$lib/logic/favorite-order.ts';
-  import { workspaceFavorites, type Favorite, type Workspace } from '$lib/state/index.ts';
+  import type { Favorite } from '$lib/state/favorite-types.ts';
+  import { workspaceFavorites } from '$lib/state/workspace-favorites.svelte.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
 
   import { containerDragMessages } from './drag-messages.ts';
   import FavoriteIcon from './FavoriteIcon.svelte';

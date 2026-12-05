@@ -1,5 +1,5 @@
 /** Where the reader's stars lead (`SidebarFavorites`), given by who knows the addresses. */
-import type { Favorite } from '$lib/state/index.ts';
+import type { Favorite } from '$lib/state/favorite-types.ts';
 
 export interface FavoritePlaces {
   /** Its address. */

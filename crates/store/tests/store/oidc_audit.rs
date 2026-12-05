@@ -31,13 +31,13 @@ async fn operator_records_are_distinct_immutable_and_made_with_the_release() {
         .await
         .expect("stored");
     assert!(
-        test.release_sso_by_operator()
+        test.release_sso_by_operator(None)
             .await
             .expect("released")
             .is_some()
     );
     assert!(
-        test.release_sso_by_operator()
+        test.release_sso_by_operator(None)
             .await
             .expect("already released")
             .is_none()
@@ -144,7 +144,7 @@ async fn a_release_or_removal_without_its_record_rolls_back() {
         // The owner of the tables takes the log away: recording fails.
         common::execute_raw(&test.owner_database_connection(), "DROP TABLE audit_log").await;
         if required {
-            assert!(test.release_sso_by_operator().await.is_err());
+            assert!(test.release_sso_by_operator(None).await.is_err());
         } else {
             assert!(test.delete_oidc_provider(&actor).await.is_err());
         }
@@ -171,8 +171,10 @@ async fn an_operator_role_change_is_recorded_only_in_the_instances_organization(
             .expect("also a member elsewhere");
         Some(other)
     };
-    test.make_admin_by_operator(&user).await.expect("promoted");
-    test.make_admin_by_operator(&user)
+    test.make_admin_by_operator(&user, None)
+        .await
+        .expect("promoted");
+    test.make_admin_by_operator(&user, None)
         .await
         .expect("already an administrator");
     let paging = Paging {

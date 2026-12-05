@@ -28,17 +28,16 @@ import {
 import type { WikiRequest } from '$lib/api/wikis.ts';
 import { notificationText } from '$lib/features/notifications/notification-words.ts';
 import { addDays, dateOfInstant } from '$lib/logic/dates.ts';
+import { BackendError } from '$lib/state/backend.ts';
 import {
-  BackendError,
-  courseReviews,
-  CourseStore,
   suggestedNextIntervalDays,
-  todayReviews,
   UNIT_NOTE_CONTENT_MAX_CHARS,
-  Workspace,
   type UnitNote,
   type UnitReview,
-} from '$lib/state/index.ts';
+} from '$lib/state/course-types.ts';
+import { CourseStore } from '$lib/state/course.svelte.ts';
+import { courseReviews, todayReviews } from '$lib/state/unit-reviews.svelte.ts';
+import { Workspace } from '$lib/state/workspace.svelte.ts';
 import { noteReviewDue } from '$lib/state/memory/notifications.ts';
 
 import { settle, setup } from './support.ts';

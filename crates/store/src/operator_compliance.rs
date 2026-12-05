@@ -9,7 +9,6 @@ mod package;
 mod registers;
 
 use std::collections::HashMap;
-use std::fmt::Write as _;
 
 use fvoci_model::{
     AdminPrivilegeChannel, AdminPrivilegePage, ConsentSource, OPERATOR_REGISTER_DEFAULT_LIMIT,
@@ -20,7 +19,6 @@ use fvoci_model::{
     PrivacyDestructionPage, User, new_id,
 };
 use serde_json::{Value, json};
-use sha2::{Digest as _, Sha256};
 
 use crate::Store;
 use crate::db::{Id, OptId, Param, Scope, Time};
@@ -266,17 +264,8 @@ pub enum VerifyEmailOutcome {
 /// so no raw email, username, or user ID is ever stored in the destruction register.
 #[must_use]
 pub fn subject_ref_hash(namespace: &str, raw_id: &str) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(namespace.as_bytes());
-    hasher.update(b":");
-    hasher.update(raw_id.as_bytes());
-    let digest = hasher.finalize();
-    let mut out = String::with_capacity(7 + digest.len() * 2);
-    out.push_str("sha256:");
-    for byte in digest {
-        let _ = write!(&mut out, "{byte:02x}");
-    }
-    out
+    let digest = fvoci_model::sha256_hex(format!("{namespace}:{raw_id}").as_bytes());
+    format!("sha256:{digest}")
 }
 
 impl Store {

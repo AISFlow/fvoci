@@ -4,45 +4,7 @@
  */
 import { expect, test } from 'vitest';
 
-import { duplicateBlockTree } from '$lib/logic/block-tree.ts';
 import { filterConditionValidOrDefault } from '$lib/logic/filter-conditions.ts';
-import type { Block } from '$lib/logic/wire.ts';
-
-import { createTestCard, createTestText } from './support/factory.ts';
-
-test('duplicateBlockTree: Card', () => {
-  const [blocks, sourceBlock] = createCardTree();
-
-  const [newBlocks, newSourceBlock, idMap] = duplicateBlockTree(blocks, sourceBlock.id);
-
-  expect(newBlocks.length).toBe(blocks.length);
-  expect(newSourceBlock.id).not.toBe(sourceBlock.id);
-  expect(newSourceBlock.type).toBe(sourceBlock.type);
-
-  // When duplicating a non-root block, the boardId should not be re-mapped
-  expect(newSourceBlock.containerId).toBe(sourceBlock.containerId);
-  expect(idMap[sourceBlock.id]).toBe(newSourceBlock.id);
-
-  for (const newBlock of newBlocks) {
-    expect(newBlock.containerId).toBe(newSourceBlock.containerId);
-  }
-
-  for (const textBlock of newBlocks.filter((o) => o.type === 'text')) {
-    expect(textBlock.parentId).toBe(newSourceBlock.id);
-  }
-});
-
-test('duplicateBlockTree strips deletedAt from copied blocks', () => {
-  const [blocks, sourceBlock] = createCardTree();
-  for (const block of blocks) {
-    block.deletedAt = 12345;
-  }
-  const [newBlocks, newSourceBlock] = duplicateBlockTree(blocks, sourceBlock.id);
-  expect(newSourceBlock.deletedAt).toBeUndefined();
-  for (const copied of newBlocks) {
-    expect(copied.deletedAt).toBeUndefined();
-  }
-});
 
 test('filterConditionValidOrDefault', () => {
   // Test 'options'
@@ -72,20 +34,3 @@ test('filterConditionValidOrDefault', () => {
   expect(filterConditionValidOrDefault('date', 'isNotSet')).toBe('isNotSet');
   expect(filterConditionValidOrDefault('date', 'isEmpty')).toBe('is');
 });
-
-function createCardTree(): [Block[], Block] {
-  const blocks: Block[] = [];
-
-  const card = createTestCard();
-  card.id = 'card1';
-  card.containerId = 'board1';
-  blocks.push(card);
-
-  for (let i = 0; i < 5; i++) {
-    const textBlock = createTestText(card);
-    textBlock.id = `text${i}`;
-    blocks.push(textBlock);
-  }
-
-  return [blocks, card];
-}

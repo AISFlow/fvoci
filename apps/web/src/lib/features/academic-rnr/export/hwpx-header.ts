@@ -5,7 +5,7 @@
  * paragraph shapes, and the one style the section refers to; each by a
  * fixed identifier (`CHAR`, `PARA`, `FILL`).
  */
-import { XML_DECLARATION } from './xml.ts';
+import { XML_DECLARATION } from '$lib/logic/xml.ts';
 
 export const OWPML_NAMESPACES = [
   'xmlns:ha="http://www.hancom.co.kr/hwpml/2011/app"',

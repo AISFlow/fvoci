@@ -19,7 +19,8 @@
   import { page } from '$lib/layout/room.svelte.ts';
   import { addDays, parseCalendarDate } from '$lib/logic/dates.ts';
   import { validateScheduleWindow } from '$lib/logic/course-schedule.ts';
-  import { STUDY_DAYS_WEEKDAYS, STUDY_WEEKDAYS, type CourseStore } from '$lib/state/index.ts';
+  import { STUDY_DAYS_WEEKDAYS, STUDY_WEEKDAYS } from '$lib/state/course-types.ts';
+  import type { CourseStore } from '$lib/state/course.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
   import { Checkbox } from '$lib/ui/checkbox/index.js';
   import * as Dialog from '$lib/ui/dialog/index.js';

@@ -245,10 +245,7 @@ impl ImportSummary {
 
 /// Truncates `text` to at most `max_chars` Unicode scalar values without double allocation.
 pub(crate) fn truncate_chars(text: &str, max_chars: usize) -> String {
-    match text.char_indices().nth(max_chars) {
-        Some((idx, _)) => text[..idx].to_owned(),
-        None => text.to_owned(),
-    }
+    fvoci_model::first_chars(text, max_chars).to_owned()
 }
 
 /// Security and resource bounds enforced while reading and converting external imports.

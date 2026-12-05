@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 
 import { dateOfUtc } from '$lib/logic/dates.ts';
 import { monthDayOf } from '$lib/logic/diary-days.ts';
-import { DiaryStore, entryTrash, firstDiary } from '$lib/state/index.ts';
+import { DiaryStore, firstDiary } from '$lib/state/diary.svelte.ts';
+import { entryTrash } from '$lib/state/trash.svelte.ts';
 
 import { settle, setup } from './support.ts';
 

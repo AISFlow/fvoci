@@ -15,7 +15,7 @@ import type { DateValue } from '$lib/logic/dates.ts';
 import { cardUpdatedAt } from '$lib/logic/card-time.ts';
 import { parseDateValue, type BoardView, type Card } from '$lib/logic/wire.ts';
 import { fileName, saveBlob } from '$lib/save.ts';
-import type { BoardStore } from '$lib/state/index.ts';
+import type { BoardStore } from '$lib/state/board.svelte.ts';
 
 import { canSaveViewIcs } from './view-export.ts';
 import { viewTitle } from './texts.ts';

@@ -6,7 +6,7 @@
  * was not saved.
  */
 import { m } from '$lib/i18n/paraglide/messages.js';
-import { isBackendError } from '$lib/state/index.ts';
+import { isBackendError } from '$lib/state/backend.ts';
 
 export function formProblem(error: unknown, placeOf?: (pointer: string) => string): string {
   if (!isBackendError(error)) return m.boardform_failed();

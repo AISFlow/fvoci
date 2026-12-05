@@ -15,7 +15,7 @@
   import { getLocale } from '$lib/i18n/paraglide/runtime.js';
   import type { Recurrence } from '$lib/logic/recurrence.ts';
   import type { DoneRule, PropertyTemplate } from '$lib/logic/wire.ts';
-  import { nextCardNotices } from '$lib/state/index.ts';
+  import { nextCardNotices } from '$lib/state/next-cards.svelte.ts';
 
   import { exampleCard, STORY_NOW } from './fixtures.ts';
   import { exampleWorkspace } from './workspace.ts';

@@ -176,8 +176,9 @@
         transitMinutes: route.transitMinutes,
         routePolyline: route.routePolyline ?? null,
       });
-    } catch {
-      // The store keeps the refusal to say.
+    } catch (error) {
+      // A route not found is told as a refused patch is (`problem`).
+      store.problem = error;
     } finally {
       measuring.delete(stop.id);
     }

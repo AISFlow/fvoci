@@ -40,14 +40,12 @@
   import { courseTreeRules, type PagePlace } from '$lib/logic/page-moves.ts';
   import { ancestorsOf, firstUnit } from '$lib/logic/page-tree.ts';
   import { offersAssistant } from '$lib/state/assistant.ts';
-  import {
-    CourseStore,
-    referenceTitles,
-    type CourseUnit,
-    type PageDraft,
-    type UnitStore,
-    type Workspace,
-  } from '$lib/state/index.ts';
+  import type { CourseUnit } from '$lib/state/course-types.ts';
+  import { CourseStore } from '$lib/state/course.svelte.ts';
+  import { referenceTitles } from '$lib/state/reference-titles.svelte.ts';
+  import type { UnitStore } from '$lib/state/unit.svelte.ts';
+  import type { PageDraft } from '$lib/state/wiki-types.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
 
   import { CoursePageState, redirectUnitIfNeeded } from './course-page-state.svelte.ts';
   import CourseDialogs from './CourseDialogs.svelte';

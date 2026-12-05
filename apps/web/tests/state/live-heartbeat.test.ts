@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LONGEST_PONG_WAIT, PING_EVERY, PONG_WAIT } from '$lib/api/live-heartbeat.ts';
 import { LiveChanges } from '$lib/api/live.ts';
 import { SharedPresence } from '$lib/api/shared-presence.ts';
-import type { Change } from '$lib/state/index.ts';
+import type { Change } from '$lib/state/backend.ts';
 
 class FakeSocket extends EventTarget {
   static made: FakeSocket[] = [];

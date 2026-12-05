@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { setHangulSource } from '$lib/file-viewer/hangul.ts';
 import { StudioDocument } from '$lib/features/document-studio/studio-document.svelte.ts';
 import { draftsOf, keepDraft } from '$lib/features/document-studio/studio-drafts.ts';
-import { BackendError } from '$lib/state/index.ts';
+import { BackendError } from '$lib/state/backend.ts';
 import type { MemoryBackend } from '$lib/state/memory/backend.ts';
 
 import { setup } from '../../state/support.ts';

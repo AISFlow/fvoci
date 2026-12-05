@@ -36,16 +36,10 @@
   import { closeOnBack } from '$lib/layout/back.svelte.ts';
   import { page } from '$lib/layout/room.svelte.ts';
   import { userDisplayName } from '$lib/logic/users.ts';
-  import {
-    administers,
-    isGuest,
-    isOwnSpace,
-    peopleOf,
-    type ContainerRole,
-    type Shareable,
-    type User,
-    type Workspace,
-  } from '$lib/state/index.ts';
+  import { isOwnSpace, type ContainerRole, type User } from '$lib/state/backend.ts';
+  import type { Shareable } from '$lib/state/member-writes.ts';
+  import { administers, isGuest, peopleOf } from '$lib/state/people.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
   import * as Dialog from '$lib/ui/dialog/index.js';
   import { Input } from '$lib/ui/input/index.js';

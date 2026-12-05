@@ -8,7 +8,7 @@
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { displayDay } from '$lib/logic/format.ts';
   import type { Card } from '$lib/logic/wire.ts';
-  import type { BoardStore } from '$lib/state/index.ts';
+  import type { BoardStore } from '$lib/state/board.svelte.ts';
 
   import CardMenu from './CardMenu.svelte';
   import type { Placed } from './placed.ts';

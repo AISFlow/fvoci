@@ -564,7 +564,7 @@ async fn leave_traces(test: &TestStore, founder: &str, leaver: &str, board: &str
     .expect("an upload is begun");
     // What the operator did about the account before is on the record.
     assert!(
-        test.create_password_reset_by_operator(leaver, "the operator's digest", T0)
+        test.create_password_reset_by_operator(leaver, "the operator's digest", T0, None)
             .await
             .expect("stored"),
         "the operator's credential is stored"

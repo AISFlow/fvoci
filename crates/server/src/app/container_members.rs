@@ -14,18 +14,6 @@ use crate::permissions::{self, ContainerPermission};
 const LAST_ADMIN: &str = "cannot leave a board with no admins";
 
 impl App {
-    /// Returns the explicit members of a board.
-    ///
-    /// # Errors
-    ///
-    /// Returns the store's error if the query fails.
-    pub async fn members_for_container(
-        &self,
-        container_id: &str,
-    ) -> Result<Vec<ContainerMember>, AppError> {
-        Ok(self.store().get_members_for_container(container_id).await?)
-    }
-
     /// Returns the members of a board who are in its workspace now, as the board's member
     /// list shows them: who left the workspace is listed nowhere, whatever role is left.
     ///

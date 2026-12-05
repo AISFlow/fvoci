@@ -18,7 +18,7 @@
   import { dateIn, monthDayOf, yearOf, type MonthDay } from '$lib/logic/diary-days.ts';
   import { streakOf } from '$lib/logic/diary-streak.ts';
   import { displayDay } from '$lib/logic/format.ts';
-  import type { DiaryCalendar } from '$lib/state/index.ts';
+  import type { DiaryCalendar } from '$lib/state/diary-calendar.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
   import * as Popover from '$lib/ui/popover/index.js';
 

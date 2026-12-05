@@ -4,7 +4,7 @@
 -->
 <script lang="ts">
   import { m } from '$lib/i18n/paraglide/messages.js';
-  import type { TodayMeetingItem } from '$lib/state/index.ts';
+  import type { TodayMeetingItem } from '$lib/state/backend.ts';
 
   interface Props {
     meetings: readonly TodayMeetingItem[];

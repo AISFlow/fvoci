@@ -1529,7 +1529,10 @@ CREATE TABLE notification_outbox (
 ) WITH (autovacuum_vacuum_scale_factor = 0.02, autovacuum_analyze_scale_factor = 0.02);
 CREATE INDEX notification_outbox_block_idx ON notification_outbox (block_id);
 CREATE INDEX notification_outbox_container_idx ON notification_outbox (container_id);
-CREATE INDEX notification_outbox_due_at_idx ON notification_outbox (due_at);
+-- In the order the drain reads (`due_at`, then the key): a burst noted at one `now`
+-- is read a batch at a time, not sorted whole on every batch.
+CREATE INDEX notification_outbox_due_at_idx
+    ON notification_outbox (due_at, org_id, recipient_id, kind, source_id);
 ALTER TABLE notification_outbox ENABLE ROW LEVEL SECURITY;
 ALTER TABLE notification_outbox FORCE ROW LEVEL SECURITY;
 CREATE POLICY org_wall ON notification_outbox USING (
@@ -1840,7 +1843,8 @@ CREATE TABLE search_outbox (
     CONSTRAINT search_outbox_pkey PRIMARY KEY (org_id, scope, id),
     CONSTRAINT search_outbox_scope_check CHECK (scope IN ('block', 'container'))
 ) WITH (autovacuum_vacuum_scale_factor = 0.02, autovacuum_analyze_scale_factor = 0.02);
-CREATE INDEX search_outbox_due_at_idx ON search_outbox (due_at);
+-- In the order the drain reads, as `notification_outbox_due_at_idx` is.
+CREATE INDEX search_outbox_due_at_idx ON search_outbox (due_at, scope, id);
 ALTER TABLE search_outbox ENABLE ROW LEVEL SECURITY;
 ALTER TABLE search_outbox FORCE ROW LEVEL SECURITY;
 CREATE POLICY org_wall ON search_outbox USING (

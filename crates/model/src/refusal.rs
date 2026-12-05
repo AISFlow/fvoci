@@ -57,10 +57,7 @@ pub const NAME_SHOWN_CHARS: usize = 64;
 /// [`NAME_SHOWN_CHARS`] characters of it, since it may be as long as a request.
 #[must_use]
 pub fn shown_name(name: &str) -> String {
-    match name.char_indices().nth(NAME_SHOWN_CHARS) {
-        Some((end, _)) => format!("{}…", &name[..end]),
-        None => name.to_owned(),
-    }
+    crate::ellipsized(name, NAME_SHOWN_CHARS)
 }
 
 /// One member of a request body that a check refused.

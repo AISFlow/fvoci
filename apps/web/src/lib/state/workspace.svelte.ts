@@ -25,10 +25,11 @@ import type {
   User,
   WorkspaceInfo,
 } from './backend.ts';
-import { BoardStore } from './board.svelte.ts';
+import type { BoardStore } from './board.svelte.ts';
 import type { CourseStore } from './course.svelte.ts';
 import type { DiaryStore } from './diary.svelte.ts';
 import { reactiveBrowserTimeZone } from './device-time-zone.svelte.ts';
+import type { EmbeddedBoards } from './embedded-board.svelte.ts';
 import { readerOf } from './memberships.svelte.ts';
 import { hiddenContainersOf, sidebarOf, type SidebarCategory } from './order.ts';
 import { SidebarWrites } from './sidebar-writes.ts';
@@ -52,6 +53,9 @@ import {
 } from './workspace-sync.ts';
 import type { ActiveTrip, LoadStatus, Problem, ProblemAction } from './workspace-types.ts';
 import { openOrResumeBoard } from './workspace-visit.ts';
+
+/** The board store's class, once the first board fetched it (`Workspace.openBoard`). */
+let boardStore: typeof BoardStore | undefined;
 
 export type { ActiveTrip, LoadStatus, Problem, ProblemAction };
 export type ActiveContainer = BoardStore | WikiStore | CourseStore | DiaryStore | ActiveTrip;
@@ -85,6 +89,8 @@ export class Workspace {
   problems = $state.raw<Problem[]>([]);
 
   board = $state.raw<BoardStore | undefined>(undefined);
+  /** The boards the board views of the bodies show, once one is (`embeddedBoards`). */
+  embeddedBoards: EmbeddedBoards | undefined;
   activeContainer = $state.raw<ActiveContainer | undefined>(undefined);
 
   readonly undo = new UndoManager();
@@ -220,13 +226,18 @@ export class Workspace {
     const [take, report] = [this.#takeSettings.bind(this), this.report.bind(this)];
     return changeWorkspaceSettings(this.settings, this.backend, take, report, patch);
   }
-  openBoard(boardId: string): Promise<BoardStore> {
-    return openOrResumeBoard(
-      this,
-      this.#session.caches,
-      boardId,
-      () => new BoardStore(this, boardId),
-    );
+  /**
+   * The board, opened, or the one kept resumed. Its store's class is imported, not named
+   * here: the pages before sign-in load this module, and so would load the class (the
+   * shell has it already, through `here.ts`). A board asked for before the class is here
+   * opens only if nothing was asked of the boards since (another board, the board closed,
+   * another container shown, the workspace left or closed): undefined if something was.
+   */
+  async openBoard(boardId: string): Promise<BoardStore | undefined> {
+    const turn = this.#session.askBoard();
+    const Board = (boardStore ??= (await import('./board.svelte.ts')).BoardStore);
+    if (!this.#session.stillAsked(turn)) return undefined;
+    return openOrResumeBoard(this, this.#session.caches, boardId, () => new Board(this, boardId));
   }
   closeBoard(): void {
     this.#session.closeBoard();

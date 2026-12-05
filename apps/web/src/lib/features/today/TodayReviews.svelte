@@ -4,7 +4,7 @@
 -->
 <script lang="ts">
   import { m } from '$lib/i18n/paraglide/messages.js';
-  import type { TodayReviewEntry } from '$lib/state/index.ts';
+  import type { TodayReviewEntry } from '$lib/state/backend.ts';
 
   interface Props {
     reviews: readonly TodayReviewEntry[];

@@ -3,7 +3,7 @@
 #[cfg(all(not(debug_assertions), feature = "test-util"))]
 compile_error!("`fvoci-server` must not be built in release mode with `test-util` enabled");
 
-use std::io::Write as _;
+use std::io::{IsTerminal as _, Write as _};
 use std::path::PathBuf;
 
 use anyhow::Context as _;
@@ -128,8 +128,13 @@ fn init_logging() {
     let builder = tracing_subscriber::fmt().with_env_filter(filter);
     if std::env::var("FVOCI_LOG_FORMAT").is_ok_and(|format| format == "json") {
         builder.json().init();
-    } else {
+    } else if std::io::stdout().is_terminal() {
+        // A person's terminal: the logger's own choice stands, colours unless `NO_COLOR`
+        // is set to something.
         builder.init();
+    } else {
+        // A file or a collector's pipe.
+        builder.with_ansi(false).init();
     }
 }
 

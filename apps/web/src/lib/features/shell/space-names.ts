@@ -8,12 +8,9 @@
  */
 import { nameOfWorkspace } from '$lib/components/workspace-name.ts';
 import { m } from '$lib/i18n/paraglide/messages.js';
-import {
-  isOwnSpace,
-  organizationNames,
-  type Workspace,
-  type WorkspaceInfo,
-} from '$lib/state/index.ts';
+import { isOwnSpace, type WorkspaceInfo } from '$lib/state/backend.ts';
+import { organizationNames } from '$lib/state/organization-names.svelte.ts';
+import type { Workspace } from '$lib/state/workspace.svelte.ts';
 
 /** The name of an organization by its identifier; empty where it is not known. */
 export type OrgName = (orgId: string | undefined) => string;

@@ -4,7 +4,7 @@
  * borders of its tables (every rule drawn), and the character and paragraph
  * shapes its section uses, by fixed identifiers (`CHAR`, `PARA`, `FILL`).
  */
-import { XML_DECLARATION } from './xml.ts';
+import { XML_DECLARATION } from '$lib/logic/xml.ts';
 
 export const OWPML_NAMESPACES = [
   'xmlns:ha="http://www.hancom.co.kr/hwpml/2011/app"',

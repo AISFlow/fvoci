@@ -148,6 +148,7 @@ impl InWorkspace {
             .enter_workspace_as(caller.asker(), &workspace_id)
             .await?
             .ok_or_else(workspace_not_found)?;
+        entered.app.note_organization();
         let actor = Actor {
             org: entered.org_role,
             workspace: Some(entered.role),

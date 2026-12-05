@@ -11,7 +11,7 @@ import {
   type LoginOptions,
   type SignInOrganization,
   type WorkspaceInfo,
-} from '$lib/state/index.ts';
+} from '$lib/state/backend.ts';
 import { safeOidcAuthorizationUrl } from '$lib/state/oidc.ts';
 
 export async function signInOrganizations(

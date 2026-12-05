@@ -1,50 +1,23 @@
-//! Telling the connections of a change as it happens: to boards and the blocks of a
-//! deleted one, to memberships, to people's names, to the client configuration and to
-//! the sidebar. The change of a block is told in `realtime.rs`
+//! Telling the connections of a change as it happens: to boards, to memberships, to
+//! people's names, to the client configuration and to the sidebar. The change of a
+//! block is told in `realtime.rs`
 //! (`Hub::broadcast_block_change`): a test of the sources (`app/changes/tests.rs`)
 //! holds it to that file and `app/changes.rs`.
 
 use fvoci_model::{
-    Block, BlockType, Category, ClientConfig, Container, ContainerCategoryWebsocketData,
-    ContainerMember,
+    Category, ClientConfig, Container, ContainerCategoryWebsocketData, ContainerMember,
 };
 
 use super::{
     Access, CategoryContainersReorderMessage, CategoryReorderMessage, Hub, ListenerId, Outgoing,
-    Readers, RemoveMemberMessage, RemovedMemberRef, TripChangedMessage, UpdateBlockMessage,
-    UpdateCategoryMessage, UpdateClientConfigMessage, UpdateContainerMessage, UpdateMemberMessage,
-    UpdateUserMessage,
+    Readers, RemoveMemberMessage, RemovedMemberRef, TripChangedMessage, UpdateCategoryMessage,
+    UpdateClientConfigMessage, UpdateContainerMessage, UpdateMemberMessage, UpdateUserMessage,
 };
 use crate::app::Former;
 use crate::auth::now_millis;
 use crate::permissions::ContainerScope;
 
 impl Hub {
-    /// Tells those who read a board that is deleted by now that one of its blocks was
-    /// deleted, with the message of [`Self::broadcast_block_delete`].
-    ///
-    /// The memberships went with the board, so the caller says who read it.
-    pub async fn broadcast_block_delete_with_container(
-        &self,
-        workspace_id: &str,
-        block_id: &str,
-        container_id: &str,
-        block_type: BlockType,
-        former: Former<'_>,
-    ) {
-        let now = now_millis();
-        let block = Block {
-            id: block_id.to_owned(),
-            container_id: container_id.to_owned(),
-            block_type,
-            updated_at: now,
-            deleted_at: Some(now),
-            ..Block::default()
-        };
-        let message = UpdateBlockMessage::new(workspace_id, &block);
-        self.send_to_former(workspace_id, &message, former).await;
-    }
-
     /// Tells the board's members in the workspace that the board changed.
     pub async fn broadcast_container_change(&self, workspace_id: &str, container: &Container) {
         let message = UpdateContainerMessage {

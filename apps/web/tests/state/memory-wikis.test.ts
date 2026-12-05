@@ -9,7 +9,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { comparePlaces, pageTree } from '$lib/logic/page-tree.ts';
-import { BackendError, type Change, type WikiPage } from '$lib/state/index.ts';
+import { BackendError, type Change } from '$lib/state/backend.ts';
+import type { WikiPage } from '$lib/state/wiki-types.ts';
 import { orderBetween } from '$lib/logic/page-order.ts';
 
 import { settle, setup, text } from './support.ts';

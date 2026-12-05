@@ -21,6 +21,8 @@
  */
 import type { Node as DocumentNode, Schema } from '@tiptap/pm/model';
 
+import { opensDetailsLine } from '$lib/logic/markdown-html.ts';
+
 import { markdownToBlocks, type Conversion } from './markdown.ts';
 
 /** A cell of the line that parts a Markdown table's head from its body: `---`, `:--:`. */
@@ -33,8 +35,6 @@ const FENCE = /^ {0,3}(`{3,}|~{3,})/m;
 const TASK = /^ {0,3}[-*+][ \t]+\[[ xX]\]([ \t]|$)/m;
 /** A line that is quoted. */
 const QUOTE = /^ {0,3}>[ \t]/m;
-/** A line that opens a toggle. */
-const DETAILS = /^ {0,3}<details(?:\s[^>]*)?>/im;
 /**
  * A line that is an entry of a list: `-`, `*`, `+`, or a number and `.` or `)`, then a space; not
  * a number followed by another, which is a date (`2026. 11. 26.`).
@@ -65,7 +65,8 @@ function holdsTable(text: string): boolean {
 export function looksLikeMarkdown(text: string): boolean {
   const lines = text.split(/\r\n?|\n/).filter((line) => line.trim() !== '');
   if (lines.length < 2) return false;
-  if ([HEADING, FENCE, TASK, QUOTE, DETAILS].some((line) => line.test(text))) return true;
+  if ([HEADING, FENCE, TASK, QUOTE].some((line) => line.test(text))) return true;
+  if (text.split(/\r\n?|\n/).some(opensDetailsLine)) return true;
   return (text.match(ENTRY)?.length ?? 0) >= 2;
 }
 

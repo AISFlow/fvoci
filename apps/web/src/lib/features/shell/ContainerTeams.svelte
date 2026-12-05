@@ -11,7 +11,9 @@
 
   import IconButton from '$lib/components/icon-button/IconButton.svelte';
   import { m } from '$lib/i18n/paraglide/messages.js';
-  import { isBackendError, type Shareable, type Workspace } from '$lib/state/index.ts';
+  import { isBackendError } from '$lib/state/backend.ts';
+  import type { Shareable } from '$lib/state/member-writes.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
   import type { ContainerTeam, Team, TeamRole, Teams } from '$lib/state/team-types.ts';
   import { Button } from '$lib/ui/button/index.js';
   import FoldHeading from '$lib/components/fold/FoldHeading.svelte';

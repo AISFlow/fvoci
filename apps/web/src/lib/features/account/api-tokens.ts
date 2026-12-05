@@ -6,7 +6,7 @@
  * status, reason and the member it points at, never from the server's detail.
  */
 import { m } from '$lib/i18n/paraglide/messages.js';
-import { isBackendError, type WorkspaceInfo } from '$lib/state/index.ts';
+import { isBackendError, type WorkspaceInfo } from '$lib/state/backend.ts';
 
 /** How many days a new token lasts unless it is asked otherwise. */
 export const TOKEN_DAYS = 90;

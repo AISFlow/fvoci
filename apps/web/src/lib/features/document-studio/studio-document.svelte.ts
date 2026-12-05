@@ -27,7 +27,8 @@ import {
   type VersionsSource,
 } from '$lib/file-viewer/versions.svelte.ts';
 import { createId } from '$lib/logic/wire.ts';
-import { isBackendError, type Workspace } from '$lib/state/index.ts';
+import { isBackendError } from '$lib/state/backend.ts';
+import type { Workspace } from '$lib/state/workspace.svelte.ts';
 
 import {
   DraftKeeper,

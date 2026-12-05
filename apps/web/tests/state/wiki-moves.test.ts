@@ -9,7 +9,9 @@ import { describe, expect, it } from 'vitest';
 
 import { isPlaced, moved, placeOf, stepped } from '$lib/logic/page-moves.ts';
 import { pageRows, pageTree } from '$lib/logic/page-tree.ts';
-import { BackendError, WikiStore, type WikiPage } from '$lib/state/index.ts';
+import { BackendError } from '$lib/state/backend.ts';
+import type { WikiPage } from '$lib/state/wiki-types.ts';
+import { WikiStore } from '$lib/state/wiki.svelte.ts';
 import { spreadOrders } from '$lib/state/memory/page-tree.ts';
 
 import { settle, setup } from './support.ts';

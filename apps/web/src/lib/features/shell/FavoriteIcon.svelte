@@ -9,7 +9,7 @@
   import StickyNoteIcon from '@lucide/svelte/icons/sticky-note';
 
   import type { ContainerKind } from '$lib/logic/wire.ts';
-  import type { FavoriteKind } from '$lib/state/index.ts';
+  import type { FavoriteKind } from '$lib/state/favorite-types.ts';
 
   import ContainerIcon from './ContainerIcon.svelte';
 

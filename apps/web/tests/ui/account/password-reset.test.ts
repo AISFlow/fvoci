@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 import ResetPasswordPage from '$lib/features/account/ResetPasswordPage.svelte';
 import { setLocale } from '$lib/i18n/paraglide/runtime.js';
-import { BackendError } from '$lib/state/index.ts';
+import { BackendError } from '$lib/state/backend.ts';
 import { parseRoute } from '../../../src/app/router.svelte.ts';
 
 afterEach(() => {

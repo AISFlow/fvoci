@@ -13,7 +13,8 @@
   import IconButton from '$lib/components/icon-button/IconButton.svelte';
   import { nameOfWorkspace } from '$lib/components/workspace-name.ts';
   import { m } from '$lib/i18n/paraglide/messages.js';
-  import type { People, Workspace } from '$lib/state/index.ts';
+  import type { People } from '$lib/state/people-types.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
   import * as Dialog from '$lib/ui/dialog/index.js';
 
   import PeoplePanel from './PeoplePanel.svelte';

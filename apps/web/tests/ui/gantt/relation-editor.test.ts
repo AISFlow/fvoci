@@ -14,7 +14,7 @@ import RelationEditor from '$lib/features/views/gantt/RelationEditor.svelte';
 import type { ArrowLine } from '$lib/features/views/gantt/chart.svelte.ts';
 import { setLocale } from '$lib/i18n/paraglide/runtime.js';
 import { createCard, relationLink, setCardProperty, type Card } from '$lib/logic/wire.ts';
-import type { BoardStore } from '$lib/state/index.ts';
+import type { BoardStore } from '$lib/state/board.svelte.ts';
 
 afterEach(async () => {
   cleanup();

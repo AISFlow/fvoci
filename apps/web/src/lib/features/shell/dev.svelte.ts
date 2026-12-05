@@ -8,18 +8,14 @@
  * the last answer.
  */
 
+import { readStored, writeStored } from '$lib/device-storage.ts';
+
 import { devParam } from './dev-param.ts';
 
 /** Where the device remembers it. */
 export const DEV_STORAGE_KEY = 'fvoci:dev';
 
-function remembered(): boolean {
-  try {
-    return localStorage.getItem(DEV_STORAGE_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
+const remembered = (): boolean => readStored(DEV_STORAGE_KEY) === '1';
 
 class DevReadout {
   shown = $state(false);
@@ -33,11 +29,7 @@ class DevReadout {
 
   set(shown: boolean): void {
     this.shown = shown;
-    try {
-      localStorage.setItem(DEV_STORAGE_KEY, shown ? '1' : '0');
-    } catch {
-      // Not remembered: it still holds for this visit.
-    }
+    writeStored(DEV_STORAGE_KEY, shown ? '1' : '0');
   }
 }
 

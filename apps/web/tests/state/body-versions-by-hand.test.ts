@@ -16,8 +16,10 @@ import {
   pageVersions,
   VersionsReading,
 } from '$lib/features/card/body-versions.svelte.ts';
-import type { BodyDoc, BodyDocHears } from '$lib/state/backend.ts';
-import { BackendError, WikiStore, type BoardStore, type CardStore } from '$lib/state/index.ts';
+import { type BodyDoc, type BodyDocHears, BackendError } from '$lib/state/backend.ts';
+import type { BoardStore } from '$lib/state/board.svelte.ts';
+import type { CardStore } from '$lib/state/card.svelte.ts';
+import { WikiStore } from '$lib/state/wiki.svelte.ts';
 import { BY_HAND_FLOOR, VERSION_EVERY } from '$lib/state/memory/body-versions.ts';
 import { FIELD } from '$lib/state/memory/rooms.ts';
 

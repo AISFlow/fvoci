@@ -7,7 +7,7 @@
 -->
 <script lang="ts">
   import InviteEmail from './InviteEmail.svelte';
-  import type { InvitationMail } from '$lib/state/index.ts';
+  import type { InvitationMail } from '$lib/state/people-types.ts';
 
   import { holdClose } from '$lib/components/close-guard/close-guard.svelte.ts';
   import CopyButton from '$lib/components/copy-button/CopyButton.svelte';

@@ -7,7 +7,10 @@ import TargetTimerButton from '$lib/features/time/TargetTimerButton.svelte';
 import { dateOfInstant, startOfDay } from '$lib/logic/dates.ts';
 import type { Regional } from '$lib/logic/regional.ts';
 import { regional as deviceRegional } from '$lib/regional.ts';
-import { BackendError, timeTracker, Workspace, type TimeEntry } from '$lib/state/index.ts';
+import { BackendError } from '$lib/state/backend.ts';
+import type { TimeEntry } from '$lib/state/time-types.ts';
+import { timeTracker } from '$lib/state/time.svelte.ts';
+import { Workspace } from '$lib/state/workspace.svelte.ts';
 import { MemoryBackend } from '$lib/state/memory/backend.ts';
 import { seedWorld } from '$lib/state/memory/seed.ts';
 

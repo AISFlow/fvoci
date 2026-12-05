@@ -16,7 +16,7 @@ import {
   type CompareSource,
   type ComparedReading,
 } from '$lib/features/card/version-compare.svelte.ts';
-import type { BodyVersion, BodyVersionContent } from '$lib/state/index.ts';
+import type { BodyVersion, BodyVersionContent } from '$lib/state/body-versions.ts';
 
 import { openFirstBoard, text } from './support.ts';
 

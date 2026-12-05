@@ -4,7 +4,8 @@
  * is filed.
  */
 import type { Destination, ListOrder } from '$lib/logic/drop-target.ts';
-import type { Category, SidebarCategory } from '$lib/state/index.ts';
+import type { Category } from '$lib/state/backend.ts';
+import type { SidebarCategory } from '$lib/state/order.ts';
 
 /**
  * The order of the categories after `categoryId` moved one place up (`-1`)

@@ -20,7 +20,8 @@
   import CardFace from '$lib/components/card-face/CardFace.svelte';
   import { m } from '$lib/i18n/paraglide/messages.js';
   import type { Card } from '$lib/logic/wire.ts';
-  import { boardPresence, type BoardStore } from '$lib/state/index.ts';
+  import { boardPresence } from '$lib/state/board-presence.svelte.ts';
+  import type { BoardStore } from '$lib/state/board.svelte.ts';
 
   import { badgesOf, type FaceContext } from './board-data.ts';
   import CardMenu from './CardMenu.svelte';

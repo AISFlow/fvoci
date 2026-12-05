@@ -114,8 +114,9 @@
     el.focus({ preventScroll: true });
     try {
       el.setPointerCapture(event.pointerId);
-    } catch {
-      // Synthetic events without registered pointerId still proceed.
+    } catch (error) {
+      // The browser refuses a pointer that is not down (a synthetic event's): the drag goes on uncaptured.
+      if (!(error instanceof DOMException)) throw error;
     }
     activePointerId = event.pointerId;
     startX = event.clientX;

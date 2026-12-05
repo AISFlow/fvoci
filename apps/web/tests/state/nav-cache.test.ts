@@ -10,20 +10,21 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   BackendError,
-  BoardCache,
-  WikiCache,
-  WikiStore,
-  Workspace,
-  WorkspaceCache,
-  leaveOrganization,
-  whileHere,
   type WorkspaceInfo,
-} from '$lib/state/index.ts';
-import type { BodyDoc, ChangeListener } from '$lib/state/backend.ts';
+  type BodyDoc,
+  type ChangeListener,
+} from '$lib/state/backend.ts';
+import { BoardCache } from '$lib/state/board-cache.ts';
+import { whileHere } from '$lib/state/here.ts';
+import { WikiCache } from '$lib/state/wiki-cache.ts';
+import { WikiStore } from '$lib/state/wiki.svelte.ts';
+import { WorkspaceCache } from '$lib/state/workspace-cache.ts';
+import { leaveOrganization } from '$lib/state/workspace-entry.ts';
+import { Workspace } from '$lib/state/workspace.svelte.ts';
 import { OrgAdmin } from '$lib/state/org-admin.svelte.ts';
 import type { Organizations } from '$lib/state/organization.ts';
 
-import { settle, setup, SMALL, text, type Setup } from './support.ts';
+import { settle, setup, SMALL, text, type Setup, boardOpened } from './support.ts';
 
 const closers: (() => void)[] = [];
 
@@ -396,7 +397,7 @@ describe('recent BoardStore cache (cap 2, instant resume, zero leaks)', () => {
     const [b1, b2] = workspace.containers;
     if (!b1 || !b2) throw new Error('expected at least 2 boards');
 
-    const store1 = await workspace.openBoard(b1.id);
+    const store1 = await boardOpened(workspace, b1.id);
     expect(activeWatchers).toBe(1);
     const card = store1.cards[0];
     if (!card) throw new Error('expected card');
@@ -404,7 +405,7 @@ describe('recent BoardStore cache (cap 2, instant resume, zero leaks)', () => {
     expect(store1.openCard).toBeDefined();
 
     // Switch b1 -> b2: b1 parks (unsubscribes WS, closes openCard + doc room).
-    const store2 = await workspace.openBoard(b2.id);
+    const store2 = await boardOpened(workspace, b2.id);
     expect(activeWatchers).toBe(1);
     expect(store1.openCard).toBeUndefined();
     expect(closedRooms).toEqual([card.id]);
@@ -436,7 +437,7 @@ describe('recent BoardStore cache (cap 2, instant resume, zero leaks)', () => {
     expect(workspace.board).toBeUndefined();
     expect(activeWatchers).toBe(0);
 
-    const resumed = await workspace.openBoard(b1.id);
+    const resumed = await boardOpened(workspace, b1.id);
     expect(resumed).toBe(store1);
     expect(activeWatchers).toBe(1);
     expect(store2.status).toBe('ready');
@@ -451,9 +452,9 @@ describe('recent BoardStore cache (cap 2, instant resume, zero leaks)', () => {
     const [b1, b2, b3] = workspace.containers;
     if (!b1 || !b2 || !b3) throw new Error('expected 3 boards');
 
-    const store1 = await workspace.openBoard(b1.id);
+    const store1 = await boardOpened(workspace, b1.id);
     const close1 = vi.spyOn(store1, 'close');
-    const store2 = await workspace.openBoard(b2.id);
+    const store2 = await boardOpened(workspace, b2.id);
     expect(close1).not.toHaveBeenCalled();
 
     // Opening b3 exceeds cap of 2 -> evicts and closes b1.
@@ -472,14 +473,14 @@ describe('recent BoardStore cache (cap 2, instant resume, zero leaks)', () => {
     const [b1, b2] = workspace.containers;
     if (!b1 || !b2) throw new Error('expected 2 boards');
 
-    const store1 = await workspace.openBoard(b1.id);
+    const store1 = await boardOpened(workspace, b1.id);
     const gate = deferred<Awaited<ReturnType<typeof backend.createCard>>>();
     const realCreate = backend.createCard.bind(backend);
     vi.spyOn(backend, 'createCard').mockReturnValueOnce(gate.promise);
     const creating = whileHere(store1, () => store1.createCard({ title: 'Stale' }));
 
     await workspace.openBoard(b2.id);
-    const returned = await workspace.openBoard(b1.id);
+    const returned = await boardOpened(workspace, b1.id);
     expect(returned).toBe(store1);
     expect(workspace.board).toBe(store1);
 
@@ -496,7 +497,7 @@ describe('strict security, isolation and cache invalidation', () => {
     await workspace.load();
     const b1 = workspace.containers[0];
     if (!b1) throw new Error('expected board');
-    const store1 = await workspace.openBoard(b1.id);
+    const store1 = await boardOpened(workspace, b1.id);
     const close1 = vi.spyOn(store1, 'close');
     workspace.rememberWikiPage('wiki-1', 'page-1');
     expect(workspace.rememberedWikiPage('wiki-1')).toBe('page-1');
@@ -541,7 +542,7 @@ describe('strict security, isolation and cache invalidation', () => {
     await workspace.load();
     const b1 = workspace.containers[0];
     if (!b1) throw new Error('expected board');
-    const store1 = await workspace.openBoard(b1.id);
+    const store1 = await boardOpened(workspace, b1.id);
     const close1 = vi.spyOn(store1, 'close');
     workspace.rememberWikiPage('wiki-1', 'page-1');
     await workspace.enter(ws2.id);
@@ -579,13 +580,13 @@ describe('strict security, isolation and cache invalidation', () => {
     const [b1, b2] = workspace.containers;
     if (!b1 || !b2) throw new Error('expected 2 boards');
 
-    const store1 = await workspace.openBoard(b1.id);
+    const store1 = await boardOpened(workspace, b1.id);
     expect(store1.cards.length).toBeGreaterThan(0);
     await workspace.openBoard(b2.id);
 
     // Revoked access (403 on private board) when resuming b1.
     vi.spyOn(backend, 'views').mockRejectedValueOnce(new BackendError(403));
-    const resumed = await workspace.openBoard(b1.id);
+    const resumed = await boardOpened(workspace, b1.id);
     expect(resumed).toBe(store1);
     expect(resumed.status).toBe('failed');
     expect(resumed.cards).toEqual([]);
@@ -593,7 +594,7 @@ describe('strict security, isolation and cache invalidation', () => {
     expect(resumed.members).toEqual([]);
 
     // Next openBoard creates a fresh store (b1 was evicted from cache).
-    const fresh = await workspace.openBoard(b1.id);
+    const fresh = await boardOpened(workspace, b1.id);
     expect(fresh).not.toBe(store1);
     expect(fresh.status).toBe('ready');
     workspace.close();
@@ -837,7 +838,7 @@ describe('strict security, isolation and cache invalidation', () => {
     await workspace.load();
     const [b1, b2] = workspace.containers;
     if (!b1 || !b2) throw new Error('expected 2 boards');
-    const store1 = await workspace.openBoard(b1.id);
+    const store1 = await boardOpened(workspace, b1.id);
     const close1 = vi.spyOn(store1, 'close');
     // Reader removed from members via WS -> board is evicted and not re-cached on switch.
     listeners.get(b1.id)?.({ kind: 'members', containerId: b1.id, members: [] });
@@ -845,7 +846,7 @@ describe('strict security, isolation and cache invalidation', () => {
     expect(store1.canEdit).toBe(false);
     await workspace.openBoard(b2.id);
     expect(close1).toHaveBeenCalledOnce();
-    const reopened = await workspace.openBoard(b1.id);
+    const reopened = await boardOpened(workspace, b1.id);
     expect(reopened).not.toBe(store1);
     workspace.close();
   });
@@ -884,7 +885,7 @@ describe('strict security, isolation and cache invalidation', () => {
     await workspace.load(first.id);
     const [b1, b2] = workspace.containers;
     if (!b1 || !b2) throw new Error('expected 2 boards');
-    const store1 = await workspace.openBoard(b1.id);
+    const store1 = await boardOpened(workspace, b1.id);
 
     // Evict currently active workspace -> switching away must NOT re-cache `first` or `store1`.
     workspace.evictWorkspace(first.id);
@@ -929,13 +930,13 @@ describe('strict security, isolation and cache invalidation', () => {
     await workspace.load();
     const [b1, b2] = workspace.containers;
     if (!b1 || !b2) throw new Error('expected 2 boards');
-    const store1 = await workspace.openBoard(b1.id);
+    const store1 = await boardOpened(workspace, b1.id);
     const close1 = vi.spyOn(store1, 'close');
 
     const failWrite = deferred<never>();
     vi.spyOn(backend, 'patchContainer').mockReturnValueOnce(failWrite.promise);
     const writing = store1.changeBoard((cur) => ({ ...cur, title: 'Refused' }));
-    const store2 = await workspace.openBoard(b2.id);
+    const store2 = await boardOpened(workspace, b2.id);
 
     failWrite.reject(new BackendError(403));
     await writing;

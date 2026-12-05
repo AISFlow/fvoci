@@ -12,7 +12,9 @@
   import { onMount } from 'svelte';
 
   import { m } from '$lib/i18n/paraglide/messages.js';
-  import { referenceTitles, type LinkedBlock, type Workspace } from '$lib/state/index.ts';
+  import { referenceTitles } from '$lib/state/reference-titles.svelte.ts';
+  import type { LinkedBlock } from '$lib/state/references.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
 
   interface Props {

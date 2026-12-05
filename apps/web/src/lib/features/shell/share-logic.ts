@@ -3,7 +3,7 @@
  * a membership carries. The public link's address is the router's.
  */
 import type { ContainerMember } from '$lib/logic/wire.ts';
-import type { ContainerRole } from '$lib/state/index.ts';
+import type { ContainerRole } from '$lib/state/backend.ts';
 
 /** The roles, highest first. */
 export const ROLE_ORDER: readonly ContainerRole[] = ['admin', 'editor', 'commenter', 'viewer'];

@@ -244,11 +244,14 @@ export class MemoryRooms {
     if (frame?.doc !== doc) return;
     if (frame.sync === SYNC_STEP_1) {
       if (frame.epoch !== room.epoch) return;
+      let whole: Uint8Array;
       try {
-        sendWholeToSeat(seat, room, Y.encodeStateAsUpdate(room.doc, frame.payload));
+        whole = Y.encodeStateAsUpdate(room.doc, frame.payload);
       } catch {
         // Not a state vector: no answer.
+        return;
       }
+      sendWholeToSeat(seat, room, whole);
       return;
     }
     const refusal = refusalOfRoomUpdate(this.#world, seat, room, frame.epoch, frame.payload);

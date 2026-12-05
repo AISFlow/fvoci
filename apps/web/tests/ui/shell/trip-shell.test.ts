@@ -17,7 +17,7 @@ import Sidebar from '$lib/features/shell/Sidebar.svelte';
 import SidebarDialogs from '$lib/features/shell/SidebarDialogs.svelte';
 import TopBar from '$lib/features/shell/TopBar.svelte';
 import type { ContainerPlace } from '$lib/logic/urls.ts';
-import type { Workspace } from '$lib/state/index.ts';
+import type { Workspace } from '$lib/state/workspace.svelte.ts';
 import { createTrip, TripStore } from '$lib/state/trip.svelte.ts';
 
 import { loadTemplates, setup } from '../../state/support.ts';

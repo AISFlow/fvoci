@@ -17,7 +17,7 @@ import { newRnrBoard, RNR_READ_LIMIT } from '$lib/state/rnr-board.ts';
 import { saveBlob } from '$lib/save.ts';
 import type * as Save from '$lib/save.ts';
 
-import { openFirstBoard } from '../../state/support.ts';
+import { openFirstBoard, boardOpened } from '../../state/support.ts';
 
 vi.mock('$lib/save.ts', async (original) => ({
   ...(await original<typeof Save>()),
@@ -252,7 +252,7 @@ describe('the import while the items are added', () => {
     expect(paste().value).toBe(studioFor(board).text);
     const other = await newRnrBoard(workspace, { title: 'B', visibility: 'open' }, workspace.info);
     if (!other) throw new Error('no second board');
-    const second = await workspace.openBoard(other.id);
+    const second = await boardOpened(workspace, other.id);
     await shown.rerender({ open: true, board: second });
     expect(paste().value).toBe('');
     await shown.rerender({ open: true, board });

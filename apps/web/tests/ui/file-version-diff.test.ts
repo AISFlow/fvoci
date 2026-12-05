@@ -357,4 +357,25 @@ describe('FileVersionDiffDialog', () => {
     const extracted = await extractMemoryDocumentText(zipBlob);
     expect(extracted).toBe('');
   });
+
+  it('reads the lines of a stored Word part, its entities decoded, and nothing of a part that is no XML', async () => {
+    const stored = (name: string, text: string) => {
+      const [entryName, plain] = [Buffer.from(name, 'utf8'), Buffer.from(text, 'utf8')];
+      const header = Buffer.alloc(30);
+      header.writeUInt32LE(0x04034b50, 0);
+      header.writeUInt32LE(plain.length, 18);
+      header.writeUInt32LE(plain.length, 22);
+      header.writeUInt16LE(entryName.length, 26);
+      return Buffer.concat([header, entryName, plain]);
+    };
+    const word =
+      '<w:document xmlns:w="urn:w"><w:body>' +
+      '<w:p><w:r><w:t>Tom &amp; Jerry &lt;3</w:t></w:r></w:p>' +
+      '<w:p><w:r><w:t>one</w:t><w:br/><w:t xml:space="preserve">  two  </w:t></w:r></w:p>' +
+      '</w:body></w:document>';
+    const read = (bytes: Buffer<ArrayBuffer>) => extractMemoryDocumentText(new Blob([bytes]));
+
+    expect(await read(stored('word/document.xml', word))).toBe('Tom & Jerry <3\none\ntwo');
+    expect(await read(stored('word/document.xml', '<w:p>unclosed'))).toBe('');
+  });
 });

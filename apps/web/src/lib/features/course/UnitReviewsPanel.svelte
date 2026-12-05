@@ -22,13 +22,13 @@
   import { daysBetween, parseCalendarDate } from '$lib/logic/dates.ts';
   import {
     courseReviewIntervals,
-    courseReviews,
-    DeviceToday,
     suggestedNextIntervalDays,
-    type CourseStore,
     type ScheduleUnitReview,
     type UnitReview,
-  } from '$lib/state/index.ts';
+  } from '$lib/state/course-types.ts';
+  import type { CourseStore } from '$lib/state/course.svelte.ts';
+  import { DeviceToday } from '$lib/state/device-today.svelte.ts';
+  import { courseReviews } from '$lib/state/unit-reviews.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
 
   import ReviewIntervalPicker from './ReviewIntervalPicker.svelte';

@@ -34,7 +34,9 @@
   import { displayDateTime, relativeTime } from '$lib/logic/format.ts';
   import { agentTokenNameOf } from '$lib/logic/wire-blocks.ts';
   import type { ThreadReactions } from '$lib/state/comment-thread.svelte.ts';
-  import type { BoardStore, CardStore, CommentVersion } from '$lib/state/index.ts';
+  import type { CommentVersion } from '$lib/state/backend.ts';
+  import type { BoardStore } from '$lib/state/board.svelte.ts';
+  import type { CardStore } from '$lib/state/card.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
 
   import { autosize } from '$lib/components/autosize.ts';

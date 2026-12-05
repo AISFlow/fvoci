@@ -4,7 +4,7 @@
  * them and changes things through the board store.
  */
 import type { Card, BoardView } from '$lib/logic/wire.ts';
-import type { BoardStore } from '$lib/state/index.ts';
+import type { BoardStore } from '$lib/state/board.svelte.ts';
 
 export interface ViewProps {
   board: BoardStore;

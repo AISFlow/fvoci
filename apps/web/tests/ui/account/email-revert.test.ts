@@ -10,7 +10,7 @@ import { ServerEmailChange } from '$lib/api/email-change.ts';
 import { Http } from '$lib/api/http.ts';
 import RequestPasswordPage from '$lib/features/account/RequestPasswordPage.svelte';
 import RevertEmailPage from '$lib/features/account/RevertEmailPage.svelte';
-import { BackendError } from '$lib/state/index.ts';
+import { BackendError } from '$lib/state/backend.ts';
 
 import { emailOfForgotPassword, forgotPasswordHref } from '$lib/logic/recovery-links.ts';
 import { parseRoute } from '../../../src/app/router.svelte.ts';

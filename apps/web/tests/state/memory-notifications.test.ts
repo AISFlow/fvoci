@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { BackendError, type Change } from '$lib/state/index.ts';
+import { BackendError, type Change } from '$lib/state/backend.ts';
 
 import { settle, setup, text } from './support.ts';
 

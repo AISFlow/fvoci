@@ -1,7 +1,7 @@
 <script lang="ts">
   import BrandMark from '$lib/components/brand/BrandMark.svelte';
   import WorkspaceSwitcher from '$lib/features/shell/WorkspaceSwitcher.svelte';
-  import { BackendError, type WorkspaceInfo } from '$lib/state/index.ts';
+  import { BackendError, type WorkspaceInfo } from '$lib/state/backend.ts';
 
   let {
     count = 4,

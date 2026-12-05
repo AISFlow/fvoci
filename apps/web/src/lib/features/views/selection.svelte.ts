@@ -16,7 +16,7 @@ import { untrack } from 'svelte';
 import { on } from 'svelte/events';
 
 import { primaryModifier } from '$lib/keys.ts';
-import { CARD_BATCH_LIMIT } from '$lib/state/index.ts';
+import { CARD_BATCH_LIMIT } from '$lib/state/backend.ts';
 
 /** Cards to look up rather than search: never changed, a new one replaces it. */
 const setOf = (ids: Iterable<string>): ReadonlySet<string> => new Set(ids);

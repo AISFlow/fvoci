@@ -88,14 +88,13 @@ export function placeCardsAt(
     const low = place > 0 ? others[place - 1]?.order : undefined;
     // Cards without a place come after every placed one: one there is no bound.
     const high = others[place]?.order;
-    const orders: string[] = [];
-    try {
+    // Neighbours of one place leave no room: the board is numbered anew.
+    if (low === undefined || high === undefined || low < high) {
+      const orders: string[] = [];
       ordersBetween(low, high, count, orders);
       if (orders.every((order) => order.length <= CARD_ORDER_MAX_CHARS)) {
         return { orders, renumbered: [] };
       }
-    } catch {
-      // Neighbours of one place: the board is numbered anew.
     }
   }
   const spread = spreadOrders(others.length + count);

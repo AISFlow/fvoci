@@ -1,5 +1,5 @@
 /** The organization the reader administers, made where its effect can run, for the tests of it. */
-import type { Workspace } from '$lib/state/index.ts';
+import type { Workspace } from '$lib/state/workspace.svelte.ts';
 import type { Organizations } from '$lib/state/organization.ts';
 
 import { Administered } from '../../src/app/administered.svelte.ts';

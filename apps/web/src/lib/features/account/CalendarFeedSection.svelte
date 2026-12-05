@@ -14,7 +14,7 @@
   import CopyButton from '$lib/components/copy-button/CopyButton.svelte';
   import { getLocale } from '$lib/i18n/paraglide/runtime.js';
   import { m } from '$lib/i18n/paraglide/messages.js';
-  import type { CalendarFeedStatus, IssuedCalendarFeed } from '$lib/state/index.ts';
+  import type { CalendarFeedStatus, IssuedCalendarFeed } from '$lib/state/calendar-feed.ts';
   import { Button } from '$lib/ui/button/index.js';
 
   interface Props {

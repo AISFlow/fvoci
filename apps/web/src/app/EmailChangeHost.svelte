@@ -11,7 +11,9 @@
 
   import EmailChange from '$lib/features/account/EmailChange.svelte';
   import { getLocale } from '$lib/i18n/paraglide/runtime.js';
-  import { isSignedOut, rereadEmail, type Account, type Workspace } from '$lib/state/index.ts';
+  import { rereadEmail } from '$lib/state/account.ts';
+  import { isSignedOut, type Account } from '$lib/state/backend.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
 
   let { workspace, account }: { workspace: Workspace; account: Account } = $props();
 

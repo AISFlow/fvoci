@@ -14,7 +14,8 @@
   import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
 
   import { m } from '$lib/i18n/paraglide/messages.js';
-  import type { LearningTodayItem, LearningTodayStore } from '$lib/state/index.ts';
+  import type { LearningTodayItem } from '$lib/state/course-types.ts';
+  import type { LearningTodayStore } from '$lib/state/learning-today.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
 
   import { formatAmount } from './course-schedule-labels.ts';

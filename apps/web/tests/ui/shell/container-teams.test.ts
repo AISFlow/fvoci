@@ -3,7 +3,9 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/sv
 import { afterEach, expect, it, vi } from 'vitest';
 
 import ContainerTeams from '$lib/features/shell/ContainerTeams.svelte';
-import { BackendError, BoardStore, Workspace } from '$lib/state/index.ts';
+import { BackendError } from '$lib/state/backend.ts';
+import { BoardStore } from '$lib/state/board.svelte.ts';
+import { Workspace } from '$lib/state/workspace.svelte.ts';
 import { MemoryBackend } from '$lib/state/memory/backend.ts';
 import { seedWorld } from '$lib/state/memory/seed.ts';
 import type { Team, Teams } from '$lib/state/team-types.ts';

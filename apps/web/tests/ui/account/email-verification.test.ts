@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import InvitePage from '$lib/features/account/InvitePage.svelte';
 import SignInPage from '$lib/features/account/SignInPage.svelte';
 import VerifyEmailPage from '$lib/features/account/VerifyEmailPage.svelte';
-import { BackendError } from '$lib/state/index.ts';
+import { BackendError } from '$lib/state/backend.ts';
 import type { Confirmed } from '$lib/state/email-verification.ts';
 import { parseRoute } from '../../../src/app/router.svelte.ts';
 

@@ -22,7 +22,6 @@
  * Everything here is pure: cards in, answers out.
  */
 import { addDays, calendarDate, daysBetween, type CalendarDate } from './dates.ts';
-import { propertyBehavior } from './properties.ts';
 import {
   cardProperties,
   cardProperty,
@@ -129,11 +128,6 @@ export function cardsClosingLoop(edges: readonly EdgeEndpoints[], cardId: string
   return reached;
 }
 
-/** Whether adding the edge `from` → `to` closes a loop. */
-export function closesLoop(edges: readonly EdgeEndpoints[], from: string, to: string): boolean {
-  return cardsClosingLoop(edges, to).has(from);
-}
-
 /**
  * The groups of cards that reach each other (strongly connected
  * components, Tarjan's algorithm without recursion, so that a long chain
@@ -191,11 +185,6 @@ export function edgesOnLoops<E extends EdgeEndpoints>(edges: readonly E[]): E[] 
   return edges.filter(({ from, to }) => group.get(from) === group.get(to));
 }
 
-/** The first and last day a card takes by a date property, for a reader in `timeZone`. */
-function daysOfCard(card: Card, template: PropertyTemplate, timeZone: string): Days | undefined {
-  return propertyBehavior(template.type).days?.(cardProperty(card, template.id), card, timeZone);
-}
-
 /** The first and last day of something on the calendar. */
 export interface Days {
   first: CalendarDate;
@@ -226,42 +215,6 @@ export function isDependencyViolated(
 }
 
 /**
- * Whether `after` is out of order with `before` under dependency `kind` and
- * `lagDays` (whole calendar days). Same day (`daysBetween === lagDays`) is in
- * order; an undated card is never out of order.
- */
-export function daysOutOfOrder(
-  before: Days | undefined,
-  after: Days | undefined,
-  kind: RelationKind = 'fs',
-  lagDays = 0,
-): boolean {
-  return isDependencyViolated(before, after, kind, lagDays);
-}
-
-/**
- * Whether the dates of `after` are out of order with those of `before`, by a
- * date property, relation kind, and lag in whole calendar days. A value with a
- * time counts by the day it falls on in `timeZone`. Equal boundary days are in
- * order; a card without a date is never out of order.
- */
-export function isOutOfOrder(
-  before: Card,
-  after: Card,
-  template: PropertyTemplate,
-  timeZone: string,
-  kind: RelationKind = 'fs',
-  lagDays = 0,
-): boolean {
-  return isDependencyViolated(
-    daysOfCard(before, template, timeZone),
-    daysOfCard(after, template, timeZone),
-    kind,
-    lagDays,
-  );
-}
-
-/**
  * The edges whose two cards are out of order, by days worked out already
  * (a chart has them for its bars): `daysOf` answers undefined for a card
  * without a date.
@@ -273,22 +226,6 @@ export function edgesOutOfOrderByDays(
   return edges.filter(({ from, to, kind, lagDays }) =>
     isDependencyViolated(daysOf(from), daysOf(to), kind, lagDays),
   );
-}
-
-/** The edges whose two cards are out of order by a date property. */
-export function edgesOutOfOrder(
-  cards: ReadonlyMap<string, Card>,
-  edges: readonly RelationEdge[],
-  template: PropertyTemplate,
-  timeZone: string,
-): RelationEdge[] {
-  return edges.filter(({ from, to, kind, lagDays }) => {
-    const before = cards.get(from);
-    const after = cards.get(to);
-    return before !== undefined && after !== undefined
-      ? isOutOfOrder(before, after, template, timeZone, kind, lagDays)
-      : false;
-  });
 }
 
 /** One successor card's shifted date span produced by {@link cascadeAutoShift}. */

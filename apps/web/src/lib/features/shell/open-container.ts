@@ -3,7 +3,7 @@
  * open board's, or the wiki's, course's or trip's the workspace holds as its
  * `activeContainer`. Of the others the server has the say.
  */
-import type { Workspace } from '$lib/state/index.ts';
+import type { Workspace } from '$lib/state/workspace.svelte.ts';
 
 export interface OpenContainer {
   /** The reader may delete it (a diary of theirs always). */

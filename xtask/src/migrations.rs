@@ -225,6 +225,7 @@ fn version_places(list: &str, steps: usize) -> Vec<Place> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::guard::assert_places;
 
     /// What a probe that passes finds.
     const NONE: [String; 0] = [];
@@ -265,44 +266,44 @@ mod tests {
         .iter()
         .map(ToString::to_string)
         .collect();
-        assert_eq!(
-            found,
-            ["crates/store/src/schema/steps.rs:3: migration 2 of STEPS has the version 1, not 2"]
+        assert_places(
+            &found,
+            &[("crates/store/src/schema/steps.rs:3", "the version 1, not 2")],
         );
     }
 
     #[test]
     fn a_file_the_list_does_not_name_is_refused() {
-        assert_eq!(
-            found(
+        assert_places(
+            &found(
                 &["0001_baseline.sql", "0002_extra.sql"],
-                &["0001_baseline.sql"]
+                &["0001_baseline.sql"],
             ),
-            [
-                "crates/store/schema/postgres/0002_extra.sql:1: 0002_extra.sql is not in STEPS, so it is never applied"
-            ]
+            &[(
+                "crates/store/schema/postgres/0002_extra.sql:1",
+                "not in STEPS",
+            )],
         );
     }
 
     #[test]
     fn a_named_file_that_is_missing_or_misnumbered_is_refused() {
-        assert_eq!(
-            found(
+        assert_places(
+            &found(
                 &["0001_baseline.sql"],
-                &["0001_baseline.sql", "0002_gone.sql"]
+                &["0001_baseline.sql", "0002_gone.sql"],
             ),
-            [
-                "crates/store/src/schema/steps.rs:4: 0002_gone.sql is not in crates/store/schema/postgres"
-            ]
+            &[(
+                "crates/store/src/schema/steps.rs:4",
+                "0002_gone.sql is not in",
+            )],
         );
-        assert_eq!(
-            found(
+        assert_places(
+            &found(
                 &["0001_baseline.sql", "0003_skip.sql"],
-                &["0001_baseline.sql", "0003_skip.sql"]
+                &["0001_baseline.sql", "0003_skip.sql"],
             ),
-            [
-                "crates/store/src/schema/steps.rs:4: 0003_skip.sql is migration 2 of STEPS and is not numbered 0002_"
-            ]
+            &[("crates/store/src/schema/steps.rs:4", "not numbered 0002_")],
         );
     }
 
@@ -342,13 +343,13 @@ mod tests {
             assert_eq!(found.len(), 1, "{statement}: {found:?}");
             assert!(found[0].starts_with("x.sql:2: `"), "{statement}: {found:?}");
         }
-        assert_eq!(
-            statement_places("UPDATE t SET a = 1; COMMIT;\nCOMMIT\n  WORK\n;\n"),
-            [
-                "x.sql:1: `UPDATE t SET a = 1; COMMIT;` cannot run in the one transaction of a migration",
-                "x.sql:2: `COMMIT` cannot run in the one transaction of a migration",
+        // A statement after another on its line, and one over several lines.
+        assert_places(
+            &statement_places("UPDATE t SET a = 1; COMMIT;\nCOMMIT\n  WORK\n;\n"),
+            &[
+                ("x.sql:1", "COMMIT;` cannot run"),
+                ("x.sql:2", "`COMMIT` cannot run"),
             ],
-            "a statement after another on its line, and one over several lines"
         );
     }
 
@@ -372,25 +373,20 @@ mod tests {
                     SELECT CASE WHEN x > 0 THEN 1 END;\n  SELECT 2;\nEND;\n\
                     CREATE PROCEDURE p() BEGIN ATOMIC INSERT INTO t VALUES (1); END;\nCOMMIT;\n\
                     CREATE FUNCTION e() RETURNS void LANGUAGE sql BEGIN ATOMIC END;\nCOMMIT;\n";
-        assert_eq!(
-            statement_places(text),
-            [
-                "x.sql:7: `COMMIT;` cannot run in the one transaction of a migration",
-                "x.sql:9: `COMMIT;` cannot run in the one transaction of a migration",
-            ],
-            "an empty body closes where it opens"
+        // An empty body closes where it opens.
+        assert_places(
+            &statement_places(text),
+            &[("x.sql:7", "`COMMIT;`"), ("x.sql:9", "`COMMIT;`")],
         );
     }
 
     #[test]
     fn a_dollar_inside_an_identifier_opens_no_quote() {
-        assert_eq!(
-            statement_places(
-                "CREATE TABLE probe$a$b (id int);\nCREATE INDEX CONCURRENTLY a ON b (c);\n"
+        assert_places(
+            &statement_places(
+                "CREATE TABLE probe$a$b (id int);\nCREATE INDEX CONCURRENTLY a ON b (c);\n",
             ),
-            [
-                "x.sql:2: `CREATE INDEX CONCURRENTLY a ON b (c);` cannot run in the one transaction of a migration"
-            ]
+            &[("x.sql:2", "CONCURRENTLY")],
         );
     }
 

@@ -20,14 +20,6 @@ use crate::metrics::Disconnect;
 /// Maximum distinct block IDs accepted in one `subscribeBlocks` command.
 const MOST_BLOCKS_PER_COMMAND: usize = 200;
 
-/// Truncates an untrusted command type to 64 characters for debug diagnostics.
-fn truncated_command_kind(kind: &str) -> &str {
-    match kind.char_indices().nth(64) {
-        Some((idx, _)) => &kind[..idx],
-        None => kind,
-    }
-}
-
 /// Why a connection does not follow a workspace.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum NotOpened {
@@ -90,7 +82,7 @@ impl Hub {
             .map_or_default(|listener| listener.user_id.clone());
         if user_id.is_empty() {
             tracing::debug!(
-                command_type = truncated_command_kind(&command.kind),
+                command_type = fvoci_model::first_chars(&command.kind, 64),
                 "websocket: rejected an unauthenticated message"
             );
             return true;
@@ -111,7 +103,7 @@ impl Hub {
                 remove_from(&mut listeners.by_workspace, &command.workspace_id, id);
             }
             other => tracing::debug!(
-                command_type = truncated_command_kind(other),
+                command_type = fvoci_model::first_chars(other, 64),
                 "websocket: invalid command type"
             ),
         }

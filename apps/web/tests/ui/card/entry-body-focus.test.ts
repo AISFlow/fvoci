@@ -12,7 +12,7 @@ import EntryBody from '$lib/features/card/EntryBody.svelte';
 import { dateOfUtc } from '$lib/logic/dates.ts';
 import { monthDayOf } from '$lib/logic/diary-days.ts';
 import type { BodyDocHears, BodyDocState } from '$lib/state/backend.ts';
-import { DiaryStore, firstDiary } from '$lib/state/index.ts';
+import { DiaryStore, firstDiary } from '$lib/state/diary.svelte.ts';
 import '$lib/state/memory/rooms.ts';
 
 import { setup, text } from '../../state/support.ts';

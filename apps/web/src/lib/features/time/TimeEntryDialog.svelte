@@ -5,7 +5,7 @@
   import { m } from '$lib/i18n/paraglide/messages.js';
   import type { CalendarDate } from '$lib/logic/dates.ts';
   import type { TimeEntryKind } from '$lib/logic/time.ts';
-  import type { CreateTimeEntryRequest, TimeEntry, TimeEntryPatch } from '$lib/state/index.ts';
+  import type { CreateTimeEntryRequest, TimeEntry, TimeEntryPatch } from '$lib/state/time-types.ts';
   import * as Dialog from '$lib/ui/dialog/index.js';
 
   import TimeEntryForm from './TimeEntryForm.svelte';

@@ -40,7 +40,9 @@
   import { page, pane } from '$lib/layout/room.svelte.ts';
   import { statusPropertyOf } from '$lib/logic/card-hierarchy.ts';
   import type { BoardView, PropertyTemplate, PropertyValue } from '$lib/logic/wire.ts';
-  import { CARD_BATCH_LIMIT, setCardsProperty, type BoardStore } from '$lib/state/index.ts';
+  import { CARD_BATCH_LIMIT } from '$lib/state/backend.ts';
+  import { setCardsProperty } from '$lib/state/board-bulk.ts';
+  import type { BoardStore } from '$lib/state/board.svelte.ts';
   import { cn } from '$lib/utils.js';
 
   import { bulkProperties, cardAfter, sharedValue } from './bulk-bar.ts';

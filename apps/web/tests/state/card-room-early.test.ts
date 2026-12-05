@@ -7,8 +7,7 @@
  */
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
-import { BackendError } from '$lib/state/index.ts';
-import type { BodyDoc, BodyDocHears } from '$lib/state/backend.ts';
+import { BackendError, type BodyDoc, type BodyDocHears } from '$lib/state/backend.ts';
 import { openLater } from '$lib/state/doc-opener.ts';
 import { roomsOf } from '$lib/state/memory/rooms.ts';
 import { createBoardView } from '$lib/logic/wire.ts';

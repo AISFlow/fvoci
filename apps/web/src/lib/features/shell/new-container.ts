@@ -6,14 +6,11 @@
  */
 import { m } from '$lib/i18n/paraglide/messages.js';
 import type { Container } from '$lib/logic/wire.ts';
-import {
-  createCourse,
-  createWiki,
-  newDiary,
-  type ContainerDraft,
-  type NewKind,
-  type Workspace,
-} from '$lib/state/index.ts';
+import { createCourse } from '$lib/state/course-parts.ts';
+import { newDiary } from '$lib/state/diary.svelte.ts';
+import type { ContainerDraft, NewKind } from '$lib/state/new-container.ts';
+import { createWiki } from '$lib/state/wiki-parts.ts';
+import type { Workspace } from '$lib/state/workspace.svelte.ts';
 
 export function makeNew(
   workspace: Workspace,

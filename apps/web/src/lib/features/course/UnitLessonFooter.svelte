@@ -20,7 +20,7 @@
 
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { adjacentUnits } from '$lib/logic/page-tree.ts';
-  import type { CourseStore } from '$lib/state/index.ts';
+  import type { CourseStore } from '$lib/state/course.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
 
   import UnitReviewSuggest from './UnitReviewSuggest.svelte';

@@ -24,7 +24,7 @@
   import { pane } from '$lib/layout/room.svelte.ts';
   import { offeredQuickFilters } from '$lib/logic/quick-filter.ts';
   import { quickFilters } from '$lib/state/board-quick.svelte.ts';
-  import type { BoardStore } from '$lib/state/index.ts';
+  import type { BoardStore } from '$lib/state/board.svelte.ts';
 
   import { QUICK_FILTER_NAMES } from './texts.ts';
 

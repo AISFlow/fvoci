@@ -755,20 +755,35 @@ impl Block {
             }
             return dropped;
         }
-        let is_card = self.block_type == BlockType::Card;
         let malformed: Vec<String> = self
             .fields
             .iter()
-            .filter(|(field, value)| match field.as_str() {
-                CARD_VALUES_FIELD => !value.is_object(),
-                field => is_card && !is_card_field_of_its_kind(field, value),
-            })
+            .filter(|(field, value)| self.is_malformed(field, value))
             .map(|(field, _)| field.clone())
             .collect();
         for field in &malformed {
             self.fields.remove(field);
         }
         malformed
+    }
+
+    /// Whether a block that is no view is one [`Block::drop_malformed_fields`] leaves as
+    /// it is: what reads it can borrow it rather than copy it to drop nothing.
+    #[must_use]
+    pub fn is_well_formed(&self) -> bool {
+        self.block_type != BlockType::View
+            && !self
+                .fields
+                .iter()
+                .any(|(field, value)| self.is_malformed(field, value))
+    }
+
+    /// Whether `field` of a block that is no view is one it can no longer be stored with.
+    fn is_malformed(&self, field: &str, value: &Value) -> bool {
+        match field {
+            CARD_VALUES_FIELD => !value.is_object(),
+            field => self.block_type == BlockType::Card && !is_card_field_of_its_kind(field, value),
+        }
     }
 
     /// The block as it goes to whoever reads it by the board's link, signed in or not, who

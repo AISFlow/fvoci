@@ -21,7 +21,7 @@
   import type { MenuAction } from '$lib/components/menu/actions.ts';
   import { m } from '$lib/i18n/paraglide/messages.js';
   import type { BoardView, SortOption } from '$lib/logic/wire.ts';
-  import type { BoardStore } from '$lib/state/index.ts';
+  import type { BoardStore } from '$lib/state/board.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
 
   import { addSort, moveSort, removeSort, reverseSort, sortCandidates } from './sort-edit.ts';

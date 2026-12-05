@@ -6,7 +6,8 @@
  */
 import { untrack } from 'svelte';
 
-import type { Workspace, WorkspaceInfo } from '$lib/state/index.ts';
+import type { WorkspaceInfo } from '$lib/state/backend.ts';
+import type { Workspace } from '$lib/state/workspace.svelte.ts';
 import type { Organizations } from '$lib/state/organization.ts';
 
 export class Administered {

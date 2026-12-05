@@ -108,8 +108,8 @@ function doctypeEnd(xml: string, from: number): number {
 function bangEnd(xml: string, open: number): number {
   if (xml.startsWith('<!--', open)) return find(xml, '-->', open + 4) + 2;
   if (xml.startsWith('<![CDATA[', open)) return find(xml, ']]>', open + 9) + 2;
-  // The keyword in any case of ASCII letters (no `u` flag: no other letter matches one).
-  if (!/^<!doctype/i.test(xml.slice(open, open + 9))) throw new UnreadableFile();
+  // The keyword in any case of ASCII letters (no other letter lowers to one of them).
+  if (xml.slice(open, open + 9).toLowerCase() !== '<!doctype') throw new UnreadableFile();
   const end = doctypeEnd(xml, open + 2);
   // A DOCTYPE names its root.
   if (!/[^ \r\n\t]/.test(xml.slice(open + 9, end))) throw new UnreadableFile();

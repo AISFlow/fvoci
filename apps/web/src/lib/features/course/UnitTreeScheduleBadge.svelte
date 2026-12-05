@@ -5,7 +5,8 @@
 -->
 <script lang="ts">
   import { m } from '$lib/i18n/paraglide/messages.js';
-  import type { CourseStore, CourseUnit } from '$lib/state/index.ts';
+  import type { CourseUnit } from '$lib/state/course-types.ts';
+  import type { CourseStore } from '$lib/state/course.svelte.ts';
 
   import { formatAmountShort, shortMonthDay } from './course-schedule-labels.ts';
 

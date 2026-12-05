@@ -61,12 +61,7 @@ impl App {
         let stored = match asked {
             Asked::ByOperator(operator_audit) => {
                 store
-                    .create_password_reset_by_operator_with_audit(
-                        user_id,
-                        &digest,
-                        now,
-                        operator_audit,
-                    )
+                    .create_password_reset_by_operator(user_id, &digest, now, operator_audit)
                     .await?
             }
             Asked::ByMail { to } => {

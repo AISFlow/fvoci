@@ -41,6 +41,8 @@ export const EXPECTED_BOOT_PRELOADS: ReadonlySet<string> = new Set([
   'language',
   'runtime',
   'fragment-token',
+  // What the device keeps (lib/device-storage.ts), shared by display, code-lines and fragment-token.
+  'device-storage',
   'back.svelte',
   'dates',
   'wire',

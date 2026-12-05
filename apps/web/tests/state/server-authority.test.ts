@@ -7,15 +7,11 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 
-import {
-  BackendError,
-  TodayHubStore,
-  Workspace,
-  isBackendError,
-  isOwnSpace,
-} from '$lib/state/index.ts';
+import { BackendError, isBackendError, isOwnSpace } from '$lib/state/backend.ts';
+import { TodayHubStore } from '$lib/state/today-hub.svelte.ts';
+import { Workspace } from '$lib/state/workspace.svelte.ts';
 
-import { openFirstBoard, settle, STATUS } from './support.ts';
+import { openFirstBoard, settle, STATUS, boardOpened } from './support.ts';
 
 describe('caller-scoped myPermissions isolation', () => {
   it('never leaks an admin’s permissions to a viewer on containerChanged, and refreshes on workspaceRoleChanged', async () => {
@@ -25,7 +21,7 @@ describe('caller-scoped myPermissions isolation', () => {
 
     const viewerWs = new Workspace({ backend: other, locale: () => 'en' });
     await viewerWs.load();
-    const viewerBoard = await viewerWs.openBoard(adminBoard.boardId);
+    const viewerBoard = await boardOpened(viewerWs, adminBoard.boardId);
 
     expect([adminBoard.canEdit, adminBoard.canManageRoles]).toEqual([true, true]);
     expect([viewerBoard.canEdit, viewerBoard.canManageRoles]).toEqual([false, false]);

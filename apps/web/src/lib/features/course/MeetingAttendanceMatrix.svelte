@@ -13,8 +13,8 @@
     ATTENDANCE_STATUSES,
     type AttendanceStatus,
     type CourseMeeting,
-    type CourseStore,
-  } from '$lib/state/index.ts';
+  } from '$lib/state/course-types.ts';
+  import type { CourseStore } from '$lib/state/course.svelte.ts';
 
   import { attendanceLabel, attendanceTone, memberDisplayLabel } from './course-meeting-labels.ts';
 

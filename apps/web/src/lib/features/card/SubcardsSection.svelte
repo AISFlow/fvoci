@@ -34,7 +34,8 @@
     statusOptionOf,
     subcardProgress,
   } from '$lib/logic/card-hierarchy.ts';
-  import type { BoardStore, CardSummary } from '$lib/state/index.ts';
+  import type { CardSummary } from '$lib/state/backend.ts';
+  import type { BoardStore } from '$lib/state/board.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
   import { Input } from '$lib/ui/input/index.js';
 

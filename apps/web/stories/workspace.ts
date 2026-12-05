@@ -3,7 +3,7 @@ import { DEFAULT_ACCOUNT_SETTINGS } from '$lib/logic/account-settings.ts';
 import { spreadOrders } from '$lib/logic/card-places.ts';
 import { createBoardView, relationLink, type Container, type BoardView } from '$lib/logic/wire.ts';
 import { getLocale } from '$lib/i18n/paraglide/runtime.js';
-import { Workspace } from '$lib/state/index.ts';
+import { Workspace } from '$lib/state/workspace.svelte.ts';
 import { MemoryBackend, memberOf } from '$lib/state/memory/backend.ts';
 import { seedUsers } from '$lib/state/memory/users.ts';
 import { World } from '$lib/state/memory/world.ts';

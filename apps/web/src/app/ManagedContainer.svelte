@@ -15,7 +15,7 @@
   import { nameWindow } from '$lib/layout/window-title.svelte.ts';
   import type { ContainerKind } from '$lib/logic/wire.ts';
   import { joinManaged, readManagedOnly, type Managed } from '$lib/state/managed-container.ts';
-  import type { Workspace } from '$lib/state/index.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
 
   import NotFound from './NotFound.svelte';

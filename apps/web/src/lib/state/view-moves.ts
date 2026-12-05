@@ -216,8 +216,3 @@ export function duplicateView(
     'createView',
   );
 }
-
-/** Optimistically applies a single view replacement for callers holding a `BoardView`. */
-export function showBoardView(board: BoardStore, view: BoardView): void {
-  board.views = put(board.views, view);
-}

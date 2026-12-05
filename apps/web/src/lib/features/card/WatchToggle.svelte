@@ -14,7 +14,8 @@
 
   import IconButton from '$lib/components/icon-button/IconButton.svelte';
   import { m } from '$lib/i18n/paraglide/messages.js';
-  import { BlockWatch, type Workspace } from '$lib/state/index.ts';
+  import { BlockWatch } from '$lib/state/block-watch.svelte.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
 
   interface Props {
     workspace: Workspace;

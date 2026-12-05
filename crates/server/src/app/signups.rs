@@ -355,35 +355,31 @@ impl App {
     /// mail does not arrive: as its link would, but signing nobody in. A registration
     /// made by a link for members is recorded as the operator's in the organization it
     /// joins; one of its own starts its organization only now, and a guest is no member
-    /// of the organization, so neither is recorded. Returns the account's identifier.
+    /// of the organization, so neither is recorded. `operator_audit`, about the
+    /// account, is committed in the same transaction. Returns the account's identifier.
     ///
     /// # Errors
     ///
     /// Returns 404 if no registration that waits has the name, the 404 of
     /// [`App::accept_invitation`] if its link lets nobody in any more (and the
     /// registration is removed), and as [`App::confirm_signup`] otherwise.
-    pub async fn confirm_signup_by_operator(&self, username: &str) -> Result<String, AppError> {
-        self.confirm_signup_by_operator_with_audit(username, None)
-            .await
-    }
-
-    /// As [`App::confirm_signup_by_operator`], optionally committing `operator_audit`
-    /// (bound to the resulting `user_id`) in the same transaction.
-    ///
-    /// # Errors
-    ///
-    /// As [`App::confirm_signup_by_operator`].
-    pub(crate) async fn confirm_signup_by_operator_with_audit(
+    pub(crate) async fn confirm_signup_by_operator(
         &self,
         username: &str,
-        operator_audit: Option<&NewOperatorAudit<'_>>,
+        operator_audit: &NewOperatorAudit<'_>,
     ) -> Result<String, AppError> {
         let proof = Proof::Operator(username);
         let now = now_millis();
         let gone = || AppError::not_found("registration");
         let signup = self.store().signup_of(proof, now).await?.ok_or_else(gone)?;
         let confirmed = self
-            .confirm(&signup, proof, &Device::default(), now, operator_audit)
+            .confirm(
+                &signup,
+                proof,
+                &Device::default(),
+                now,
+                Some(operator_audit),
+            )
             .await?
             .ok_or_else(gone)?;
         Ok(confirmed.user.id)
@@ -531,7 +527,7 @@ impl App {
             fvoci_store::FoundingPolicy::FirstOrNew
         };
         let confirmed = store
-            .confirm_signup_with_policy_and_audit(signup, proof, policy, now, operator_audit)
+            .confirm_signup_with_policy(signup, proof, policy, now, operator_audit)
             .await;
         if matches!(confirmed, Err(StoreError::NotFirstUser)) && one_organization {
             // Nobody else gets in without an invitation now: the registration is of
@@ -579,7 +575,7 @@ impl App {
             return Err(AppError::invitation_required());
         }
         store
-            .confirm_signup_alone_with_audit(signup, proof, now, operator_audit)
+            .confirm_signup_alone(signup, proof, now, operator_audit)
             .await
             .map_err(account_error)
     }
@@ -611,7 +607,7 @@ impl App {
                 .map(|(invitation, maker)| maker.inviter(&invitation.created_by));
             let outcome = app
                 .store()
-                .confirm_invited_signup_with_audit(signup, proof, inviter, now, operator_audit)
+                .confirm_invited_signup(signup, proof, inviter, now, operator_audit)
                 .await
                 .map_err(account_error)?;
             match outcome {

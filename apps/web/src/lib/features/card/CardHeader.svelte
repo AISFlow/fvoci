@@ -37,7 +37,9 @@
   import type { CardFrame } from '$lib/layout/presentation.ts';
   import { page } from '$lib/layout/room.svelte.ts';
   import type { BoardView } from '$lib/logic/wire.ts';
-  import { workspaceFavorites, type BoardStore, type CardStore } from '$lib/state/index.ts';
+  import type { BoardStore } from '$lib/state/board.svelte.ts';
+  import type { CardStore } from '$lib/state/card.svelte.ts';
+  import { workspaceFavorites } from '$lib/state/workspace-favorites.svelte.ts';
   import { markdownReader } from '$lib/state/markdown-types.ts';
 
   import WatchToggle from './WatchToggle.svelte';

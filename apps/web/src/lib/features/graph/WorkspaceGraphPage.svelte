@@ -27,7 +27,7 @@
     type ZoomRange,
   } from '$lib/logic/viewport.ts';
   import type { GraphNode, WorkspaceGraph } from '$lib/state/graph-types.ts';
-  import type { Workspace } from '$lib/state/index.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
 
   import GraphPicture from './GraphPicture.svelte';

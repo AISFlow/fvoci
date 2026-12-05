@@ -7,13 +7,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import PeoplePanel from '$lib/features/shell/PeoplePanel.svelte';
 import { emptyName } from '$lib/logic/person-names.ts';
-import {
-  BackendError,
-  Workspace,
-  type Invitation,
-  type People,
-  type WorkspaceMember,
-} from '$lib/state/index.ts';
+import { BackendError } from '$lib/state/backend.ts';
+import type { Invitation, People, WorkspaceMember } from '$lib/state/people-types.ts';
+import { Workspace } from '$lib/state/workspace.svelte.ts';
 import { MemoryBackend } from '$lib/state/memory/backend.ts';
 import { seedWorld } from '$lib/state/memory/seed.ts';
 import type { Teams } from '$lib/state/team-types.ts';

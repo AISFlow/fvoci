@@ -4,15 +4,10 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { cardsOfView, hiddenCardCount } from '$lib/logic/card-list.ts';
+import { filteredCardsOfView, narrowCardsBySearch } from '$lib/logic/card-list.ts';
 import { calendarDate } from '$lib/logic/dates.ts';
 import { diagnostics } from '$lib/logic/diagnostics.ts';
-import {
-  manualComparator,
-  sortCards,
-  titleOrCreatedOrder,
-  type SortContext,
-} from '$lib/logic/sort.ts';
+import { manualComparator, sortCards, type SortContext } from '$lib/logic/sort.ts';
 import {
   createCard,
   createFilterGroup,
@@ -74,29 +69,6 @@ const sortBy = (
   locale: 'en',
   timeZone: 'UTC',
   ...extra,
-});
-
-describe('titleOrCreatedOrder', () => {
-  it('orders by title', () => {
-    expect(titleOrCreatedOrder(card('a', 'apple'), card('b', 'banana'), 'en')).toBeLessThan(0);
-  });
-
-  it('puts a card without a title after one with a title', () => {
-    expect(titleOrCreatedOrder(card('a', ''), card('b', 'banana'), 'en')).toBe(1);
-    expect(titleOrCreatedOrder(card('a', 'apple'), card('b', ''), 'en')).toBe(-1);
-  });
-
-  it('orders two cards without a title by age, and by identifier when made at once', () => {
-    expect(
-      titleOrCreatedOrder(card('a', '', {}, 1000), card('b', '', {}, 2000), 'en'),
-    ).toBeLessThan(0);
-    expect(
-      titleOrCreatedOrder(card('b', '', {}, 1000), card('a', '', {}, 1000), 'en'),
-    ).toBeGreaterThan(0);
-    expect(
-      titleOrCreatedOrder(card('a', 'same', {}, 2000), card('b', 'same', {}, 1000), 'en'),
-    ).toBeGreaterThan(0);
-  });
 });
 
 describe('manual order', () => {
@@ -311,6 +283,7 @@ describe('the cards of a view', () => {
     shownProperties: [],
     dateProperty: undefined,
   };
+  const context = { locale: 'en', timeZone: 'UTC' };
 
   it('filters, searches and sorts, and leaves out withheld cards', () => {
     const withheld = card('withheld', 'needle', { t: 'x', n: '0' });
@@ -322,12 +295,8 @@ describe('the cards of a view', () => {
       card('unmatched', 'hay', { t: 'x', n: '3' }),
       withheld,
     ];
-    expect(
-      ids(cardsOfView(cards, templates, view, 'NEEDLE', { locale: 'en', timeZone: 'UTC' })),
-    ).toBe('first second');
-    expect(ids(cardsOfView(cards, templates, view, '', { locale: 'en', timeZone: 'UTC' }))).toBe(
-      'first second unmatched',
-    );
-    expect(hiddenCardCount(cards)).toBe(1);
+    const filtered = filteredCardsOfView(cards, templates, view, context);
+    expect(ids(narrowCardsBySearch(filtered, templates, 'NEEDLE'))).toBe('first second');
+    expect(ids(narrowCardsBySearch(filtered, templates, ''))).toBe('first second unmatched');
   });
 });

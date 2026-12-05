@@ -7,7 +7,8 @@
   import { onMount } from 'svelte';
 
   import Transfers from '$lib/features/shell/Transfers.svelte';
-  import { BackendError, type TransferOptions } from '$lib/state/index.ts';
+  import { BackendError } from '$lib/state/backend.ts';
+  import type { TransferOptions } from '$lib/state/transfers.svelte.ts';
 
   import { exampleWorkspace, loadWorkspace } from './workspace.ts';
 

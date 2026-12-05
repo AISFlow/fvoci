@@ -74,10 +74,7 @@ pub(crate) fn find(sources: &[Source], document: &str) -> Vec<Place> {
         .collect();
     let mut places = Vec::new();
     for source in sources {
-        let mut reader = Reader {
-            aliases: Aliases::of(&source.syntax),
-            ..Reader::default()
-        };
+        let mut reader = Reader::default();
         reader.visit_file(&source.syntax);
         if !may_read(source) {
             places.extend(reader.reads.iter().map(|(line, path)| {
@@ -106,17 +103,39 @@ fn may_read(source: &Source) -> bool {
     source.is_in(LOADER) || (source.module.len() == 2 && source.module[1] == "main")
 }
 
-/// The names a source's `use` declarations bring in, each with every path it stands for
-/// somewhere in the file: `use std::env as process_env;` makes `process_env` stand for
-/// `std::env`. A name bound in two modules or blocks keeps both paths.
+/// The names the `use` declarations of one scope bring in, a module or a block, each
+/// with every path it stands for there (`use std::env as process_env;` makes
+/// `process_env` stand for `std::env`), the paths its globs (`use std::env::*;`) open,
+/// and the names of the items it declares, which hide what a glob brings: those of
+/// values (a function, a constant) hide a name called, those of types and modules the
+/// first name of a longer path. A block sees the names of the scope around it; a module
+/// does not.
 #[derive(Default)]
-struct Aliases(HashMap<String, Vec<Vec<String>>>);
+struct Scope {
+    names: HashMap<String, Vec<Vec<String>>>,
+    globs: Vec<Vec<String>>,
+    values: HashSet<String>,
+    types: HashSet<String>,
+    sees_outer: bool,
+}
 
-impl Aliases {
-    fn of(file: &syn::File) -> Self {
-        let mut aliases = Self::default();
-        aliases.visit_file(file);
-        aliases
+impl Scope {
+    /// The scope of `items` as a module's, which does not see the scope around it.
+    fn of<'a>(items: impl Iterator<Item = &'a syn::Item>) -> Self {
+        let mut scope = Self::default();
+        for item in items {
+            if let syn::Item::Use(used) = item {
+                scope.gather(&mut Vec::new(), &used.tree);
+            } else if let Some((name, namespace)) = declared(item) {
+                if namespace != Namespace::Types {
+                    scope.values.insert(name.to_string());
+                }
+                if namespace != Namespace::Values {
+                    scope.types.insert(name.to_string());
+                }
+            }
+        }
+        scope
     }
 
     /// The names of a `use` tree under `prefix`, gathered.
@@ -134,7 +153,7 @@ impl Aliases {
                     self.gather(prefix, tree);
                 }
             }
-            syn::UseTree::Glob(_) => {}
+            syn::UseTree::Glob(_) => self.globs.push(prefix.clone()),
         }
     }
 
@@ -148,34 +167,66 @@ impl Aliases {
             .map(ToString::to_string)
             .or_else(|| path.last().cloned());
         if let Some(alias) = alias.filter(|alias| alias != "_") {
-            self.0.entry(alias).or_default().push(path);
-        }
-    }
-
-    /// What `names` may stand for: with its first name, if `use` declarations brought it
-    /// in, replaced by each of their paths; else `names` itself.
-    fn expand(&self, names: &[String]) -> Vec<Vec<String>> {
-        match names.split_first() {
-            Some((first, rest)) if self.0.contains_key(first) => self.0[first]
-                .iter()
-                .map(|path| path.iter().chain(rest).cloned().collect())
-                .collect(),
-            _ => vec![names.to_vec()],
+            self.names.entry(alias).or_default().push(path);
         }
     }
 }
 
-impl<'ast> Visit<'ast> for Aliases {
-    fn visit_item_use(&mut self, item: &'ast syn::ItemUse) {
-        self.gather(&mut Vec::new(), &item.tree);
+/// Which of a scope's names an item's is: a value's, a type's or module's, or both (a
+/// tuple or unit struct, whose name is also its constructor's).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Namespace {
+    Values,
+    Types,
+    Both,
+}
+
+/// The name an item declares in its scope, and of what, if it declares one there; a
+/// macro's is in a namespace of its own, which no path read here is in.
+fn declared(item: &syn::Item) -> Option<(&syn::Ident, Namespace)> {
+    match item {
+        syn::Item::Const(item) => Some((&item.ident, Namespace::Values)),
+        syn::Item::Fn(item) => Some((&item.sig.ident, Namespace::Values)),
+        syn::Item::Static(item) => Some((&item.ident, Namespace::Values)),
+        syn::Item::Struct(item) => Some((
+            &item.ident,
+            match item.fields {
+                syn::Fields::Named(_) => Namespace::Types,
+                _ => Namespace::Both,
+            },
+        )),
+        syn::Item::Enum(item) => Some((&item.ident, Namespace::Types)),
+        syn::Item::ExternCrate(item) => Some((
+            item.rename.as_ref().map_or(&item.ident, |(_, name)| name),
+            Namespace::Types,
+        )),
+        syn::Item::Mod(item) => Some((&item.ident, Namespace::Types)),
+        syn::Item::Trait(item) => Some((&item.ident, Namespace::Types)),
+        syn::Item::TraitAlias(item) => Some((&item.ident, Namespace::Types)),
+        syn::Item::Type(item) => Some((&item.ident, Namespace::Types)),
+        syn::Item::Union(item) => Some((&item.ident, Namespace::Types)),
+        _ => None,
     }
 }
+
+/// Whether the globs of the scopes are asked for the first name of a path: they are for
+/// a path as it is written, and not for the path of a `use` or of a glob, which would
+/// open itself under itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Globs {
+    Asked,
+    Not,
+}
+
+/// How many `use` names deep a path is followed (`use e::var as v;` after
+/// `use std::env as e;` is two): past it, a name bound to itself ends.
+const ALIAS_DEPTH: usize = 8;
 
 /// What a source reads of the environment and the variables it names.
 #[derive(Default)]
 struct Reader {
-    /// The names its `use` declarations bring in, so that a renamed read is read.
-    aliases: Aliases,
+    /// The scopes the visit is in, the innermost last, so that a renamed read is read.
+    scopes: Vec<Scope>,
     /// The line and the path of every read.
     reads: Vec<(usize, String)>,
     /// The line and the name of every `"FVOCI_…"` text.
@@ -183,6 +234,92 @@ struct Reader {
 }
 
 impl Reader {
+    /// The scopes whose names a path written in the scope `at` sees, the innermost
+    /// first, each with its place in [`Reader::scopes`].
+    fn in_view(&self, at: usize) -> impl Iterator<Item = (usize, &Scope)> {
+        let mut outer = true;
+        let scopes = self.scopes.get(..=at).unwrap_or_default();
+        scopes
+            .iter()
+            .enumerate()
+            .rev()
+            .take_while(move |(_, scope)| {
+                let seen = outer;
+                outer = scope.sees_outer;
+                seen
+            })
+    }
+
+    /// The scope of the module around the module that the scope `at` is in: what
+    /// `super` names there.
+    fn parent_module(&self, at: usize) -> Option<usize> {
+        let mut modules = (0..=at).rev().filter(|index| {
+            self.scopes
+                .get(*index)
+                .is_some_and(|scope| !scope.sees_outer)
+        });
+        modules.next()?;
+        modules.next()
+    }
+
+    /// What `names`, written in the scope `at`, may stand for, followed `depth` names
+    /// deep. The scopes in view are asked from the innermost out: in the first where its
+    /// first name is a `use` name, it stands for each path the `use` binds it to; where
+    /// it is an item the scope declares, for itself; and each glob of a scope asked
+    /// before either opens it under the glob's path, as Rust lets a scope's own names
+    /// hide its globs'. A leading `super` is read in the module around (`use super::*;`
+    /// too, as a glob of `super`), and nowhere else does a module see another's names.
+    fn resolve(&self, names: &[String], depth: usize, at: usize, globs: Globs) -> Vec<Vec<String>> {
+        let Some((first, rest)) = names.split_first() else {
+            return Vec::new();
+        };
+        if depth >= ALIAS_DEPTH {
+            return vec![names.to_vec()];
+        }
+        if first == "super" {
+            return match self.parent_module(at) {
+                Some(parent) => self.resolve(rest, depth + 1, parent, globs),
+                None => vec![names.to_vec()],
+            };
+        }
+        let mut paths = Vec::new();
+        for (index, scope) in self.in_view(at) {
+            if let Some(bound) = scope.names.get(first) {
+                for path in bound {
+                    let path = [path.as_slice(), rest].concat();
+                    paths.extend(self.resolve(&path, depth + 1, index, Globs::Not));
+                }
+                return paths;
+            }
+            let own = if rest.is_empty() {
+                &scope.values
+            } else {
+                &scope.types
+            };
+            if own.contains(first) {
+                paths.push(names.to_vec());
+                return paths;
+            }
+            if globs == Globs::Not {
+                continue;
+            }
+            for glob in &scope.globs {
+                // `use super::*;` opens the names of the module around, read there; any
+                // other glob, its path as read here, under which the names go as written.
+                if glob.first().is_some_and(|name| name == "super") {
+                    let path = [glob.as_slice(), names].concat();
+                    paths.extend(self.resolve(&path, depth + 1, index, Globs::Asked));
+                } else {
+                    for prefix in self.resolve(glob, depth + 1, index, Globs::Not) {
+                        paths.push([prefix.as_slice(), names].concat());
+                    }
+                }
+            }
+        }
+        paths.push(names.to_vec());
+        paths
+    }
+
     /// A path, read when any path it may stand for ends in one of [`READS`].
     fn path(&mut self, line: usize, written: &[String]) {
         let reads = |names: &Vec<String>| {
@@ -194,9 +331,9 @@ impl Reader {
                         .all(|(name, wanted)| name == wanted)
             })
         };
+        let here = self.scopes.len().saturating_sub(1);
         if let Some(names) = self
-            .aliases
-            .expand(written)
+            .resolve(written, 0, here, Globs::Asked)
             .iter()
             .find(|names| reads(names))
         {
@@ -295,6 +432,32 @@ impl Reader {
 }
 
 impl<'ast> Visit<'ast> for Reader {
+    fn visit_file(&mut self, file: &'ast syn::File) {
+        self.scopes.push(Scope::of(file.items.iter()));
+        visit::visit_file(self, file);
+        self.scopes.pop();
+    }
+
+    fn visit_item_mod(&mut self, module: &'ast syn::ItemMod) {
+        let items = module.content.iter().flat_map(|(_, items)| items);
+        self.scopes.push(Scope::of(items));
+        visit::visit_item_mod(self, module);
+        self.scopes.pop();
+    }
+
+    fn visit_block(&mut self, block: &'ast syn::Block) {
+        let items = block.stmts.iter().filter_map(|statement| match statement {
+            syn::Stmt::Item(item) => Some(item),
+            _ => None,
+        });
+        self.scopes.push(Scope {
+            sees_outer: true,
+            ..Scope::of(items)
+        });
+        visit::visit_block(self, block);
+        self.scopes.pop();
+    }
+
     fn visit_path(&mut self, path: &'ast syn::Path) {
         let names: Vec<String> = path
             .segments
@@ -320,115 +483,4 @@ impl<'ast> Visit<'ast> for Reader {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// What a probe that passes finds.
-    const NONE: [String; 0] = [];
-
-    const DOCUMENTED: &str = "| `FVOCI_PORT` | the port |";
-
-    fn places(module: &[&str], text: &str) -> Vec<String> {
-        let module = module.iter().map(|name| (*name).to_owned()).collect();
-        let source = Source::parse("crates/x/src/probe.rs", module, text.to_owned())
-            .expect("the probe parses");
-        find(&[source], DOCUMENTED)
-            .iter()
-            .map(ToString::to_string)
-            .collect()
-    }
-
-    #[test]
-    fn a_read_outside_the_loader_is_refused() {
-        for text in [
-            "fn a() { let _ = std::env::var(\"FVOCI_PORT\"); }",
-            "fn a() { std::env::var_os(\"X\"); }",
-            "use std::env;\nfn a() { env::vars(); }",
-            "use std::env::var;\nfn a() {}",
-            "fn a() { tracing_subscriber::EnvFilter::try_from_env(\"FVOCI_PORT\"); }",
-            "fn a() { let v = vec![std::env::var(\"FVOCI_PORT\")]; }",
-            "fn a() { tracing::info!(\"{:?}\", ::std::env::var_os(\"X\")); }",
-            "use std::env as process_env;\nfn a() { process_env::var(\"FVOCI_PORT\"); }",
-            "fn a() { e::var_os(\"X\"); }\nuse std::{env as e, io};",
-            "use std::env::{self as e};\nfn a() { e::vars(); }",
-            "use std::env as e;\nfn a() { tracing::info!(\"{:?}\", e::var(\"X\")); }",
-        ] {
-            let found = places(&["fvoci_server", "app", "probe"], text);
-            assert_eq!(found.len(), 1, "{text}: {found:?}");
-            assert!(
-                found[0].starts_with("crates/x/src/probe.rs:")
-                    && found[0].contains("reads the environment"),
-                "{found:?}"
-            );
-        }
-        assert_eq!(
-            places(
-                &["fvoci_server", "app", "probe"],
-                "use std::env::var as v;\nfn a() { v(\"FVOCI_PORT\"); }"
-            ),
-            [
-                "crates/x/src/probe.rs:1: reads the environment: std::env::var",
-                "crates/x/src/probe.rs:2: reads the environment: v (std::env::var)",
-            ],
-            "the import of a read is one, and the renamed call another"
-        );
-        assert_eq!(
-            places(
-                &["fvoci_server", "app", "probe"],
-                "mod a {\n    use std::env as m;\n    fn b() { m::var_os(\"X\"); }\n}\n\
-                 mod c {\n    use std::io as m;\n}\n"
-            ),
-            ["crates/x/src/probe.rs:3: reads the environment: m::var_os (std::env::var_os)"],
-            "a name bound twice in a file keeps both paths"
-        );
-    }
-
-    #[test]
-    fn the_loader_a_programs_root_and_tests_may_read() {
-        let read = "fn a() { std::env::var(\"FVOCI_PORT\"); }";
-        assert_eq!(places(&["fvoci_server", "config"], read), NONE);
-        assert_eq!(places(&["fvoci_server", "config", "mail"], read), NONE);
-        assert_eq!(places(&["fvoci_server", "main"], read), NONE);
-        let tested = "#[cfg(test)]\nmod tests { fn a() { std::env::var(\"X\"); } }";
-        assert_eq!(places(&["fvoci_server", "app"], tested), NONE);
-        let not_a_read = "fn a() { let env = 1; std::env::temp_dir(); }";
-        assert_eq!(places(&["fvoci_server", "app"], not_a_read), NONE);
-    }
-
-    #[test]
-    fn a_variable_the_document_does_not_name_is_refused() {
-        let found = places(
-            &["fvoci_server", "config"],
-            "const A: &str = \"FVOCI_HIDDEN\";\nfn b() { tracing::info!(\"{}\", \"FVOCI_TOO\"); }",
-        );
-        assert_eq!(
-            found,
-            [
-                "crates/x/src/probe.rs:1: FVOCI_HIDDEN is not in docs/configuration.md",
-                "crates/x/src/probe.rs:2: FVOCI_TOO is not in docs/configuration.md",
-            ]
-        );
-        assert_eq!(
-            places(
-                &["fvoci_server", "config"],
-                "const A: &str = \"FVOCI_PORT\";"
-            ),
-            NONE
-        );
-        assert_eq!(
-            places(
-                &["fvoci_server", "config"],
-                "const A: &str = \"FVOCI_POR\";"
-            ),
-            ["crates/x/src/probe.rs:1: FVOCI_POR is not in docs/configuration.md"],
-            "a part of a documented name is not documented"
-        );
-        assert_eq!(
-            places(
-                &["fvoci_server", "config"],
-                "const A: &str = \"FVOCI_ is\";"
-            ),
-            NONE
-        );
-    }
-}
+mod tests;

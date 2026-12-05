@@ -1,5 +1,5 @@
 /** Runs `followAddress` inside a `$effect.root` for headless Vitest tests. */
-import type { Workspace } from '$lib/state/index.ts';
+import type { Workspace } from '$lib/state/workspace.svelte.ts';
 
 import { followAddress } from '../../../src/app/address.svelte.ts';
 import type { Router } from '../../../src/app/router.svelte.ts';

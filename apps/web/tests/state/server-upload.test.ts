@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { serverBackend } from './support.ts';
 import { contentDigest } from '$lib/api/upload.ts';
-import { isBackendError } from '$lib/state/index.ts';
+import { isBackendError } from '$lib/state/backend.ts';
 
 interface Call {
   method: string;

@@ -13,7 +13,7 @@
   import { m } from '$lib/i18n/paraglide/messages.js';
   import type { HourCycle } from '$lib/logic/format.ts';
   import { formatClockTime, formatTimerClock } from '$lib/logic/time.ts';
-  import type { TimeEntry } from '$lib/state/index.ts';
+  import type { TimeEntry } from '$lib/state/time-types.ts';
 
   import {
     entryTargetTitle,

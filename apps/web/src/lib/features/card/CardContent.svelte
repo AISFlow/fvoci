@@ -21,13 +21,11 @@
   import type { CardFrame } from '$lib/layout/presentation.ts';
   import { ancestorsOf, directChildrenOf } from '$lib/logic/card-hierarchy.ts';
   import type { BoardView } from '$lib/logic/wire.ts';
-  import {
-    embeddedBoards,
-    whileHere,
-    type BoardStore,
-    type CardStore,
-    type CommentVersion,
-  } from '$lib/state/index.ts';
+  import type { CommentVersion } from '$lib/state/backend.ts';
+  import type { BoardStore } from '$lib/state/board.svelte.ts';
+  import type { CardStore } from '$lib/state/card.svelte.ts';
+  import { embeddedBoards } from '$lib/state/embedded-board.svelte.ts';
+  import { whileHere } from '$lib/state/here.ts';
   import { Button } from '$lib/ui/button/index.js';
 
   import { bodyReferences } from './body-references.ts';

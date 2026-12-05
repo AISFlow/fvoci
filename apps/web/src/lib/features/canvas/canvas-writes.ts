@@ -12,7 +12,8 @@
 import type { Point } from '$lib/logic/viewport.ts';
 import type { BlockPatch, BoardView } from '$lib/logic/wire.ts';
 import { performBoardAction } from '$lib/state/board-sync.ts';
-import { isBackendError, type BoardStore } from '$lib/state/index.ts';
+import { isBackendError } from '$lib/state/backend.ts';
+import type { BoardStore } from '$lib/state/board.svelte.ts';
 
 import { mergedPositions, storedPositions } from './canvas.ts';
 

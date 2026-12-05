@@ -10,7 +10,7 @@
   import SearchIcon from '@lucide/svelte/icons/search';
 
   import { m } from '$lib/i18n/paraglide/messages.js';
-  import type { MailEventSource, MailSuppressionReason } from '$lib/state/index.ts';
+  import type { MailEventSource, MailSuppressionReason } from '$lib/state/compliance-types.ts';
   import type { OperatorAdminStore } from '$lib/state/operator-admin.svelte.ts';
   import { Badge } from '$lib/ui/badge/index.js';
   import { Button } from '$lib/ui/button/index.js';

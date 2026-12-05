@@ -13,7 +13,7 @@ import {
   type Card,
   type PropertyTemplate,
 } from '$lib/logic/wire.ts';
-import type { BoardStore } from '$lib/state/index.ts';
+import type { BoardStore } from '$lib/state/board.svelte.ts';
 
 import { movedTimeValue, resizedTimeValue } from './time-grid-layout.ts';
 

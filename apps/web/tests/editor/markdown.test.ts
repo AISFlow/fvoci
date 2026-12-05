@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import { addNotes, markdownToBlocks, NOTE_KINDS } from '$lib/editor/markdown.ts';
+import { readMarkdown } from '$lib/editor/markdown-paste.ts';
 import { validateDoc, type DocNode } from '$lib/editor/schema.ts';
+
+import { growthOverLinear } from '../support/growth.ts';
 
 const blocks = (markdown: string): DocNode[] => markdownToBlocks(markdown).content;
 const notes = (markdown: string): Record<string, number> => markdownToBlocks(markdown).notes;
@@ -387,6 +390,44 @@ describe('toggles and callouts', () => {
       line(text('after')),
     ]);
   });
+
+  it('reads no tag of a toggle in a quoted value of its own tag', () => {
+    expect(
+      blocks(
+        '<details title="Use <details> here">\n<summary>S</summary>\n\nbody\n\n</details>\n\nAfter paragraph\n\nLast paragraph\n',
+      ),
+    ).toEqual([
+      toggle([text('S')], line(text('body'))),
+      line(text('After paragraph')),
+      line(text('Last paragraph')),
+    ]);
+  });
+
+  it('reads a long toggle full of < in time linear in its length', () => {
+    // Every input is read 5 times long and 80 times short: seconds on a slow or busy machine.
+    const inputs: [string, (count: number) => string, number][] = [
+      [
+        'bounds',
+        (count) =>
+          `<details>\n<summary>Bounds</summary>\n${'for 0<i and i<n x[i] is set\n'.repeat(count)}</details>\n`,
+        3600,
+      ],
+      [
+        'tags',
+        (count) =>
+          `<details>\n<summary>Tags</summary>\n\n${'x <a b '.repeat(count)}\n\n</details>\n`,
+        20_000,
+      ],
+      // A summary never closed, again and again: each is looked for to the end only once.
+      ['summaries', (count) => `<details>\n${'<summary>'.repeat(count)}\n\n</details>\n`, 11_200],
+    ];
+    for (const [name, make, count] of inputs) {
+      const markdown = make(count);
+      expect(markdown.length).toBeGreaterThan(100_000);
+      expect(readMarkdown(markdown).content.map((node) => node.type)).toEqual(['details']);
+      expect(growthOverLinear(make, count, readMarkdown), name).toBeLessThan(4);
+    }
+  }, 30_000);
 
   it('reads a toggle in 28 others as its lines, so that a body stays within its depth', () => {
     const nested = (count: number, inner: string): string =>

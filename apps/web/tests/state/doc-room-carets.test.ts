@@ -5,10 +5,12 @@
  * is; who reads shows none; a caret goes with its reader; and the tabs of a
  * browser tell each other's.
  */
+import type { EditorView } from '@tiptap/pm/view';
 import type { Awareness } from 'y-protocols/awareness';
 import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 
+import { readPage } from '$lib/editor/moves-kept.ts';
 import type { BodyDoc, BodyDocHears } from '$lib/state/backend.ts';
 import { HELD_IDLE } from '$lib/state/doc-client.ts';
 import { tabKey } from '$lib/state/memory/room-docs.ts';
@@ -227,6 +229,40 @@ describe('the carets of the rooms in memory', () => {
       expect(lines(a.doc)).toBe(before + 4);
     });
     expect(second).toEqual([before + 2]);
+    mine.close();
+    theirs.close();
+  });
+
+  it("takes the others' changes in when the editor's reading of the page throws, and says so once", async () => {
+    const { backend, other, boardId, cardId } = world();
+    const mine = backend.openDoc('w', boardId, cardId, hears());
+    const theirs = other.openDoc('w', boardId, cardId, hears());
+    const [a, b] = await Promise.all([caretsOf(mine), caretsOf(theirs)]);
+    const lines = (doc: Y.Doc): number => doc.getXmlFragment(FIELD).length;
+    const before = lines(a.doc);
+    const failed = new Error('the view read nothing');
+    const view = {
+      isDestroyed: false,
+      composing: false,
+      domObserver: {
+        flush: () => {
+          throw failed;
+        },
+      },
+    } as unknown as EditorView;
+    const told = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const leave = mine.state.readsFirst(() => {
+      readPage(view);
+    });
+    for (const count of [1, 2]) {
+      b.doc.getXmlFragment(FIELD).insert(lines(b.doc), [new Y.XmlElement('paragraph')]);
+      await vi.waitFor(() => {
+        expect(lines(a.doc)).toBe(before + count);
+      });
+    }
+    expect(told.mock.calls).toEqual([[failed]]);
+    told.mockRestore();
+    leave();
     mine.close();
     theirs.close();
   });

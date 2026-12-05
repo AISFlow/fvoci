@@ -33,7 +33,9 @@
   import PaneResizer from '$lib/layout/PaneResizer.svelte';
   import { page } from '$lib/layout/room.svelte.ts';
   import type { BoardView } from '$lib/logic/wire.ts';
-  import { whileHere, type BoardStore, type CardStore } from '$lib/state/index.ts';
+  import type { BoardStore } from '$lib/state/board.svelte.ts';
+  import type { CardStore } from '$lib/state/card.svelte.ts';
+  import { whileHere } from '$lib/state/here.ts';
   import * as Dialog from '$lib/ui/dialog/index.js';
 
   import CardContent from './CardContent.svelte';

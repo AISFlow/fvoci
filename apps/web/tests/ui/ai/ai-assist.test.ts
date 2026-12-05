@@ -22,7 +22,7 @@ import {
   type AiAvailability,
   type Assistant,
 } from '$lib/state/assistant.ts';
-import { BackendError } from '$lib/state/index.ts';
+import { BackendError } from '$lib/state/backend.ts';
 
 afterEach(cleanup);
 

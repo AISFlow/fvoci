@@ -16,7 +16,8 @@ import { permissionsOfRole } from '$lib/state/authority-types.ts';
 import { roleOf } from '$lib/state/board-parts.ts';
 import { versionRefusal } from '$lib/state/file-refusal.ts';
 import { FILE_BEING_EDITED } from '$lib/state/file-versions.ts';
-import { isBackendError, type Workspace } from '$lib/state/index.ts';
+import { isBackendError } from '$lib/state/backend.ts';
+import type { Workspace } from '$lib/state/workspace.svelte.ts';
 import { joinedPermissions, JoinOnWrite, joinsOnWrite } from '$lib/state/join-on-write.ts';
 
 export interface StudioFile {

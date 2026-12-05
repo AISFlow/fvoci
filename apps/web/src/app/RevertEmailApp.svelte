@@ -2,7 +2,7 @@
   import { startEmailChange } from './backend.ts';
   import { forgetFragmentToken } from '$lib/fragment-token.ts';
   import RevertEmailPage from '$lib/features/account/RevertEmailPage.svelte';
-  import { isBackendError } from '$lib/state/index.ts';
+  import { isBackendError } from '$lib/state/backend.ts';
   import { forgotPasswordHref } from '$lib/logic/recovery-links.ts';
   import type { Router } from './router.svelte.ts';
 

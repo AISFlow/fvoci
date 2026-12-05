@@ -14,13 +14,10 @@ import {
   putUnitProgress,
 } from '$lib/api/unit-progress.ts';
 import type { WikiRequest } from '$lib/api/wikis.ts';
-import {
-  BackendError,
-  CourseStore,
-  UNIT_PROGRESS_POSITION_MAX_CHARS,
-  Workspace,
-  type UnitProgress,
-} from '$lib/state/index.ts';
+import { BackendError } from '$lib/state/backend.ts';
+import { UNIT_PROGRESS_POSITION_MAX_CHARS, type UnitProgress } from '$lib/state/course-types.ts';
+import { CourseStore } from '$lib/state/course.svelte.ts';
+import { Workspace } from '$lib/state/workspace.svelte.ts';
 import { eraseUser } from '$lib/state/memory/users.ts';
 
 import { settle, setup } from './support.ts';

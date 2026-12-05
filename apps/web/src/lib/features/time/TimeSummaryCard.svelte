@@ -6,7 +6,7 @@
 <script lang="ts">
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { TIME_ENTRY_KINDS, type TimeEntryKind } from '$lib/logic/time.ts';
-  import type { TimeEntrySummary } from '$lib/state/index.ts';
+  import type { TimeEntrySummary } from '$lib/state/time-types.ts';
 
   import {
     formatHumanDuration,

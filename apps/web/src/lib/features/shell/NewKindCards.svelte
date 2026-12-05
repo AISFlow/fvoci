@@ -11,7 +11,7 @@
   import type { Component } from 'svelte';
 
   import { m } from '$lib/i18n/paraglide/messages.js';
-  import type { NewKind } from '$lib/state/index.ts';
+  import type { NewKind } from '$lib/state/new-container.ts';
 
   interface Props {
     kinds: readonly NewKind[];

@@ -16,13 +16,9 @@
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { isComposing } from '$lib/keys.ts';
   import { relativeTime } from '$lib/logic/format.ts';
-  import {
-    courseReviews,
-    UNIT_NOTE_KINDS,
-    type CourseStore,
-    type UnitNote,
-    type UnitNoteKind,
-  } from '$lib/state/index.ts';
+  import { UNIT_NOTE_KINDS, type UnitNote, type UnitNoteKind } from '$lib/state/course-types.ts';
+  import type { CourseStore } from '$lib/state/course.svelte.ts';
+  import { courseReviews } from '$lib/state/unit-reviews.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
 
   import { contentErrorText, KIND_BADGE_CLASS, kindLabel } from './unit-note-labels.ts';

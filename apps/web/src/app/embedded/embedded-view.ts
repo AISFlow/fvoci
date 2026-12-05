@@ -12,7 +12,7 @@ import { cardDays, displayProperty } from '$lib/logic/calendar.ts';
 import type { CalendarDate } from '$lib/logic/dates.ts';
 import type { Regional } from '$lib/logic/regional.ts';
 import type { BoardView, Card, PropertyTemplate, ViewType } from '$lib/logic/wire.ts';
-import type { BoardStore } from '$lib/state/index.ts';
+import type { BoardStore } from '$lib/state/board.svelte.ts';
 
 /** The most cards a board view shows in a body. */
 export const EMBEDDED_CARDS = 50;

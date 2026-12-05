@@ -36,6 +36,7 @@ pub mod legal;
 pub mod mail;
 pub mod mail_events;
 mod oidc_trust;
+mod outbound;
 mod redacted;
 mod scrapes;
 pub mod search;
@@ -482,11 +483,14 @@ impl Configuration {
 
         scrapes::check_token_is_text(&keys)?;
         smtp::check_password_is_text(&keys)?;
-        mail::check_secrets_are_text(&keys)?;
-        mail_events::check_secrets_are_text(&keys)?;
-        search::check_secrets_are_text(&keys)?;
-        ai::check_secrets_are_text(&keys)?;
-        geo::check_secrets_are_text(&keys)?;
+        let secrets = [
+            mail::SECRET_KEYS.as_slice(),
+            &mail_events::SECRET_KEYS,
+            &search::SECRET_KEYS,
+            &ai::SECRET_KEYS,
+            &geo::SECRET_KEYS,
+        ];
+        outbound::check_secrets_are_text(&keys, &secrets.concat())?;
         let secret_key = secret_key::read(&keys, &env, is_unset)?;
         let mut config: Self = serde_json::from_value(Value::Object(keys))
             .context("a key has a value of the wrong type")?;

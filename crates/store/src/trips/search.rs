@@ -40,7 +40,7 @@ fn build_snippet(text: &str, words: &[String]) -> Vec<SnippetPart> {
     }
     let Some((start, end)) = best else {
         return vec![SnippetPart {
-            text: truncate_chars(trimmed, 160),
+            text: fvoci_model::ellipsized(trimmed, 160),
             matched: false,
         }];
     };
@@ -59,18 +59,11 @@ fn build_snippet(text: &str, words: &[String]) -> Vec<SnippetPart> {
     }
     if end < trimmed.len() && trimmed.is_char_boundary(end) {
         parts.push(SnippetPart {
-            text: truncate_chars(&trimmed[end..], 120),
+            text: fvoci_model::ellipsized(&trimmed[end..], 120),
             matched: false,
         });
     }
     parts
-}
-
-fn truncate_chars(text: &str, max: usize) -> String {
-    match text.char_indices().nth(max) {
-        Some((idx, _)) => format!("{}…", &text[..idx]),
-        None => text.to_owned(),
-    }
 }
 
 impl Store {

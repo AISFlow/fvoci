@@ -270,16 +270,13 @@ export class NotificationInbox {
       if (subject?.actorId === userId && subject.workspaceId) workspaces.add(subject.workspaceId);
     }
     for (const workspaceId of workspaces) {
-      try {
-        const found = await this.#backend.usersById(workspaceId, [userId]);
-        const updated = found.find((one) => one.id === userId);
-        if (updated) {
-          this.people.set(userId, updated);
-          this.#asked.add(`${workspaceId}/${userId}`);
-          return;
-        }
-      } catch {
-        // Ignore transient lookup failures; next list open retries.
+      // A workspace that cannot say now is passed over; the list asks again when it is read.
+      const found = await this.#backend.usersById(workspaceId, [userId]).catch(() => []);
+      const updated = found.find((one) => one.id === userId);
+      if (updated) {
+        this.people.set(userId, updated);
+        this.#asked.add(`${workspaceId}/${userId}`);
+        return;
       }
     }
   }

@@ -9,7 +9,7 @@ import { copyCardLink } from '$lib/components/card-number/card-link.ts';
 import type { MenuAction } from '$lib/components/menu/actions.ts';
 import { m } from '$lib/i18n/paraglide/messages.js';
 import { TITLE_COLUMN_ID, type Card } from '$lib/logic/wire.ts';
-import type { BoardStore } from '$lib/state/index.ts';
+import type { BoardStore } from '$lib/state/board.svelte.ts';
 
 import type { Selection } from '../selection.svelte.ts';
 

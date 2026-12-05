@@ -125,6 +125,21 @@ impl Guard {
     }
 }
 
+/// Asserts that `found`, each `file:line: what`, holds the places `wanted` in order,
+/// each as its `file:line` and a key phrase of what it says: a test pins where a guard
+/// points and the words that tell its finding apart, not the whole sentence.
+#[cfg(test)]
+pub(crate) fn assert_places(found: &[impl AsRef<str>], wanted: &[(&str, &str)]) {
+    let found: Vec<&str> = found.iter().map(AsRef::as_ref).collect();
+    assert_eq!(found.len(), wanted.len(), "{found:#?}");
+    for (place, (at, phrase)) in found.iter().zip(wanted) {
+        assert!(
+            place.starts_with(&format!("{at}: ")) && place.contains(phrase),
+            "{place:?} is at {at} and says {phrase:?}"
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -139,18 +154,17 @@ mod tests {
     fn a_place_is_printed_with_its_file_line_and_fix() {
         let places = [Place::new("crates/a/src/b.rs", 7, "a bad thing")];
         let lines = ON.lines("1 file", &places, Listing::Short);
-        assert_eq!(
-            lines,
-            [
-                "    probe: 1 places in 1 file",
-                "    crates/a/src/b.rs:7: a bad thing",
-                "    fix: do the right thing",
-            ],
-        );
+        assert_eq!(lines.len(), 3, "{lines:?}");
+        assert!(lines[0].contains("1 places"), "{lines:?}");
+        assert!(lines[1].contains("crates/a/src/b.rs:7: "), "{lines:?}");
+        assert!(lines[2].trim_start().starts_with("fix: "), "{lines:?}");
         let failed = ON.report("1 file", &places, Listing::Short);
-        assert_eq!(
-            failed.expect_err("an on guard fails").to_string(),
-            "1 places break the guard probe"
+        assert!(
+            failed
+                .expect_err("an on guard fails")
+                .to_string()
+                .contains("probe"),
+            "the failure names the guard"
         );
     }
 
@@ -162,9 +176,9 @@ mod tests {
         };
         let places: Vec<Place> = (1..=5).map(|line| Place::new("a.rs", line, "x")).collect();
         let lines = off.lines("2 files", &places, Listing::Short);
-        assert_eq!(
-            lines[0],
-            "    probe (off: counted, not failing): 5 places in 2 files"
+        assert!(
+            lines[0].contains("off") && lines[0].contains("5 places"),
+            "{lines:?}"
         );
         assert_eq!(lines.len(), 1 + SHOWN_WHEN_OFF + 2, "{lines:?}");
         assert!(lines[SHOWN_WHEN_OFF + 1].contains("2 more"), "{lines:?}");
@@ -178,9 +192,8 @@ mod tests {
 
     #[test]
     fn nothing_found_is_one_line() {
-        assert_eq!(
-            ON.lines("3 files", &[], Listing::Short),
-            ["    probe: nothing in 3 files"]
-        );
+        let lines = ON.lines("3 files", &[], Listing::Short);
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(lines[0].contains("nothing"), "{lines:?}");
     }
 }

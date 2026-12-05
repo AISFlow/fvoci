@@ -10,12 +10,9 @@
   import { m } from '$lib/i18n/paraglide/messages.js';
   import type { ContainerPlace } from '$lib/logic/urls.ts';
   import type { Container } from '$lib/logic/wire.ts';
-  import {
-    isOwnSpace,
-    type ContainerDraft,
-    type NewKind,
-    type Workspace,
-  } from '$lib/state/index.ts';
+  import { isOwnSpace } from '$lib/state/backend.ts';
+  import type { ContainerDraft, NewKind } from '$lib/state/new-container.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
   import type { AuditRecord } from '$lib/state/organization.ts';
 
   import { devReadout } from './dev.svelte.ts';

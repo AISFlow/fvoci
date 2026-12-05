@@ -6,13 +6,13 @@ import { m } from '$lib/i18n/paraglide/messages.js';
 import { instantOfWallTime, wallTimeOf } from '$lib/logic/date-entry.ts';
 import { dateOfInstant, parseCalendarDate } from '$lib/logic/dates.ts';
 import { roundTo } from '$lib/logic/format.ts';
+import type { BackendError } from '$lib/state/backend.ts';
 import {
   COURSE_MEETING_LAST_MS,
   COURSE_MEETING_MAX_UNITS,
   type AttendanceStatus,
-  type BackendError,
-  type CourseStore,
-} from '$lib/state/index.ts';
+} from '$lib/state/course-types.ts';
+import type { CourseStore } from '$lib/state/course.svelte.ts';
 
 export type CourseSectionTab = 'units' | 'meetings' | 'exams';
 

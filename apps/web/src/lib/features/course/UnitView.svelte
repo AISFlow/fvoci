@@ -15,7 +15,9 @@
   import { isComposing } from '$lib/keys.ts';
   import { paneWidths } from '$lib/layout/pane-widths.svelte.ts';
   import { page } from '$lib/layout/room.svelte.ts';
-  import type { CourseStore, CourseUnit, UnitStore } from '$lib/state/index.ts';
+  import type { CourseUnit } from '$lib/state/course-types.ts';
+  import type { CourseStore } from '$lib/state/course.svelte.ts';
+  import type { UnitStore } from '$lib/state/unit.svelte.ts';
 
   import UnitProgressControls from './UnitProgressControls.svelte';
   import UnitScheduleControls from './UnitScheduleControls.svelte';

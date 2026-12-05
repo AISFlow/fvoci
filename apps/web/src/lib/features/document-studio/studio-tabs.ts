@@ -9,6 +9,7 @@
  * the reader's own space (studio-drafts.ts `keeps`); signing out, or a
  * session that ends, forgets the tabs (`STUDIO_KEYS`, `forgetUnscoped`).
  */
+import { readStoredJson, writeStored } from '$lib/device-storage.ts';
 import { STUDIO_KEYS } from '$lib/file-viewer/studio.ts';
 
 const PREFIX = `${STUDIO_KEYS}tabs:`;
@@ -82,21 +83,12 @@ const keyOf = ({ userId, workspaceId }: TabsPlace): string => `${PREFIX}${userId
 
 /** The tabs kept for the reader in the workspace; none where nothing is kept. */
 export function readTabs(place: TabsPlace): StudioTab[] {
-  try {
-    const kept: unknown = JSON.parse(sessionStorage.getItem(keyOf(place)) ?? '[]');
-    return Array.isArray(kept) ? kept.filter(isTab).slice(0, TAB_LIMIT) : [];
-  } catch {
-    return [];
-  }
+  const kept = readStoredJson(keyOf(place), 'session');
+  return Array.isArray(kept) ? kept.filter(isTab).slice(0, TAB_LIMIT) : [];
 }
 
-/** Keeps the tabs for the reader in the workspace; none forgets them. */
+/** Keeps the tabs for the reader in the workspace (without storage, for the page); none forgets them. */
 export function keepTabs(place: TabsPlace, tabs: readonly StudioTab[]): void {
-  try {
-    if (tabs.length === 0) sessionStorage.removeItem(keyOf(place));
-    else
-      sessionStorage.setItem(keyOf(place), JSON.stringify(tabs.slice(0, TAB_LIMIT).filter(isTab)));
-  } catch {
-    // Without storage the tabs last as long as the page.
-  }
+  const kept = tabs.length === 0 ? null : JSON.stringify(tabs.slice(0, TAB_LIMIT).filter(isTab));
+  writeStored(keyOf(place), kept, 'session');
 }

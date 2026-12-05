@@ -91,11 +91,11 @@ async function checked(format: EditFormat, bytes: ArrayBuffer): Promise<ArrayBuf
   }
 }
 
-/** The markup of the editor's page, as its own document has it in its body; its script left out. */
-function pageMarkup(page: string): string {
-  const body = /<body[^>]*>([\s\S]*)<\/body>/i.exec(page)?.[1];
-  if (body === undefined) throw new Error("the editor's page has no body");
-  return body.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '');
+/** What the editor's page has in its body, as its own document has it; its script left out. */
+function pageBody(page: string): Node[] {
+  const { body } = new DOMParser().parseFromString(page, 'text/html');
+  for (const script of body.querySelectorAll('script')) script.remove();
+  return [...body.childNodes];
 }
 
 /**
@@ -116,7 +116,7 @@ async function startEditor(theme: string, lang: string): Promise<Host> {
     import('rhwp-studio:page'),
     import('rhwp-studio:style'),
   ]);
-  document.body.innerHTML = pageMarkup(page);
+  document.body.replaceChildren(...pageBody(page));
   await import('rhwp-studio:theme-init');
   await import('rhwp-studio:locale-init');
   await import('rhwp-studio:main');

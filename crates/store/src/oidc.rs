@@ -247,24 +247,15 @@ impl Store {
     /// whatever the provider is: the way out when nobody gets in through it. It is
     /// recorded as the server operator's; nothing that a person asks for calls it.
     /// Returns the provider as it is then if this released it, `None` if there was
-    /// nothing to release.
+    /// nothing to release. `operator_audit`, if given, is committed into
+    /// `operator_audit_log` in the same transaction (also when `sso_required` was
+    /// already `false`).
     ///
     /// # Errors
     ///
     /// Returns [`StoreError::NoOrganization`] if the handle names none, and
     /// [`StoreError::Database`] if a statement fails.
-    pub async fn release_sso_by_operator(&self) -> Result<Option<StoredProvider>, StoreError> {
-        self.release_sso_by_operator_with_audit(None).await
-    }
-
-    /// As [`Store::release_sso_by_operator`], optionally committing `operator_audit` into
-    /// `operator_audit_log` in the same transaction (including when `sso_required` was
-    /// already `false`).
-    ///
-    /// # Errors
-    ///
-    /// As [`Store::release_sso_by_operator`].
-    pub async fn release_sso_by_operator_with_audit(
+    pub async fn release_sso_by_operator(
         &self,
         operator_audit: Option<&crate::operator_compliance::NewOperatorAudit<'_>>,
     ) -> Result<Option<StoredProvider>, StoreError> {

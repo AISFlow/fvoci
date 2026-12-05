@@ -9,7 +9,7 @@ import { tick } from 'svelte';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { SeedTemplate } from '$lib/state/memory/seed.ts';
-import type { BoardStore } from '$lib/state/index.ts';
+import type { BoardStore } from '$lib/state/board.svelte.ts';
 
 import { openFirstBoard, setup, settle } from '../../state/support.ts';
 

@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import OrgAi from '$lib/features/organization/OrgAi.svelte';
 import type { OrgAiChange, OrgAiSettings, OrgAiTest } from '$lib/state/assistant.ts';
-import { BackendError } from '$lib/state/index.ts';
+import { BackendError } from '$lib/state/backend.ts';
 
 afterEach(cleanup);
 

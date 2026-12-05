@@ -27,14 +27,11 @@
   import { invitesPeople, peopleOpener } from '$lib/features/shell/people-opener.svelte.ts';
   import WorkspaceStart from '$lib/features/shell/WorkspaceStart.svelte';
   import { m } from '$lib/i18n/paraglide/messages.js';
-  import {
-    confirmPassword,
-    isOwnSpace,
-    followDeviceTimeZone,
-    newKinds,
-    type Workspace,
-    type WorkspaceInfo,
-  } from '$lib/state/index.ts';
+  import { confirmPassword } from '$lib/state/account.ts';
+  import { isOwnSpace, type WorkspaceInfo } from '$lib/state/backend.ts';
+  import { newKinds } from '$lib/state/new-container.ts';
+  import { followDeviceTimeZone } from '$lib/state/time-zone-sync.svelte.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
 
   import BoardViewHost from './embedded/BoardViewHost.svelte';

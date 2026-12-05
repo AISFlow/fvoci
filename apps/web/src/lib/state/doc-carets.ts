@@ -102,8 +102,9 @@ export class Carets {
   take(update: Uint8Array): void {
     try {
       applyAwarenessUpdate(this.awareness, update, this);
-    } catch {
-      // What of it was no state is dropped; the room tells one state at a time.
+    } catch (error) {
+      // What of it was no state is dropped, and said; the room tells one state at a time.
+      console.error(error);
     }
   }
 

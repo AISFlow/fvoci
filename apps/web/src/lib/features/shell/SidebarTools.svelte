@@ -16,7 +16,8 @@
   import UsersIcon from '@lucide/svelte/icons/users';
 
   import { m } from '$lib/i18n/paraglide/messages.js';
-  import { administers, isGuest, peopleOf, type Workspace } from '$lib/state/index.ts';
+  import { administers, isGuest, peopleOf } from '$lib/state/people.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
 
   import SidebarNavButton from './SidebarNavButton.svelte';
 

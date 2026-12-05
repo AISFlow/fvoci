@@ -31,12 +31,9 @@
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { boardViewAt } from '$lib/logic/reference-address.ts';
   import type { BoardView } from '$lib/logic/wire.ts';
-  import {
-    embeddedBoards,
-    referenceTitles,
-    type HeldBoard,
-    type Workspace,
-  } from '$lib/state/index.ts';
+  import { embeddedBoards, type HeldBoard } from '$lib/state/embedded-board.svelte.ts';
+  import { referenceTitles } from '$lib/state/reference-titles.svelte.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
 
   import { shownContainerId, workspaceIdOf, type Router } from '../router.svelte.ts';
   import type EmbeddedView from './EmbeddedView.svelte';

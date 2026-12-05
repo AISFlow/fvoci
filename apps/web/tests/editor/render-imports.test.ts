@@ -138,6 +138,8 @@ describe('what the read-only view is made of', () => {
   it('draws with nothing but the list, the validator, the address of files, the width of the numbers of a code block, the names of the kinds of callout and the place of a board view', () => {
     expect(graphOf('src/lib/editor/render.ts')).toEqual({
       files: [
+        // Where the device keeps whether a code block's lines are numbered (code-lines.ts).
+        'src/lib/device-storage.ts',
         // A callout's icon, and the name of its kind that the icon is read as.
         'src/lib/editor/block-icons.ts',
         // The place of a board view, drawn into by the app.
@@ -161,6 +163,7 @@ describe('what the read-only view is made of', () => {
   it('adds, for the component, the framework, the style sheets, what draws a reference, a file block and a code block, and the libraries that draw formulas, diagrams and colours of code', () => {
     expect(graphOf('src/lib/editor/BodyView.svelte')).toEqual({
       files: [
+        'src/lib/device-storage.ts',
         'src/lib/editor/BodyView.svelte',
         // An image opened larger (image-zoom.ts finds what is pressed), and its close button's icon.
         'src/lib/editor/ImageLightbox.svelte',

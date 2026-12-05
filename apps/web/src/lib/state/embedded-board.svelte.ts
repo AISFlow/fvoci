@@ -141,21 +141,9 @@ export class EmbeddedBoards {
   }
 }
 
-const registries = new WeakMap<Workspace, EmbeddedBoards>();
-
-/** Existing embedded-board registry for `workspace`, without allocating one if unused. */
-export function peekEmbeddedBoards(workspace: Workspace): EmbeddedBoards | undefined {
-  return registries.get(workspace);
-}
-
 /** The boards the board views of `workspace`'s bodies show. */
 export function embeddedBoards(workspace: Workspace): EmbeddedBoards {
-  let found = registries.get(workspace);
-  if (!found) {
-    found = new EmbeddedBoards(workspace);
-    registries.set(workspace, found);
-  }
-  return found;
+  return (workspace.embeddedBoards ??= new EmbeddedBoards(workspace));
 }
 
 /** The boards of the workspace a view may be shown from: the reader's, in the order of the workspace. */

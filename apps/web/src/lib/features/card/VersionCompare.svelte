@@ -10,7 +10,7 @@
   import BodyView from '$lib/editor/BodyView.svelte';
   import type { ReferenceDrawing } from '$lib/editor/reference-chip.ts';
   import { m } from '$lib/i18n/paraglide/messages.js';
-  import type { BodyVersion } from '$lib/state/index.ts';
+  import type { BodyVersion } from '$lib/state/body-versions.ts';
   import { Button } from '$lib/ui/button/index.js';
 
   import type { VersionsReading } from './body-versions.svelte.ts';

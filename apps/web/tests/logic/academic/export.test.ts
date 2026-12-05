@@ -22,7 +22,7 @@ import {
   escapeMarkdown,
   tableMarkdown,
 } from '../../../src/lib/features/academic/export/markdown.ts';
-import { escapeXml } from '../../../src/lib/features/academic/export/xml.ts';
+import { escapeXml } from '$lib/logic/xml.ts';
 import { cell, type AcademicTable } from '../../../src/lib/features/academic/table/model.ts';
 import { listZipMembers, readZipMember } from '../../../tools/zip.ts';
 import { startRhwp } from '../../support/hwp-files.ts';

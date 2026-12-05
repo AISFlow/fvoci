@@ -9,7 +9,7 @@
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { allowsUnder, type PagePlace, type TreeRules } from '$lib/logic/page-moves.ts';
   import { pageRows, withDescendants } from '$lib/logic/page-tree.ts';
-  import type { TreeItem, TreeSource } from '$lib/state/index.ts';
+  import type { TreeItem, TreeSource } from '$lib/state/tree-source.ts';
   import { Button } from '$lib/ui/button/index.js';
   import * as Dialog from '$lib/ui/dialog/index.js';
 

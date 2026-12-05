@@ -42,11 +42,26 @@ pub(crate) fn refuse_old_server(version_num: i64, version: &str) -> Result<(), S
 pub(crate) const STATEMENT_CACHE_CAPACITY: usize = 512;
 
 /// Connection settings for PostgreSQL derived from a `database_connection`.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub(crate) struct PostgresSettings {
     pub(crate) options: PgConnectOptions,
     /// How long to wait for a connection, from `connect_timeout`.
     pub(crate) connect_timeout: Option<Duration>,
+}
+
+/// What takes the place of a password in [`PostgresSettings`]' `Debug`.
+const REDACTED: &str = "<redacted>";
+
+impl std::fmt::Debug for PostgresSettings {
+    /// The options as sqlx shows them, with a password given in the URL (or by
+    /// `PGPASSWORD`) shown as [`REDACTED`], so that no log or panic message holds it.
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("PostgresSettings")
+            .field("options", &self.options.clone().password(REDACTED))
+            .field("connect_timeout", &self.connect_timeout)
+            .finish()
+    }
 }
 
 /// Parses a PostgreSQL `database_connection`: a `postgres://` (or `postgresql://`) URL.
@@ -158,17 +173,23 @@ mod tests {
             .expect("search_path and application_name are supported");
     }
 
-    /// sqlx has no getter for it; its options say it in their `Debug`.
+    /// sqlx has no getter for it; its options say it in their `Debug`, which the
+    /// settings' own `Debug` shows without the password.
     #[test]
     fn a_connection_keeps_more_statements_than_sqlx_by_default() {
-        let settings = postgres_settings("postgres://u@h/db").expect("a URL");
-        let options = format!("{:?}", settings.options);
+        let settings = postgres_settings("postgres://fvoci:hunter2-secret@h/db").expect("a URL");
+        let shown = format!("{settings:?}");
         assert!(
-            options.contains(&format!(
+            shown.contains(&format!(
                 "statement_cache_capacity: {STATEMENT_CACHE_CAPACITY}"
             )),
-            "{options}"
+            "{shown}"
         );
+        assert!(
+            !shown.contains("hunter2"),
+            "the password is not shown: {shown}"
+        );
+        assert!(shown.contains(REDACTED), "{shown}");
     }
 
     #[test]

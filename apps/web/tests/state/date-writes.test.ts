@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { moveCard, resizeCard, writeDays } from '$lib/features/views/calendar/write.ts';
 import type { CalendarDate } from '$lib/logic/dates.ts';
 import { cardProperty, type PropertyTemplate } from '$lib/logic/wire.ts';
-import { BackendError } from '$lib/state/index.ts';
+import { BackendError } from '$lib/state/backend.ts';
 
 import { openFirstBoard, setup, SMALL } from './support.ts';
 

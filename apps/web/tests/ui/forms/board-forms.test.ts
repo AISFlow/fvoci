@@ -14,7 +14,8 @@ import BoardFormsSection from '$lib/features/forms/BoardFormsSection.svelte';
 import { localDay, prunedSettings, sentSettings } from '$lib/features/forms/form-settings.ts';
 import type { Container, PropertyTemplate } from '$lib/logic/wire.ts';
 import type { BoardForm, BoardForms, BoardFormSettings } from '$lib/state/board-form-types.ts';
-import { BackendError, type Workspace } from '$lib/state/index.ts';
+import { BackendError } from '$lib/state/backend.ts';
+import type { Workspace } from '$lib/state/workspace.svelte.ts';
 
 afterEach(() => {
   cleanup();

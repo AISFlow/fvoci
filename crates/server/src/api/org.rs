@@ -80,6 +80,7 @@ impl FromRequestParts<App> for OrgAdmin {
             .enter_org_as_admin(&session, &org_id)
             .await?
             .ok_or_else(org_not_found)?;
+        app.note_organization();
         Ok(Self {
             app,
             session,

@@ -12,7 +12,9 @@
   import IconButton from '$lib/components/icon-button/IconButton.svelte';
   import ActionMenu from '$lib/components/menu/ActionMenu.svelte';
   import { m } from '$lib/i18n/paraglide/messages.js';
-  import { isOwnSpace, type BoardStore, type Workspace } from '$lib/state/index.ts';
+  import { isOwnSpace } from '$lib/state/backend.ts';
+  import type { BoardStore } from '$lib/state/board.svelte.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
 
   import type { ContainerBarTools } from './container-bar-tools.svelte.ts';

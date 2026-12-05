@@ -9,7 +9,8 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { MemberRole } from '$lib/logic/wire.ts';
-import { BackendError, WikiStore, type Change } from '$lib/state/index.ts';
+import { BackendError, type Change } from '$lib/state/backend.ts';
+import { WikiStore } from '$lib/state/wiki.svelte.ts';
 import { emojiRefusal } from '$lib/state/memory/emoji.ts';
 import { eraseUser } from '$lib/state/memory/users.ts';
 import { withMine, type Reaction } from '$lib/state/reaction-types.ts';

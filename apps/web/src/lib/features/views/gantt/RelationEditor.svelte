@@ -30,7 +30,7 @@
     type RelationKind,
   } from '$lib/logic/relations.ts';
   import { cardProperty } from '$lib/logic/wire.ts';
-  import type { BoardStore } from '$lib/state/index.ts';
+  import type { BoardStore } from '$lib/state/board.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
   import { Input } from '$lib/ui/input/index.js';
   import * as Popover from '$lib/ui/popover/index.js';

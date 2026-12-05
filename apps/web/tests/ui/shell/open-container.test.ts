@@ -7,7 +7,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { openContainerOf } from '$lib/features/shell/open-container.ts';
-import type { ActiveContainer } from '$lib/state/index.ts';
+import type { ActiveContainer } from '$lib/state/workspace.svelte.ts';
 
 import { setup } from '../../state/support.ts';
 

@@ -24,22 +24,21 @@
 import type { Doc as YDoc } from 'yjs';
 
 import type { DocNode } from '$lib/editor/schema.ts';
-import {
-  isBackendError,
-  type BoardStore,
-  type BodyVersion,
-  type BodyVersionContent,
-  type BodyVersions,
-  type CardDetail,
-  type CardStore,
-  type CourseUnitDetail,
-  type DiaryEntryDetail,
-  type EntryStore,
-  type KeptBodyVersion,
-  type PageStore,
-  type UnitStore,
-  type WikiPageDetail,
-} from '$lib/state/index.ts';
+import { isBackendError, type CardDetail } from '$lib/state/backend.ts';
+import type { BoardStore } from '$lib/state/board.svelte.ts';
+import type {
+  BodyVersion,
+  BodyVersionContent,
+  BodyVersions,
+  KeptBodyVersion,
+} from '$lib/state/body-versions.ts';
+import type { CardStore } from '$lib/state/card.svelte.ts';
+import type { CourseUnitDetail } from '$lib/state/course-types.ts';
+import type { DiaryEntryDetail } from '$lib/state/diary-types.ts';
+import type { EntryStore } from '$lib/state/entry.svelte.ts';
+import type { PageStore } from '$lib/state/page.svelte.ts';
+import type { UnitStore } from '$lib/state/unit.svelte.ts';
+import type { WikiPageDetail } from '$lib/state/wiki-types.ts';
 
 import { VersionComparing } from './version-compare.svelte.ts';
 

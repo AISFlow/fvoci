@@ -21,7 +21,7 @@ import { SvelteMap } from 'svelte/reactivity';
 
 import type { MenuAction } from '$lib/components/menu/actions.ts';
 import { m } from '$lib/i18n/paraglide/messages.js';
-import type { Workspace } from '$lib/state/index.ts';
+import type { Workspace } from '$lib/state/workspace.svelte.ts';
 
 import { exportActions } from './container-export.ts';
 

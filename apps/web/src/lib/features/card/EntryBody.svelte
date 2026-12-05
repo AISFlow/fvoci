@@ -26,7 +26,7 @@
 
   import type { DocNode } from '$lib/editor/schema.ts';
   import { m } from '$lib/i18n/paraglide/messages.js';
-  import type { EntryStore } from '$lib/state/index.ts';
+  import type { EntryStore } from '$lib/state/entry.svelte.ts';
 
   import { bodyReferences } from './body-references.ts';
   import CardBody from './CardBody.svelte';

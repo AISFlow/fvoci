@@ -84,19 +84,6 @@ impl Clock {
         self.inner.floor.store(0, Ordering::SeqCst);
         self.inner.has_source.store(true, Ordering::Release);
     }
-
-    /// Restores [`SystemTime::now`] as the backing time source.
-    #[cfg(any(test, feature = "test-util"))]
-    pub fn clear_source(&self) {
-        let mut guard = self
-            .inner
-            .source
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        *guard = None;
-        self.inner.floor.store(0, Ordering::SeqCst);
-        self.inner.has_source.store(false, Ordering::Release);
-    }
 }
 
 pub(crate) fn system_millis() -> i64 {

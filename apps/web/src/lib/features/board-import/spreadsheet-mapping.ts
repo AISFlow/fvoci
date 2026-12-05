@@ -6,7 +6,7 @@
  */
 import { m } from '$lib/i18n/paraglide/messages.js';
 import type { PropertyTemplate } from '$lib/logic/wire.ts';
-import { isBackendError } from '$lib/state/index.ts';
+import { isBackendError } from '$lib/state/backend.ts';
 import {
   IMPORTABLE_TYPES,
   isImportableType,

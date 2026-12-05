@@ -13,14 +13,14 @@ import {
   rowsForMode,
   rowsProblem,
 } from '$lib/features/board-import/spreadsheet-mapping.ts';
-import { BackendError } from '$lib/state/index.ts';
+import { BackendError } from '$lib/state/backend.ts';
 import {
   importSpreadsheetBoard,
   importSpreadsheetCards,
   previewSpreadsheet,
 } from '$lib/state/spreadsheet-import.ts';
 
-import { openFirstBoard, settle, STATUS } from './support.ts';
+import { openFirstBoard, settle, STATUS, boardOpened } from './support.ts';
 
 const csv = (text: string, name = 'tasks.csv'): File =>
   new File([text], name, { type: 'text/csv' });
@@ -258,7 +258,7 @@ describe('importSpreadsheetBoard', () => {
     expect(made.board.title).toBe('계획');
     const filed = workspace.sidebar.flatMap((entry) => entry.containers);
     expect(filed.map((container) => container.id)).toContain(made.boardId);
-    const opened = await workspace.openBoard(made.boardId);
+    const opened = await boardOpened(workspace, made.boardId);
     expect(opened.views.map((view) => view.fields.viewType)).toEqual(['table', 'board']);
     expect(opened.views[0]?.id).toBe(made.viewId);
     expect(opened.cards.map((card) => card.title).sort()).toEqual(['One', 'Three', 'Two']);

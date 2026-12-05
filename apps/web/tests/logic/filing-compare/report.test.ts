@@ -32,7 +32,7 @@ import {
   type Report,
 } from '../../../src/lib/features/filing-compare/report/model.ts';
 import { reportFile } from '../../../src/lib/features/filing-compare/report/output.ts';
-import { escapeXml } from '../../../src/lib/features/filing-compare/report/xml.ts';
+import { escapeXml } from '$lib/logic/xml.ts';
 import {
   SAMPLES,
   type SampleKind,
@@ -78,8 +78,10 @@ const chosen = (name: string, bytes: Uint8Array) => ({
 
 /** A character of a code point, written so that no escape is in this file's text. */
 const char = (code: number): string => String.fromCharCode(code);
-/** Text a filing might hold that no XML part may: NUL, a control, a C1 control, a lone surrogate. */
+/** Text a filing might hold that no body may: NUL, a control, a C1 control, a lone surrogate. */
 const FORBIDDEN = `${char(0)}${char(0x1b)}${char(0x85)}${char(0xd800)}`;
+/** What of it no XML part may hold: XML 1.0 allows DEL and the C1 controls. */
+const XML_FORBIDDEN = `${char(0)}${char(0x1b)}${char(0xd800)}`;
 
 describe('the report', () => {
   it('lists every section of a file with its status, its move and its signals', () => {
@@ -203,13 +205,15 @@ describe('Word', () => {
   });
 
   it('holds no character XML forbids, whatever the filing held', () => {
-    const report = { ...fileReport('dart'), title: `T${FORBIDDEN}itle` };
+    const report = { ...fileReport('dart'), title: `T${XML_FORBIDDEN}it${char(0x85)}le` };
     const xml = readZipMember(Buffer.from(reportDocx(report)), 'word/document.xml').toString(
       'utf8',
     );
     elements(xml);
-    expect(xml).toContain('>Title<');
-    expect(escapeXml(`a${FORBIDDEN}<&>"'`)).toBe('a&lt;&amp;&gt;&quot;&apos;');
+    expect(xml).toContain(`>Tit${char(0x85)}le<`);
+    expect(escapeXml(`a${XML_FORBIDDEN}<&>"'${char(0x7f)}${char(0x9f)}`)).toBe(
+      `a&lt;&amp;&gt;&quot;&apos;${char(0x7f)}${char(0x9f)}`,
+    );
   });
 });
 

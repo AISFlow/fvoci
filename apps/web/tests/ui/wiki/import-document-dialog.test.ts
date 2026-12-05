@@ -11,7 +11,9 @@ import { tick } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import ImportDocumentDialog from '$lib/features/wiki/ImportDocumentDialog.svelte';
-import { BackendError, WikiStore, type WikiPageDetail } from '$lib/state/index.ts';
+import { BackendError } from '$lib/state/backend.ts';
+import type { WikiPageDetail } from '$lib/state/wiki-types.ts';
+import { WikiStore } from '$lib/state/wiki.svelte.ts';
 
 import { setup } from '../../state/support.ts';
 

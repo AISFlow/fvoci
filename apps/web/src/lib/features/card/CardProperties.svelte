@@ -37,12 +37,9 @@
     type PropertyType,
     type PropertyValue as StoredValue,
   } from '$lib/logic/wire.ts';
-  import {
-    setBoardDoneRule,
-    setBoardDueProperty,
-    type BoardStore,
-    type CardSummary,
-  } from '$lib/state/index.ts';
+  import type { CardSummary } from '$lib/state/backend.ts';
+  import { setBoardDoneRule, setBoardDueProperty } from '$lib/state/board-rules.ts';
+  import type { BoardStore } from '$lib/state/board.svelte.ts';
   import { Button } from '$lib/ui/button/index.js';
 
   import { propertyTypeIcon } from './icons.ts';

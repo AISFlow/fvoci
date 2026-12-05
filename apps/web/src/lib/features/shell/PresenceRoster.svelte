@@ -18,7 +18,8 @@
   import PickerSurface from '$lib/components/picker-surface/PickerSurface.svelte';
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { pane } from '$lib/layout/room.svelte.ts';
-  import { boardPresence, type BoardStore } from '$lib/state/index.ts';
+  import { boardPresence } from '$lib/state/board-presence.svelte.ts';
+  import type { BoardStore } from '$lib/state/board.svelte.ts';
 
   let { board, onMembers }: { board: BoardStore; onMembers: () => void } = $props();
   const presence = $derived(boardPresence(board));

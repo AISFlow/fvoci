@@ -10,7 +10,7 @@
 <script lang="ts">
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { nameWindow } from '$lib/layout/window-title.svelte.ts';
-  import { isBackendError } from '$lib/state/index.ts';
+  import { isBackendError } from '$lib/state/backend.ts';
   import { Button } from '$lib/ui/button/index.js';
 
   import { oidcProblemOf } from './oidc-problems.ts';

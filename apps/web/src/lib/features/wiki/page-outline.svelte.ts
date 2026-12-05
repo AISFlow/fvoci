@@ -24,6 +24,7 @@
  * for a page with fewer than two headings, but its place is kept (`where`):
  * the page does not move as a second heading is written or taken out.
  */
+import { readStored, writeStored } from '$lib/device-storage.ts';
 import { untrack } from 'svelte';
 
 import {
@@ -89,13 +90,7 @@ function writes(event: KeyboardEvent): boolean {
   return !chord || !FIND_KEYS.has(event.key.toLowerCase());
 }
 
-function remembered(): boolean {
-  try {
-    return localStorage.getItem(OUTLINE_STORAGE_KEY) === 'folded';
-  } catch {
-    return false;
-  }
-}
+const remembered = (): boolean => readStored(OUTLINE_STORAGE_KEY) === 'folded';
 
 const rem = (): number => parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
 
@@ -174,11 +169,7 @@ export class PageOutline {
   /** Folds it away from beside the page, or puts it back; remembered on the device. */
   setFolded(folded: boolean): void {
     this.folded = folded;
-    try {
-      localStorage.setItem(OUTLINE_STORAGE_KEY, folded ? 'folded' : 'beside');
-    } catch {
-      // Not remembered: it still holds for this visit.
-    }
+    writeStored(OUTLINE_STORAGE_KEY, folded ? 'folded' : 'beside');
   }
 
   /** For `{@attach}` on what holds the page's body, and only that: its headings are the outline. */

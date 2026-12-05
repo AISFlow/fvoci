@@ -42,10 +42,17 @@ export function readPage(view: EditorView): void {
   if (view.isDestroyed || view.composing) return;
   try {
     (view as unknown as { domObserver?: { flush?: () => void } }).domObserver?.flush?.();
-  } catch {
-    // What could not be read now is read on the browser's word, as it was before.
+  } catch (error) {
+    // A name the view does not promise: what fails in it is told once, and the page is
+    // read on the browser's word as before; what waited on this (a change of the others)
+    // goes on.
+    if (!readFailed) console.error(error);
+    readFailed = true;
   }
 }
+
+/** Whether a reading of the page threw: each after it is likely to, and is not told again. */
+let readFailed = false;
 
 /** Whether a transaction only has the others' carets drawn again. */
 function drawsCarets(transaction: Transaction): boolean {

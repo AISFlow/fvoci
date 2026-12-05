@@ -14,10 +14,11 @@
  * The comparison is always from what is compared with to the version being
  * read: what is added is in the version, what is removed is in the other.
  */
+import { readStored, writeStored } from '$lib/device-storage.ts';
 import { comparable, compareBodies } from '$lib/editor/compare-bodies.ts';
 import type { DocNode } from '$lib/editor/schema.ts';
 import type { BodyDiff } from '$lib/logic/body-diff.ts';
-import type { BodyVersion, BodyVersionContent } from '$lib/state/index.ts';
+import type { BodyVersion, BodyVersionContent } from '$lib/state/body-versions.ts';
 
 /** What the reader compares a version with, as they choose it for every version. */
 export type CompareKind = 'previous' | 'current';
@@ -70,25 +71,9 @@ export function targetOf(
   return previous ? { kind: 'previous', version: previous } : { kind: 'oldest' };
 }
 
-function remembered(key: string): string | null {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-
-function remember(key: string, value: string): void {
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    // Not remembered: it still holds while the page is open.
-  }
-}
-
 export class VersionComparing {
-  kind = $state<CompareKind>(remembered(KIND_KEY) === 'current' ? 'current' : 'previous');
-  whole = $state(remembered(WHOLE_KEY) === 'true');
+  kind = $state<CompareKind>(readStored(KIND_KEY) === 'current' ? 'current' : 'previous');
+  whole = $state(readStored(WHOLE_KEY) === 'true');
   /** Another version chosen to compare with, by its number, while the dialog is open. */
   pinned = $state<number>();
   /**
@@ -142,7 +127,7 @@ export class VersionComparing {
     else {
       this.pinned = undefined;
       this.kind = choice;
-      remember(KIND_KEY, choice);
+      writeStored(KIND_KEY, choice);
     }
     this.showWhole(false);
   }
@@ -150,7 +135,7 @@ export class VersionComparing {
   /** Shows the version as it is (`true`), or compared. */
   showWhole(whole: boolean): void {
     this.whole = whole;
-    remember(WHOLE_KEY, String(whole));
+    writeStored(WHOLE_KEY, String(whole));
     void this.refresh();
   }
 

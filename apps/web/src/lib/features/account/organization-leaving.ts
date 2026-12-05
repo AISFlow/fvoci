@@ -5,7 +5,7 @@
  * the server's detail.
  */
 import { m } from '$lib/i18n/paraglide/messages.js';
-import { isBackendError, type UserOrganization } from '$lib/state/index.ts';
+import { isBackendError, type UserOrganization } from '$lib/state/backend.ts';
 
 /** An organization the reader is a member of, by its own name. */
 export interface LeavableOrganization {

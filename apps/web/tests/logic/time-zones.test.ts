@@ -26,7 +26,7 @@ import {
   type CalendarDate,
 } from '$lib/logic/dates.ts';
 import { isClauseMet } from '$lib/logic/filter.ts';
-import { displayCalendarDate, displayDate, displayDateTime, inputDate } from '$lib/logic/format.ts';
+import { displayCalendarDate, displayDate, displayDateTime } from '$lib/logic/format.ts';
 import { PROPERTY_BEHAVIORS } from '$lib/logic/properties.ts';
 import { sortCards } from '$lib/logic/sort.ts';
 import {
@@ -236,7 +236,6 @@ describe('near the date line', () => {
     expect(show('Asia/Seoul')).toBe('March 05 at 7:30 PM');
     expect(show(pagoPago)).toBe('March 04 at 11:30 PM');
     expect(displayDate(moment, { locale: 'en', timeZone: kiritimati, now })).toBe('March 06');
-    expect(inputDate(moment, { locale: 'en-US', timeZone: pagoPago })).toBe('03/04/2026');
   });
 
   it('decides "this year" on the reader\'s calendar', () => {

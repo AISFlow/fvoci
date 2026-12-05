@@ -4,7 +4,7 @@
   import RequestPasswordPage from '$lib/features/account/RequestPasswordPage.svelte';
   import ResetPasswordPage from '$lib/features/account/ResetPasswordPage.svelte';
   import { getLocale } from '$lib/i18n/paraglide/runtime.js';
-  import { isBackendError } from '$lib/state/index.ts';
+  import { isBackendError } from '$lib/state/backend.ts';
   import { emailOfForgotPassword } from '$lib/logic/recovery-links.ts';
   import type { Router } from './router.svelte.ts';
 

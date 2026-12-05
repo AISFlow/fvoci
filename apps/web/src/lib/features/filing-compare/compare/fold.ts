@@ -11,9 +11,6 @@ export type Shown = Piece | { step: 'folded'; count: number };
 /** Characters kept on either side of a fold. */
 export const FOLD_CONTEXT = 160;
 
-/** A run of shared text longer than this is folded. */
-export const FOLD_OVER = 3 * FOLD_CONTEXT;
-
 /**
  * `pieces` with each shared run longer than `over` cut to `context`
  * characters at each end that touches a change (the start of the first run

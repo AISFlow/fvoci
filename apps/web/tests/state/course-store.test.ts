@@ -12,14 +12,14 @@ import type { ContainerMember } from '$lib/logic/wire.ts';
 import { keepVersion, unitVersions } from '$lib/features/card/body-versions.svelte.ts';
 import {
   BackendError,
-  CourseStore,
   READ_ONLY_PERMISSIONS,
-  referenceTitles,
-  Workspace,
   type Change,
   type ContainerPermissions,
-  type CourseUnit,
-} from '$lib/state/index.ts';
+} from '$lib/state/backend.ts';
+import type { CourseUnit } from '$lib/state/course-types.ts';
+import { CourseStore } from '$lib/state/course.svelte.ts';
+import { referenceTitles } from '$lib/state/reference-titles.svelte.ts';
+import { Workspace } from '$lib/state/workspace.svelte.ts';
 
 import { settle, setup, text } from './support.ts';
 import { watched } from './watched.svelte.ts';

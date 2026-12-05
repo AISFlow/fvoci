@@ -43,13 +43,9 @@
   import { m } from '$lib/i18n/paraglide/messages.js';
   import { isComposing } from '$lib/keys.ts';
   import type { BoardView } from '$lib/logic/wire.ts';
-  import {
-    addViewAtEnd,
-    duplicateView,
-    moveView,
-    whileHere,
-    type BoardStore,
-  } from '$lib/state/index.ts';
+  import type { BoardStore } from '$lib/state/board.svelte.ts';
+  import { whileHere } from '$lib/state/here.ts';
+  import { addViewAtEnd, duplicateView, moveView } from '$lib/state/view-moves.ts';
   import { Button } from '$lib/ui/button/index.js';
   import { Input } from '$lib/ui/input/index.js';
 

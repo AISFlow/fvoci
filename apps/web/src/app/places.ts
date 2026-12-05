@@ -6,7 +6,7 @@
 import { parseCalendarDate } from '$lib/logic/dates.ts';
 import { assertNeverContainerKind, type ContainerKind } from '$lib/logic/wire.ts';
 import type { FavoritePlaces } from '$lib/features/shell/favorite-places.ts';
-import type { Favorite } from '$lib/state/index.ts';
+import type { Favorite } from '$lib/state/favorite-types.ts';
 
 import type { RouteFields, Router } from './router.svelte.ts';
 

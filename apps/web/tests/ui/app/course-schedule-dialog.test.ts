@@ -8,7 +8,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/sv
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import CourseScheduleDialog from '$lib/features/course/CourseScheduleDialog.svelte';
-import { CourseStore, STUDY_DAYS_WEEKDAYS, type CourseScheduleView } from '$lib/state/index.ts';
+import { STUDY_DAYS_WEEKDAYS, type CourseScheduleView } from '$lib/state/course-types.ts';
+import { CourseStore } from '$lib/state/course.svelte.ts';
 
 import { setup } from '../../state/support.ts';
 import { mountDeviceTodayProbe } from './device-today-probe.svelte.ts';

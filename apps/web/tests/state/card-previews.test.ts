@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { cardOfBlock } from '$lib/api/convert.ts';
 import { summaryOfBody } from '$lib/state/body-summary.ts';
 import { isCardBlock, type CardSummary } from '$lib/state/backend.ts';
-import { CardPreviews } from '$lib/state/index.ts';
+import { CardPreviews } from '$lib/state/card-previews.svelte.ts';
 
 import { openFirstBoard, serverBackend, settle, text } from './support.ts';
 

@@ -10,7 +10,7 @@
 <script lang="ts">
   import DocumentStudio from '$lib/features/document-studio/DocumentStudio.svelte';
   import type { StudioTab } from '$lib/features/document-studio/studio-tabs.ts';
-  import type { Workspace } from '$lib/state/index.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
 
   import { placeRoute, type Router } from './router.svelte.ts';
 

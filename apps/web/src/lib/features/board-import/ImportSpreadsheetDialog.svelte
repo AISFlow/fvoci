@@ -12,7 +12,8 @@
 -->
 <script lang="ts">
   import { m } from '$lib/i18n/paraglide/messages.js';
-  import { whileHere, type BoardStore } from '$lib/state/index.ts';
+  import type { BoardStore } from '$lib/state/board.svelte.ts';
+  import { whileHere } from '$lib/state/here.ts';
   import {
     importSpreadsheetBoard,
     importSpreadsheetCards,

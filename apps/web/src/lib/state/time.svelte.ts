@@ -307,25 +307,13 @@ export class TimeTracker {
   }
 
   #closeChannel(): void {
-    try {
-      this.#channel?.close();
-    } catch {
-      // Ignore close errors.
-    }
+    this.#channel?.close();
     this.#channel = undefined;
   }
 
   #broadcast(): void {
-    if (!this.#channel) return;
-    try {
-      const message: SyncMessage = {
-        type: 'sync',
-        active: this.active ? { ...this.active } : null,
-      };
-      this.#channel.postMessage(message);
-    } catch {
-      // Safe fallback when BroadcastChannel cannot deliver.
-    }
+    const message: SyncMessage = { type: 'sync', active: this.active ? { ...this.active } : null };
+    this.#channel?.postMessage(message);
   }
 }
 

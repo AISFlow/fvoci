@@ -5,7 +5,8 @@
  * entered is the one to come back to on this browser. Called while the app's
  * component is made: the effects are that component's.
  */
-import { isOpen, type Workspace } from '$lib/state/index.ts';
+import { isOpen } from '$lib/state/workspace-entry.ts';
+import type { Workspace } from '$lib/state/workspace.svelte.ts';
 
 import { rememberWorkspace } from './last-workspace.ts';
 import { workspaceIdOf, type Router } from './router.svelte.ts';

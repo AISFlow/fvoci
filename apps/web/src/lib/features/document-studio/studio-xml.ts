@@ -56,24 +56,6 @@ export function decodeText(raw: string): string {
   });
 }
 
-/**
- * What XML 1.0 has no place for: the control characters but tab, line feed
- * and return, U+FFFE and U+FFFF, and a surrogate without its pair. Pasted in,
- * one would make the document a file Word and Hangul refuse.
- */
-const UNWRITABLE =
-  // eslint-disable-next-line no-control-regex -- the control characters are what it finds.
-  /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
-
-/** Text written so that it reads as itself inside an element; what XML cannot hold is left out. */
-export function escapeText(text: string): string {
-  return text
-    .replace(UNWRITABLE, '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
-}
-
 /** Where the start tag that begins at `at` ends (its `>`), quotes respected; -1 for none. */
 function tagEnd(xml: string, at: number): number {
   let quote = '';

@@ -41,7 +41,8 @@
   import { isSaveKey, shortcutKeys, shortcutLabel } from '$lib/keys.ts';
   import { closeOnBack } from '$lib/layout/back.svelte.ts';
   import { displayDateTime, relativeTime } from '$lib/logic/format.ts';
-  import type { BoardStore, BodyVersion, BodyVersionCause } from '$lib/state/index.ts';
+  import type { BoardStore } from '$lib/state/board.svelte.ts';
+  import type { BodyVersion, BodyVersionCause } from '$lib/state/body-versions.ts';
   import { Button } from '$lib/ui/button/index.js';
   import * as Dialog from '$lib/ui/dialog/index.js';
 

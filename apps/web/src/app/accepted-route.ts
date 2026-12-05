@@ -3,7 +3,7 @@
  * the board, wiki, or course they were invited to.
  */
 import { assertNeverContainerKind } from '$lib/logic/wire.ts';
-import type { AcceptedInvitation } from '$lib/state/index.ts';
+import type { AcceptedInvitation } from '$lib/state/backend.ts';
 
 import type { Route } from './router.svelte.ts';
 

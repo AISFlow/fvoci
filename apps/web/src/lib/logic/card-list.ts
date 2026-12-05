@@ -37,23 +37,3 @@ export function narrowCardsBySearch(
 ): Card[] {
   return searchText ? searchFilterCards(filtered, templates, searchText) : [...filtered];
 }
-
-/**
- * The cards of a view: those the server does not withhold, that pass the
- * view's filter and the search text, sorted the way the view asks.
- */
-export function cardsOfView(
-  cards: readonly Card[],
-  templates: readonly PropertyTemplate[],
-  view: ViewQuery,
-  searchText: string,
-  context: ViewCardContext,
-): Card[] {
-  const filtered = filteredCardsOfView(cards, templates, view, context);
-  return searchText ? searchFilterCards(filtered, templates, searchText) : filtered;
-}
-
-/** How many cards of a board the server withholds. */
-export function hiddenCardCount(cards: readonly Card[]): number {
-  return cards.filter((card) => card.limited).length;
-}

@@ -50,9 +50,6 @@ export interface SearchAsk {
 /** The most characters the words of a search may have. */
 export const MAX_SEARCH_CHARS = 200;
 
-/** The reason of the 503 of a search that is not answered in time, or not at all. */
-export const SEARCH_UNAVAILABLE = 'search_unavailable';
-
 export interface ContentSearch {
   /** Whether the bodies of cards and pages can be searched here at all. */
   enabled(): Promise<boolean>;

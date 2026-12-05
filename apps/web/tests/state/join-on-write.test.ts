@@ -9,16 +9,11 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { createBoardView, type Container } from '$lib/logic/wire.ts';
 import type { Category } from '$lib/state/category-types.ts';
-import {
-  noteMembership,
-  openToJoinOf,
-  readerOf,
-  WikiStore,
-  type SidebarReader,
-} from '$lib/state/index.ts';
-import { sidebarOf } from '$lib/state/order.ts';
+import { noteMembership, readerOf } from '$lib/state/memberships.svelte.ts';
+import { openToJoinOf, type SidebarReader, sidebarOf } from '$lib/state/order.ts';
+import { WikiStore } from '$lib/state/wiki.svelte.ts';
 
-import { setup, text } from './support.ts';
+import { setup, text, boardOpened } from './support.ts';
 
 const category = (id: string, containerIds: string[], hiddenContainerIds: string[] = []) =>
   ({
@@ -151,7 +146,7 @@ describe('the open ones the reader may join', () => {
         inheritedRole: 'editor',
       },
     ]);
-    const store = await reader.openBoard(board.id);
+    const store = await boardOpened(reader, board.id);
     expect([store.role, store.joinable]).toEqual(['editor', false]);
     expect(waiting()).toEqual([]);
     expect(reader.sidebar.flatMap((entry) => entry.containers.map((one) => one.id))).toContain(
@@ -216,7 +211,7 @@ async function openUnjoined() {
     first.id,
     (made.world.members.get(first.id) ?? []).filter((member) => member.userId !== readerId),
   );
-  const board = await made.workspace.openBoard(first.id);
+  const board = await boardOpened(made.workspace, first.id);
   const card = await board.showCard(cardId);
   const sent: string[] = [];
   for (const method of SENT) {

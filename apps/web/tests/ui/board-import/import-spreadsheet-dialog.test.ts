@@ -15,9 +15,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import ImportSpreadsheetDialog from '$lib/features/board-import/ImportSpreadsheetDialog.svelte';
 import { createBoardView } from '$lib/logic/wire.ts';
-import type { BoardStore } from '$lib/state/index.ts';
+import type { BoardStore } from '$lib/state/board.svelte.ts';
 
-import { setup } from '../../state/support.ts';
+import { setup, boardOpened } from '../../state/support.ts';
 
 afterEach(() => {
   cleanup();
@@ -58,7 +58,7 @@ async function unjoinedOpenBoard() {
     first.id,
     (made.world.members.get(first.id) ?? []).filter((member) => member.userId !== readerId),
   );
-  const board = await made.workspace.openBoard(first.id);
+  const board = await boardOpened(made.workspace, first.id);
   return { made, board, readerId };
 }
 
@@ -74,8 +74,8 @@ async function twoBoards() {
     { title: 'Board', fields: createBoardView().fields },
   );
   // Opening a board parks the one open before it: the first is opened last, to be the one shown.
-  const second: BoardStore = await made.workspace.openBoard(other.id);
-  const board = await made.workspace.openBoard(first.id);
+  const second: BoardStore = await boardOpened(made.workspace, other.id);
+  const board = await boardOpened(made.workspace, first.id);
   return { made, first: board, second };
 }
 

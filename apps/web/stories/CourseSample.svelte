@@ -25,7 +25,9 @@
   import { courseTreeRules } from '$lib/logic/page-moves.ts';
   import { ancestorsOf, firstUnit } from '$lib/logic/page-tree.ts';
   import { UnitOpenings } from '$lib/features/course/unit-openings.svelte.ts';
-  import { CourseStore, type CourseUnit, type UnitStore } from '$lib/state/index.ts';
+  import type { CourseUnit } from '$lib/state/course-types.ts';
+  import { CourseStore } from '$lib/state/course.svelte.ts';
+  import type { UnitStore } from '$lib/state/unit.svelte.ts';
   import { MemoryBackend } from '$lib/state/memory/backend.ts';
   import { Button } from '$lib/ui/button/index.js';
 

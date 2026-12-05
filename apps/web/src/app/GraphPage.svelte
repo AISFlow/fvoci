@@ -6,7 +6,7 @@
 <script lang="ts">
   import WorkspaceGraphPage from '$lib/features/graph/WorkspaceGraphPage.svelte';
   import type { GraphNode } from '$lib/state/graph-types.ts';
-  import type { Workspace } from '$lib/state/index.ts';
+  import type { Workspace } from '$lib/state/workspace.svelte.ts';
 
   import { routeOf } from './graph-route.ts';
   import type { Router } from './router.svelte.ts';
